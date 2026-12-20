@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -81,7 +81,8 @@ test('an internal error that says to call support names the contact the wall hol
   await expect(page.locator('#toast.err .muted', { hasText: 'لم يُكتب' })).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
   await settle(page);
   wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
-  await expect(page.locator('#set-support')).toHaveText('أبو أحمد ٠٥٥٥١٢٣٤٥٦');
+  await expect(page.locator('#set-support')).toContainText('أبو أحمد ');
+  await expect(page.locator('#set-support')).toContainText('٠٥٥٥١٢٣٤٥٦');
   wall.mock.internalNext = true;
   await page.click('#ann-save');
   await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
@@ -406,5 +407,30 @@ for (const v of PHONE_VIEWS) {
     await page.waitForTimeout(3600);
     await expect(page.locator('#toast.show')).toHaveCount(0);
     await expectNoSidewaysScroll(page);
+  });
+}
+
+// B1 of the review of step 1: a support number typed with spaces or dashes read its groups right to left (`055 123 4567` showed as `4567 123 055`): the digits are
+// Eastern Arabic, bidi class AN, and inside an LTR isolate the groups still ran right to left. The proof is the VISUAL order, measured on the rendered glyphs
+// (Range.getClientRects per group), in the toast line and in the settings row, with a name around the number too. Red before the fix.
+for (const [name, contact, groups] of [
+  ['spaced', '055 123 4567', ['055', '123', '4567']],
+  ['dashed', '055-123-4567', ['055', '123', '4567']],
+  ['international', '+966 55 123 4567', ['966', '55', '123', '4567']],
+  ['a name and a number', 'Office 055 123 4567', ['055', '123', '4567']],
+]) {
+  test(`B1: a support number keeps its groups in reading order, in the toast and in the settings row (${name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    wall.mock.setDashboard({ supportContact: contact });
+    const shown = groups.map(toArabic);
+    await expect(page.locator('#set-support')).toContainText(shown[0]);
+    await expectGroupsLeftToRight(page, '#set-support', shown);
+    await page.locator('#ann-text').fill('إعلان');
+    wall.mock.internalNext = true;
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+    await expectGroupsLeftToRight(page, '#toast.err', shown);
   });
 }

@@ -138,13 +138,13 @@
     ]
   },
   "supportContact": {
-    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing.",
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. Each digit run of the contact is forced left to right (U+202D before, U+202C after) inside the isolate: the digits are Eastern Arabic (bidi class AN), and without it the groups of `055 123 4567` showed as `4567 123 055`. A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a digit or a closing bracket. A name before or after a number keeps its own direction. The page, the wall and Python test_protocol_vectors.py implement the same rule; the `lines` rows pin it.",
     "codesThatPointToSupport": [
       "internal"
     ],
     "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
     "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
-    "preAuth": "Nothing before authentication carries the contact (ruling 558, P2). The one message that can reach the phone before it (auth.pair or auth.resume answered `internal`, shown on the pairing screen) says to call support; the page then adds only noneLine, which is true and promises no contact. `lines` row with a null contact is that case.",
+    "preAuth": "The server never sends `internal` before authentication, so this is a guard, not a real case: should a future path answer auth.pair or auth.resume with a message that says to call support, the page adds only noneLine, which is true and promises no contact (ruling 558, P2; nothing before authentication carries the contact). The `lines` row with a null contact is that guard.",
     "dashboard": [
       {
         "name": "no contact registered",
@@ -183,12 +183,37 @@
       {
         "name": "a number",
         "contact": "0555123456",
-        "line": "للمساعدة اتصل بالدعم: ⁦٠٥٥٥١٢٣٤٥٦⁩"
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+      },
+      {
+        "name": "a spaced number (the groups stay in order)",
+        "contact": "055 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a dashed number",
+        "contact": "055-123-4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥-١٢٣-٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "an international number",
+        "contact": "+966 55 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a number in brackets",
+        "contact": "(011) 123-4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d(٠١١) ١٢٣-٤٥٦٧\u202c\u2069"
       },
       {
         "name": "a name and a number",
         "contact": "Office 0555123456",
-        "line": "للمساعدة اتصل بالدعم: ⁦Office ٠٥٥٥١٢٣٤٥٦⁩"
+        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+      },
+      {
+        "name": "a name and a spaced number",
+        "contact": "Office 055 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
       },
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",

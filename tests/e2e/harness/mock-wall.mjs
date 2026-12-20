@@ -393,7 +393,8 @@ export class MockWall {
 
   _pair(c, m) {
     const p = this.pairing, pl = m.payload;
-    // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists.
+    // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists. The real server never does
+    // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
     if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
     if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {

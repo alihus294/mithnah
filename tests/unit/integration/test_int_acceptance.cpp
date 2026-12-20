@@ -29,6 +29,7 @@ struct Sink : update::HttpSink {
 
 struct Fixed : common::Clock {
     mutable std::int64_t ms = 1797066000000LL;
+    std::int64_t monotonicMs() const override { return ms; }
     common::ClockReading read() const override {
         common::ClockReading r;
         r.utc = common::UtcMs{ms};
@@ -77,6 +78,7 @@ private slots:
         base.ms += 1000;
         QCOMPARE(c.read().utc.ms - start, std::int64_t(120000));
         QCOMPARE(c.read().wall.minute, base.read().wall.minute + 2);
+        QCOMPARE(c.monotonicMs(), base.monotonicMs());   // the 60 s of a phone's question stay 60 s, as in the server
     }
     void theLoopbackFeedServesItsFolderOnly() {
         QTemporaryDir d;

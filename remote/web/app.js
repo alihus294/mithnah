@@ -738,7 +738,7 @@
     $('set-method').textContent = d.method.nameAr;
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
-    $('set-support').textContent = d.supportContact ? C.toArabicDigits(d.supportContact) : 'لم يُكتب بعد';
+    $('set-support').textContent = d.supportContact ? C.supportContactText(d.supportContact) : 'لم يُكتب بعد';
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;

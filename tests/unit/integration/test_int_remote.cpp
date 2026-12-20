@@ -397,6 +397,50 @@ private slots:
         QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 0);
     }
 
+    /// COH-R3: after maghrib on the last day of a Hijri month the settings and the phone correct the same month, the one the wall shows, and also
+    /// when Windows' own date is days off and a confirmed correction puts it right.
+    void theSettingsCorrectTheHijriMonthThePhoneSees() {
+        for (const bool corrected : {false, true}) {
+            QTemporaryDir data;
+            seedConfig(data.path());
+            App a(full_.path(), data.path());
+            QVERIFY(phoneOf(a));
+            const auto hijriNow = [&] { return dashboardNow(a).value(QStringLiteral("hijri")).toObject(); };
+            a.clock.setUtc(common::UtcMs{kNow + 8 * 3600000});   // 20:00
+            int days = 0;
+            while (!(hijriNow().value(QStringLiteral("day")).toInt() == 1 && hijriNow().value(QStringLiteral("nightOf")).toBool()) && days < 40) {
+                a.clock.advanceMs(24 * 3600000);
+                ++days;
+            }
+            QVERIFY(days < 40);
+            const QJsonObject seen = hijriNow();
+            if (corrected) {   // Windows falls three days behind; the phone's time is confirmed at the wall
+                const common::UtcMs right = a.clock.nowUtc();
+                a.clock.setUtc(common::plusMs(right, -3LL * 24 * 3600000));
+                time::TimeSource* source = a.integration->timeSource();
+                QVERIFY(source->confirmProposal(source->proposeFromPhone(right).id).ok());
+                QCOMPARE(hijriNow(), seen);
+            }
+            settings::ModelEnv env;
+            env.config = &a.rt->config();
+            env.secrets = &a.rt->secrets();
+            env.clock = &a.clock;
+            env.hub = a.win().findChild<settings::SettingsHub*>();
+            env.dataDir = data.path();
+            env.timeSource = [&a] { return a.integration->timeSource(); };
+            settings::SettingsModel model(env);
+            model.unlock();   // past the PIN gate (no PIN is set)
+            QVERIFY(model.setChoice(QStringLiteral("hijriCorrection"), QStringLiteral("later")).ok());
+            const auto saved = a.rt->config().config().hijriCorrection;
+            QVERIFY(saved.has_value());
+            QCOMPARE(saved->year, seen.value(QStringLiteral("year")).toInt());
+            QCOMPARE(saved->month, seen.value(QStringLiteral("month")).toInt());
+            QCOMPARE(model.currentChoice(QStringLiteral("hijriCorrection")), QStringLiteral("later"));
+            QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 1);   // the phone sees it as this month's
+            QCOMPARE(hijriNow().value(QStringLiteral("day")).toInt(), 2);
+        }
+    }
+
     /// Ruling 117: on the day an active correction shows the neighbouring month, the phone is told why in a fixed text, and the wall's own
     /// settings still change the correction.
     void theMonthEdgeTellsThePhoneWhyAndTheWallCanStillChangeIt() {

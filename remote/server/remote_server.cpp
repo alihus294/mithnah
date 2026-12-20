@@ -1,7 +1,6 @@
 #include "remote/server/remote_server.h"
 
 #include <QCryptographicHash>
-#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QMap>
@@ -10,6 +9,7 @@
 #include <limits>
 #include <memory>
 
+#include "common/clock.h"
 #include "remote/server/wire.h"
 
 Q_LOGGING_CATEGORY(lcRemote, "mithnah.remote")
@@ -18,10 +18,10 @@ namespace mithnah::remote {
 
 namespace {
 
+/// The monotonic clock of common::Clock, the one core/time runs a proposal's timers on (ruling 554): one zero for both, never the OS clock, which is
+/// the thing a phone's proposal corrects.
 std::function<qint64()> steadyClock() {
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-    return [timer] { return timer->elapsed(); };
+    return [] { return static_cast<qint64>(common::systemClock().monotonicMs()); };
 }
 
 RemoteOptions withDefaults(RemoteOptions o) {
@@ -55,7 +55,15 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     pairingTimer_.setSingleShot(true);
     connect(&pairingTimer_, &QTimer::timeout, this, &RemoteServer::runPairingTick);
     timeProposalTimer_.setSingleShot(true);
-    connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireTimeProposal);
+    // Precise: on Windows Qt 5.15 rounds a coarse interval of 20 s or more to whole seconds, so the one-shot could fire at exactly 60 000 ms, inside the
+    // inclusive minute (ruling 564). And the slot asks the age, as tick() does: a timer that fires early re-arms for what is left, it never expires early.
+    timeProposalTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&timeProposalTimer_, &QTimer::timeout, this, [this] {
+        if (!pendingTime_) return;
+        const qint64 age = now() - pendingTime_->receivedMs;
+        if (age > options_.limits.timeConfirmMs) expireTimeProposal();
+        else timeProposalTimer_.start(static_cast<int>(options_.limits.timeConfirmMs - age + 1));
+    });
     locationProposalTimer_.setSingleShot(true);
     connect(&locationProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireLocationProposal);
     // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
@@ -890,7 +898,7 @@ void RemoteServer::failLocationProposal(quint64 id) {
 
 void RemoteServer::tick() {
     runPairingTick();
-    if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // inclusive: the same rule as core/time (ruling 564)
     if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
 }
 

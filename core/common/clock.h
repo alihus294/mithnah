@@ -23,6 +23,10 @@ class Clock {
 public:
     virtual ~Clock() = default;
     virtual ClockReading read() const = 0;
+    /// Milliseconds that only ever go forward, at the rate of real time, whoever sets the OS clock meanwhile. For lengths of time (a question that
+    /// waits 60 s), never for a date: the zero is arbitrary and differs between runs. The default is the real one, shared by the whole process; a
+    /// clock that tests move overrides it.
+    virtual std::int64_t monotonicMs() const;
 
     UtcMs nowUtc() const { return read().utc; }
     CivilDateTime osWallFields() const { return read().wall; }
@@ -33,7 +37,8 @@ public:
 const Clock& systemClock();
 
 /// A clock tests drive by hand. The wall fields are always utc + offset (set an offset the zone rules disagree with to test the
-/// "Windows offset disagrees with the bundled rules" path; set an old utc to test the dead-CMOS path).
+/// "Windows offset disagrees with the bundled rules" path; set an old utc to test the dead-CMOS path). advanceMs() is time passing: both
+/// clocks move. setUtc() is somebody setting the PC's clock: the monotonic one does not notice. It never goes back.
 class FakeClock final : public Clock {
 public:
     explicit FakeClock(UtcMs utc = UtcMs{0}, int osOffsetSeconds = 0) : utc_(utc), offsetSeconds_(osOffsetSeconds) {}
@@ -48,9 +53,14 @@ public:
 
     void setUtc(UtcMs utc) { utc_ = utc; }
     void setOsOffsetSeconds(int seconds) { offsetSeconds_ = seconds; }
-    void advanceMs(std::int64_t deltaMs) { utc_ = plusMs(utc_, deltaMs); }
+    void advanceMs(std::int64_t deltaMs) {
+        utc_ = plusMs(utc_, deltaMs);
+        if (deltaMs > 0) monotonicMs_ += deltaMs;
+    }
+    std::int64_t monotonicMs() const override { return monotonicMs_; }
 
 private:
+    std::int64_t monotonicMs_ = 0;
     UtcMs utc_;
     int offsetSeconds_;
 };

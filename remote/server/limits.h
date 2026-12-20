@@ -4,6 +4,8 @@
 
 #include <QtGlobal>
 
+#include "time/time_source.h"   // kProposalLifetimeMs: the one owner of the length of a time proposal (ruling 554)
+
 namespace mithnah::remote {
 
 struct RemoteLimits {
@@ -48,7 +50,9 @@ struct RemoteLimits {
     qint64 codeTripWindowMs = 10 * 60 * 1000;  ///< ... within this window
     qint64 codeTripBlockMs = 60 * 1000;
     // 4.3 time.sync
-    int timeConfirmMs = 60 * 1000;
+    /// The life of a phone's time question is core/time's (ruling 554): the number is written there and taken from there, never twice. Valid through
+    /// this many ms inclusive, so the server expires a proposal at `age > timeConfirmMs` (README 4.3, ruling 564). A test fails if a default can differ.
+    int timeConfirmMs = static_cast<int>(mithnah::time::TimeSource::kProposalLifetimeMs);
     // 4.4 location.setCoords (phase 7 ruling 193): the wall's confirmation prompt goes away unanswered after this long
     int locationConfirmMs = 60 * 1000;
     /// After a decline or an expiry, that device's next coordinates are answered `suppressed` for this long (ruling 202).

@@ -142,6 +142,15 @@ class SchemaAnnotation(unittest.TestCase):
             self.assertTrue(any(n == row or n.startswith(row) for n in names), "the schema names a vector row that does not exist: " + row)
 
 
+_EASTERN = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+_DIGIT_RUN = re.compile("[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\\-./ ]*[\u0660-\u0669)])?")
+
+
+def contact_text(contact):
+    """The rule of README 4.2 (B1): Eastern digits, each digit run between LRO and PDF, the whole inside an LTR isolate. The page and the wall implement the same."""
+    return "\u2066" + _DIGIT_RUN.sub(lambda m: "\u202d" + m.group(0) + "\u202c", contact.translate(_EASTERN)) + "\u2069"
+
+
 class SupportContact(unittest.TestCase):
     """UX-C11: who to call travels in the dashboard; the page's line is the wall's D3 wording."""
 
@@ -160,7 +169,7 @@ class SupportContact(unittest.TestCase):
                 continue
             c = v["contact"].strip()
             if c:
-                self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: \u2066" + c.translate(eastern) + "\u2069", v["name"])
+                self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: " + contact_text(c), v["name"])
             else:
                 self.assertEqual(v["line"], s["noneLine"] + "\n" + s["noneDetail"], v["name"])
         self.assertTrue(any(v["contact"] == "" for v in s["lines"]))

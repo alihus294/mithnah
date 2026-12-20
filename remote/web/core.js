@@ -120,11 +120,25 @@
    *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
    *   promises a contact the page cannot show.
    */
+  /**
+   * A support contact as a person reads it (B1 of the review of step 1). The digits are Eastern Arabic (bidi class AN), and inside a left-to-right
+   * isolate the groups of one number still come out right to left: `055 123 4567` showed as `4567 123 055`. So each digit run is forced left to
+   * right: U+202D (LRO) before and U+202C (PDF) after, the whole text inside an LTR isolate (U+2066 ... U+2069) so nothing leaks into the line around it.
+   * A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a
+   * digit or a closing bracket. A name before or after a number is not touched and keeps its own direction. remote/protocol/vectors.json
+   * supportContact.lines pins it; the wall has the same rule in C++ (README next to the vectors).
+   */
+  var DIGIT_RUN = /[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\-.\/ ]*[\u0660-\u0669)])?/g;
+  function supportContactText(contact) {
+    var s = toArabicDigits(contact).replace(DIGIT_RUN, function (run) { return '\u202D' + run + '\u202C'; });
+    return '\u2066' + s + '\u2069';
+  }
+
   function supportLine(contact) {
     if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
     var c = contact.replace(/^\s+|\s+$/g, '');
     if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
-    return 'للمساعدة اتصل بالدعم: \u2066' + toArabicDigits(c) + '\u2069';
+    return 'للمساعدة اتصل بالدعم: ' + supportContactText(c);
   }
 
   /**
@@ -624,6 +638,7 @@
     wordCount: wordCount,
     errorReadingMs: errorReadingMs,
     supportLine: supportLine,
+    supportContactText: supportContactText,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
     SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
     SUPPORT_CODES: SUPPORT_CODES,

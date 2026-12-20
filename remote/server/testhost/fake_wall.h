@@ -22,16 +22,30 @@
 
 namespace mithnah::testhost {
 
-/// The real clock plus what clock.advance added; the OS offset is the mosque zone's, so TZ of the machine does not matter.
+/// The real clock plus what advance() added; the OS offset is the mosque zone's, so TZ of the machine does not matter.
+/// Time passing (advance) moves both the OS time and the monotonic time, as it does for a wall. Setting Windows' clock (shiftOsOnly) moves only the
+/// OS time: the monotonic clock does not know about it, which is what a phone's time question (ruling 554) must not depend on.
 class ShiftedClock final : public common::Clock {
 public:
     explicit ShiftedClock(const time::Zone& zone) : zone_(zone) {}
     common::ClockReading read() const override;
-    void advance(qint64 ms) { shiftMs_ += ms; }
+    std::int64_t monotonicMs() const override { return (frozenAt_ ? *frozenAt_ : common::Clock::monotonicMs()) + monoShiftMs_; }
+    void advance(qint64 ms) { shiftMs_ += ms; monoShiftMs_ += ms; }
+    /// Somebody sets Windows' clock: the OS time moves, the monotonic time does not.
+    void shiftOsOnly(qint64 ms) { shiftMs_ += ms; }
+    /// The monotonic time stops moving by itself (only advance() moves it): a test then lands on an exact millisecond. thaw() lets it run again from where it is.
+    void freezeMonotonic() { if (!frozenAt_) frozenAt_ = common::Clock::monotonicMs(); }
+    void thawMonotonic() {
+        if (!frozenAt_) return;
+        monoShiftMs_ -= common::Clock::monotonicMs() - *frozenAt_;
+        frozenAt_.reset();
+    }
 
 private:
     const time::Zone& zone_;
-    qint64 shiftMs_ = 0;
+    qint64 shiftMs_ = 0;                 ///< what the OS clock was moved by (time passing and Windows being set)
+    qint64 monoShiftMs_ = 0;             ///< what the monotonic clock was moved by (time passing only)
+    std::optional<std::int64_t> frozenAt_;
 };
 
 struct WallOptions {
@@ -57,7 +71,13 @@ public:
     void setAccepting(bool on) { accepting_ = on; }
     void setClockWarning(const QString& w) { clockWarning_ = w; }
     /// Moves the wall clock and the monotonic clock together and runs what became due.
+    /// Time passes: every clock of the wall moves, the monotonic one too, and the server ticks.
     void advance(qint64 ms);
+    /// Somebody sets Windows' clock by `ms`: only the OS time moves (ruling 554: a phone's time question does not run on it).
+    void advanceOsClock(qint64 ms);
+    /// The wall's monotonic clock (the one the server's timers and core/time's run on) stops moving by itself, or runs again.
+    void freezeMonotonic() { clock_.freezeMonotonic(); }
+    void thawMonotonic() { clock_.thawMonotonic(); }
 
     remote::RemoteServer& server() { return *server_; }
     appstate::AppState& state() { return *state_; }
@@ -72,8 +92,6 @@ private:
 
     time::Zone zone_;
     ShiftedClock clock_;
-    QElapsedTimer steady_;
-    qint64 steadyShiftMs_ = 0;
     bool accepting_ = true;
     bool restarting_ = false;
     QString clockWarning_ = QStringLiteral("none");

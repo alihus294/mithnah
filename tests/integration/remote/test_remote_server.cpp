@@ -1147,11 +1147,164 @@ private slots:
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
         QVERIFY(!w->server().timeProposal());
         w->advance(600000);
-        // Sixty seconds without a key press count as a decline.
+        // More than sixty seconds without a key press count as a decline (valid through 60 s inclusive, ruling 564: the exact boundary has its own test).
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
-        w->advance(60000);
+        w->advance(60001);
         QVERIFY(!w->server().timeProposal());
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 554: the life of a phone's time question is core/time's number, taken from there. A shipped build cannot differ (the default is
+    /// initialised from it); this fails the day somebody writes the number again, or hands the server another one in the options.
+    void theLifeOfATimeQuestionIsCoreTimesNumber() {
+        QCOMPARE(qint64(RemoteLimits().timeConfirmMs), mithnah::time::TimeSource::kProposalLifetimeMs);
+        QCOMPARE(qint64(RemoteOptions().limits.timeConfirmMs), mithnah::time::TimeSource::kProposalLifetimeMs);
+    }
+
+    /// Ruling 554: every timer of a time proposal runs on the monotonic clock, never on the OS clock, which is what a proposal corrects. With a proposal
+    /// pending Windows' clock is set a day forward and a day back: the wall's question and core/time's agree (they share one clock), the question is
+    /// neither ended nor prolonged, and a confirmation inside the minute gives the phone's time wherever the OS clock went.
+    void settingTheOsClockNeitherEndsNorProlongsATimeProposal() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto sync = [&](qint64 offset) {
+            w->advance(10000);
+            return p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}});
+        };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const qint64 day = 86400000;
+        for (const qint64 jump : {day, -day}) {
+            QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+            QVERIFY(w->server().timeProposal());
+            QVERIFY(w->timeSource().hasPendingProposal());
+            const qint64 shown = w->server().timeProposal()->proposedUtc.ms;
+            const qint64 left = w->server().timeProposal()->expiresInMs;
+
+            w->advanceOsClock(jump);                                         // somebody sets Windows' clock; no time passes
+            QVERIFY(w->server().timeProposal());                              // not ended ...
+            QVERIFY(w->timeSource().hasPendingProposal());                    // ... and both sides still agree
+            QVERIFY(qAbs(w->server().timeProposal()->proposedUtc.ms - shown) < 3000);       // the time the panel shows did not jump with the OS clock
+            QVERIFY(w->server().timeProposal()->expiresInMs > left - 3000);   // not prolonged, not shortened
+
+            w->advance(30000);                                               // half a minute passes (both clocks)
+            QVERIFY(w->server().timeProposal() && w->timeSource().hasPendingProposal());
+            QVERIFY(w->server().timeProposal()->expiresInMs < left - 29000 && w->server().timeProposal()->expiresInMs > 0);
+
+            // inside the minute a confirmation gives the phone's time, plus the time that passed
+            const qint64 phoneNow = w->server().timeProposal()->proposedUtc.ms;
+            QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+            QVERIFY(qAbs(w->timeSource().read().utc.ms - phoneNow) < 5000);
+            QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+        }
+
+        // After the minute both end together, whichever way the OS clock was set meanwhile.
+        for (const qint64 jump : {day, -day}) {
+            QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+            w->advanceOsClock(jump);
+            w->advance(61000);
+            QVERIFY(!w->server().timeProposal());
+            QVERIFY(!w->timeSource().hasPendingProposal());
+            w->advance(600000);   // out of the quiet window the expiry started
+        }
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 564: valid through 60 s inclusive. The server expires a proposal when its age is more than 60 000 ms, as core/time does: at exactly 60 000
+    /// a confirmation still gives the phone's time; one millisecond later the question is gone on both sides. The monotonic clock is held still so the
+    /// test lands on the millisecond.
+    void aTimeProposalIsValidThroughSixtySecondsInclusive() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto propose = [&] {
+            w->advance(10000);
+            w->freezeMonotonic();   // now the question's age is exactly what advance() adds
+            const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+            return outcome(r);
+        };
+
+        // exactly 60 000 ms: still valid, on the server and in core/time, and confirming gives the phone's time
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        w->advance(59999);
+        QVERIFY(w->server().timeProposal() && w->timeSource().hasPendingProposal());
+        w->advance(1);
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        const qint64 phoneNow = w->server().timeProposal()->proposedUtc.ms;
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - phoneNow) < 3000);
+        QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+
+        // 60 001 ms: gone on both sides, and a confirmation is refused
+        w->thawMonotonic();
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        const quint64 id = w->server().timeProposal()->id;
+        w->advance(60001);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        QVERIFY(!w->server().confirmTimeProposal(id).ok());
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 564 (ii): an ackOnly question (the phone agreed with a time in Doubt) whose shown time has moved 2 minutes or more from the phone's
+    /// answers time.proposal_expired when confirmed, and nothing is changed: Windows' clock was set between the question and the key press.
+    void anAckOnlyQuestionWhoseShownTimeMovedIsExpiredNotConfirmed() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        w->advance(10000);
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));   // the wall's time is in Doubt
+        const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 60000)}});
+        QCOMPARE(payloadOf(r).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal()->ackOnly);
+        const quint64 id = w->server().timeProposal()->id;
+        w->advanceOsClock(10 * 60000);                                    // Windows is set ten minutes forward: the time shown is no longer the phone's
+        LogCapture log;
+        const common::Status st = w->server().confirmTimeProposal(id);
+        QVERIFY(!st.ok());
+        QCOMPARE(QString::fromStdString(st.error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(!w->server().timeProposal());                              // the question ended
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 0);
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        OK_OUTGOING(w);
+    }
+
+    /// Review note N4 of step 1: a pending proposal is replaced as a whole. An ackOnly question replaced by an ordinary one (from the same phone, or from another
+    /// phone) leaves nothing of the ackOnly behind: the new one is not ackOnly, belongs to its own phone, and confirming it moves the clock and is logged
+    /// `time.confirmed`, never `time.acknowledged`.
+    void aReplacedAckOnlyQuestionLeavesNoStaleAckOnly() {
+        Wall w;
+        const Paired a = pair(w, QStringLiteral("هاتف أ"));
+        const Paired b = pair(w, QStringLiteral("هاتف ب"));
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto ask = [&](const Paired& phone, qint64 offset) {
+            w->advance(10000);   // one time.sync per ten seconds, per device
+            return outcome(phone.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}}));
+        };
+        const auto putInDoubt = [&] { w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000)); };
+        for (const bool otherPhone : {false, true}) {
+            putInDoubt();
+            QCOMPARE(ask(a, 60000), QStringLiteral("wall_confirm"));          // a phone that agrees with a time in Doubt: ackOnly
+            QVERIFY(w->server().timeProposal()->ackOnly);
+            const quint64 firstId = w->server().timeProposal()->id;
+            QCOMPARE(ask(otherPhone ? b : a, 3600000), QStringLiteral("wall_confirm"));   // replaced by an ordinary one (an hour off)
+            const auto replaced = w->server().timeProposal();
+            QVERIFY(replaced);
+            QVERIFY(replaced->id != firstId);
+            QVERIFY(!replaced->ackOnly);
+            QCOMPARE(replaced->deviceName, otherPhone ? QStringLiteral("هاتف ب") : QStringLiteral("هاتف أ"));
+            QVERIFY(qAbs(replaced->offsetMs - 3600000) < 3000);
+            LogCapture log;
+            const qint64 before = w->timeSource().read().utc.ms;
+            QVERIFY(w->server().confirmTimeProposal(replaced->id).ok());
+            QVERIFY(qAbs(w->timeSource().read().utc.ms - before - 3600000) < 5000);   // the clock moved: an ordinary proposal, not an acknowledgement
+            QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 1);
+            QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 0);
+            QVERIFY(!w->server().timeProposal());
+        }
         OK_OUTGOING(w);
     }
 
