@@ -72,10 +72,11 @@ private slots:
         check(QStringLiteral("055 123 4567 أبو أحمد"), QStringList{QStringLiteral("أحمد"), QStringLiteral("أبو")} + number + QStringList{QStringLiteral("بالدعم")});   // number, name
     }
 
-    /// A lone group between words is not wrapped: the words keep the reading order of right-to-left text, so from the left the line is «الدعم ١٤ مكتب».
+    /// A lone group between words is not wrapped: the words keep the reading order of right-to-left text, so from the left the line is «الصيانة ١٤ مكتب».
+    /// (Not «الدعم»: the line's own label holds that word too, in «بالدعم», and the search would find the label.)
     void aSingleGroupBetweenWordsKeepsTheWordsInReadingOrder() {
-        const QString why = testutil::visualOrderProblem(strings::supportContactLine(QStringLiteral("مكتب 14 الدعم")),
-                                                         {QStringLiteral("الدعم"), QStringLiteral("١٤"), QStringLiteral("مكتب")}, 0, false, false);
+        const QString why = testutil::visualOrderProblem(strings::supportContactLine(QStringLiteral("مكتب 14 الصيانة")),
+                                                         {QStringLiteral("الصيانة"), QStringLiteral("١٤"), QStringLiteral("مكتب")}, 0, false, false);
         QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
