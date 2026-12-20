@@ -256,6 +256,81 @@ private slots:
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
     }
+    /// Ruling 567 A1: Windows' clock is before the build (a dead battery) and a phone's time was confirmed at the wall. The time shown is right, but a
+    /// restart would lose it, and the wall would come back with no prayer times before fajr: at 02:30 neither the update nor the weekly restart goes by
+    /// itself. A person's own request does; and once Windows itself is right there is nothing to lose.
+    /// On d03e282 with l103-t merged: the first tick exits with 75 / 76.
+    void aConfirmedPhoneTimeOverADeadBatteryNeverArmsByItself_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::addColumn<bool>("asked");
+        QTest::newRow("staged update, then Windows is put right") << true << false;
+        QTest::newRow("staged update, then somebody asks") << true << true;
+        QTest::newRow("weekly restart") << false << false;
+    }
+    void aConfirmedPhoneTimeOverADeadBatteryNeverArmsByItself() {
+        QFETCH(bool, staged);
+        QFETCH(bool, asked);
+        QTemporaryDir data, install;
+        const common::UtcMs night{kNow + 52200000};   // 02:30 at +3
+        auto app = nightApp(data.path(), install.path(), staged, night.ms - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(night).id).ok());
+        const time::TimeReading shown = source.read();
+        QCOMPARE(shown.utc.ms, night.ms);
+        QVERIFY(time::trustOf(shown.warnings) == time::TimeTrust::Trusted);
+        QVERIFY(shown.lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QVERIFY2(log.contains(staged ? "waiting 99.0.0 (scheduled): clock_lost_at_restart" : "weekly restart waiting: clock_lost_at_restart"), log.right(400).constData());
+        if (staged) QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockLostAtRestart));
+        if (asked) {
+            a.integration->updates()->installNow();
+        } else {
+            a.clock.setUtc(night);
+            const time::TimeReading windows = source.read();
+            QVERIFY(!windows.lostAtRestart);
+            QVERIFY(time::trustOf(windows.warnings) == time::TimeTrust::Doubt);   // the phone's time has ended, and the wall asks: the night works (ruling 641)
+            a.integration->updates()->tick();
+        }
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+    /// Ruling 724: both at once. The confirmed time could not be saved (a newer app's time file), so a restart would lose it; then Windows' clock falls
+    /// before the build. The wall says that the time is not set, which must be mended first, and no prayer of that wrong date holds a request back.
+    /// A guard for the order in quietNow: red if lostAtRestart were asked first.
+    void anUnsetClockIsNamedBeforeATimeThatWouldBeLost() {
+        QTemporaryDir data, install;
+        writeAll(data.filePath(QStringLiteral("time.json")), R"({"schema":99,"future":true})");
+        const common::UtcMs night{kNow + 52200000};
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, night.ms);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::plusMs(night, 25 * 60000)).id).ok());
+        QVERIFY(source.read().lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockLostAtRestart));
+        a.clock.setUtc(common::plusMs(night, -20LL * 86400000));
+        const time::TimeReading shown = source.read();
+        QVERIFY(time::trustOf(shown.warnings) == time::TimeTrust::Unset);
+        QVERIFY(shown.lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), shown.wall.date).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - shown.utc.ms);
+        QVERIFY(!a.integration->updates()->insidePrayerWindowNow());
+        a.integration->updates()->installNow();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
     /// Ruling 567 A4: the person at the wall knows whether it is prayer time, and the wrong date does not: "install now" goes ahead at the dhuhr of
     /// that date. Before the change: it waits with near_prayer.
     void anUnsetClockLetsTheOperatorInstall() {

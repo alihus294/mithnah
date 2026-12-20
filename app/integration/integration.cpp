@@ -308,12 +308,6 @@ storage::Verdict judgeUsbMarks(const QByteArray& bytes) {
     return update::parseUsbMarks(bytes) ? storage::Verdict::Intact : storage::Verdict::Corrupt;
 }
 
-/// How far the wall's time counts for updates: the one place of these two rules. Once core/time has trustOf() (l103-t) they are TimeTrust::Unset,
-/// and TimeTrust::Doubt or TimeTrust::Unset, the same by its definition.
-bool timeUnset(const time::TimeReading& r) { return (r.warnings & time::kTimeWarningBeforeBuild) != 0; }
-/// Doubt and Unset, also for a bit this version does not know; the zone warning alone is neither (ruling 655).
-bool timeInDoubtOrUnset(const time::TimeReading& r) { return (r.warnings & ~unsigned(time::kTimeWarningOsOffsetDisagrees)) != 0; }
-
 }  // namespace
 
 void Integration::startUpdates(shell::FeatureHost& host) {
@@ -349,7 +343,8 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         time::TimeSource* source = timeSource();
         if (!source) return std::nullopt;
         const time::TimeReading now = source->read();
-        if (timeInDoubtOrUnset(now)) return std::nullopt;
+        const time::TimeTrust trust = time::trustOf(now.warnings);
+        if (trust == time::TimeTrust::Doubt || trust == time::TimeTrust::Unset) return std::nullopt;   // the zone warning alone counts (ruling 655)
         return now.utc;
     };
     d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {
@@ -359,10 +354,12 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         update::QuietInputs in;
         in.now = now.utc;
         in.localNow = now.wall;
-        if (timeUnset(now)) {   // and no prayer times: those of a wrong date would only hold a person's own request back (R9, ruling 567)
+        if (time::trustOf(now.warnings) == time::TimeTrust::Unset) {
+            // and no prayer times: those of a wrong date would only hold a person's own request back (R9, ruling 567)
             in.clock = update::ClockHold::Unset;
             return in;
         }
+        if (now.lostAtRestart) in.clock = update::ClockHold::LostAtRestart;   // after Unset, which is what must be mended first (rulings 567, 724)
         // the wall's own prayer times (ruling 125): yesterday's isha to tomorrow's fajr all count
         if (controller_) {
             for (int day = -1; day <= 1; ++day) {
