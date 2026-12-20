@@ -27,9 +27,10 @@ fi
 #    years off while the wall is right, so in app/, core/ and remote/:
 #    a) nothing reads the OS clock itself: core/common/clock.cpp does, and the files listed as "direct";
 #    b) `osClock` (the raw clock as it is handed round) and `systemClock()` are named only in the files listed as "raw". Comments count.
-#    The list is tools/ci/os-clock-allowed.txt, one line a file: path | raw or direct | why this file may not use the wall's time. An entry without
-#    a reason, or one its file no longer needs, fails too. The launcher is not covered: it has no time source and runs before the app.
-#    The list is per file, not per line: a NEW use of the raw clock in a file that is already listed passes here. Only a reviewer sees that one.
+#    The list is tools/ci/os-clock-allowed.txt, one line a file: path | raw or direct | how many lines of it do so |
+#    why this file may not use the wall's time. An entry without a number or a reason, or one its file no longer needs, fails too. The launcher is not covered: it has no time source and runs before the app.
+#    The number is exact (ruling 809): a NEW line with the raw clock in a file that is already listed fails until somebody raises the number, which
+#    a reviewer sees; a line less fails too, or the number would leave room for the next one. A second use on a line that counts already passes.
 #    `time(` is matched as a call to the C function: not after a letter/digit/underscore, '.' or '->' (so dt.time(), ev->time(), runtime( do not match;
 #    std::time( and ::time( do). With a space before the bracket it is matched after `::` or before NULL, nullptr, 0 or &, so that a comment may
 #    say "the time (shown)". The processor time of a thread (clock_gettime(CLOCK_THREAD_CPUTIME_ID)) is not a clock.
@@ -43,8 +44,8 @@ if [ -n "$clock_dirs" ]; then   # (awk: `first`, not NR == FNR, which takes the 
   list=tools/ci/os-clock-allowed.txt
   allowed=$(mktemp) || exit 2
   [ -f "$list" ] && sed 's/[[:space:]]*|[[:space:]]*/|/g; s/[[:space:]]*$//' "$list" | grep -vE '^(#|$)' > "$allowed"
-  if grep -vE '^[^|]+\|(raw|direct)\|.+$' "$allowed"; then
-    echo "::error::$list: an entry is path | raw or direct | reason (ruling 607)"; rc=1
+  if grep -vE '^[^|]+\|(raw|direct)\|[1-9][0-9]*\|.+$' "$allowed"; then
+    echo "::error::$list: an entry is path | raw or direct | number of lines | reason (rulings 607, 809)"; rc=1
   fi
   for kind in direct raw; do
     if [ "$kind" = direct ]; then pattern=$direct; else pattern=$raw; fi
@@ -63,6 +64,12 @@ if [ -n "$clock_dirs" ]; then   # (awk: `first`, not NR == FNR, which takes the 
     if [ -n "$unused" ]; then
       echo "$unused"
       echo "::error::$list lists a file as '$kind' that no longer needs it: remove the line"; rc=1
+    fi
+    other=$(printf '%s\n' "$hits" | awk -F'[|]' -v kind="$kind" 'first { sub(/:.*/, "", $0); n[$0]++; next }
+      $2 == kind && ($1 in n) && n[$1] != $3 + 0 { print $1 ": " n[$1] " lines, the list says " $3 }' first=1 - first=0 "$allowed")
+    if [ -n "$other" ]; then
+      echo "$other"
+      echo "::error::$list gives another number of '$kind' lines: take the wall's time for the new one, or correct the number and say why in the reason (ruling 809)"; rc=1
     fi
   done
   rm -f "$allowed"

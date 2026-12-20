@@ -1,4 +1,4 @@
-# Rulings 316–806 (after 1.0.0's first release run; phase 8)
+# Rulings 316–809 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1915,6 +1915,13 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 804. **Plans to me before any code, each short:** the splash's words (the sentences, how Arabic is drawn into a picture at build time, what the screen says during the 300 seconds; drafted by the critical-builder while the exit codes are built); UX-B6's sentence and which row wins when two are due; UX-D22's key and how it sits with ruling 701's key rules. Everything else here is specified by its ruling, plan or table row.
 805. **Order of landing:** lane W's D1 and D8's row as soon as each is green, in either order; the exit codes; the package rules; C16 with the ci step; the splash; the riders as they come. Then ruling 719's last step: one full run on `rebuild` and the nightly rehearsal, and the gate list is read with ruling 806's result beside it.
 806. **The reconciliation is finished before the gate is read.** A runner (haiku/medium) lists what the report left: the 65 or so unchecked "1.0.3" mentions after ruling 532, each with its closing commit or "none"; a reviewer (sonnet/high) checks every "none" and a tenth of the rest; and the guide, the card, the handover page, the release notes and `FINAL-TABLE` are read against the screens as ruling 536 asks. The table's status column is brought up to date in the same pass. Anything new that is a Major or touches the launcher comes to me; the rest follows ruling 532's rule.
+
+### 2026-12-20 — Three small points left by the reconciliation
+
+807. **Ruling 549's "one owner": the comment is what is wrong, and one read moves.** Read on `l103-last`. Ruling 549 owns the level (Trusted, Zone, Doubt, Unset); asking whether one bit is set, to know which warning to speak of, is not deriving the level, and the settings need it because Doubt and the zone bit can stand together and the zone step is chosen by the bit. So `settings_model.cpp:379,593,616` stay. `settings_overlay.cpp:124` asks "is it Unset" by the bit: that one takes `trustOf()`. The comment at `time_source.h:18-19` gains the sentence that a screen may read a single bit to choose its words and never to decide a level. Both in lane W, which holds those files.
+808. **Ruling 545's "what the page says on a small offset": closed by ruling 791.** The sentence is true at any offset, and the page does not need `offsetMs` for it.
+809. **Ruling 593's check: now, in its smallest form, not 1.0.5.** `settings_model.cpp` is on the allowed list and lane W is writing in it this week. Beside each listed file `hygiene.sh` gets the number of direct reads allowed in it, and fails on more. Runner-sized, with lane W's reviewer reading the diff. The check by line or by call site goes to 1.0.5 with the other architecture checks.
+     - **Noted as settled, as the coordinator reports:** 561, 593's list, 601, 732's point 6, 747 and 795; no new Major and nothing new in the launcher beyond ruling 801. The document steps that remain (handover, `FINAL-TABLE`'s 1.0.3 section, release notes with 733 and 659, the guide's lines 113 and 337, the table's column, 732 point 4's line) are gate steps on `docs-103b` and are read when the gate list is read.
 
 ---
 
