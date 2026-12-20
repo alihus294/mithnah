@@ -114,6 +114,8 @@ private:
     void startPhone(shell::FeatureHost& host);
     time::TimeSource* makeTimeSource(const QString& zone);
     void startUpdates(shell::FeatureHost& host);
+    /// D8: the wall's row for the last update, from the controller's notice (also the one that ended, or could not be saved: then None).
+    void syncUpdateNote();
     void watchFirewall(shell::FeatureHost& host);
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
     void runDetached(std::function<bool()> work, std::function<void(bool)> done);

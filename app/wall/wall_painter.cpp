@@ -190,10 +190,12 @@ void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const 
 
 // ---- parts ------------------------------------------------------------------------------------------------------------------
 
-void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, bool triangle, const theme::Palette& pal) {
+void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, LineMark mark, const theme::Palette& pal) {
     if (box.isEmpty()) return;
-    const double iconW = std::min(box.height() * 0.62, 44 * unit_);
-    const double gap = 10 * unit_;
+    const bool triangle = mark == LineMark::Triangle;
+    const bool marked = mark != LineMark::None;
+    const double iconW = marked ? std::min(box.height() * 0.62, 44 * unit_) : 0.0;
+    const double gap = marked ? 10 * unit_ : 0.0;
     if (triangle) {
         p->setPen(Qt::NoPen);
         p->setBrush(withAlpha(pal.danger, 0.28));
@@ -207,7 +209,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double left = box.center().x() - total / 2;
     const QRectF icon(left + total - iconW, box.center().y() - iconW / 2, iconW, iconW);   // the start (right) side in RTL
     if (triangle) ornament::warningTriangle(p, icon, pal.dangerText, pal.danger);
-    else ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.accent);
+    else if (marked) ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.accent);
     const double base = baselineFor(box, TextRole::Warning, px);
     const QPointF topLeft(left - r.inset, base - r.laid.geometry().baseline());
     r.laid.paint(p, topLeft);
@@ -218,10 +220,19 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
     const QRectF clip = dirtyRect(p);
     if (clip.intersects(L.masthead)) drawLine(p, s.mosqueName, TextRole::Masthead, L.mastheadTitle, pal.textPrimary);
     if (!L.location.isEmpty() && clip.intersects(L.location)) drawLine(p, s.locationName, TextRole::Location, L.location, pal.textMuted);
-    if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) warningLine(p, L.restoreWarning, s.restoreIncomplete ? strings::restoreIncomplete() : strings::restoreWarning(), pal.dangerText, true, pal);
-    if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.accentBright, false, pal);
+    if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) {   // the one shared notice row: the first of what is due (noticeRowFor)
+        switch (noticeRowFor(s)) {
+            case NoticeRow::RestoreIncomplete: warningLine(p, L.restoreWarning, strings::restoreIncomplete(), pal.dangerText, LineMark::Triangle, pal); break;
+            case NoticeRow::RestoreWarning: warningLine(p, L.restoreWarning, strings::restoreWarning(), pal.dangerText, LineMark::Triangle, pal); break;
+            // the last update: nothing is wrong, so a calm colour, no triangle and no pin
+            case NoticeRow::RolledBack: warningLine(p, L.restoreWarning, strings::updateRolledBack(), pal.textSecondary, LineMark::None, pal); break;
+            case NoticeRow::Updated: warningLine(p, L.restoreWarning, strings::updateDone(), pal.textSecondary, LineMark::None, pal); break;
+            case NoticeRow::None: break;
+        }
+    }
+    if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.accentBright, LineMark::Pin, pal);
     if (!L.timeWarning.isEmpty() && clip.intersects(L.timeWarning))
-        warningLine(p, L.timeWarning, timeWarningText(s.timeWarning), pal.dangerText, true, pal);
+        warningLine(p, L.timeWarning, timeWarningText(s.timeWarning), pal.dangerText, LineMark::Triangle, pal);
 }
 
 void WallPainter::paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {

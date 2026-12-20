@@ -71,7 +71,9 @@ private:
     void paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintSalawat(QPainter* p, const WallLayout& L, const theme::Palette& pal);
     void paintLogo(QPainter* p, const WallLayout& L);
-    void warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, bool triangle, const theme::Palette& pal);
+    /// The mark in front of a masthead line: a warning triangle on a pill, the location pin, or none (the calm line of the last update: nothing is wrong).
+    enum class LineMark { Triangle, Pin, None };
+    void warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, LineMark mark, const theme::Palette& pal);
 
     QImage logo_;
     QImage logoScaled_;

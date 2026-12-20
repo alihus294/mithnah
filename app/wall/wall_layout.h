@@ -39,6 +39,7 @@ struct LayoutInput {
     bool hasLocation = true;
     bool restoreWarning = false;     ///< the settings were restored, or the restore is incomplete: the topmost warning row
     bool restoreIncomplete = false;  ///< the row's text is the "run it again" one (no change of geometry)
+    bool updateNotice = false;       ///< the last update's note (D8): it takes the same row as the restore warning, so a second notice never adds one
     bool defaultLocationWarning = false;
     bool timeWarning = false;
     bool hasEvent = true;
@@ -55,6 +56,7 @@ struct WallLayout {
     QRectF frameOuter, frameInner;
     QRectF banner, bannerText, bannerClose;
     QRectF masthead, mastheadTitle, ruleStart, ruleEnd, starStart, starEnd;
+    /// `restoreWarning` is the masthead's one shared notice row: a restore warning, else the last update's note (WallState noticeRowFor).
     QRectF location, restoreWarning, defaultWarning, timeWarning, dates;
     QRectF logo;
     QRectF corners[4];         ///< top-left, top-right, bottom-left, bottom-right; an empty rect when the logo takes the top-right one

@@ -183,6 +183,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         out.schedule.timeUnset = true;
         out.maghribToday.reset();
     }
+    // ---- the last update's note gives way to anything said about the time or the prayer times: those are what a person at the wall has to act on ----
+    s.updateNote = s.timeWarning == TimeWarning::None && s.prayers == PrayerAvailability::Available ? ctx.updateNote : UpdateNote::None;
     const events::OccasionOverride ov = events::parseOccasionOverride(cfg.occasionOverride.toStdString());
     s.autoOccasion = mapOccasion(events::occasionFor(todays, events::OccasionOverride::Auto));
     s.occasion = mapOccasion(events::occasionFor(todays, ov));

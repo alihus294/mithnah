@@ -28,7 +28,7 @@ QImage loadLogo(const QString& path) {
 namespace {
 bool sameInput(const LayoutInput& a, const LayoutInput& b) {
     return a.size == b.size && a.textScale == b.textScale && a.bannerVisible == b.bannerVisible && a.hasLogo == b.hasLogo &&
-           a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.restoreIncomplete == b.restoreIncomplete && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
+           a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.restoreIncomplete == b.restoreIncomplete && a.updateNotice == b.updateNotice && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
            a.hasEvent == b.hasEvent && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext;
 }
 }  // namespace

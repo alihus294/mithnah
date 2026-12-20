@@ -37,6 +37,10 @@ enum class TimeWarning { None, ZoneOffset, ClockDoubt, ClockUnset, NoTimeSource 
 /// (NoTimeSource has no bit: it is the controller's own state when no time source could be made.)
 TimeWarning timeWarningFor(unsigned timeWarningBits);
 
+/// What the wall says about the last update (D8, ruling 569): one value, whichever happened last; its words are strings::updateDone() and
+/// strings::updateRolledBack(). The integration reads it from the update ledger (UpdateController::notice(), saved, counted in wall-on time).
+enum class UpdateNote { None, Updated, RolledBack };
+
 /// The sentence of the warning row; empty for None.
 QString timeWarningText(TimeWarning warning);
 /// The sentence in the place of the prayer times; empty for Available.
@@ -65,6 +69,9 @@ struct WallState {
     TimeWarning timeWarning = TimeWarning::None;
     bool restoreWarning = false;   ///< the settings on the wall are an older backup or the defaults (WallController::setRestoreWarning)
     bool restoreIncomplete = false;   ///< a backup restore was cut off (ruling 110, WallController::setRestoreIncomplete); wins the shared notice row
+    /// The note of the last update, as the wall shows it: None while a warning about the time or about the prayer times is due (computeWall), because
+    /// those are what a person at the wall must act on. It shares the restore warning's row, which wins it (noticeRowFor).
+    UpdateNote updateNote = UpdateNote::None;
     QString hijri;
     QString gregorian;
 
@@ -111,6 +118,11 @@ enum Group : unsigned {
 };
 
 unsigned changedGroups(const WallState& before, const WallState& after);
+
+/// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, an older
+/// backup, then the last update (a rollback before a success, as it is the one that happened last when both are there). None: the row does not exist.
+enum class NoticeRow { None, RestoreIncomplete, RestoreWarning, RolledBack, Updated };
+NoticeRow noticeRowFor(const WallState& state);
 
 /// Which optional rows a state needs: the one place that turns a WallState into a LayoutInput (the widget and the golden tests use it).
 LayoutInput layoutInputFor(const WallState& state, const QSize& size, double textScale, bool bannerVisible, bool hasLogo);

@@ -40,6 +40,9 @@ QString defaultLocationWarning() { return QStringLiteral("موقع افتراض�
 QString timeTabName() { return QStringLiteral("الوقت"); }
 QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعيدوها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
+// Without the vowel marks of «حُدِّث»: this row's line has no room for them above and below (TextRole::Warning), and «تم تحديث» cannot be read as «حدث».
+QString updateDone() { return QStringLiteral("تم تحديث التطبيق بنجاح. لا تحتاج إلى فعل شيء"); }
+QString updateRolledBack() { return QStringLiteral("لم ينجح تحديث التطبيق، فرجع إلى الإصدار السابق وهو يعمل. لا تحتاج إلى فعل شيء"); }
 QString timeZoneWarning() {
     return QStringLiteral("المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد — راجعها من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
@@ -75,7 +78,7 @@ QStringList all() {
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
-        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete()
+        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << updateDone() << updateRolledBack()
         << timeZoneWarning() << clockDoubtWarning() << clockUnsetWarning() << clockUnsetSentence() << timeUnconfirmed() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);

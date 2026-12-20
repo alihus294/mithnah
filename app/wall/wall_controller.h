@@ -67,6 +67,10 @@ public:
     /// when both are on only this one shows: it is the one with something to do, and until the restore is run again "older backup" means nothing.
     void setRestoreIncomplete(bool on);
     bool restoreIncomplete() const { return ctx_.restoreIncomplete; }
+    /// D8: what the wall says about the last update, in the shared notice row (below both restore warnings). The integration sets it from the update ledger;
+    /// the wall only paints it. State::updateNote is what is shown: None while the time or the prayer times are in doubt, whatever is set here.
+    void setUpdateNote(UpdateNote note);
+    UpdateNote updateNote() const { return ctx_.updateNote; }
 
 signals:
     /// Something shown changed: the field groups (wall_state.h). The first tick reports every group.

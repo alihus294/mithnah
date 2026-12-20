@@ -45,6 +45,16 @@ namespace mithnah::integration {
 
 namespace {
 
+/// D8: the update controller's notice in the wall's own words (the wall does not know the ledger).
+wall::UpdateNote wallNoteFor(UpdateNotice notice) {
+    switch (notice) {
+        case UpdateNotice::Updated: return wall::UpdateNote::Updated;
+        case UpdateNotice::RolledBack: return wall::UpdateNote::RolledBack;
+        case UpdateNotice::None: break;
+    }
+    return wall::UpdateNote::None;
+}
+
 /// Seconds after the stick was noticed at which a busy security file is read again (rulings 665, 670).
 constexpr int kPinRereadAtSeconds[] = {1, 3, 6, 10};
 constexpr int kPinRereads = 4;
@@ -195,6 +205,7 @@ QWidget* Integration::buildWall(QWidget* parent) {
         connect(controller_, &wall::WallController::changed, health_, [this](unsigned) { health_->recheck(); });
         controller_->setRestoreWarning(guard_->noticeVisible());
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
+        syncUpdateNote();   // a wall built after the update path (a feature that was not ready) still says what it said
     }
     return wall;
 }
@@ -442,7 +453,10 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
+    // D8: before start(), which reads the ledger and may announce at once; and once after it, whatever the signal did or did not say
+    connect(updates_.get(), &UpdateController::noticeChanged, &host.window, [this] { syncUpdateNote(); });
     updates_->start();
+    syncUpdateNote();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
     connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
         if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
@@ -455,6 +469,10 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
+}
+
+void Integration::syncUpdateNote() {
+    if (controller_ && updates_) controller_->setUpdateNote(wallNoteFor(updates_->notice()));
 }
 
 void Integration::watchUsb() {
