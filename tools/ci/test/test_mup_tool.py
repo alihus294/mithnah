@@ -1,4 +1,5 @@
 """Self-test of tools/ci/mup_tool.py against packages built by tools/update/mkupdate.py:  python3 -m unittest discover -s tools/ci/test -p 'test_*.py'"""
+import hashlib
 import os
 import subprocess
 import sys
@@ -82,6 +83,45 @@ class MupToolTest(unittest.TestCase):
         mup.write_zip(bad, pairs)
         rc, out = run(TOOL, "unpack", bad, os.path.join(self.t.name, "y"))
         self.assertEqual(rc, 1, out)
+
+    def forged(self, path, data=b"x"):
+        """A package mkupdate would never build: one file under any name, its payload and hashes right."""
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "update"))
+        import mup
+        manifest = mup.canonical_json({"format": 1, "product": "mithnah", "version": "1.1.0", "kind": "full",
+                                       "files": [{"path": path, "size": len(data), "sha512": hashlib.sha512(data).hexdigest(), "source": "package"}]})
+        pkg = os.path.join(self.t.name, "forged.mup")
+        mup.write_zip(pkg, [(mup.MANIFEST_ENTRY, manifest), (mup.PAYLOAD_PREFIX + path, data)])
+        return pkg
+
+    def test_check_and_rules_refuse_a_path_that_breaks_the_package_rules(self):
+        # The tree next to the package holds the very same file, so only the rules can refuse it.
+        for path, why in (("COM0.txt", "DOS device"), ("\u0623.json", "not ASCII"), ("b" * 111, "path too long"), ("PROGRA~1.dll", "8.3 alias")):
+            tree = os.path.join(self.t.name, "tree-%d" % ord(path[0]))
+            put(tree, path, b"x")
+            pkg = self.forged(path)
+            for args in (("check", pkg, tree), ("rules", pkg)):
+                rc, out = run(TOOL, *args)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("INVALID", out)
+                self.assertIn(why, out)
+
+    def test_rules_passes_a_good_package_and_lists_the_paths_the_vectors_do_not_know(self):
+        rc, out = run(TOOL, "rules", self.full2)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("4 files", out)
+        rc, out = run(TOOL, "rules", self.full2, "--released", os.path.join(HERE, "..", "..", "..", "tests", "data", "update_package_rules.json"))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines()[1:], ["1 paths are not in the released group of update_package_rules.json:", "  'new.dll'"])
+
+    def test_release_yml_checks_every_package_it_builds(self):
+        with open(os.path.join(HERE, "..", "..", "..", ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            lines = [line.strip() for line in f if not line.strip().startswith("#")]
+        built = [i for i, line in enumerate(lines) if line.startswith("python tools/update/mkupdate.py ")]
+        self.assertEqual([lines[i].split()[2] for i in built], ["full", "delta"])
+        for i in built:
+            out = lines[i].split("--out ")[1].split()[0]
+            self.assertTrue(lines[i + 1].startswith("python tools/ci/mup_tool.py check %s stage/app" % out), lines[i + 1])
 
 
 if __name__ == "__main__":

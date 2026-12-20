@@ -4,7 +4,8 @@
 
 Checks: RFC 8032 section 7.1 vectors 1-3; cross-check with `cryptography` when importable; keygen -> sign -> verify round trip;
 mkupdate full + delta round trip with sign.py --verify; tamper detection; deterministic output; latest.json + .sig; keygen refuses a
-production key inside a git work tree. Exit 0 = all passed.
+production key inside a git work tree; the package rules (docs/rebuild/UPDATE-PACKAGE-RULES.md): the shared vectors, the limits, the signing
+gate. Exit 0 = all passed.
 """
 
 import hashlib
@@ -80,6 +81,172 @@ def test_cross_check():
     check(ok, "pure-Python Ed25519 equals `cryptography` on 16 random keys/messages")
 
 
+# ---- the package rules: docs/rebuild/UPDATE-PACKAGE-RULES.md (rulings 446, 447). The launcher runs the same vectors in
+# tests/unit/launcher/test_launcher_rules.cpp, the device in tests/unit/update/test_update_rules.cpp. ----
+
+def load_rules():
+    with open(os.path.join(ROOT, "tests", "data", "update_package_rules.json"), encoding="ascii") as f:
+        return json.load(f)
+
+
+def row_path(row):
+    return row["path"] if "path" in row else bytes.fromhex(row["utf8_hex"]).decode("utf-8", "surrogateescape")  # as os.walk hands them on
+
+
+def verdict(why):
+    return "refuse" if why else "accept"
+
+
+def is_ascii(path):
+    return all(ord(c) < 0x80 for c in path)
+
+
+def test_vectors_file(v):
+    """The file says what the rule document allows it to say: no deviation that is not B1, B2 or D2, and each rule shown from both sides."""
+    bad = []
+    for row in v["paths"]:
+        p, dev, rule = row_path(row), row["device"], row["rule"]
+        builder = row.get("builder", dev)
+        own = not is_ascii(p) or mup.path_units(p.encode("utf-8", "surrogateescape").decode("utf-8", "replace")) > 110
+        if ("path" in row) == ("utf8_hex" in row) or dev not in ("accept", "refuse") or "launcher" in row:
+            bad.append(row)
+        elif builder != ("refuse" if own else dev):  # B1 and B2 are the only reasons to differ, and they always count
+            bad.append(row)
+        elif set(row) - {"path", "utf8_hex", "device", "builder", "rule", "why"}:
+            bad.append(row)
+    check(not bad, "vectors: a path row differs from the device only by B1 or B2 %a" % bad[:3])
+    keys = [row_path(r) for r in v["paths"]]
+    check(len(set(keys)) == len(keys), "vectors: no path twice")
+    for rule in ["P%d" % i for i in range(1, 12)]:
+        both = {r["device"] for r in v["paths"] if r["rule"] == rule}
+        check(both == {"accept", "refuse"}, "vectors: %s has accepted and refused rows" % rule)
+    bad = []
+    for row in v["trees"]:
+        ascii_only = all(is_ascii(p) for p in row["paths"])
+        if row.get("launcher", row["device"]) != row["device"] and (ascii_only or row["device"] != "refuse" or row["rule"] not in ("S1", "S2", "S3") or "D2" not in row["why"]):
+            bad.append(row)
+        if row.get("builder", row["device"]) != (row["device"] if ascii_only else "refuse"):
+            bad.append(row)
+    check(not bad, "vectors: a tree row differs only by D2 (launcher) or B2 (builder), and never on ASCII paths %a" % bad[:3])
+    for rule in ("S1", "S2", "S3"):
+        check({r["device"] for r in v["trees"] if r["rule"] == rule} == {"accept", "refuse"}, "vectors: %s has accepted and refused rows" % rule)
+
+
+def test_shared_vectors(v):
+    wrong = [r for r in v["paths"] if verdict(mup.check_path(row_path(r))) != r["device"]]
+    check(not wrong, "check_path equals the device on all %d path vectors %a" % (len(v["paths"]), wrong[:5]))
+    wrong = [r for r in v["paths"] if verdict(mup.build_path_violation(row_path(r))) != r.get("builder", r["device"])]
+    check(not wrong, "build_path_violation equals the builder column on all %d path vectors %a" % (len(v["paths"]), wrong[:5]))
+    wrong = [r for r in v["trees"] if verdict(mup.tree_violation([(p, 1) for p in r["paths"]])) != r.get("builder", r["device"])]
+    check(not wrong, "tree_violation equals the builder column on all %d tree vectors %a" % (len(v["trees"]), wrong[:5]))
+    released = v["released"]["paths"]
+    check(len(released) >= 411 and mup.tree_violation([(p, 1) for p in released]) is None, "the %d released paths are one good tree for the builder" % len(released))
+    check(tuple(int(z, 16) for z in v["bmp_decimal_zeros"]) == mup._BMP_DECIMAL_ZEROS, "the table of decimal digits is the one of the vectors")
+    digits = {int(z, 16) + i for z in v["bmp_decimal_zeros"] for i in range(10)}
+    wrong = [c for c in range(0x80, 0x10000) if not 0xD800 <= c < 0xE000 and (mup.check_path("a~" + chr(c)) is not None) != (c in digits)]
+    check(not wrong, "check_path('a~<c>') is right for every code point of the BMP %a" % wrong[:5])
+
+
+def test_limits(v, tmp):
+    import mkupdate
+    check({k: hi for k, (_, hi) in mup.LIMITS.items()} == v["limits"], "the builder's limits are the ones of the vectors")
+    for name, most in v["limits"].items():
+        check(mup.limit_violation(name, most) is None and mup.limit_violation(name, most + 1) is not None, "limit %s: %d accepted, one more refused" % (name, most))
+        least = 0 if name in ("file_bytes", "tree_bytes") else 1
+        check(mup.limit_violation(name, least) is None and mup.limit_violation(name, least - 1) is not None, "limit %s: %d accepted, one less refused" % (name, least))
+    size = v["limits"]["file_bytes"]
+    count = v["limits"]["tree_bytes"] // size
+    full = [("f%d" % i, size) for i in range(count)]
+    check(mup.tree_violation(full) is None and "tree_bytes" in (mup.tree_violation(full + [("last", 1)]) or ""), "tree_violation sums the sizes")
+
+    def mk(*args):
+        return run(os.path.join(TOOLS, "mkupdate.py"), *args, expect=2)
+
+    out = os.path.join(tmp, "limit.mup")
+    many = os.path.join(tmp, "many")
+    os.makedirs(many)
+    for i in range(v["limits"]["files"] + 1):
+        open(os.path.join(many, "f%d" % i), "wb").close()
+    rc, text = mk("full", "--app-dir", many, "--version", "1.0.0", "--out", out)
+    check(rc == 2 and "limit files" in text and not os.path.exists(out), "mkupdate refuses 5001 files")
+    big = os.path.join(tmp, "big")
+    os.makedirs(big)
+    with open(os.path.join(big, "big.bin"), "wb") as f:
+        f.truncate(size + 1)  # sparse
+    rc, text = mk("full", "--app-dir", big, "--version", "1.0.0", "--out", out)
+    check(rc == 2 and "limit file_bytes" in text and not os.path.exists(out), "mkupdate refuses a file of 256 MiB + 1")
+
+    # L4, L5 and L6 where they are used, with a smaller limit instead of huge files.
+    key = os.path.join(TOOLS, "test-keys", "test-key-a.key")
+    small = os.path.join(tmp, "small")
+    write(os.path.join(small, "a.txt"), b"a")
+    good = os.path.join(tmp, "small.mup")
+    mkupdate.main(["full", "--app-dir", small, "--version", "1.0.0", "--out", good, "--key", key])
+    pub = mup.read_public(os.path.join(TOOLS, "test-keys", "test-key-a.pub"))
+    check(mup.verify_package(good, pub) is None, "the small package verifies")
+    feed = os.path.join(tmp, "limit-feed.json")
+    latest = ["latest", "--full", good, "--full-url", "https://example.invalid/f", "--out", feed]
+
+    def refused(argv):
+        try:
+            mkupdate.main(argv)
+        except SystemExit as e:
+            return e.code == 2
+        return False
+
+    for name, most in (("manifest_bytes", 10), ("package_bytes", 10), ("zip_entries", 2)):
+        real = mup.LIMITS[name]
+        mup.LIMITS[name] = (1, most)
+        try:
+            check("limit " + name in (mup.verify_package(good, pub) or ""), "verify_package applies the limit %s" % name)
+            check(refused(["full", "--app-dir", small, "--version", "1.0.0", "--out", out, "--key", key]) and not os.path.exists(out), "mkupdate full applies the limit %s and leaves no file" % name)
+            check(refused(latest) and not os.path.exists(feed), "mkupdate latest applies the limit %s" % name)
+        finally:
+            mup.LIMITS[name] = real
+    real = mup.LIMITS["feed_bytes"]
+    mup.LIMITS["feed_bytes"] = (1, 10)
+    try:
+        check(refused(latest) and not os.path.exists(feed), "mkupdate latest applies the limit feed_bytes")
+    finally:
+        mup.LIMITS["feed_bytes"] = real
+    delta = os.path.join(tmp, "limit-delta.mup")
+    older = os.path.join(tmp, "older")
+    write(os.path.join(older, "a.txt"), b"older")
+    mkupdate.main(["delta", "--app-dir", small, "--base-dir", older, "--base-version", "0.9.0", "--version", "1.0.0", "--out", delta, "--key", key])
+    more = ["--delta", delta, "--delta-url", "https://example.invalid/d"]
+    check(refused(latest + more * 16) and not os.path.exists(feed), "mkupdate latest refuses 17 packages")
+    mkupdate.main(latest + more * 15)
+    with open(feed, encoding="utf-8") as f:
+        check(len(json.load(f)["packages"]) == 16, "mkupdate latest takes 16 packages")
+
+
+def test_signing_gate(tmp):
+    """sign.py --verify is the owner's last gate: a signed package that a device would refuse, or that breaks B1 or B2, is INVALID there."""
+    key, pub = (os.path.join(TOOLS, "test-keys", "test-key-a" + e) for e in (".key", ".pub"))
+    digest = hashlib.sha512(b"a").hexdigest()
+
+    def gate(files):
+        manifest = mup.canonical_json({"format": 1, "product": "mithnah", "version": "1.0.0", "kind": "full", "files": files})
+        pkg = os.path.join(tmp, "gate.mup")
+        payload = [("files/" + f["path"], b"a") for f in files if isinstance(f.get("path"), str)]
+        mup.write_zip(pkg, [(mup.MANIFEST_ENTRY, manifest), (mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), manifest))] + payload)
+        return run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", pkg, expect=1)
+
+    def entry(path, size=1):
+        return {"path": path, "size": size, "sha512": digest, "source": "package"}
+
+    for path, why in (("x~\u0663.dll", "8.3 alias"), ("CLOCK$", "DOS device"), ("a/COM0.txt", "DOS device"), ("\u062f\u0639\u0627\u0621.json", "not ASCII"),
+                      ("a" * 111, "path too long"), ("../x", "dot segment")):
+        rc, out = gate([entry(path)])
+        check(rc == 1 and "INVALID" in out and why in out, "sign.py --verify refuses a signed package with the path %s (%s)" % (ascii(path), why))
+    for size in (-1, 1.5, "1", True, None):
+        rc, out = gate([entry("a", size)])
+        check(rc == 1 and "INVALID" in out, "sign.py --verify refuses the size %r" % (size,))
+    for files in ([], [{"size": 1}], [entry("a", 256 * 1024 * 1024 + 1)]):
+        rc, out = gate(files)
+        check(rc == 1 and "INVALID" in out, "sign.py --verify refuses a manifest with %d files %r" % (len(files), [sorted(f) for f in files]))
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
@@ -106,14 +273,14 @@ def test_round_trip(tmp):
     write(doc, b"hellp")
     check(run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, doc, expect=1)[0] == 1, "sign.py --verify rejects changed file")
 
-    # Trees: v1 and v2 (one changed, one added, one removed, one unchanged in a subfolder, one Arabic name).
+    # Trees: v1 and v2 (one changed, one added, one removed, one unchanged in a subfolder).
     v1, v2 = os.path.join(tmp, "v1"), os.path.join(tmp, "v2")
     write(os.path.join(v1, "mithnah.exe"), b"exe v1")
     write(os.path.join(v1, "fonts", "a.ttf"), b"font" * 100)
     write(os.path.join(v1, "old.dll"), b"old")
     write(os.path.join(v2, "mithnah.exe"), b"exe v2 bigger")
     write(os.path.join(v2, "fonts", "a.ttf"), b"font" * 100)
-    write(os.path.join(v2, "content", "دعاء.json"), "{}".encode("utf-8"))
+    write(os.path.join(v2, "content", "dua.json"), "{}".encode("utf-8"))
 
     full = os.path.join(tmp, "full.mup")
     check(run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", v2, "--version", "1.1.0", "--out", full)[0] == 0, "mkupdate full (unsigned)")
@@ -125,7 +292,7 @@ def test_round_trip(tmp):
     check(names[:2] == [mup.MANIFEST_ENTRY, mup.SIGNATURE_ENTRY], "manifest and signature come first")
     _, manifest = mup.manifest_of(full)
     check(manifest["kind"] == "full" and all(f["source"] == "package" for f in manifest["files"]), "full manifest lists every file as package")
-    check("content/دعاء.json" in [f["path"] for f in manifest["files"]], "Arabic file name kept as UTF-8")
+    check("content/dua.json" in [f["path"] for f in manifest["files"]], "file in a new folder listed")
 
     full2 = os.path.join(tmp, "full2.mup")
     run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", v2, "--version", "1.1.0", "--out", full2, "--key", key)
@@ -138,10 +305,10 @@ def test_round_trip(tmp):
     check(rc == 0, "mkupdate delta")
     _, dm = mup.manifest_of(delta)
     src = {f["path"]: f["source"] for f in dm["files"]}
-    check(src == {"content/دعاء.json": "package", "fonts/a.ttf": "base", "mithnah.exe": "package"}, "delta sources: changed/new in package, unchanged from base, removed absent")
+    check(src == {"content/dua.json": "package", "fonts/a.ttf": "base", "mithnah.exe": "package"}, "delta sources: changed/new in package, unchanged from base, removed absent")
     check(dm["baseVersion"] == "1.0.0", "delta records baseVersion")
     payload = sorted(n for n, _ in mup.read_zip(delta) if n.startswith("files/"))
-    check(payload == ["files/content/دعاء.json", "files/mithnah.exe"], "delta carries only changed files")
+    check(payload == ["files/content/dua.json", "files/mithnah.exe"], "delta carries only changed files")
     check(run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", delta)[0] == 0, "signed delta verifies")
 
     # Tamper: payload byte, manifest byte.
@@ -186,10 +353,9 @@ def test_round_trip(tmp):
     rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", mixed_mup, expect=1)
     check(rc == 1 and "two spellings" in out, "sign.py --verify refuses two spellings of one directory")
 
-    # A path the device's rules accept but a Windows PC could not hold under a user's folder: refused when the package is built. The limit
-    # counts UTF-16 units like Windows does, not UTF-8 bytes.
-    for units, name, ok in ((110, "a", True), (111, "a", False), (110, "\u0639" * 40, True), (111, "\u0639" * 40, False),
-                            (110, "\U0001f54c" * 20, True), (111, "\U0001f54c" * 20, False)):
+    # A path the device's rules accept but a Windows PC could not hold under a user's folder (B1), or that is not ASCII (B2): refused when the
+    # package is built. B1 counts UTF-16 units like Windows does, not UTF-8 bytes.
+    for units, name, why in ((110, "a", None), (111, "a", "path too long"), (110, "\u0639" * 40, "not ASCII"), (110, "\U0001f54c" * 20, "not ASCII")):
         rel = "d/" + name + ".x"
         rel = rel + "y" * (units - mup.path_units(rel))
         check(mup.path_units(rel) == units and mup.check_path(rel) is None, "test path of %d units is fine for the device rules" % units)
@@ -200,8 +366,8 @@ def test_round_trip(tmp):
             print("SKIP path length %d: this file system cannot hold it (%s)" % (units, e.strerror))
             continue
         rc, out = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", tree, "--version", "1.0.0", "--out",
-                      os.path.join(tmp, "len.mup"), expect=0 if ok else 2)
-        check((rc == 0) if ok else (rc == 2 and "path too long" in out), "mkupdate: path of %d units %s" % (units, "accepted" if ok else "refused"))
+                      os.path.join(tmp, "len.mup"), expect=2 if why else 0)
+        check((rc == 2 and why in out) if why else rc == 0, "mkupdate: path of %d units %s" % (units, "refused: " + why if why else "accepted"))
 
     # Feed.
     feed = os.path.join(tmp, "latest.json")
@@ -256,6 +422,11 @@ def main():
     test_cross_check()
     tmp = tempfile.mkdtemp(prefix="mithnah-update-tools-")
     try:
+        rules = load_rules()
+        test_vectors_file(rules)
+        test_shared_vectors(rules)
+        test_limits(rules, tmp)
+        test_signing_gate(tmp)
         test_round_trip(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

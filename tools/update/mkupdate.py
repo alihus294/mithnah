@@ -25,10 +25,6 @@ import mup  # noqa: E402
 def build(app_dir, version, out, key, base_dir=None, base_version=None):
     mup.parse_version(version)
     new = mup.scan_tree(app_dir)
-    for rel in new:
-        if mup.path_units(rel) > mup.MAX_BUILD_PATH_UNITS:
-            mup.fail("path too long (%d characters, at most %d): %r would not fit the Windows path limit in a user's folder"
-                     % (mup.path_units(rel), mup.MAX_BUILD_PATH_UNITS, rel))
     base = None
     if base_dir is not None:
         if mup.parse_version(base_version) >= mup.parse_version(version):
@@ -48,10 +44,17 @@ def build(app_dir, version, out, key, base_dir=None, base_version=None):
     if base is not None:
         manifest["baseVersion"] = base_version
     manifest_bytes = mup.canonical_json(manifest)
+    why = mup.limit_violation("manifest_bytes", len(manifest_bytes))
+    if why:
+        mup.fail(why)
     entries = [(mup.MANIFEST_ENTRY, manifest_bytes)]
     if key:
         entries.append((mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), manifest_bytes)))
     mup.write_zip(out, entries + payload)
+    why = mup.package_violation(out)
+    if why:
+        os.remove(out)
+        mup.fail(why)
     changed = len(payload)
     print("wrote %s (%s, %d files, %d in package, %s)" % (out, manifest["kind"], len(files), changed, "signed" if key else "UNSIGNED"))
 
@@ -73,6 +76,9 @@ def latest(args):
             mup.fail("%s is not signed: the feed pins the hash of the file and signing changes it; run sign.py --mup first" % path)
         if not url.startswith("https://"):
             mup.fail("package URLs must be https: %s" % url)
+        why = mup.package_violation(path)
+        if why:
+            mup.fail("%s: %s" % (path, why))
         with open(path, "rb") as f:
             data = f.read()
         entry = {"kind": kind, "url": url, "size": len(data), "sha512": hashlib.sha512(data).hexdigest()}
@@ -87,7 +93,13 @@ def latest(args):
         mup.fail("every --delta needs a --delta-url")
     for d, u in zip(deltas, urls):
         add(d, u, "delta")
+    why = mup.limit_violation("feed_packages", len(packages))
+    if why:
+        mup.fail(why)
     feed = mup.canonical_json({"format": 1, "product": mup.PRODUCT, "version": version, "packages": packages})
+    why = mup.limit_violation("feed_bytes", len(feed))
+    if why:
+        mup.fail(why)
     mup.write_bytes(args.out, feed)
     if args.key:
         mup.write_bytes(args.out + ".sig", ed25519.sign(mup.read_seed(args.key), feed))

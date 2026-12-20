@@ -4,9 +4,12 @@
   mup_tool.py version PKG.mup                       print the manifest version
   mup_tool.py unpack  FULL.mup OUTDIR               extract a FULL package into OUTDIR (every file hash-checked); refuses a delta
   mup_tool.py check   PKG.mup APPDIR [--base-dir B] rebuild the tree the package describes (payload + unchanged files taken from B for a
-                                                    delta) and require it to be EXACTLY APPDIR: same files, same sizes, same SHA-512
+                                                    delta) and require it to be EXACTLY APPDIR: same files, same sizes, same SHA-512.
+                                                    First the package rules (docs/rebuild/UPDATE-PACKAGE-RULES.md), the builder's two included
+  mup_tool.py rules   PKG.mup [--released V.json]   only the package rules, for a package that is published already; with the shared vectors file
+                                                    it also lists the paths that are not in its "released" group
 Used by .github/workflows/release.yml: the previous release's full package is unpacked to be the base of the delta, and both new packages
-are checked against the staged tree they were built from. Exit 0 = ok, 1 = a check failed, 2 = bad usage/input.
+are checked against the staged tree they were built from. `rules` runs in ci.yml over the published packages (ruling 447, Q4). Exit 0 = ok, 1 = a check failed, 2 = bad usage/input.
 """
 
 import argparse
@@ -46,6 +49,11 @@ def _tree_of(root):
     return out
 
 
+def rule_violation(pkg):
+    """Why the package breaks the package rules, or None: the same gate as mkupdate.py and sign.py --verify (tools/update/mup.py)."""
+    return mup.package_violation(pkg) or mup.manifest_violation(_load(pkg)[0])
+
+
 def rebuild(pkg, base_dir=None):
     """-> {path: bytes} of the tree the package describes; raises ValueError naming the first problem."""
     manifest, entries = _load(pkg)
@@ -76,6 +84,7 @@ def main(argv=None):
     v = sub.add_parser("version"); v.add_argument("pkg")
     u = sub.add_parser("unpack"); u.add_argument("pkg"); u.add_argument("outdir")
     c = sub.add_parser("check"); c.add_argument("pkg"); c.add_argument("appdir"); c.add_argument("--base-dir")
+    r = sub.add_parser("rules"); r.add_argument("pkg"); r.add_argument("--released")
     a = ap.parse_args(argv)
     if a.cmd == "version":
         print(_load(a.pkg)[0]["version"])
@@ -95,6 +104,23 @@ def main(argv=None):
             with open(dest, "wb") as fh:
                 fh.write(data)
         print("unpacked %d files of version %s into %s" % (len(tree), manifest["version"], a.outdir))
+        return 0
+    why = rule_violation(a.pkg)
+    if why:
+        print("INVALID: %s" % why)
+        return 1
+    if a.cmd == "rules":
+        manifest, _ = _load(a.pkg)
+        paths = [f["path"] for f in manifest["files"]]
+        print("OK: %s (version %s) keeps the package rules: %d files, %d bytes" % (a.pkg, manifest["version"], len(paths), sum(f["size"] for f in manifest["files"])))
+        if a.released:
+            import json
+            with open(a.released, encoding="utf-8") as fh:
+                known = set(json.load(fh)["released"]["paths"])
+            new = sorted(set(paths) - known)
+            print("%d paths are not in the released group of %s%s" % (len(new), os.path.basename(a.released), ":" if new else ""))
+            for p in new:
+                print("  %a" % p)
         return 0
     manifest, _ = _load(a.pkg)
     if (manifest.get("kind") == "delta") != bool(a.base_dir):

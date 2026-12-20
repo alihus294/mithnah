@@ -4,7 +4,7 @@
   sign.py --key K.key --mup PKG.mup            add/replace the signature entry inside a .mup (CI builds unsigned packages; the
                                                owner signs offline, ruling 14)
   sign.py --key K.key FILE                     write FILE.sig (64 raw bytes), e.g. latest.json -> latest.json.sig
-  sign.py --verify --pub K.pub --mup PKG.mup   check signature + every payload hash; exit 0 when valid
+  sign.py --verify --pub K.pub --mup PKG.mup   check signature, package rules and every payload hash; exit 0 when valid
   sign.py --verify --pub K.pub FILE            check FILE against FILE.sig
 """
 
