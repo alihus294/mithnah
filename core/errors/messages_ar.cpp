@@ -22,7 +22,9 @@ std::vector<Entry> buildEntries() {
 
     // Shared hints.
     const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.");
-    const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت، وإعداداتك لا تُمحى. ولو ظلّت المشكلة تواصل مع الدعم وأعطهم رمز الدعم.");   // UX-D11: «تثبيت» (G08); the newest installer, not the one the wall was first set up with; what is kept (docs/FOR-MOSQUE-OPERATORS.md)
+    // UX-D11, ruling 812: only a damaged or missing file of the APP (its shipped data: time zones, calendar table, regions, events, content pack) takes this hint; the
+    // surface adds the support code and the contact line. The installer leaves %APPDATA%\Mithnah alone (tools/ci/installer_lifecycle.ps1: "user data untouched").
+    const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
 
     // ---- 1xxx storage (core/storage) ----
     add("storage.not_found", 1001, QStringLiteral("تعذّر العثور على ملف أو مجلد بيانات التطبيق"), contactSupport);
