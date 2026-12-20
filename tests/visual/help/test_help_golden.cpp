@@ -57,12 +57,14 @@ private slots:
         SettingsFixture f;
         f.start({{"help", &mithnah::app::registerFeature_help}, {"settings", &mithnah::app::registerFeature_settings}});
         f.win().resize(1280, 720);
-        f.rt->host().theme.setTextSize(size);
-        QVERIFY(f.cfg().update([](config::Config& c) {
+        // the size goes in with the config: a save applies the config's own text size, so one set on the theme before it would be lost
+        QVERIFY(f.cfg().update([&size](config::Config& c) {
+                    c.textSize = size;
                     c.mosqueName = QStringLiteral("مسجد الإمام علي");
                     c.imamName = QStringLiteral("الشيخ أحمد");
                     c.supportContact.clear();
                 }).ok());
+        QCOMPARE(f.rt->host().theme.textSize(), size);
         auto* h = qobject_cast<HelpOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kHelp)));
         QVERIFY(h);
         QCoreApplication::processEvents();
