@@ -837,6 +837,8 @@ private slots:
         QCOMPARE(info->offsetMs, std::int64_t(25 * 60000));
         QCOMPARE(info->currentWall.hour, 12);
         QCOMPARE(info->proposedWall.minute, 25);
+        QVERIFY2(!info->ackOnly, "a phone 25 minutes apart proposes a correction: it does not merely agree");
+        QVERIFY2(info->expiresInMs > 0 && info->expiresInMs <= 60000, "the panel counts the seconds left down from what the server says (D15)");
         QVERIFY(a.win().overlays()->top());   // the question is on the wall
         QCOMPARE(a.wall().state().clockTime, before);
         QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));

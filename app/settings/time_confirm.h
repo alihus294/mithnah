@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QPointer>
+#include <QTimer>
 
 #include "settings/backends.h"
 #include "settings/settings_model.h"
@@ -25,6 +26,20 @@ public:
                      QWidget* parent);
 
     std::uint64_t proposalId() const { return info_.id; }
+    /// A phone that only agrees with the time shown (R-b, ruling 545): the panel asks «is the time shown right?» and nothing is proposed to set.
+    bool ackOnly() const { return info_.ackOnly; }
+    /// Re-reads the proposal from the backend (the proposed and the current time run on, the seconds left count down): once a second while the panel is
+    /// open, from this timer and never from a paint. A proposal that is gone or replaced closes the panel.
+    void refresh();
+    /// What the panel says, in the order it is drawn; empty where a line is not shown (a test reads these, the painter draws them).
+    struct Texts {
+        QString title, body, now, proposed, difference, left;
+    };
+    Texts texts() const;
+    /// True when the card did not fit the window with its title and was drawn without it (a very long device name at the largest text).
+    bool drawnWithoutTitle() const { return noTitle_; }
+    /// The card in the panel's own coordinates, as the painter draws it (tests check that it lies in the window).
+    QRect cardRect() const { return computeLayout().card; }
     /// Applies the correction (Enter). The error of the backend is returned and shown by the owner through the catalogue.
     common::Status apply();
     void decline();
@@ -44,9 +59,10 @@ protected:
 
 private:
     struct Layout {
-        QRect card, title, body, now, proposed, apply, decline;
+        QRect card, title, body, now, proposed, difference, left, apply, decline;
     };
     Layout computeLayout() const;
+    void gone();
 
     QPointer<TimeProposalBackend> backend_;
     theme::ThemeController* theme_;
@@ -55,6 +71,8 @@ private:
     shell::KeyMap keys_;
     bool answered_ = false;
     bool applyFocused_ = false;   // opens on «لا»
+    QTimer tick_;
+    mutable bool noTitle_ = false;
 };
 
 }  // namespace mithnah::settings

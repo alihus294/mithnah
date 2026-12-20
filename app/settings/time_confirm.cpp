@@ -26,18 +26,49 @@ TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeCon
       format_(std::move(format)) {
     if (backend_) {
         if (const auto cur = backend_->current()) info_ = *cur;
-        connect(backend_, &TimeProposalBackend::changed, this, [this] {
-            const auto cur = backend_ ? backend_->current() : std::nullopt;
-            if (!cur || cur->id != info_.id) {
-                answered_ = true;  // gone or replaced: nothing left to decline
-                emit closeRequested();
-            }
-        });
+        connect(backend_, &TimeProposalBackend::changed, this, [this] { refresh(); });
+        // The times run on (the phone's time as it is now, the wall's as it is now) and the seconds left count down: one read a second (F10, D15).
+        tick_.setInterval(1000);
+        connect(&tick_, &QTimer::timeout, this, [this] { refresh(); });
+        tick_.start();
     }
     // ruling 166: the keys answer the FOCUSED button, which is «لا» when the panel opens, so Enter / Space on a fresh panel never apply
     keys_.add({Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Tab, Qt::Key_Backtab}, QStringLiteral("move"), moveHint());
     keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("answer"), str(Str::KeyActivate));
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+}
+
+void TimeConfirmPanel::gone() {
+    answered_ = true;  // gone or replaced: nothing left to decline
+    tick_.stop();
+    emit closeRequested();
+}
+
+void TimeConfirmPanel::refresh() {
+    if (answered_) return;
+    const auto cur = backend_ ? backend_->current() : std::nullopt;
+    if (!cur || cur->id != info_.id) {
+        gone();
+        return;
+    }
+    info_ = *cur;
+    update();
+}
+
+TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
+    Texts t;
+    t.title = str(info_.ackOnly ? Str::TimeAckTitle : Str::TimeTitle);
+    t.body = str(info_.ackOnly ? Str::TimeAckText : Str::TimeText).arg(info_.deviceName);
+    t.now = str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall);
+    if (!info_.ackOnly) {
+        t.proposed = str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall);
+        // phone minus wall: a phone ahead of the wall means the wall is behind
+        if (info_.offsetMs != 0)
+            t.difference = str(info_.offsetMs > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(info_.offsetMs < 0 ? -info_.offsetMs : info_.offsetMs));
+    }
+    const std::int64_t seconds = (std::max<std::int64_t>(0, info_.expiresInMs) + 999) / 1000;
+    t.left = seconds > 0 ? str(Str::TimeLeft).arg(countedUnit(Unit::Second, seconds)) : str(Str::TimeLeftNow);
+    return t;
 }
 
 common::Status TimeConfirmPanel::apply() {
@@ -77,24 +108,35 @@ TimeConfirmPanel::Layout TimeConfirmPanel::computeLayout() const {
     const int pad = look.px(theme::space::k6);
     const int cardW = std::min(width() - 2 * pad, look.px(1200));
     const int inner = cardW - 2 * pad;
-    int y = pad;
-    auto place = [&](QRect* r, const QString& s, double design) {
-        const int h = kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner);
-        *r = QRect(pad, y, inner, h);
-        y += h;
-    };
-    place(&l.title, str(Str::TimeTitle), theme::type::kTitle);
-    place(&l.body, str(Str::TimeText).arg(info_.deviceName), theme::type::kBody);
-    y += pad / 2;
-    place(&l.now, str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall), theme::type::kBody);
-    place(&l.proposed, str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall), theme::type::kBody);
-    y += pad;
+    const Texts t = texts();
     const int bh = look.px(110);
     const int bw = (inner - pad) / 2;
-    l.decline = QRect(pad + inner - bw, y, bw, bh);  // RTL: the safe answer (no) at the right
-    l.apply = QRect(pad, y, bw, bh);
-    y += bh + pad;
-    l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
+    // Two passes: with the title, and without it when the card would be taller than the window (the body says what this is; the buttons and the
+    // seconds left must stay on screen at every text size, so the title is what goes).
+    for (const bool withTitle : {true, false}) {
+        int y = pad;
+        l = Layout();
+        auto place = [&](QRect* r, const QString& s, double design) {
+            if (s.isEmpty()) return;
+            const int h = kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner);
+            *r = QRect(pad, y, inner, h);
+            y += h;
+        };
+        if (withTitle) place(&l.title, t.title, theme::type::kTitle);
+        place(&l.body, t.body, theme::type::kBody);
+        y += pad / 2;
+        place(&l.now, t.now, theme::type::kBody);
+        place(&l.proposed, t.proposed, theme::type::kBody);
+        place(&l.difference, t.difference, theme::type::kSmall);
+        place(&l.left, t.left, theme::type::kSmall);
+        y += pad;
+        l.decline = QRect(pad + inner - bw, y, bw, bh);  // RTL: the safe answer (no) at the right
+        l.apply = QRect(pad, y, bw, bh);
+        y += bh + pad;
+        l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
+        noTitle_ = !withTitle;
+        if (y <= height()) break;
+    }
     return l;
 }
 
@@ -106,12 +148,15 @@ void TimeConfirmPanel::paintEvent(QPaintEvent*) {
     kit::drawCard(&p, look, l.card);
     const QPoint o = l.card.topLeft();
     auto st = [&](double d, const QColor& c) { return kit::style(look, d, c, Qt::AlignHCenter); };
-    kit::drawBlock(&p, l.title.translated(o), str(Str::TimeTitle), st(theme::type::kTitle, look.pal.textPrimary));
-    kit::drawBlock(&p, l.body.translated(o), str(Str::TimeText).arg(info_.deviceName), st(theme::type::kBody, look.pal.textSecondary));
-    kit::drawBlock(&p, l.now.translated(o), str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall), st(theme::type::kBody, look.pal.textPrimary));
-    kit::drawBlock(&p, l.proposed.translated(o), str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall), st(theme::type::kBody, look.pal.accentBright));
+    const Texts t = texts();
+    if (!l.title.isEmpty()) kit::drawBlock(&p, l.title.translated(o), t.title, st(theme::type::kTitle, look.pal.textPrimary));
+    kit::drawBlock(&p, l.body.translated(o), t.body, st(theme::type::kBody, look.pal.textSecondary));
+    kit::drawBlock(&p, l.now.translated(o), t.now, st(theme::type::kBody, look.pal.textPrimary));
+    if (!l.proposed.isEmpty()) kit::drawBlock(&p, l.proposed.translated(o), t.proposed, st(theme::type::kBody, look.pal.accentBright));
+    if (!l.difference.isEmpty()) kit::drawBlock(&p, l.difference.translated(o), t.difference, st(theme::type::kSmall, look.pal.textSecondary));
+    kit::drawBlock(&p, l.left.translated(o), t.left, st(theme::type::kSmall, look.pal.textMuted));
     kit::drawButton(&p, look, l.decline.translated(o), str(Str::TimeDecline), kit::ButtonKind::Normal, !applyFocused_);
-    kit::drawButton(&p, look, l.apply.translated(o), str(Str::TimeApply), kit::ButtonKind::Primary, applyFocused_);
+    kit::drawButton(&p, look, l.apply.translated(o), str(info_.ackOnly ? Str::TimeAckApply : Str::TimeApply), kit::ButtonKind::Primary, applyFocused_);
 }
 
 void TimeConfirmPanel::mousePressEvent(QMouseEvent* e) {

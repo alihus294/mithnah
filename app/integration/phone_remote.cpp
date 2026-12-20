@@ -86,6 +86,8 @@ std::optional<settings::TimeProposalInfo> PhoneTime::current() const {
     i.id = p->id;
     i.deviceName = p->deviceName;
     i.offsetMs = p->offsetMs;
+    i.ackOnly = p->ackOnly;
+    i.expiresInMs = p->expiresInMs;
     i.proposedWall = time_.zone().wallAt(p->proposedUtc);
     i.currentWall = time_.read().wall;
     return i;

@@ -6,6 +6,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <cstdint>
+
 namespace mithnah::settings {
 
 enum class Str {
@@ -38,6 +40,8 @@ enum class Str {
     LogoNotPng, LogoTooBig, LogoSaved, LogoRemoved,
     // time confirmation
     TimeTitle, TimeText, TimeNow, TimeProposed, TimeApply, TimeDecline, TimeApplied,
+    // the panel of a phone's proposal (D15): the difference, the seconds left, and the question of a phone that only agrees with the time shown (R-b)
+    TimeDiffBehind, TimeDiffAhead, TimeLeft, TimeLeftNow, TimeAckTitle, TimeAckText, TimeAckApply, TimeAckApplied, TimeAckExpired,
     // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
     TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
     TimeNo, TimeQuestionSuspect,
@@ -61,6 +65,11 @@ enum class Str {
 /// Gregorian weekday (0 = Sunday) and month (1..12) names, as they are said in Iraq.
 QString weekdayName(int weekday0);
 QString monthName(int month1);
+enum class Unit { Day, Hour, Minute, Second };
+/// «٣ ساعات», «ساعتان», «ساعة»: a count with its unit in Arabic counting.
+QString countedUnit(Unit unit, std::int64_t n);
+/// A length of time for a sentence: its two largest units («٣ ساعات و١٠ دقائق»), rounded to the minute, never less than a minute.
+QString durationText(std::int64_t ms);
 /// The text of one string.
 QString str(Str id);
 /// Every string, with sample numbers filled in (the glyph test).

@@ -56,7 +56,12 @@ struct TimeProposalInfo {
     QString deviceName;
     common::CivilDateTime proposedWall;  ///< the phone's time in the mosque's zone
     common::CivilDateTime currentWall;   ///< what the wall shows now
-    std::int64_t offsetMs = 0;           ///< phone minus wall
+    std::int64_t offsetMs = 0;           ///< phone minus wall, when it arrived
+    /// The phone agrees with the time shown (it is in Doubt, ruling 545): confirming moves no clock, it says that the time shown is right. The
+    /// panel asks that, and not «set the phone's time».
+    bool ackOnly = false;
+    /// What is left of the proposal's life when `current()` was called (60 s from arrival, README 4.3); the panel counts it down and re-reads it.
+    std::int64_t expiresInMs = 0;
 };
 
 class TimeProposalBackend : public QObject {

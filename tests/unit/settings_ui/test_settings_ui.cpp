@@ -1191,6 +1191,273 @@ private slots:
         QCOMPARE(fake.declined, 3);  // no decline for a proposal that is already gone
     }
 
+    // ---- M-G5 Phase 3, C: the panel of a phone's proposal (D15) and the question of a phone that only agrees (R-b, ruling 545) -------------------------
+
+    // Red before: the panel had no difference line (the texts struct and the strings did not exist).
+    void thePanelSaysHowFarTheWallIsFromThePhoneInBothDirections() {
+        struct Case { std::int64_t offsetMs; Str which; QString length; };
+        const QVector<Case> cases = {
+            {190 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٣ ساعات و١٠ دقائق")},    // the phone is ahead: the wall is behind
+            {-125 * 60000LL, Str::TimeDiffAhead, QStringLiteral("ساعتان و٥ دقائق")},        // the phone is behind: the wall is ahead
+            {5 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٥ دقائق")},
+            {120 * 60000LL, Str::TimeDiffBehind, QStringLiteral("ساعتان")},
+            {(26 * 60 + 5) * 60000LL, Str::TimeDiffBehind, QStringLiteral("يوم وساعتان")},
+        };
+        for (const Case& c : cases) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            TimeProposalInfo info;
+            info.id = 5;
+            info.offsetMs = c.offsetMs;
+            info.expiresInMs = 60000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            QCOMPARE(p->texts().difference, str(c.which).arg(c.length));
+        }
+    }
+
+    void thePanelWithNoDifferenceSaysNothingAboutOne() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 60000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p->texts().difference.isEmpty());
+    }
+
+    void aLengthOfTimeIsSaidInArabicCounting() {
+        QCOMPARE(countedUnit(Unit::Minute, 1), QStringLiteral("دقيقة"));
+        QCOMPARE(countedUnit(Unit::Minute, 2), QStringLiteral("دقيقتان"));
+        QCOMPARE(countedUnit(Unit::Minute, 3), QStringLiteral("٣ دقائق"));
+        QCOMPARE(countedUnit(Unit::Minute, 10), QStringLiteral("١٠ دقائق"));
+        QCOMPARE(countedUnit(Unit::Minute, 11), QStringLiteral("١١ دقيقة"));
+        QCOMPARE(countedUnit(Unit::Second, 45), QStringLiteral("٤٥ ثانية"));
+        QCOMPARE(countedUnit(Unit::Second, 7), QStringLiteral("٧ ثوانٍ"));
+        QCOMPARE(countedUnit(Unit::Day, 3), QStringLiteral("٣ أيام"));
+        QCOMPARE(durationText(60 * 60000LL), QStringLiteral("ساعة"));
+        QCOMPARE(durationText(61 * 60000LL), QStringLiteral("ساعة ودقيقة"));
+        QCOMPARE(durationText(30000), QStringLiteral("دقيقة"));          // never "0 minutes"
+        QCOMPARE(durationText(3 * 1440 * 60000LL + 59 * 60000LL), QStringLiteral("٣ أيام"));   // days drop the minutes
+    }
+
+    // Red before: the panel read the proposal once, when the backend said `changed`: the seconds could not count down and the times stood still (F10).
+    void thePanelCountsTheSecondsLeftDownFromWhatTheBackendSays() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.offsetMs = 300000;
+        info.expiresInMs = 45000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 5, 0};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٤٥ ثانية")));
+        const QString nowBefore = p->texts().now, proposedBefore = p->texts().proposed;
+        fake.info->expiresInMs = 44100;                                                       // 44.1 s left: the 45th second is still running
+        fake.info->currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 1};
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 5, 1};
+        p->refresh();                                                                         // what the one-second timer calls
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٤٥ ثانية")));
+        QCOMPARE(p->texts().now, nowBefore);                                                  // the same minute: the stamp has no seconds
+        fake.info->expiresInMs = 2000;
+        fake.info->currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 1, 0};
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 6, 0};
+        p->refresh();
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("ثانيتان")));
+        QVERIFY2(p->texts().now != nowBefore && p->texts().proposed != proposedBefore, "the times run on while the panel is open");
+        fake.info->expiresInMs = 0;
+        p->refresh();
+        QCOMPARE(p->texts().left, str(Str::TimeLeftNow));
+    }
+
+    void thePanelTicksOnItsOwnOnceASecondWhileItIsOpen() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 45000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        fake.info->expiresInMs = 30000;                      // the backend moved on; nobody signalled `changed`
+        QTRY_COMPARE_WITH_TIMEOUT(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٣٠ ثانية")), 3000);
+    }
+
+    void aTickThatFindsTheProposalGoneClosesThePanelWithoutDeclining() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 1000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        fake.info.reset();   // it expired on the server: no signal reached the panel
+        p->refresh();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QCOMPARE(fake.declined, 0);
+    }
+
+    // Red before: TimeProposalInfo had no ackOnly, so the panel could not tell a phone that agrees from one that proposes: it asked «ضبط الوقت».
+    void aPhoneThatOnlyAgreesIsAskedAboutAsAQuestionAndProposesNoTime() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 8;
+        info.deviceName = QStringLiteral("هاتف");
+        info.ackOnly = true;
+        info.offsetMs = 40000;       // 40 seconds apart: under the 2 minutes the core treats as agreement
+        info.expiresInMs = 50000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 40};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QVERIFY(p->ackOnly());
+        const TimeConfirmPanel::Texts t = p->texts();
+        QCOMPARE(t.title, str(Str::TimeAckTitle));
+        QCOMPARE(t.body, str(Str::TimeAckText).arg(QStringLiteral("هاتف")));
+        QVERIFY2(t.proposed.isEmpty() && t.difference.isEmpty(), "nothing is proposed to set, so no second time and no difference");
+        QVERIFY(!t.now.isEmpty() && !t.left.isEmpty());
+        QVERIFY(!t.body.contains(str(Str::TimeProposed)) && t.title != str(Str::TimeTitle));
+        QVERIFY2(!p->applyFocused(), "it opens on «لا» all the same (ruling 166)");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 8);
+    }
+
+    void theAckOnlyPanelsSentenceIsInTheGlossarysWords() {
+        const QString body = str(Str::TimeAckText) + str(Str::TimeAckTitle) + str(Str::TimeAckApply) + str(Str::TimeAckApplied) + str(Str::TimeAckExpired);
+        for (const QString& retired : {QStringLiteral("اعتماد"), QStringLiteral("يعتمد"), QStringLiteral("أتعتمد"), QStringLiteral("اعتمد")})
+            QVERIFY2(!body.contains(retired), qPrintable(retired));   // G16
+        QVERIFY(str(Str::TimeAckText).endsWith(QLatin1Char('?')) || str(Str::TimeAckText).endsWith(QChar(0x061F)));
+    }
+
+    void anAcknowledgedProposalSaysTheTimeIsConfirmedAndAMovedClockSaysItInTheQuestionsOwnWords() {
+        for (const bool expired : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            fake.confirmResult = expired ? common::Status::failure("time.proposal_expired", "the time shown has changed") : common::Status();
+            TimeProposalInfo info;
+            info.id = 8;
+            info.ackOnly = true;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            f.key(Qt::Key_Left);
+            f.key(Qt::Key_Return);
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY(t);
+            if (expired) {
+                QCOMPARE(t->title, str(Str::TimeAckExpired));
+                QVERIFY2(!t->title.contains(QStringLiteral("اقتراح تصحيح")), "2003 names a correction that was never proposed");
+            } else {
+                QCOMPARE(t->title, str(Str::TimeAckApplied));
+            }
+        }
+    }
+
+    // 2003 as it is for a proposal that does propose a correction: the catalogue's own words, untouched (pinned by test_errors_catalogue.cpp).
+    void aLapsedCorrectionProposalKeepsTheCataloguesWords() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        fake.confirmResult = common::Status::failure("time.proposal_expired", "proposal too old to apply");
+        TimeProposalInfo info;
+        info.id = 8;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت"));
+    }
+
+    // R-0 for the panel (ruling 551): «done» only when the reading after the answer has no warning, otherwise what is still wrong.
+    void aPhonesCorrectionIsNeverSaidDoneWhileTheZoneWarningStays() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setOsOffsetSeconds(0);   // Windows +0 against the mosque's +3: the zone warning stays whatever the phone said
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        QVERIFY(ts.read().warnings & time::kTimeWarningOsOffsetDisagrees);
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 8;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::TimeStillZone));
+        QVERIFY(t->title != str(Str::TimeApplied));
+    }
+
+    void theCardOfTheProposalPanelFitsTheWindowAtEveryTextSize() {
+        struct Case { const char* name; bool ackOnly; QString device; std::int64_t offsetMs; };
+        const QVector<Case> cases = {
+            {"correction", false, QStringLiteral("هاتف"), 11400000},
+            {"correction, a long name", false, QStringLiteral("جوال أبو محمد الكبير في المسجد الجامع بالمدينة القديمة"), -(26 * 60 + 5) * 60000LL},
+            {"agreement", true, QStringLiteral("هاتف"), 40000},
+        };
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"})
+                for (const Case& c : cases) {
+                    const QString where = QStringLiteral("%1x%2, text %3, %4").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize), QString::fromLatin1(c.name));
+                    SettingsFixture f;
+                    f.startSettings();
+                    f.win().resize(size);
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    FakeTime fake;
+                    f.hub->setTimeProposalBackend(&fake);
+                    TimeProposalInfo info;
+                    info.id = 3;
+                    info.deviceName = c.device;
+                    info.ackOnly = c.ackOnly;
+                    info.offsetMs = c.offsetMs;
+                    info.expiresInMs = 60000;
+                    info.currentWall = common::CivilDateTime{{2025, 12, 31}, 23, 59, 0};
+                    info.proposedWall = common::CivilDateTime{{2026, 1, 1}, 2, 9, 0};
+                    fake.set(info);
+                    auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    QVERIFY2(p, qPrintable(where));
+                    p->resize(f.win().size());
+                    p->grab();
+                    const QRect card = p->cardRect();
+                    QVERIFY2(QRect(QPoint(0, 0), p->size()).contains(card), qPrintable(where + QStringLiteral(": the card is cut off by the window")));
+                    // the title is what yields when the card is too tall, and only at the sizes where it is
+                    if (p->drawnWithoutTitle()) QVERIFY2(QLatin1String(textSize) == QLatin1String("x-large") || size.height() < 720, qPrintable(where + QStringLiteral(": the title was dropped at a size that fits it")));
+                }
+    }
+
     // ---- file chooser ------------------------------------------------------------------------------------------------------------------
 
     void fileChooserPicksAFileByExtensionAndAFolder() {

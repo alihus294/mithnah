@@ -1,5 +1,7 @@
 #include "settings/strings_ar.h"
 
+#include <algorithm>
+
 #include "text/arabic_digits.h"
 
 namespace mithnah::settings {
@@ -204,6 +206,15 @@ const Entry kTable[] = {
     {Str::TimeApply, "نعم، اضبط الوقت"},
     {Str::TimeDecline, "لا، اترك الوقت"},
     {Str::TimeApplied, "تم ضبط الوقت"},
+    {Str::TimeDiffBehind, "وقت الشاشة متأخر عن الجوال بمقدار %1"},
+    {Str::TimeDiffAhead, "وقت الشاشة متقدم عن الجوال بمقدار %1"},
+    {Str::TimeLeft, "تنتهي المهلة بعد %1"},
+    {Str::TimeLeftNow, "تنتهي المهلة الآن"},
+    {Str::TimeAckTitle, "تأكيد وقت الشاشة"},
+    {Str::TimeAckText, "الجوال «%1» يؤكد أن وقت الشاشة صحيح. أتوافق على ذلك؟"},
+    {Str::TimeAckApply, "نعم، الوقت صحيح"},
+    {Str::TimeAckApplied, "تم تأكيد الوقت"},
+    {Str::TimeAckExpired, "تغيّر الوقت أو انتهت المهلة قبل أن توافق. أرسل الوقت من الجوال مرة أخرى."},
 
     {Str::TimeTabHeader, "تاريخ هذا الجهاز ووقته"},
     {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟ إن لم يكونا صحيحين فاضغط السهم للأسفل لتقرأ طريقة تصحيحهما."},
@@ -275,6 +286,46 @@ QString monthName(int month1) {
     return QString::fromUtf8(k[month1 < 1 ? 0 : month1 > 12 ? 11 : month1 - 1]);
 }
 
+namespace {
+// One, two, 3 to 10, 11 and over (Arabic counting: one and two are the noun itself, 3 to 10 the plural, 11 and over the singular in the accusative).
+struct UnitForms {
+    const char* one;
+    const char* two;
+    const char* few;
+    const char* many;
+};
+constexpr UnitForms kUnits[4] = {
+    {"يوم", "يومان", "أيام", "يوماً"},
+    {"ساعة", "ساعتان", "ساعات", "ساعة"},
+    {"دقيقة", "دقيقتان", "دقائق", "دقيقة"},
+    {"ثانية", "ثانيتان", "ثوانٍ", "ثانية"},
+};
+}  // namespace
+
+QString countedUnit(Unit unit, std::int64_t n) {
+    const UnitForms& f = kUnits[static_cast<int>(unit)];
+    if (n == 1) return QString::fromUtf8(f.one);
+    if (n == 2) return QString::fromUtf8(f.two);
+    return mithnah::text::arabicIndicNumber(n) + QLatin1Char(' ') + QString::fromUtf8(n >= 3 && n <= 10 ? f.few : f.many);
+}
+
+QString durationText(std::int64_t ms) {
+    // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و١٠ دقائق», «ساعتان», «يومان و٣ ساعات»
+    const std::int64_t totalMin = (std::max<std::int64_t>(0, ms) + 30000) / 60000;
+    const std::int64_t d = totalMin / 1440, h = (totalMin % 1440) / 60, m = totalMin % 60;
+    QStringList parts;
+    if (d > 0) {
+        parts << countedUnit(Unit::Day, d);
+        if (h > 0) parts << countedUnit(Unit::Hour, h);
+    } else if (h > 0) {
+        parts << countedUnit(Unit::Hour, h);
+        if (m > 0) parts << countedUnit(Unit::Minute, m);
+    } else {
+        parts << countedUnit(Unit::Minute, std::max<std::int64_t>(1, m));
+    }
+    return parts.join(QStringLiteral(" و"));
+}
+
 QString str(Str id) {
     const int i = static_cast<int>(id);
     if (i < 0 || i >= kEntries || kTable[i].id != id) return QString();  // a table out of order shows nothing, and the test fails
@@ -292,6 +343,7 @@ QStringList allStrings() {
         s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
         out << s;
     }
+    for (const UnitForms& f : kUnits) out << QString::fromUtf8(f.one) << QString::fromUtf8(f.two) << QString::fromUtf8(f.few) << QString::fromUtf8(f.many);
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << monthName(m);
     return out;

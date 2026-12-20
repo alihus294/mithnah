@@ -43,14 +43,13 @@ int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28);
 
 bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
 
-// What «نعم» says when the clock still carries a warning after it (M-G5 Phase 0): the date older than this build first, then the zone.
-QString stillText(unsigned warnings) {
+}  // namespace
+
+QString timeStillText(unsigned warnings) {
     if (warnings & time::kTimeWarningBeforeBuild) return str(Str::TimeStillOld);
     if (warnings & time::kTimeWarningOsOffsetDisagrees) return str(Str::TimeStillZone);
     return str(Str::TimeStillWarn);
 }
-
-}  // namespace
 
 const shell::KeyMap& SettingsOverlay::helpKeys() {
     static const shell::KeyMap map = [] {
@@ -556,7 +555,7 @@ void SettingsOverlay::answerTime(const common::Status& s) {
         if (!v || v->trust == time::TimeTrust::Trusted) {
             report(s, str(Str::TimeConfirmedToast));
         } else {
-            postInfo(QStringLiteral("settings.info"), stillText(v->warnings));   // a warning stays: never «تم تأكيد»
+            postInfo(QStringLiteral("settings.info"), timeStillText(v->warnings));   // a warning stays: never «تم تأكيد»
         }
         return;
     }

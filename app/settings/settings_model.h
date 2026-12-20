@@ -129,6 +129,10 @@ inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time un
 
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.
 QString methodNameAr(const QString& methodId);
+
+/// What is still wrong with the time after an answer that did not clear every warning (M-G5 Phase 0, R-0): the date older than this build first,
+/// then the zone. Said instead of «تم تأكيد الوقت» by «نعم» and by the panel of a phone's proposal alike.
+QString timeStillText(unsigned warnings);
 /// The ids in display order ("Auto" first).
 QStringList methodIds();
 

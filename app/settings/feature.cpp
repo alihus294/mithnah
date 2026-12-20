@@ -11,6 +11,7 @@
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
 #include "text/arabic_digits.h"
+#include "time/time_source.h"
 
 namespace mithnah::app {
 
@@ -42,15 +43,28 @@ void registerFeature_settings(shell::FeatureHost& host) {
             auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
             return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1/%2/%3 %4:%5").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute))));
         }, parent);
-        panel->onApplied = [h](const common::Status& s) {
+        panel->onApplied = [h, panel](const common::Status& s) {
+            const bool ackOnly = panel->ackOnly();
             if (!s.ok()) {
+                // An ackOnly question that lapsed proposed no correction: the catalogue's «انتهت صلاحية اقتراح تصحيح الوقت» (2003) would name one that
+                // never existed, so it says what happened to the question instead. Every other error is the catalogue's.
+                if (ackOnly && s.error().code == "time.proposal_expired") {
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("time.proposal_expired");
+                    t.title = str(Str::TimeAckExpired);
+                    t.durationMs = 8000;
+                    h->toasts().post(t);
+                    return;
+                }
                 h->errors().show(s.error(), h->config.config().supportContact);
                 return;
             }
+            // R-0: «done» only when the reading after the answer has no warning; otherwise what is still wrong (nothing is said done that is not)
             shell::ToastSpec t;
             t.key = QStringLiteral("time.applied");
-            t.title = str(Str::TimeApplied);
             t.durationMs = 5000;
+            const time::TimeReading after = h->timeSource() ? h->timeSource()->read() : time::TimeReading{};
+            t.title = (!h->timeSource() || after.warnings == 0) ? str(ackOnly ? Str::TimeAckApplied : Str::TimeApplied) : timeStillText(after.warnings);
             h->toasts().post(t);
         };
         return panel;
