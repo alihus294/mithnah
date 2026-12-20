@@ -56,10 +56,28 @@
         var a = document.createElement('a');
         a.href = parts[i].tel;
         a.textContent = parts[i].number;
+        if (/\s/.test(parts[i].number)) a.className = 'num';   // a number with spaces: one unit on its line (A1), see fitNumbers
         el.appendChild(a);
       } else el.appendChild(document.createTextNode(parts[i].text));
     }
   }
+  /**
+   * A1: a telephone number never breaks across lines while it fits one. CSS gives a number written with spaces `white-space: nowrap` (it moves to the next line whole); a number that is
+   * longer than the line it stands on may break (class `long`, back to normal wrapping with the break inside a word allowed), instead of running past the border. It stays an inline
+   * link, not an inline-block: WebKit would not select the text of an atomic box by a drag. Measured, so it runs once the text is in a visible panel (tab switch, toast, resize).
+   */
+  function fitNumbers() {
+    var nums = document.querySelectorAll('a.num');
+    for (var i = 0; i < nums.length; i++) {
+      var a = nums[i], host = a.parentElement;
+      a.classList.remove('long');
+      if (!host || !host.clientWidth) continue;   // in a hidden panel: not measurable yet
+      var cs = window.getComputedStyle(a);   // the 4 px of side padding are taken back by the negative margin: the number itself is the box minus them
+      var own = a.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (own > host.clientWidth + 1) a.classList.add('long');
+    }
+  }
+  window.addEventListener('resize', fitNumbers);
   /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
   function fillLines(el, text, blocks) {
     var lines = String(text).split('\n');
@@ -87,6 +105,7 @@
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
+    fitNumbers();
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
   }
@@ -613,6 +632,7 @@
     }
     if (name === 'lib' && !lib.loaded) loadLib(true);
     window.scrollTo(0, 0);
+    fitNumbers();
   }
   // The tab bar's height changes with the text size and with a second row of tabs (UX-C7): the page keeps exactly that much room under its content
   (function keepRoomForTheTabBar() {
@@ -887,6 +907,7 @@
     sup.textContent = '';
     var supText = d.supportContact ? C.supportContactText(d.supportContact) : '';
     if (supText) fillContact(sup, supText); else sup.textContent = 'لم يُكتب بعد';
+    fitNumbers();
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;

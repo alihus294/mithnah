@@ -472,7 +472,7 @@ async function internalToastWith(page, wall, contact) {
   await expect(page.locator('#toast.err.show')).toBeVisible();
 }
 for (const v of PHONE_VIEWS) {
-  test(`UX-C12 (596): a tap on the number leaves the error up, a tap elsewhere hides it, and the number can be selected (${v.name})`, async ({ page, wall }) => {
+  test(`UX-C12 (596): a tap on the number leaves the error up, a tap elsewhere hides it, and the number can be selected (${v.name})`, async ({ page, wall, browserName }) => {
     requireMock(test);
     await phoneView(page, v);
     await internalToastWith(page, wall, '055 123 4567');
@@ -489,7 +489,22 @@ for (const v of PHONE_VIEWS) {
       const b = r.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     });
-    await page.mouse.dblclick(mid.x, mid.y);                                // selects that word of the number
+    if (browserName === 'webkit') {
+      // Measured with WebKit 27.2 (Playwright's build, revision 2370): a press ON a link starts no selection there. No selectstart event, a double click and a triple click on the number
+      // select nothing, and a drag that starts on it is the browser's link drag (dragstart on the <a>). It is the engine: an untouched plain <a href> on a blank page selects nothing
+      // either (and Chromium's blank-page link selects nothing too until the click is cancelled), and the page's own handlers do not touch the selection. What a person has in WebKit is
+      // to start beside the number: a drag from the start of the line, across the number, past its end. That selects the number's text and the message stays up (a click that ends a
+      // selection, rulings 770 and 776).
+      const g = await page.evaluate(() => {
+        const l = document.querySelector('#toast .support'), a = l.querySelector('a'), n = l.firstChild, r = a.getBoundingClientRect();
+        const rg = document.createRange(); rg.setStart(n, 0); rg.setEnd(n, 1);
+        const s = rg.getBoundingClientRect();
+        return { fromX: s.left + s.width / 2, fromY: s.top + s.height / 2, toX: Math.max(20, r.left - 40), toY: r.top + r.height / 2 };
+      });
+      await page.mouse.move(g.fromX, g.fromY); await page.mouse.down(); await page.mouse.move(g.toX, g.toY, { steps: 10 }); await page.mouse.up();
+    } else {
+      await page.mouse.dblclick(mid.x, mid.y);                              // selects that word of the number
+    }
     expect(await page.evaluate(() => window.getSelection().toString().replace(/[^\u0660-\u0669]/g, '').length)).toBeGreaterThan(0);
     expect(await contactLine.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
     await expect(page.locator('#toast.err.show')).toBeVisible();
@@ -934,11 +949,11 @@ for (const font of [null, 'DejaVu Sans']) for (const v of PHONE_VIEWS) {
         const range = document.createRange(); range.selectNodeContents(a);
         const t = range.getClientRects()[0];                                       // the text's own box on its first line (a number can wrap over two lines at a large font)
         const at = (y) => { const h = document.elementFromPoint(t.left + t.width / 2, y); return !!h && !!h.closest('a'); };
-        // the toast has room under the number (the hint line); the settings line is followed by a button, so its band below is capped (F3) at the line box's half-leading, 4 px in a wide font
-        return { above: at(t.top - 8), below: at(t.bottom + (s.startsWith('#set') ? 3 : 8)), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
+        // the toast has room under the number (the hint line); the settings line is followed by a button, so its band below is capped (F3) at 4 px below the line box (the number is an inline-block: its box is the line, 2 px under the glyphs of the page's own font)
+        return { above: at(t.top - 8), below: at(t.bottom + (s.startsWith('#set') ? 2 : 8)), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
       }, sel);
       expect(hits.above, sel + ' 8 px above').toBe(true);
-      expect(hits.below, sel + (sel.startsWith('#set') ? ' 3 px below (capped, F3)' : ' 8 px below')).toBe(true);
+      expect(hits.below, sel + (sel.startsWith('#set') ? ' 2 px below (capped, F3)' : ' 8 px below')).toBe(true);
       expect(hits.lineH, sel + ': the line is no taller than its text lines plus their leading').toBeLessThan(hits.textH * 2.2 * Math.max(1, hits.lines) * 2);
     }
     // a tap 8 px above the number in the error calls (the click is on the link; the message stays)
@@ -1004,6 +1019,68 @@ for (const [label, load] of [
       });
       expect(m.low, 'the number\'s band ends above the button').toBeLessThanOrEqual(m.top);
       expect(m.hitIsButton, 'the top edge of the button, under the number, is the button (' + m.hitTag + ')').toBe(true);
+    });
+  }
+}
+
+// A1 (the runner's e2e-mock, run 50584211822): in a wide font the settings line wrapped INSIDE a telephone number («٠٥٠ ١١١» on one line, «٢٢٢٢» on the next), and a number cut over two
+// lines is misread. A number that fits a line alone never breaks across lines: it stands whole on its line, the break falls before or after it. A number longer than the line breaks
+// inside it rather than run past the border or widen the page. Forced here with a wide font in a narrow width, in the settings and in the error, the numbers of the wall's own rows.
+const A1_CONTACTS = ['055 123 4567 أو 050 111 2222', '055 123 4567 / 050 111 2222', 'أبو أحمد +966 55 123 4567', 'الدعم الفني 055 123 4567 أو 050 111 2222 أو 056 333 4444',
+  '055123456789012',   // 15 digits in one group (a link by ruling 766)
+  '+966 5 5 5 1 2 3 4 5 6 7'];   // a spaced number longer than its line in a wide font at 360 px and 200 %: it breaks inside, within the box
+for (const font of ['DejaVu Sans', 'DejaVu Sans Mono']) {
+  for (const v of PHONE_VIEWS) {
+    test(`A1: a telephone number never breaks across lines while it fits one (${font}, ${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await useFont(page, font);
+      await pairedPage(page, wall);
+      await expectFontDrawn(page, font);
+      const measure = (boxSel) => page.evaluate((boxSel) => {
+        const out = [];
+        const box = document.querySelector(boxSel), bw = box.getBoundingClientRect(), W = document.documentElement.clientWidth;
+        for (const a of box.querySelectorAll('a')) {
+          // its natural width on one line, measured on a copy that may not wrap
+          const m = document.createElement('span');
+          m.textContent = a.textContent;
+          m.style.whiteSpace = 'nowrap'; m.style.position = 'absolute'; m.style.visibility = 'hidden';
+          a.parentNode.appendChild(m);
+          const natural = m.getBoundingClientRect().width;
+          m.remove();
+          const tops = new Set();
+          const r = document.createRange(); r.selectNodeContents(a);
+          for (const q of r.getClientRects()) if (q.width > 1) tops.add(Math.round(q.top));
+          const ar = a.getBoundingClientRect();
+          out.push({ text: a.textContent.replace(/[\u202A-\u202E\u2066-\u2069]/g, ''), natural: Math.round(natural), room: Math.round(bw.width), lines: tops.size, left: ar.left, right: ar.right, W });
+        }
+        return out;
+      }, boxSel);
+      const judge = (rows, where, contact) => {
+        expect(rows.length, `${where}: the contact has a number (${contact})`).toBeGreaterThan(0);
+        for (const n of rows) {
+          if (n.natural <= n.room) expect(n.lines, `${where}: «${n.text}» (${n.natural} px) fits the ${n.room} px line: one line (${contact})`).toBe(1);
+          else {
+            expect(n.left, `${where}: «${n.text}» longer than its line starts inside the screen`).toBeGreaterThanOrEqual(-0.5);
+            expect(n.right, `${where}: «${n.text}» longer than its line ends inside the screen`).toBeLessThanOrEqual(n.W + 0.5);
+          }
+        }
+      };
+      for (const contact of A1_CONTACTS) {
+        wall.mock.setDashboard({ supportContact: contact });
+        await tab(page, 'set');
+        await expect(page.locator('#set-support a').first()).toBeVisible();
+        judge(await measure('#set-support'), 'settings', contact);
+        await expectNoSidewaysScroll(page);
+        // and in the error: the same contact on the line after «للمساعدة اتصل بالدعم:»
+        await page.locator('#ann-text').fill('إعلان');
+        wall.mock.internalNext = true;
+        await page.click('#ann-save');
+        await expect(page.locator('#toast.err.show .support a').first()).toBeVisible();
+        judge(await measure('#toast .support'), 'error', contact);
+        await expectNoSidewaysScroll(page);
+        await page.evaluate(() => { document.getElementById('toast').className = 'toast'; });
+      }
     });
   }
 }
