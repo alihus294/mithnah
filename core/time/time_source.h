@@ -47,10 +47,11 @@ struct ReloadedCorrection {
     std::int64_t ms = 0;
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
 };
-/// `perRun`: confirmed while Windows' own time was before the build (a dead clock battery). It held for that run only, because the battery
-/// resets the clock again: it is dropped without a question, and the date before the build speaks for itself (ruling 377, R-c).
+/// `perRun`: confirmed while Windows' own time was before the build (mostly a dead clock battery). It held for that run only, because the battery
+/// resets the clock again: it is dropped (ruling 377, R-c), but never silently. While Windows is before the build, that date speaks first (Unset).
+/// A clock that was only behind passes the build while the PC is off, and then nothing but the question says that a correction is missing.
 constexpr ReloadedCorrection correctionAfterReload(std::int64_t savedMs, bool perRun) {
-    if (perRun) return {0, false};
+    if (perRun) return {0, true};
     return {savedMs, savedMs >= kDoubtCorrectionMs || savedMs <= -kDoubtCorrectionMs};
 }
 

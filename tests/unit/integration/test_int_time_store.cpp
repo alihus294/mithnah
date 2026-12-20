@@ -131,14 +131,73 @@ private slots:
         QVERIFY2(shown.warnings & kTimeWarningBeforeBuild, qPrintable(QString::number(qlonglong(shown.utc.ms - kT0))));
         QCOMPARE(shown.correctionMs, std::int64_t(0));
         QVERIFY(!shown.lostAtRestart);
-        QVERIFY(!(shown.warnings & kTimeWarningCorrectionUnconfirmed));   // no question: the date before the build speaks for itself
+        QVERIFY(shown.warnings & kTimeWarningCorrectionUnconfirmed);   // the question waits behind the date before the build
+        QVERIFY(trustOf(shown.warnings) == TimeTrust::Unset);
         // the next flush saves the drop, and a start after that finds the same
         QVERIFY(store.flush().ok());
         QVERIFY(!r.fs.readAll(kPath).value().contains("perRun"));
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.correctionMs(), std::int64_t(0));
-        QVERIFY(!next.correctionUnconfirmed());
+        QVERIFY(next.correctionUnconfirmed());
+    }
+
+    // The battery is sound and Windows is only behind, by so much that it was before the build when the phone's time was confirmed. The PC is off
+    // long enough for Windows to pass the build and the stamp: the dropped correction is missing, and nothing but the question can tell.
+    void aDroppedPerRunCorrectionIsAskedAboutOnceWindowsHasPassedTheBuild() {
+        constexpr std::int64_t kHour = 3600000;
+        struct Case { std::int64_t behind, off; };
+        for (const Case c : {Case{48 * kHour, 72 * kHour}, Case{5 * kHour, 9 * kHour}}) {
+            for (const int answer : {0, 1, 2}) {   // the phone; Windows set right, then «نعم»; Windows set right, then its time taken
+                Rig r;
+                common::UtcMs right{kBuild.ms + c.behind - kHour};
+                r.clock.setUtc(common::plusMs(right, -c.behind));
+                {
+                    FileTimeStore store(r.df, kPath);
+                    QVERIFY(store.load().ok());
+                    TimeSource source(r.clock, r.zone(), kBuild, store);
+                    QVERIFY(source.confirmProposal(source.proposeFromPhone(right).id).ok());
+                    QCOMPARE(source.read().utc.ms, right.ms);
+                    QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                    QVERIFY(source.read().lostAtRestart);
+                    QVERIFY(store.flush().ok());
+                }
+                r.clock.advanceMs(c.off);
+                right = common::plusMs(right, c.off);
+                for (int start = 0; start < 2; ++start) {   // and again at the start after that, until somebody answers
+                    FileTimeStore store(r.df, kPath);
+                    QVERIFY(store.load().ok());
+                    TimeSource source(r.clock, r.zone(), kBuild, store);
+                    const TimeReading shown = source.read();
+                    QCOMPARE(common::diffMs(shown.utc, right), -c.behind);
+                    QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
+                    QVERIFY(!shown.lostAtRestart);
+                    QVERIFY(store.flush().ok());
+                }
+                {
+                    FileTimeStore store(r.df, kPath);
+                    QVERIFY(store.load().ok());
+                    TimeSource source(r.clock, r.zone(), kBuild, store);
+                    if (answer == 0) {
+                        QVERIFY(source.confirmProposal(source.proposeFromPhone(right).id).ok());
+                    } else {
+                        r.clock.setUtc(right);
+                        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);   // a repaired Windows is still asked about, once
+                        QVERIFY((answer == 1 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
+                    }
+                    const TimeReading answered = source.read();
+                    QCOMPARE(answered.utc.ms, right.ms);
+                    QVERIFY(trustOf(answered.warnings) == TimeTrust::Trusted);
+                    QVERIFY(!answered.lostAtRestart);   // Windows is after the build now: saved for good
+                }
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QCOMPARE(source.read().utc.ms, right.ms);
+                // (a correction of a day or more is asked about at every start: ruling 378)
+                QVERIFY(trustOf(source.read().warnings) == (answer == 0 && c.behind >= kDoubtCorrectionMs ? TimeTrust::Doubt : TimeTrust::Trusted));
+            }
+        }
     }
 
     // Ruling 378: a correction of a day or more comes back, with the question, whether the clock was behind (but after the build) or ahead. Without
@@ -403,7 +462,7 @@ private slots:
             QCOMPARE(store.correctionMs(), std::int64_t(0));
             QVERIFY(store.correctionUnconfirmed());
         }
-        {   // main locked at first, read later: 0 in use all the time, no question
+        {   // main locked at first, read later: 0 in use all the time, with the question
             Rig r;
             r.fs.putDurable(kPath, perRun);
             r.fs.putDurable(kLastGood, perRun);
@@ -414,7 +473,7 @@ private slots:
             r.fs.clearFailures();
             QVERIFY(store.load().ok());
             QCOMPARE(store.correctionMs(), std::int64_t(0));
-            QVERIFY(!store.correctionUnconfirmed());
+            QVERIFY(store.correctionUnconfirmed());
         }
         {   // a mark that is neither true nor false asks the operator
             Rig r;

@@ -429,7 +429,7 @@ private slots:
         for (const Case& c : {Case{0, false, 0, false}, Case{common::kMsPerDay - 1, false, common::kMsPerDay - 1, false},
                               Case{1 - common::kMsPerDay, false, 1 - common::kMsPerDay, false}, Case{common::kMsPerDay, false, common::kMsPerDay, true},
                               Case{-common::kMsPerDay, false, -common::kMsPerDay, true}, Case{INT64_MIN, false, INT64_MIN, true},
-                              Case{common::kMsPerHour, true, 0, false}, Case{6000 * common::kMsPerDay, true, 0, false}}) {
+                              Case{common::kMsPerHour, true, 0, true}, Case{6000 * common::kMsPerDay, true, 0, true}}) {
             const ReloadedCorrection got = correctionAfterReload(c.saved, c.perRun);
             QCOMPARE(got.ms, c.ms);
             QCOMPARE(got.unconfirmed, c.unconfirmed);

@@ -25,8 +25,8 @@
 // who deletes every time.json* file is not noticed.
 //
 // After a restart (correctionAfterReload() in time_source.h; M-G5 rulings 377 and 378), also for an intact main file and for a file of an older app:
-//   "perRun":true        the correction was confirmed while Windows' time was before the build. It is dropped, without the question when main is
-//                        intact: a dead battery puts the clock back before the build, and the time source says that by itself.
+//   "perRun":true        the correction was confirmed while Windows' time was before the build. It is dropped, with the question. After a dead
+//                        battery the date before the build is said first; a clock that was only behind may have passed the build meanwhile.
 //   a day or more        the correction is used, with the question, at every start.
 //
 // load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
