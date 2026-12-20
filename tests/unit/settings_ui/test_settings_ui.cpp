@@ -1281,6 +1281,44 @@ private slots:
         }
     }
 
+    /// With the focus on the update's button the wheel can still scroll it out of view: a paint that finds the lines as they were leaves the list where the wheel put
+    /// it (press «check now», wheel up to the devices: the list does not jump back). When the lines then grow, the list follows them into view.
+    void theWheelScrollsTheUpdateButtonAwayAndOnlyChangedLinesBringItBack() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.install"));
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
+        const int wheeled = s->scrollOffset();
+        QCOMPARE(wheeled, 0);
+        s->grab();
+        QCOMPARE(s->scrollOffset(), wheeled);   // the paint did not pull it back
+        s->grab();
+        QCOMPARE(s->scrollOffset(), wheeled);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        // the update now waits for something: its line takes the button's place and the list follows it
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+            const QRect r = s->rowRect(id);
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(id));
+        }
+    }
+
     /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
     void theFailedVersionKeepsItsOrder() {
         const QString version = QStringLiteral("10.20.34");
@@ -2498,6 +2536,17 @@ private slots:
         QVERIFY(!s->model()->acknowledgeClock().ok());
         QVERIFY(!s->model()->useWindowsTime().ok());
         QCOMPARE(ticks, 2);   // a refusal changed nothing: nothing to show
+        // the early refusals: the time under the button is not the time that was read (each answer finds the reading an hour on; the first call reads it again, so the
+        // second needs another hour). The port is not asked, and the wall is not told.
+        port.result = common::Status();
+        const int acks = port.acks, windows = port.windows;
+        port.reading = readingOf(wallAt(13, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        QVERIFY(!s->model()->acknowledgeClock().ok());
+        port.reading = readingOf(wallAt(14, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        QVERIFY(!s->model()->useWindowsTime().ok());
+        QCOMPARE(port.acks, acks);
+        QCOMPARE(port.windows, windows);
+        QCOMPARE(ticks, 2);
     }
 
     // ... and the button stays under Unset when Windows' own time is after the build (the wall's time is certainly wrong, Windows' can be taken).

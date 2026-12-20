@@ -144,6 +144,9 @@ private:
     QString hintFor(const Row& row, int width, const kit::Look& look) const;
     int rowHeight(const Row& row, int width, const kit::Look& look) const;
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
+    /// What ensureFocusVisible brings into view: the focused row, or for the update's button its line (with the button that may stand under it), in the list's own
+    /// coordinates (no scroll); null when the focus is on no row.
+    QRect followedArea(const Layout& l, const QVector<Row>& rows) const;
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
     /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
@@ -191,6 +194,8 @@ private:
     bool timeChanged_ = false;
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
+    QRect followedArea_;           ///< the update's lines the list last followed (paintEvent): the list follows them again only when they, or the viewport, changed
+    int followedViewportHeight_ = -1;
     shell::KeyMap keys_;
     QTimer stepTimer_;
     QTimer clockTimer_;   ///< the time tab re-reads the app's clock when the minute changes (single shot, only while that tab is shown)

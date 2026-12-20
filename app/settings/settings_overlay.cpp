@@ -1031,11 +1031,17 @@ QRect SettingsOverlay::rowsViewport() const {
 
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
 
+QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) const {
+    const int i = focusPlace(rows);
+    if (i < 0 || i >= l.rows.size()) return QRect();
+    QRect r = l.rows[i].rect;
+    if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
+    return r;
+}
+
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
-    if (const int i = focusPlace(rows); i >= 0) {
-        QRect r = l.rows[i].rect;
-        if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
+    if (const QRect r = followedArea(l, rows); !r.isNull()) {
         if (r.top() < scroll_) scroll_ = r.top();
         if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
@@ -1054,10 +1060,15 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     // The list scrolls to the focused control when the focus MOVES; a focus that was only given (a tab that has just opened on its default answer, a screen that
     // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
     // The one exception is the update panel (advanced tab): its status line and the line about what it waits for grow and shrink under a focus that stays on the
-    // button (or on the line that stands in the button's place), and the list follows them at every paint so that they stay in view at every text size. Nothing
-    // there is a question whose answer is under the finger, and no time reading reaches that tab (ruling 691 is about the time tab).
+    // button (or on the line that stands in the button's place), and the list follows them again when they, or the viewport's height, changed, so that they stay in
+    // view at every text size. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
+    // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
     const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
-    if (focusId_ != focusSeen_ || onUpdate) {
+    const QRect area = onUpdate ? followedArea(l, rows) : QRect();
+    const bool updateMoved = onUpdate && (area != followedArea_ || l.viewport.height() != followedViewportHeight_);
+    followedArea_ = area;
+    followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
+    if (focusId_ != focusSeen_ || updateMoved) {
         ensureFocusVisible(l, rows);
         focusSeen_ = focusId_;
     } else {
