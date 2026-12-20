@@ -19,6 +19,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 STRIPS = os.path.join(REPO, "tests", "visual", "splash", "golden")
 
 W, H = 480, 300
+GAP = 10  # background between the picture and the words (kGap in launcher/core/splash_words.cpp)
 SS = 4  # supersampling per axis for anti-aliasing
 BG = (0x0E, 0x3B, 0x2E)
 FG = (0xD9, 0xB4, 0x4A)

@@ -42,8 +42,10 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
+sys.path.insert(0, os.path.join(REPO, "launcher", "splash"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
+import make_splash  # noqa: E402
 import launcher_log as ll  # noqa: E402  (the launcher's event names, by its own table)
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
 from lib import citycheck  # noqa: E402
@@ -749,6 +751,28 @@ def point_of(pid, size, shown_at):
     return next(((x, y) for x in xs for y in ys if shown_at(x, y)[0] == pid), None)
 
 
+def words_on_the_splash(screenshot, strips=make_splash.STRIPS):
+    """What a screenshot of the splash (below 1440 lines: pixels one to one) shows where the words stand: the name of the strip it matches pixel for pixel
+    ("wait", "retry"), "other" (something is there, but no strip), "none" (only the background), or "no strip" (the PNGs are not made yet)."""
+    w, h, rows = make_splash.read_png(screenshot)
+    top = (h - make_splash.H) // 2 + make_splash.H   # the picture's lower edge; its last lines are background
+    strips = [(name, os.path.join(strips, "splash-strip-%s.png" % name)) for name in ("wait", "retry")]
+    if not all(os.path.exists(path) for _, path in strips):
+        return "no strip"
+    below = rows[top:]
+    for name, path in strips:
+        sw, sh, strip = make_splash.read_png(path)
+        left, gap = (w - sw) // 2, make_splash.GAP
+        want = [[make_splash.BG] * w for _ in below]
+        if left < 0 or gap + sh > len(below):
+            continue
+        for y, line in enumerate(strip):
+            want[gap + y][left:left + sw] = line
+        if below == want:
+            return name
+    return "none" if all(pixel == make_splash.BG for row in below for pixel in row) else "other"
+
+
 def end_leftovers(ctx, managers_before):
     """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation stays behind for the next steps. -> what was ended."""
     left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(ctx.inst)]
@@ -767,9 +791,10 @@ def step_kill_hang(ctx, st):
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
     log_base = len(log_of(ctx.inst))
+    managers_before = osx.pids_of("taskmgr.exe")
     # on Windows the real waits: 1, 2, 5, 10, 30 s
     proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=ctx.wine)
-    managers_before = osx.pids_of("taskmgr.exe")
+    taken = []
     middle = []   # (pid, exe) seen in the middle of the screen, one for each look
 
     def log():
@@ -797,6 +822,7 @@ def step_kill_hang(ctx, st):
         del middle[:]
         length, seen = watch_wait(log, look, failures, timeout, during)
         st.check(seen and all(seen), "wait %d (%s s): a window of the launcher is up at each look (%d of %d)" % (failures, length, sum(seen), len(seen)))
+        del middle[len(seen):]   # a look that came too late
         ours = sum(pid == proc.pid for pid, _ in middle)
         st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
                 (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
@@ -811,7 +837,14 @@ def step_kill_hang(ctx, st):
         killer.join()
 
     def picture_of_the_wait():
-        st.note("wait 4: splash-wait-4.png %s" % ("taken" if osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")) else "could not be taken"))
+        taken.append(osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")))
+
+    def check_words():
+        """The fourth wait is the first with the second text (ruling 831). A person looks at the picture as well, whatever this says (ruling 832)."""
+        shown = words_on_the_splash(os.path.join(ctx.shots, "splash-wait-4.png")) if taken == [True] else "no screenshot"
+        st.check(shown in ("retry", "other"), "wait 4: the words below the minaret are the second text (splash-wait-4.png shows: %s)" % shown)
+        if shown == "other":
+            st.note("wait 4: something stands below the minaret, but not pixel for pixel the second text, nor the first: look at splash-wait-4.png")
 
     def way_out():
         """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
@@ -861,6 +894,7 @@ def step_kill_hang(ctx, st):
         else:
             kill_healthy(3)
             kill_healthy(4, picture_of_the_wait)
+            check_words()
             kill_healthy(5, way_out)
             st.check(poll(lambda: proc.poll() is not None and not splash_up(), 10, 0.25), "launcher.exe ended by the technician: the splash is gone")
             over = backoff_of(log(), 5, time.time())
@@ -868,11 +902,13 @@ def step_kill_hang(ctx, st):
             st.check(started() == 5 and not ri.wall_pids(ctx.inst), "and nothing comes back over the desktop (starts %d)" % started())
     finally:
         st.note("launcher.log tail: " + " | ".join(log_of(ctx.inst).splitlines()[-8:]))
-        if proc.poll() is None:
-            stop_launcher(ctx, proc)
-        left = end_leftovers(ctx, managers_before)
-        if left:
-            st.note("left over and ended: %s" % left)
+        try:
+            if proc.poll() is None:
+                stop_launcher(ctx, proc)
+        finally:
+            left = end_leftovers(ctx, managers_before)
+            if left:
+                st.note("left over and ended: %s" % left)
 
 
 def _v1(ctx, **kw):
