@@ -186,7 +186,7 @@ private slots:
         f.win().resize(size);
         f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
         QVERIFY(f.cfg().update([](config::Config& c) {
-            c.announcementBanner = true;
+            c.features.announcementBanner = true;
             c.announcementText = QStringLiteral("الإعلان الأول");
         }).ok());
         const auto paired = f.secrets().addDevice(QStringLiteral("هاتف الإمام"));
