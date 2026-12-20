@@ -33,7 +33,3 @@ All three are in the mosque's zone and run on: read again at every refresh, and 
 - After ok, read again before saying "confirmed": a zone warning may still be there, and only `TimeTrust::Trusted` may be called confirmed.
 - **Windows' time without a question:** `windowsWall` is also set with `question == None` when a phone's correction is in force. Somebody may have
   set Windows' clock since, and the app cannot tell. The settings offer `useWindowsTime()` then, with both times; the wall itself says nothing.
-
-## Not there yet
-
-`ZoneChanged` and `wallBeforeChange` are part of the interface from this commit on, and are first given by the zone build that follows it.

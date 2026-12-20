@@ -259,6 +259,45 @@ private slots:
         }
     }
 
+    // The same for a plain wall, where the question is up at once: it is on the disk with the time before the change, and the power may go.
+    void theQuestionOfAChangedZoneIsOnTheDiskAtOnce() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        r.fs.putDurable(kPath, oldJson(0));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            QVERIFY(store.flush().ok());
+            r.clock.setOsOffsetSeconds(10800);
+            QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+            QVERIFY(!store.dirty());
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);
+        }
+        for (int start = 0; start < 3; ++start) {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            const TimeReading shown = source.read();
+            QVERIFY(shown.question == TimeQuestion::ZoneChanged);
+            QVERIFY(shown.wallBeforeChange.has_value());
+            QCOMPARE(common::diffMs(common::utcMsFromUtcFields(*shown.wallBeforeChange), common::utcMsFromUtcFields(shown.wall)), std::int64_t(-3 * 3600000));
+            if (start == 2) {
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+                QVERIFY(!source.acknowledgeClock().ok());   // not saved: still up
+                QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+                QVERIFY(source.acknowledgeClock().ok());
+            }
+        }
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::None);
+    }
+
     // «نعم» moves the stamp forward as well as back, and both are on the disk before the call returns.
     void theOperatorsYesIsOnTheDiskBeforeItReturns() {
         for (const std::int64_t by : {std::int64_t(3600000), std::int64_t(-3600000)}) {

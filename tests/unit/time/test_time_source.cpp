@@ -2,6 +2,9 @@
 // (before build / before last seen), and the ruling-12 correction path (ignore < 2 min, reject before build, confirm at the wall).
 #include <QtTest>
 
+#include <optional>
+#include <vector>
+
 #include <cstdint>
 
 #include "common/civil_date.h"
@@ -782,11 +785,14 @@ private slots:
         QCOMPARE(ts.read().warnings, unsigned(kTimeWarningOsOffsetDisagrees));
         QCOMPARE(store.lastSeen()->ms, stamp);
         clock.setOsOffsetSeconds(10800);
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);   // the wall has moved with Windows: asked first (ruling 598)
+        QCOMPARE(store.lastSeen()->ms, stamp);
+        QVERIFY(ts.acknowledgeClock().ok());
         QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
         QCOMPARE(store.lastSeen()->ms, stamp + common::kMsPerHour);
     }
 
-    void zoneFixAfterAheadMismatchRaisesNoFalseBack() {
+    void zoneFixAfterAheadMismatchIsAskedAboutForTheChangeAndNotForTheStamp() {
         // Windows on +5 in Baghdad shows a wall 2 hours ahead. Somebody fixes the zone: the time goes back 2 hours and is right.
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
         MemoryTimeStore store;
@@ -798,13 +804,14 @@ private slots:
         clock.setOsOffsetSeconds(10800);
         const TimeReading r = ts.read();
         QCOMPARE(r.utc.ms, clock.nowUtc().ms);
-        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        QVERIFY(r.question == TimeQuestion::ZoneChanged);
+        QVERIFY(!store.lastSeen());   // the mismatch left no stamp that calls the right time old
     }
 
-    // Ruling 550's question, answered YES: what happens today, not what is wanted. Windows is on +5 in Baghdad (its UTC is right, its wall is 2 hours
-    // ahead); the operator confirms the time while the zone warning is up, so the stamp goes 2 hours ahead. Once somebody fixes the zone the time
-    // is right, and it is called old. OPEN: with the director; whoever changes the rule changes this test.
-    void aStampConfirmedUnderAZoneWarningRaisesAFalseDoubtOnceTheZoneIsFixed() {
+    // Windows is on +5 in Baghdad (its UTC is right, its wall is 2 hours ahead); the operator confirms the time while the zone warning is up, so the
+    // stamp goes 2 hours ahead. Once somebody fixes the zone the time is right, and the stamp calls it old. That doubt and the question of the
+    // changed zone (ruling 598) are ONE question, and one answer ends both.
+    void aStampConfirmedUnderAZoneWarningAsksTheOneQuestionOnceTheZoneIsFixed() {
         for (const bool useWindows : {false, true}) {
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
             MemoryTimeStore store;
@@ -817,14 +824,205 @@ private slots:
             const TimeReading r = ts.read();
             QCOMPARE(r.utc.ms, clock.nowUtc().ms);   // right
             QVERIFY(trustOf(r.warnings) == TimeTrust::Doubt);   // and doubted
+            QVERIFY(r.question == TimeQuestion::ZoneChanged);
+            QVERIFY(ts.acknowledgeClock().ok());
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
         }
-        // a Windows zone behind the mosque's leaves a stamp in the past: no false Doubt
+        // a Windows zone behind the mosque's leaves a stamp in the past: only the change is asked about, and it was silent before
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         QVERIFY(ts.acknowledgeClock().ok());
         clock.setOsOffsetSeconds(10800);
-        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // Ruling 598, plain: the wall follows Windows, so it moves when the zones come to agree. Right if Windows' UTC was right, hours off if somebody had
+    // set the clock by eye; the app cannot tell, so it asks once and shows the time before the change.
+    void aPlainWallIsAskedAboutOnceWhenTheZonesComeToAgree() {
+        for (const bool closed : {false, true}) {            // the app closed while the zone was changed
+            for (const bool confirmedBefore : {false, true}) {
+                for (const int answer : {0, 1, 2}) {         // «نعم», Windows' time, the phone
+                    common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);   // the wall shows 12:00, its UTC is 9:00
+                    MemoryTimeStore store;
+                    {
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        if (confirmedBefore) QVERIFY(ts.acknowledgeClock().ok());
+                        QCOMPARE(ts.read().wall.hour, 12);
+                        QVERIFY(ts.read().question == TimeQuestion::None);
+                        if (closed) store.reload();
+                        else {
+                            clock.setOsOffsetSeconds(10800);
+                            QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+                        }
+                    }
+                    clock.setOsOffsetSeconds(10800);
+                    for (int start = 0; start < 3; ++start) {   // it stays until somebody answers, and runs on
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        for (int i = 0; i < 2; ++i) {
+                            const TimeReading r = ts.read();
+                            QVERIFY(r.question == TimeQuestion::ZoneChanged);
+                            QCOMPARE(r.wall.hour, 15 + start);
+                            QVERIFY(r.wallBeforeChange.has_value());
+                            QCOMPARE(r.wallBeforeChange->hour, 12 + start);
+                            QVERIFY(!r.windowsWall);   // the taskbar shows what the wall shows
+                        }
+                        clock.advanceMs(common::kMsPerHour);
+                        store.reload();
+                    }
+                    TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                    if (answer == 2) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), -3 * common::kMsPerHour)).id).ok());
+                    else QVERIFY((answer == 0 ? ts.acknowledgeClock() : ts.useWindowsTime()).ok());
+                    for (int start = 0; start < 2; ++start) {
+                        TimeSource after(clock, zone("Asia/Baghdad"), kBuild, store);
+                        const TimeReading r = after.read();
+                        QVERIFY(r.question == TimeQuestion::None);
+                        QVERIFY(!r.wallBeforeChange);
+                        QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
+                        QCOMPARE(r.wall.hour, answer == 2 ? 15 : 18);
+                        store.reload();
+                    }
+                }
+            }
+        }
+    }
+
+    void theQuestionOfAChangedZoneOutlivesWhatHappensMeanwhile() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        store.failWrites = true;
+        QVERIFY(!ts.acknowledgeClock().ok());
+        QVERIFY(!ts.useWindowsTime().ok());
+        store.failWrites = false;
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        ts.setZone(zone("Asia/Riyadh"));          // the place is corrected, with the same offset
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        QCOMPARE(ts.read().wallBeforeChange->hour, 12);
+        clock.setOsOffsetSeconds(18000);          // a new disagreement: the question is the general one now
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(!ts.read().wallBeforeChange);
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        QCOMPARE(ts.read().wallBeforeChange->hour, 17);
+        clock.setUtc(at(2010, 1, 1, 0, 0));       // the battery dies: that is said first, and the question waits
+        QVERIFY(ts.read().question == TimeQuestion::BeforeBuild);
+        clock.setUtc(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        QVERIFY(ts.acknowledgeClock().ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+    }
+
+    // A phone's time, and then Windows' zone and clock in every order, with and without a restart. Nothing is asked while the app runs; the first start
+    // after the zone was changed asks once, also when the zone seems not to have changed at all. A clock that was set is the named residue: the wall is
+    // off until that start.
+    void aPhoneTimeIsAskedAboutAtTheFirstStartAfterTheZoneChanged() {
+        const std::int64_t h = common::kMsPerHour;
+        const common::UtcMs right = at(2027, 3, 1, 12, 0);
+        struct Act { int offset; std::int64_t utcBy; };
+        struct Row { const char* name; int offset; std::int64_t windowsOff; std::vector<Act> running; std::optional<Act> closed; bool asked; std::int64_t wrongBy; };
+        for (const Row& row : {
+                 Row{"zone, from +0", 0, 0, {{10800, 0}}, std::nullopt, true, 0},
+                 Row{"zone, from +5", 18000, 0, {{10800, 0}}, std::nullopt, true, 0},
+                 Row{"zone, then UTC moved by the restart, from +0", 0, 0, {{10800, 0}}, Act{10800, -3 * h}, true, -3 * h},
+                 Row{"zone, then UTC moved by the restart, from +5", 18000, 0, {{10800, 0}}, Act{10800, 2 * h}, true, 2 * h},
+                 Row{"zone, power pulled: the old zone is back and UTC moved", 0, 0, {{10800, 0}}, Act{0, 3 * h}, true, 3 * h},
+                 Row{"zone, power pulled, UTC right", 18000, 0, {{10800, 0}}, Act{18000, 0}, true, 0},
+                 Row{"both wrong, both fixed", 0, -5 * h, {{10800, 5 * h}}, std::nullopt, true, 5 * h},
+                 Row{"the clock, then the zone, and left", 0, 0, {{0, 3 * h}, {10800, 0}}, std::nullopt, true, 3 * h},
+                 Row{"zone, while the app is closed", 0, 0, {}, Act{10800, 0}, true, 0},
+                 Row{"both, while the app is closed", 0, -5 * h, {}, Act{10800, 5 * h}, true, 5 * h},
+                 Row{"nothing", 0, 0, {}, Act{0, 0}, false, 0}}) {
+            common::FakeClock clock(common::plusMs(right, row.windowsOff), row.offset);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY2(ts.confirmProposal(ts.proposeFromPhone(right).id).ok(), row.name);
+                for (const Act& a : row.running) {
+                    clock.setUtc(common::plusMs(clock.nowUtc(), a.utcBy));
+                    clock.setOsOffsetSeconds(a.offset);
+                    QVERIFY2(!store.correctionUnconfirmed(), row.name);
+                    QVERIFY2(ts.read().question == TimeQuestion::None, row.name);
+                }
+            }
+            store.reload();
+            if (row.closed) {
+                clock.setUtc(common::plusMs(clock.nowUtc(), row.closed->utcBy));
+                clock.setOsOffsetSeconds(row.closed->offset);
+            }
+            for (int start = 0; start < 2; ++start) {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const TimeReading r = ts.read();
+                QVERIFY2((r.question == TimeQuestion::Confirm) == row.asked, row.name);
+                QVERIFY2(common::diffMs(r.utc, right) == row.wrongBy, row.name);
+                QVERIFY2(!r.wallBeforeChange, row.name);
+                store.reload();
+            }
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY2(ts.acknowledgeClock().ok(), row.name);
+            store.reload();
+            TimeSource last(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY2(last.read().question == TimeQuestion::None, row.name);   // once
+        }
+    }
+
+    // A mosque in London, in autumn. Windows follows: never a question. Windows never switches: a phone's time stays right and is asked about only
+    // when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
+    void theSwitchOfSummerTimeAsksOnlyWhereWindowsDoesNotFollow() {
+        const common::UtcMs summer = at(2027, 10, 30, 12, 0), winter = at(2027, 11, 1, 12, 0);
+        struct Row { const char* name; int offset, offsetAfter; std::int64_t windowsOff; bool phone; TimeQuestion running, closed; std::int64_t wrongBy; };
+        const std::int64_t h = common::kMsPerHour;
+        const TimeQuestion none = TimeQuestion::None;
+        for (const Row& row : {Row{"follows, plain", 3600, 0, 0, false, none, none, 0}, Row{"follows, phone", 3600, 0, -5 * h, true, none, none, 0},
+                               Row{"stays on summer time, phone", 3600, 3600, -5 * h, true, none, TimeQuestion::Confirm, 0},
+                               Row{"never on summer time, phone", 0, 0, 0, true, none, TimeQuestion::Confirm, 0},
+                               Row{"never on summer time, clock set by hand", 0, 0, h, false, TimeQuestion::ZoneChanged, TimeQuestion::ZoneChanged, h}}) {
+            for (const bool off : {false, true}) {
+                common::FakeClock clock(common::plusMs(summer, row.windowsOff), row.offset);
+                MemoryTimeStore store;
+                {
+                    TimeSource ts(clock, zone("Europe/London"), kBuild, store);
+                    QVERIFY2((row.phone ? ts.confirmProposal(ts.proposeFromPhone(summer).id) : ts.acknowledgeClock()).ok(), row.name);
+                    QVERIFY2(ts.read().utc == summer, row.name);
+                    if (!off) {
+                        for (common::UtcMs t = summer; t < winter; t = common::plusMs(t, 10 * common::kMsPerMinute)) {
+                            clock.advanceMs(10 * common::kMsPerMinute);
+                            clock.setOsOffsetSeconds(t < at(2027, 10, 31, 0, 50) ? row.offset : row.offsetAfter);
+                            ts.read();
+                        }
+                        QVERIFY2(ts.read().question == row.running, row.name);
+                    }
+                }
+                store.reload();
+                if (off) clock.advanceMs(common::diffMs(winter, summer));
+                clock.setOsOffsetSeconds(row.offsetAfter);
+                TimeSource ts(clock, zone("Europe/London"), kBuild, store);
+                const TimeReading r = ts.read();
+                QVERIFY2(r.question == (off ? row.closed : row.running), row.name);
+                QVERIFY2(common::diffMs(r.utc, winter) == row.wrongBy, row.name);
+            }
+        }
+    }
+
+    // A day or more (ruling 378) and a changed zone at the same start: one question, one answer.
+    void twoReasonsToAskAreOneQuestion() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        {
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 5, 12, 0)).id).ok());
+        }
+        store.reload();
+        clock.setOsOffsetSeconds(10800);
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(ts.read().windowsWall.has_value());
+        QVERIFY(ts.acknowledgeClock().ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        QCOMPARE(ts.read().utc.ms, at(2027, 3, 5, 12, 0).ms);
     }
 
     // Ruling 597: a phone's time is tied to Windows' UTC, so whoever fixes the zone afterwards does not move the wall. (It was OPEN: 2 hours behind from
@@ -1235,7 +1433,10 @@ private slots:
         clock.setOsOffsetSeconds(18000);   // a zone warning is not a question
         QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
         QVERIFY(ts.read().question == TimeQuestion::None);
-        clock.setOsOffsetSeconds(10800);
+        clock.setOsOffsetSeconds(10800);          // the zones agree again, and a plain wall has moved
+        QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+        QVERIFY(ts.read().wallBeforeChange.has_value());
+        QVERIFY(ts.acknowledgeClock().ok());
         QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
         QVERIFY(ts.read().question == TimeQuestion::Confirm);
         QVERIFY(!ts.read().windowsWall);          // the wall and Windows agree: one time to show

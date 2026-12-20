@@ -52,7 +52,9 @@ inline constexpr std::int64_t kDoubtCorrectionMs = common::kMsPerDay;
 struct SavedTime {
     std::int64_t correctionMs = 0;
     std::optional<std::int64_t> tiedMs;
-    std::optional<std::int64_t> zoneDiffMs;   ///< as last seen while Windows' time was after the build; absent: not known
+    /// As last seen while Windows' time was after the build; absent: not known. One exception: when the zones have come to agree under a plain time,
+    /// the last difference stays here until the question about it is answered, for the line "before the change" (also after a restart).
+    std::optional<std::int64_t> zoneDiffMs;
     bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
     /// Not asked now, but at the next start: Windows' offset has changed under a tied time. It is saved as `unconfirmed`. Nobody has measured what a
@@ -279,7 +281,10 @@ private:
     /// date is (ruling 613). Between two readings and not since the confirmation, so that two clocks drifting apart over weeks are not a move.
     /// UTC and not the wall fields: a change of zone is not a set clock.
     common::ClockReading readClock();
-    /// Part of every reading: keeps zoneDiffMs up to date, and the mark when Windows' offset has changed under a tied time. Not while Windows' time is
+    /// Part of every reading: keeps zoneDiffMs up to date, and raises the questions of ruling 598: "At most one question each time a zone
+    /// disagreement ends, or at the first start after Windows' offset changed under a phone time; never because the mosque's place was corrected in
+    /// the app." Plain: the zones come to agree, it asks now, because the wall has just moved with Windows. Tied: the wall has not moved, so it only
+    /// leaves the mark, and a start that finds another difference than the last run left asks. Not while Windows' time is
     /// before the build (its rules for that year say nothing about today) and not under a time of this run only (ruling 633).
     void trackZones(const common::ClockReading& r);
     /// One reading without touching the stamp.

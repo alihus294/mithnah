@@ -91,11 +91,17 @@ void TimeSource::trackZones(const ClockReading& r) {
     const std::int64_t diff = zoneDiffMs(r, shownUtc(s, r), false);
     const bool changed = s.zoneDiffMs && *s.zoneDiffMs != diff;
     if (s.zoneDiffMs && !changed && !s.fromLastRun) return;
+    const bool start = s.fromLastRun;
     s.fromLastRun = false;
-    s.zoneDiffMs = diff;
     if (s.tiedMs) {
+        s.zoneDiffMs = diff;
         s.correctionMs = *s.tiedMs - diff;
-        if (changed && windowsMoved) s.askNextStart = true;   // not for the mosque's own summer time, where Windows did nothing
+        if (changed && start) s.unconfirmed = true;
+        else if (changed && windowsMoved) s.askNextStart = true;   // not for the mosque's own summer time, where Windows did nothing
+    } else if (changed && diff == 0) {
+        s.unconfirmed = true;   // zoneDiffMs keeps what it was before the change
+    } else {
+        s.zoneDiffMs = diff;
     }
     store_.keep(s, changed);
 }
@@ -136,9 +142,14 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
 
     switch (trustOf(out.warnings)) {
         case TimeTrust::Unset: out.question = TimeQuestion::BeforeBuild; break;
-        case TimeTrust::Doubt: out.question = TimeQuestion::Confirm; break;
+        case TimeTrust::Doubt: out.question = TimeQuestion::Confirm; break;   // or ZoneChanged, below
         case TimeTrust::Zone:
         case TimeTrust::Trusted: break;
+    }
+    if (out.question == TimeQuestion::Confirm && saved.unconfirmed && !saved.tiedMs && !saved.oldForm() && saved.zoneDiffMs.value_or(0) != 0 &&
+        zoneDiffMs(r, out.utc, false) == 0) {
+        out.question = TimeQuestion::ZoneChanged;
+        if (*saved.zoneDiffMs >= kIgnoreBelowMs || *saved.zoneDiffMs <= -kIgnoreBelowMs) out.wallBeforeChange = zone_.wallAt(common::plusMs(out.utc, *saved.zoneDiffMs));
     }
     const std::int64_t fromWindows = common::diffMs(out.utc, d.osDerivedUtc);
     if (d.osDerivedUtc >= buildTime_ && (fromWindows >= kIgnoreBelowMs || fromWindows <= -kIgnoreBelowMs)) out.windowsWall = zone_.wallAt(d.osDerivedUtc);
