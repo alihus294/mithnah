@@ -25,7 +25,9 @@
 #include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
 #include "library/library_service.h"
+#include "errors/catalogue.h"
 #include "security/rate_limit.h"
+#include "shell/error_presenter.h"
 #include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
 #include "storage/memory_file_ops.h"
@@ -1205,6 +1207,8 @@ private slots:
         QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
         QCOMPARE(d->edit()->text(), typed);
         QVERIFY2(f.win().toasts()->isShowing(), "the toast says why");
+        QVERIFY2(!f.win().toasts()->current()->hint.isEmpty(), "and what to do about it (UX-D1): not the title alone");
+        QCOMPARE(f.win().toasts()->current()->hint, errors::describe(f.win().toasts()->current()->key.toStdString()).hint);
         QCOMPARE(f.cfg().config().mosqueName, before);
         mem.clearFailures();
         f.key(Qt::Key_Escape);
@@ -1538,6 +1542,39 @@ private slots:
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
         QVERIFY(!rowOf(QStringLiteral("update.install")));
+    }
+
+    /// UX-D1: a failed update says its reason's title AND hint in the panel (the row had the title alone), then what the toast ends with: the support code and whom to
+    /// call (ruling 651), left out under a hint that asks nothing (ruling 753).
+    void aFailedUpdateSaysWhatToDoAboutIt() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        auto statusText = [&](const char* code) {
+            fake.st.errorCode = code;
+            fake.set(UpdateStatus::Phase::Failed);
+            const Row* r = s->model()->findRow(QStringLiteral("update.status"));
+            return r ? r->hint : QString();
+        };
+        const auto info = [](const char* code) { return errors::describe(std::string(code)); };
+        for (const char* code : {"update.transport", "update.io", "update.bad_feed", "update.http_status"}) {   // a thing to do at hand, or nothing to do
+            const QString said = statusText(code);
+            QVERIFY2(said.startsWith(str(Str::UpdFailed) + QStringLiteral(" — ") + info(code).title), code);
+            QVERIFY2(said.contains(info(code).hint), qPrintable(said));
+            QVERIFY2(said.contains(shell::strings::supportCodeLabel()), code);
+            // the entries that ask nothing carry no «call the installer» line without a contact (ruling 753); the others do
+            QCOMPARE(said.contains(shell::strings::supportContactAskInstaller()), !info(code).needsNoAction);
+        }
+        for (const char* code : {"update.not_a_package", "update.open_failed", "update.unsigned"}) {   // the hint sends to the support
+            const QString said = statusText(code);
+            QVERIFY2(said.contains(info(code).hint), qPrintable(said));
+            QVERIFY2(said.contains(shell::strings::supportCodeLabel()), code);
+            QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()), code);
+        }
+        QCOMPARE(statusText(""), str(Str::UpdFailed));   // no code known: the old sentence, nothing to add
     }
 
     /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
@@ -2964,6 +3001,109 @@ private slots:
         QVERIFY(s->isLocked());
         QVERIFY(!s->gateStatus().message.isEmpty());
         QCOMPARE(s->gatePanel()->message(), s->gateStatus().message);
+    }
+
+    /// UX-D1: the gate's word for a wrong PIN is the title with the attempts left, then the catalogue's hint (what to do), then the contact line (rulings 651, 753:
+    /// `pin_wrong` keeps it): the number written, or the installer's line.
+    void aWrongPinSaysWhatToDoAndAnUnusableStoreSaysWhomToCall() {
+        security::PinResult wrong;
+        wrong.outcome = security::PinOutcome::Wrong;
+        wrong.code = security::kErrPinWrong;
+        wrong.attemptsLeft = 3;
+        const QString said = messageForPinResult(wrong);
+        QVERIFY2(said.contains(shell::strings::wrongPinAttemptsLeft(3)), qPrintable(said));
+        QVERIFY2(said.contains(errors::describe(security::kErrPinWrong).hint), qPrintable(said));
+        QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()), qPrintable(said));
+        QVERIFY2(messageForPinResult(wrong, QStringLiteral("0770 123 4567")).contains(shell::strings::supportContactLine(QStringLiteral("0770 123 4567"))), "a contact written: its line");
+        // a store that failed in a way no one at the screen can mend: the hint, the support code and whom to call
+        security::PinResult broken;
+        broken.outcome = security::PinOutcome::StorageError;
+        broken.code = security::kErrUnavailable;
+        const QString broke = messageForPinResult(broken, QStringLiteral("0770 123 4567"));
+        QVERIFY2(broke.contains(errors::describe(security::kErrUnavailable).hint), qPrintable(broke));
+        QVERIFY2(broke.contains(shell::strings::supportContactLine(QStringLiteral("0770 123 4567"))), qPrintable(broke));
+        QVERIFY2(messageForPinResult(broken).contains(shell::strings::supportContactAskInstaller()), "no contact written: the installer's line");
+    }
+
+    /// UX-D1: an unreadable store keeps the gate shut AND says what to do and whom to call (the old line was the title alone).
+    void theGateOfAnUnusableStoreCarriesTheHintAndTheContactLine() {
+        SettingsFixture f;
+        f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
+            QFile secrets(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(secrets.open(QIODevice::WriteOnly));
+            secrets.write("{ this is not json");
+        });
+        f.hub = f.win().findChild<SettingsHub*>();
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->isLocked());
+        const QString said = s->gatePanel()->message();
+        QVERIFY2(said.contains(errors::describe(security::kErrUnavailable).hint), qPrintable(said));
+        QVERIFY2(said.contains(shell::strings::supportCodeLabel()), qPrintable(said));
+        QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()) || said.contains(shell::strings::supportContactLine(f.rt->config().config().supportContact)),
+                 qPrintable(said));
+    }
+
+    /// UX-D1: a PIN that is not 4 to 8 digits says what to type, not only «this is not a valid PIN»; the PIN that was never set (hint repeats the title) stays title-only.
+    void thePinFlowSaysWhatToTypeWhenTheFormatIsWrong() {
+        SettingsFixture f;
+        f.startSettings();
+        PinFlow set(&f.secrets(), PinFlow::Kind::Set);
+        submitFlow(set, QStringLiteral("12"));
+        QCOMPARE(set.stage(), PinFlow::Stage::New);
+        const errors::ErrorInfo info = errors::describe(security::kErrPinFormat);
+        QVERIFY2(set.message().startsWith(info.title + QLatin1Char('\n') + info.hint), qPrintable(set.message()));
+        QVERIFY(set.message().contains(shell::strings::supportContactAskInstaller()));   // ruling 651: the line after every hint
+        PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
+        submitFlow(clear, QStringLiteral("0000"));
+        QCOMPARE(clear.message(), errors::describe(security::kErrPinNotSet).title);   // ruling 535: the hint would only repeat the title
+    }
+
+    /// UX-D1, ruling 535: the settings' own errors have their title, their hint, and where nothing can be mended at the screen whom to call; the catalogue's go through the
+    /// presenter unchanged. Before: every local one was the title alone. Only the logo over 2 MB stays title-only (its title says «اختر صورة أصغر»).
+    void everyErrorOfTheSettingsToastsItsHintAndTheOnesNobodyAtTheScreenCanMendWhomToCall() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        struct Case {
+            const char* code;
+            Str title, hint;
+            bool call;
+        };
+        const Case cases[] = {
+            {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
+            {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
+            {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+            {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, false},
+            {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
+            {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
+            {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},
+            {codes::kUnknownRow, Str::ErrSave, Str::ErrSaveHint, true},
+            {codes::kClockUnavailable, Str::ErrClock, Str::ErrClockHint, true},
+            {codes::kImportNoTables, Str::ImportNoTables, Str::ImportNoTablesHint, true},
+            {codes::kImportMarker, Str::ImportWriteFirst, Str::ImportWriteFirstHint, true},
+        };
+        for (const Case& c : cases) {
+            common::Error e;
+            e.code = c.code;
+            const shell::ToastSpec t = SettingsOverlay::errorToast(e, contact);
+            const QString what = QString::fromLatin1(c.code);
+            QCOMPARE(t.kind, shell::ToastSpec::Kind::Error);
+            QCOMPARE(t.title, str(c.title));
+            QVERIFY2(!str(c.hint).isEmpty() && t.hint == str(c.hint), qPrintable(what + QStringLiteral(": the hint is on the toast")));
+            if (c.call) QCOMPARE(t.footer, shell::strings::supportContactLine(contact));
+            else QVERIFY2(t.footer.isEmpty(), qPrintable(what));
+            QVERIFY2(t.durationMs >= shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer), qPrintable(what));
+            if (c.call) QCOMPARE(SettingsOverlay::errorToast(e, QString()).footer, shell::strings::supportContactAskInstaller());
+        }
+        common::Error big;
+        big.code = codes::kLogoTooBig;
+        const shell::ToastSpec logo = SettingsOverlay::errorToast(big, contact);
+        QCOMPARE(logo.title, str(Str::LogoTooBig));
+        QVERIFY2(logo.hint.isEmpty() && logo.footer.isEmpty(), "the title says what to do: nothing is added");
+        common::Error cat;
+        cat.code = security::kErrUnavailable;   // a catalogue code: the presenter's own toast, with its hint and its support code
+        const shell::ToastSpec ct = SettingsOverlay::errorToast(cat, contact);
+        QCOMPARE(ct.title, errors::describe(security::kErrUnavailable).title);
+        QCOMPARE(ct.hint, errors::describe(security::kErrUnavailable).hint);
+        QVERIFY(ct.footer.contains(shell::strings::supportContactLine(contact)));
     }
 
     void overtakenAndBusyChecksHaveTheirOwnWords() {

@@ -471,6 +471,32 @@ private slots:
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
             shot(f, s, "settings-gate-unavailable");
+            // UX-D1: the quit dialog on the same unreadable store: the title, the hint, the support code and whom to call, in its own panel
+            f.ov().closeTop();
+            f.win().close();
+            auto* quit = qobject_cast<shell::QuitDialog*>(f.ov().top());
+            QVERIFY(quit);
+            QCOMPARE(quit->mode(), shell::QuitDialog::Mode::Unavailable);
+            shot(f, quit, "quit-unavailable");
+        }
+        {
+            // UX-D1: a wrong PIN at the gate and at the quit dialog: the title with the attempts left, then what to do (the answer comes from the worker)
+            SettingsFixture f;
+            f.startSettings();
+            QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            look(f);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->submitGatePin(QStringLiteral("1357"));
+            QTRY_VERIFY_WITH_TIMEOUT(!s->gatePanel()->checking(), 20000);
+            shot(f, s, "settings-gate-wrong");
+            f.ov().closeTop();
+            f.win().close();
+            auto* quit = qobject_cast<shell::QuitDialog*>(f.ov().top());
+            QVERIFY(quit);
+            quit->submitPin(QStringLiteral("1357"));
+            QTRY_VERIFY_WITH_TIMEOUT(!quit->checking(), 20000);
+            shot(f, quit, "quit-pin-wrong");
         }
         QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
     }

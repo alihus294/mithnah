@@ -60,6 +60,9 @@ enum class Str {
     DiagLastGoodConfig, DiagLastGoodCustom,
     // errors
     ErrLocked, ErrSave, ErrTooLong, ErrFile, ErrClock,
+    // UX-D1: what to do about each of the settings' own errors that has no entry in the catalogue (the toast says the title, then this)
+    ErrLockedHint, ErrSaveHint, ErrFileHint, ErrClockHint, ImportInvalidHint, ImportNewerHint, ImportOldHint, ImportTooBigHint, LogoNotPngHint,
+    ImportNoTablesHint, ImportWriteFirstHint,
     // key descriptions (the help screen reads them from the key map)
     KeyUp, KeyDown, KeyMore, KeyLess, KeyActivate, KeyNextTab, KeyPrevTab, KeyFirst, KeyLast,
     // typing a text (UX-D9, rulings 645 and 662): the layout hint, the announcement's phone line by the phone's real state, and what is said when a text is refused

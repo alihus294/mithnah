@@ -22,6 +22,7 @@
 #include "library/content_paths.h"
 #include "library/library_service.h"
 #include "settings/restore_marker.h"
+#include "shell/error_presenter.h"
 #include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
@@ -811,10 +812,18 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             info(QStringLiteral("update.status"), QString(), QString(),
                  str(!asked.isEmpty() ? Str::UpdReadyAsked : !held.isEmpty() ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
             break;
-        case P::Failed:
+        case P::Failed: {
+            // UX-D1: the title AND the hint of the reason, then what the toast ends with: the support code and whom to call (rulings 651, 753).
+            if (us.errorCode.empty()) {
+                info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdFailed));
+                break;
+            }
             info(QStringLiteral("update.status"), QString(), QString(),
-                 us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
+                 str(Str::UpdFailed) + QStringLiteral(" — ") +
+                     shell::ErrorPresenter::panelText(us.errorCode, shell::ErrorPresenter::Help::CallSupport,
+                                                      env_.config ? env_.config->config().supportContact : QString()));
             break;
+        }
     }
     // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
