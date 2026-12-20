@@ -45,7 +45,7 @@
 - المفتاحان العامان يُبنيان الآن معاً: `-DMITHNAH_UPDATE_PUBKEY_A=<hex>` و`-DMITHNAH_UPDATE_PUBKEY_B=<hex>`. وفي `release.yml` يُقرآن من متغيّري المستودع `MITHNAH_UPDATE_PUBKEY_A` و`MITHNAH_UPDATE_PUBKEY_B`. والإصدار يتوقف إن نقص أحدهما (حكم ٤٤٠)، إلا بمتغيّر استثناء صريح يطبع تحذيراً: `MITHNAH_RELEASE_SINGLE_KEY=true` (A وحده) أو `MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true` (بلا مفتاح). التفاصيل في `docs/KEYS-PROCEDURE.md` القسم ٦.
 - `release.yml` يرفض مفاتيح الاختبار المرفقة في المستودع (`check_release_keys.py`).
 - الإصدار يُنشأ **مسودة** بحزم غير موقَّعة. توقّعها أنت على جهازك ثم ترفق التوقيع ثم تنشر. وقّع الحزم **بهذا الترتيب** لأن التوقيع يغيّر الملف:
-  - **١.** `sign.py --key <المفتاح الخاص> --mup X.mup` لكل حزمة كاملة وكل حزمة فرق.
+  - **١.** `sign.py --key <المفتاح الخاص> --mup X.mup` لكل حزمة كاملة وكل حزمة فرق، ثم `sign.py --verify --pub <العام المقابل> --mup X.mup` لكل واحدة منها (يكشف توقيعاً بمفتاح خطأ قبل النشر).
   - **٢.** `mkupdate.py latest ... --key <المفتاح الخاص>` فوق الحزم **الموقَّعة** (ينتج `latest.json` و`latest.json.sig`).
   - **٣.** `check_release_feed.py feed latest.json ... --assets ...` ثم `sign.py --verify --pub <العام المقابل> latest.json`: بوابتان قبل النشر.
   - **٤.** أرفق الحزم الموقَّعة و`SHA256SUMS` و`latest.json` و`.sig` بالإصدار، ثم انشره. (الأوامر الكاملة بالترتيب في `docs/KEYS-PROCEDURE.md` القسم ٣، وفي ملاحظات المسودة.)

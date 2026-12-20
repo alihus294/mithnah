@@ -50,6 +50,8 @@
 و`latest.json` يثبّت حجمه وبصمته. وهذا هو الترتيب نفسه الذي تكتبه ملاحظات الإصدار التي يولّدها `.github/workflows/release.yml` (انسخ الأوامر منها كما هي):
 
 1. **وقّع كل حزمة `.mup`:** الكاملة وكل حزمة فرق. `python tools/update/sign.py --key key-a.key --mup X.mup`.
+   **ثم تحقّق من كل حزمة وقّعتها:** `python tools/update/sign.py --verify --pub key-a.pub --mup X.mup` (سطر لكل حزمة، بالمفتاح **العام**). يكشف هذا حزمةً وُقّعت بمفتاح خطأ،
+   أو حزمةً ترفضها الأجهزة، قبل النشر لا بعده. إن قال `INVALID` فلا تنشر.
 2. **ابنِ الفيد فوق الحزم الموقَّعة:** `python tools/update/mkupdate.py latest --full ... --full-url ... [--delta ... --delta-url ...] --out latest.json --key key-a.key`.
    ينتج `latest.json` و`latest.json.sig`. والأداة ترفض حزمة غير موقَّعة.
 3. **افحص الفيد قبل النشر (بوابة):** `python tools/ci/check_release_feed.py feed latest.json <المستودع> v<الإصدار> --assets <حزمة1>,<حزمة2>`

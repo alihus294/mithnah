@@ -270,6 +270,237 @@ def test_signing_gate(tmp):
     refuses_to_sign([("files/a", b"a")], "no manifest", "a package without a manifest")
 
 
+def good_manifest(kind="full"):
+    """A manifest that manifest.cpp (core/update/manifest.cpp, parseManifest) accepts: the base of every vector below."""
+    f = {"path": "a", "size": 1, "sha512": hashlib.sha512(b"a").hexdigest(), "source": "package"}
+    m = {"format": 1, "product": "mithnah", "version": "1.0.1", "kind": kind, "files": [f]}
+    if kind == "delta":
+        m["baseVersion"] = "1.0.0"
+    return m
+
+
+def test_manifest_header(tmp):
+    """The signing gate reads the header of the manifest as the device does (core/update/manifest.cpp, parseManifest): format 9, product "x", an unknown
+    key and a version of two parts were signed, and --verify said OK, while every wall refused the package. One vector per refusal; the comment names the
+    lines of manifest.cpp that it mirrors (they are asserted below to hold the message text, so a move of the C++ shows here)."""
+    cpp = open(os.path.join(ROOT, "core", "update", "manifest.cpp"), encoding="utf-8").read().split("\n")
+
+    def mutated(kind, change):
+        m = good_manifest(kind)
+        change(m)
+        return m
+
+    def drop(key):
+        return lambda m: m.pop(key)
+
+    def put(key, value):
+        return lambda m: m.__setitem__(key, value)
+
+    def file_put(key, value):
+        return lambda m: m["files"][0].__setitem__(key, value)
+
+    def file_drop(key):
+        return lambda m: m["files"][0].pop(key)
+
+    big = 256 * 1024 * 1024
+    hexd = hashlib.sha512(b"a").hexdigest()
+    # (name, kind, change, the refusal, manifest.cpp line that says it)
+    refused = [
+        ("format 9", "full", put("format", 9), "unsupported manifest format", 68),
+        ("format 0", "full", put("format", 0), "unsupported manifest format", 68),
+        ("format \"1\"", "full", put("format", "1"), "unsupported manifest format", 68),
+        ("format true", "full", put("format", True), "unsupported manifest format", 68),
+        ("no format", "full", drop("format"), "unsupported manifest format", 68),
+        ("product x", "full", put("product", "x"), "manifest product is not mithnah", 71),
+        ("product Mithnah", "full", put("product", "Mithnah"), "manifest product is not mithnah", 71),
+        ("product 1", "full", put("product", 1), "manifest product is not mithnah", 71),
+        ("no product", "full", drop("product"), "manifest product is not mithnah", 71),
+        ("unknown key", "full", put("extra", 1), "unknown manifest key", 66),
+        ("version 01.0", "full", put("version", "01.0"), "bad version", 75),
+        ("version 1.0", "full", put("version", "1.0"), "bad version", 75),
+        ("version 1.0.0.0", "full", put("version", "1.0.0.0"), "bad version", 75),
+        ("version 1.0.x", "full", put("version", "1.0.x"), "bad version", 75),
+        ("version 1.0.0 with a line end", "full", put("version", "1.0.0\n"), "bad version", 75),
+        ("version of ten digits", "full", put("version", "1000000000.0.0"), "bad version", 75),
+        ("version -1.0.0", "full", put("version", "-1.0.0"), "bad version", 75),
+        ("version as a number", "full", put("version", 1), "bad version", 75),
+        ("no version", "full", drop("version"), "bad version", 75),
+        ("kind x", "full", put("kind", "x"), "bad kind", 89),
+        ("kind FULL", "full", put("kind", "FULL"), "bad kind", 89),
+        ("no kind", "full", drop("kind"), "bad kind", 89),
+        ("full with baseVersion", "full", put("baseVersion", "0.9.0"), "full package has baseVersion", 81),
+        ("delta without baseVersion", "delta", drop("baseVersion"), "delta package without a valid baseVersion", 85),
+        ("delta baseVersion 1.0", "delta", put("baseVersion", "1.0"), "delta package without a valid baseVersion", 85),
+        ("delta baseVersion a number", "delta", put("baseVersion", 1), "delta package without a valid baseVersion", 85),
+        ("delta baseVersion = version", "delta", put("baseVersion", "1.0.1"), "delta baseVersion is not older than version", 86),
+        ("delta baseVersion newer", "delta", put("baseVersion", "1.0.2"), "delta baseVersion is not older than version", 86),
+        ("delta baseVersion 9.0.0", "delta", put("baseVersion", "9.0.0"), "delta baseVersion is not older than version", 86),
+        ("files missing", "full", drop("files"), "files is not an array", 93),
+        ("files an object", "full", put("files", {}), "files is not an array", 93),
+        ("files a string", "full", put("files", "a"), "files is not an array", 93),
+        ("no files", "full", put("files", []), "no files", 95),
+        ("a file that is a string", "full", put("files", ["a"]), "file entry is not an object", 101),
+        ("unknown file key", "full", file_put("mode", 1), "unknown file key", 103),
+        ("path a number", "full", file_put("path", 1), "path is not a string", 104),
+        ("no path", "full", file_drop("path"), "path is not a string", 104),
+        ("size 1.5", "full", file_put("size", 1.5), "bad size", 113),
+        ("size a string", "full", file_put("size", "1"), "bad size", 113),
+        ("size true", "full", file_put("size", True), "bad size", 113),
+        ("size null", "full", file_put("size", None), "bad size", 113),
+        ("size -1", "full", file_put("size", -1), "bad size", 113),
+        ("size over 256 MiB", "full", file_put("size", big + 1), "bad size", 113),
+        ("no size", "full", file_drop("size"), "bad size", 113),
+        ("sha512 in capitals", "full", file_put("sha512", hexd.upper()), "bad sha512", 118),
+        ("sha512 of 127 digits", "full", file_put("sha512", hexd[1:]), "bad sha512", 118),
+        ("sha512 of 129 digits", "full", file_put("sha512", hexd + "0"), "bad sha512", 118),
+        ("sha512 not hex", "full", file_put("sha512", "g" + hexd[1:]), "bad sha512", 118),
+        ("sha512 with a line end", "full", file_put("sha512", hexd[1:] + "\n"), "bad sha512", 118),
+        ("sha512 a number", "full", file_put("sha512", 1), "bad sha512", 118),
+        ("no sha512", "full", file_drop("sha512"), "bad sha512", 118),
+        ("source x", "full", file_put("source", "x"), "bad source", 127),
+        ("source Package", "full", file_put("source", "Package"), "bad source", 127),
+        ("no source", "full", file_drop("source"), "bad source", 127),
+        ("a full package that names a base file", "full", file_put("source", "base"), "full package names a base file", 124),
+    ]
+    accepted = [
+        ("a good full manifest", "full", lambda m: None),
+        ("a good delta manifest", "delta", lambda m: None),
+        ("a delta file taken from the base", "delta", file_put("source", "base")),
+        ("format 1.0 (a JSON number, as Qt reads it)", "full", put("format", 1.0)),
+        ("version 01.0.0 (leading zeros: parseVersion takes them)", "full", put("version", "01.0.0")),
+        ("version of nine digits a part", "full", put("version", "999999999.999999999.999999999")),
+        ("delta baseVersion 0.0.0", "delta", put("baseVersion", "0.0.0")),
+        ("size 0", "full", file_put("size", 0)),
+        ("size 256 MiB", "full", file_put("size", big)),
+    ]
+    bad = [name for name, kind, change, why, line in refused if why not in (mup.manifest_violation(mutated(kind, change)) or "")]
+    check(not bad, "manifest_violation refuses all %d header and key vectors, with the device's words %a" % (len(refused), bad[:5]))
+    bad = [name for name, kind, change in accepted if mup.manifest_violation(mutated(kind, change)) is not None]
+    check(not bad, "manifest_violation takes the %d valid variants that the device takes %a" % (len(accepted), bad))
+    # The C++ lines named above say what the vectors say.
+    wrong = [(name, line) for name, kind, change, why, line in refused if why not in cpp[line - 1]]
+    check(not wrong, "every vector names the line of core/update/manifest.cpp that holds its refusal %a" % wrong[:5])
+    check(mup.manifest_violation([]) == "manifest is not a JSON object" and "manifest is not a JSON object" in cpp[63], "a manifest that is not an object (manifest.cpp:64)")
+    for why, line in (("unknown manifest key", 66), ("unknown file key", 103)):
+        check(why in cpp[line - 1] and "onlyKeys" in cpp[line - 1], "manifest.cpp:%d is the onlyKeys() line the key sets of mup.py mirror" % line)
+    check(tuple(mup._MANIFEST_KEYS) == ("format", "product", "version", "kind", "baseVersion", "files") and all('"%s"' % k in cpp[65] for k in mup._MANIFEST_KEYS),
+          "the key set of a manifest is manifest.cpp:66")
+    check(tuple(mup._FILE_KEYS) == ("path", "size", "sha512", "source") and all('"%s"' % k in cpp[102] for k in mup._FILE_KEYS), "the key set of a file entry is manifest.cpp:103")
+    check(mup.MANIFEST_FORMAT == 1 and "kManifestFormat = 1" in open(os.path.join(ROOT, "core", "update", "manifest.h"), encoding="utf-8").read(), "the format number is manifest.h kManifestFormat")
+    check(mup.PRODUCT == "mithnah" and 'kProduct = "mithnah"' in open(os.path.join(ROOT, "core", "update", "manifest.h"), encoding="utf-8").read(), "the product is manifest.h kProduct")
+
+    # End to end, the three that were signed and published as OK: --verify, sign.py and the CI check say INVALID, and sign.py leaves the file as it was.
+    key, pub = (os.path.join(TOOLS, "test-keys", "test-key-a" + e) for e in (".key", ".pub"))
+    for name, kind, change, why, line in refused:
+        if name not in ("format 9", "product x", "version 01.0", "unknown key", "delta baseVersion = version", "no sha512"):
+            continue
+        manifest = mup.canonical_json(mutated(kind, change))
+        pkg = os.path.join(tmp, "header.mup")
+        mup.write_zip(pkg, [(mup.MANIFEST_ENTRY, manifest), (mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), manifest)), ("files/a", b"a")])
+        rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", pkg, expect=1)
+        check(rc == 1 and out.startswith("INVALID: " + why), "sign.py --verify: %s is INVALID: %s" % (name, why))
+        rc, out = run(os.path.join(ROOT, "tools", "ci", "mup_tool.py"), "rules", pkg, expect=1)
+        check(rc == 1 and why in out, "mup_tool rules: %s is INVALID" % name)
+        unsigned = os.path.join(tmp, "header-unsigned.mup")
+        mup.write_zip(unsigned, [(mup.MANIFEST_ENTRY, manifest), ("files/a", b"a")])
+        with open(unsigned, "rb") as f:
+            before = f.read()
+        rc, out = run(os.path.join(TOOLS, "sign.py"), "--key", key, "--mup", unsigned, expect=1)
+        with open(unsigned, "rb") as f:
+            check(rc == 1 and "INVALID: " + why in out and f.read() == before, "sign.py does not sign: %s" % name)
+
+
+def test_unreadable_packages(tmp):
+    """A cut zip or a manifest that is not JSON: `INVALID: <why>`, exit 1, no traceback, nothing written (sign.py, mkupdate.py latest, mup_tool.py)."""
+    key, pub = (os.path.join(TOOLS, "test-keys", "test-key-a" + e) for e in (".key", ".pub"))
+    mup_tool = os.path.join(ROOT, "tools", "ci", "mup_tool.py")
+    app = os.path.join(tmp, "unreadable-app")
+    write(os.path.join(app, "a"), b"a")
+    good = os.path.join(tmp, "unreadable-good.mup")
+    check(run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", app, "--version", "1.0.0", "--out", good, "--key", key)[0] == 0, "a good signed package to damage")
+    with open(good, "rb") as f:
+        data = f.read()
+    sig = lambda m: ed25519.sign(mup.read_seed(key), m)  # noqa: E731
+    def flipped(blob, name):
+        """`blob` with one byte of the data of the zip entry `name` changed: the directory is whole, the entry is not."""
+        with zipfile.ZipFile(__import__("io").BytesIO(blob)) as z:
+            info = z.getinfo(name)
+        at = info.header_offset + 30 + len(info.filename.encode()) + int.from_bytes(blob[info.header_offset + 28:info.header_offset + 30], "little")
+        return blob[:at] + bytes([blob[at] ^ 0xFF]) + blob[at + 1:]
+
+    variants = [("cut in the middle", data[:len(data) // 2]), ("cut to 20 bytes", data[:20]), ("empty", b""), ("not a zip", b"MZ" + b"x" * 400),
+                ("a payload with a bad CRC", flipped(data, "files/a"))]
+    for name, manifest in (("a manifest that is not JSON", b"{not json"), ("a manifest that is not UTF-8", b"\xff\xfe{}"), ("a manifest that is a list", b"[]"),
+                           ("a manifest with NaN", b'{"format":NaN}'), ("a manifest with a key twice", b'{"format":1,"format":1}'), ("a manifest of null", b"null"),
+                           ("a manifest nested a million deep", b"[" * 1000000)):
+        pkg = os.path.join(tmp, "variant.mup")
+        mup.write_zip(pkg, [(mup.MANIFEST_ENTRY, manifest), (mup.SIGNATURE_ENTRY, sig(manifest)), ("files/a", b"a")])
+        with open(pkg, "rb") as f:
+            variants.append((name, f.read()))
+    for name, content in variants:
+        pkg = os.path.join(tmp, "damaged.mup")
+        with open(pkg, "wb") as f:
+            f.write(content)
+        out_dir, feed = os.path.join(tmp, "damaged-out"), os.path.join(tmp, "damaged-latest.json")
+        for path in (out_dir, feed, feed + ".sig"):
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            elif os.path.exists(path):
+                os.remove(path)
+        commands = [(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", pkg), (os.path.join(TOOLS, "sign.py"), "--key", key, "--mup", pkg),
+                    (mup_tool, "check", pkg, app), (mup_tool, "rules", pkg), (mup_tool, "version", pkg), (mup_tool, "unpack", pkg, out_dir),
+                    (os.path.join(TOOLS, "mkupdate.py"), "latest", "--full", pkg, "--full-url", "https://example.invalid/f", "--out", feed, "--key", key)]
+        bad = []
+        for cmd in commands:
+            rc, out = run(*cmd, expect=1)
+            if rc != 1 or not out.startswith("INVALID: ") or "Traceback" in out:
+                bad.append((os.path.basename(cmd[0]), cmd[1], rc, out.strip()[-120:]))
+        with open(pkg, "rb") as f:
+            same = f.read() == content
+        check(not bad, "%s: INVALID and exit 1 from all %d commands, no traceback %a" % (name, len(commands), bad[:2]))
+        check(same and not os.path.exists(out_dir) and not os.path.exists(feed) and not os.path.exists(feed + ".sig") and not os.path.exists(pkg + ".signing"),
+              "%s: nothing is written (the package as it was, no unpacked folder, no feed)" % name)
+    rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", os.path.join(tmp, "no-such.mup"), expect=1)
+    check(rc == 1 and out.startswith("INVALID: cannot read") and "Traceback" not in out, "a package that is not there is INVALID too")
+
+
+def test_build_signs_through_the_gate(tmp):
+    """mkupdate.py full|delta --key writes the package unsigned and signs it through set_signature(): the one gate. A refusal leaves no package."""
+    import mkupdate
+    key = os.path.join(TOOLS, "test-keys", "test-key-a.key")
+    app = os.path.join(tmp, "gate-app")
+    write(os.path.join(app, "a.txt"), b"a")
+    out = os.path.join(tmp, "gate.mup")
+    seen = []
+    real = mup.set_signature
+
+    def spy(path, seed):
+        seen.append(os.path.exists(path) and not any(n == mup.SIGNATURE_ENTRY for n, _ in mup.read_zip(path)))
+        return real(path, seed)
+
+    mup.set_signature = spy
+    try:
+        mkupdate.main(["full", "--app-dir", app, "--version", "1.0.0", "--out", out, "--key", key])
+    finally:
+        mup.set_signature = real
+    check(seen == [True], "mkupdate full --key calls set_signature() on the package it wrote unsigned")
+    check([n for n, _ in mup.read_zip(out)][:2] == [mup.MANIFEST_ENTRY, mup.SIGNATURE_ENTRY], "the package is signed")
+    real_v = mup.manifest_violation
+    mup.manifest_violation = lambda manifest: "forced refusal of the gate"
+    try:
+        for argv in (["full", "--app-dir", app, "--version", "1.0.1", "--out", out + "2", "--key", key],
+                     ["delta", "--app-dir", app, "--base-dir", app, "--base-version", "1.0.0", "--version", "1.0.1", "--out", out + "3", "--key", key]):
+            try:
+                mkupdate.main(argv)
+                code = None
+            except SystemExit as e:
+                code = e.code
+            check(code == 2 and not os.path.exists(argv[argv.index("--out") + 1]) and not os.path.exists(argv[argv.index("--out") + 1] + ".tmp"),
+                  "mkupdate %s --key: the gate refuses, exit 2, no package and no signature written" % argv[0])
+    finally:
+        mup.manifest_violation = real_v
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
@@ -369,7 +600,8 @@ def test_round_trip(tmp):
     else:
         print("SKIP mkupdate on two spellings of one directory: this file system is case-insensitive")
     digest = hashlib.sha512(b"a").hexdigest()
-    forged = mup.canonical_json({"files": [{"path": p, "size": 1, "sha512": digest, "source": "package"} for p in ("Plugins/a", "plugins/b")]})
+    forged = mup.canonical_json({"format": 1, "product": "mithnah", "version": "1.0.0", "kind": "full",
+                                 "files": [{"path": p, "size": 1, "sha512": digest, "source": "package"} for p in ("Plugins/a", "plugins/b")]})
     mixed_mup = os.path.join(tmp, "mixed-signed.mup")
     mup.write_zip(mixed_mup, [(mup.MANIFEST_ENTRY, forged), (mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), forged)),
                               ("files/Plugins/a", b"a"), ("files/plugins/b", b"a")])
@@ -450,6 +682,9 @@ def main():
         test_shared_vectors(rules)
         test_limits(rules, tmp)
         test_signing_gate(tmp)
+        test_manifest_header(tmp)
+        test_unreadable_packages(tmp)
+        test_build_signs_through_the_gate(tmp)
         test_round_trip(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

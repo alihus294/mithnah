@@ -7,8 +7,10 @@
   mup_tool.py check   PKG.mup APPDIR [--base-dir B] rebuild the tree the package describes (payload + unchanged files taken from B for a
                                                     delta) and require it to be EXACTLY APPDIR: same files, same sizes, same SHA-512.
                                                     First the package rules (docs/rebuild/UPDATE-PACKAGE-RULES.md), the builder's two included
-  mup_tool.py rules   PKG.mup [--released V.json]   only the package rules, for a package that is published already; with the shared vectors file
-                                                    it also lists the paths that are not in its "released" group
+  mup_tool.py rules   PKG.mup [--released V.json [--strict]]
+                                                    only the package rules, for a package that is published already; with the shared vectors file
+                                                    it also lists the paths that are not in its "released" group, and with --strict exits 1 when
+                                                    there is one
 Used by .github/workflows/release.yml: the previous release's full package is unpacked to be the base of the delta, and both new packages
 are checked against the staged tree they were built from. `rules` runs in ci.yml over the published packages (ruling 447, Q4). Exit 0 = ok, 1 = a check failed, 2 = bad usage/input.
 """
@@ -28,14 +30,18 @@ def _sha(data):
 
 
 def _load(path):
+    """(manifest, {entry name: bytes}) of a package, or mup.PackageError (main() prints it as INVALID, exit 1): a cut zip, a manifest that is not JSON, a
+    manifest that has no list of files. What a device would refuse in a well-formed manifest is rule_violation()'s."""
     pairs = mup.read_zip(path)
     entries = dict(pairs)
     if len(entries) != len(pairs):
-        mup.fail("%s has a duplicate entry" % path)
+        raise mup.PackageError("%s has a duplicate entry" % path)
     if mup.MANIFEST_ENTRY not in entries:
-        mup.fail("%s has no manifest" % path)
-    import json
-    return json.loads(entries[mup.MANIFEST_ENTRY].decode("utf-8")), entries
+        raise mup.PackageError("%s has no manifest" % path)
+    manifest = mup.parse_manifest(entries[mup.MANIFEST_ENTRY])
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), list) or not all(isinstance(f, dict) and isinstance(f.get("path"), str) for f in manifest["files"]):
+        raise mup.PackageError("%s: the manifest has no list of files with paths" % path)
+    return manifest, entries
 
 
 def _tree_of(root):
@@ -74,17 +80,21 @@ def rebuild(pkg, base_dir=None):
     base = _tree_of(base_dir) if base_dir else {}
     for f in manifest["files"]:
         p = f["path"]
-        if f["source"] == "package":
+        if type(f.get("size")) is not int or not isinstance(f.get("sha512"), str):
+            raise ValueError("a file of the manifest has no whole size or no sha512: %a" % p)
+        if f.get("source") == "package":
             data = entries.get(mup.PAYLOAD_PREFIX + p)
             if data is None:
                 raise ValueError("payload missing: %s" % p)
         elif f["source"] == "base":
+            if not base_dir:
+                raise ValueError("file %s is taken from the base, and there is none" % p)
             if p not in base or base[p] != (f["sha512"], f["size"]):
                 raise ValueError("file %s is taken from the base but the base does not hold it unchanged" % p)
             with open(os.path.join(base_dir, *p.split("/")), "rb") as fh:
                 data = fh.read()
         else:
-            raise ValueError("unknown source %r for %s" % (f["source"], p))
+            raise ValueError("unknown source %r for %s" % (f.get("source"), p))
         if len(data) != f["size"] or _sha(data) != f["sha512"]:
             raise ValueError("hash mismatch: %s" % p)
         out[p] = data
@@ -92,15 +102,29 @@ def rebuild(pkg, base_dir=None):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except mup.PackageError as e:  # a package that is cut or malformed is said so, never a traceback; nothing was written yet when this is raised
+        print("INVALID: %s" % e)
+        return 1
+
+
+def _main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("version"); v.add_argument("pkg")
     u = sub.add_parser("unpack"); u.add_argument("pkg"); u.add_argument("outdir")
     c = sub.add_parser("check"); c.add_argument("pkg"); c.add_argument("appdir"); c.add_argument("--base-dir")
-    r = sub.add_parser("rules"); r.add_argument("pkg"); r.add_argument("--released")
+    r = sub.add_parser("rules"); r.add_argument("pkg"); r.add_argument("--released"); r.add_argument("--strict", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "rules" and a.strict and not a.released:
+        mup.fail("--strict needs --released")
     if a.cmd == "version":
-        print(_load(a.pkg)[0]["version"])
+        version = _load(a.pkg)[0].get("version")
+        if not mup._is_version(version):
+            print("INVALID: bad version")
+            return 1
+        print(version)
         return 0
     if a.cmd == "unpack":
         manifest, _ = _load(a.pkg)
@@ -138,6 +162,9 @@ def main(argv=None):
             print("%d paths are not in the released group of %s%s" % (len(new), os.path.basename(a.released), ":" if new else ""))
             for p in new:
                 print("  %a" % p)
+            if new and a.strict:
+                print("INVALID: %d paths of %s are not in the released group of %s" % (len(new), a.pkg, os.path.basename(a.released)))
+                return 1
         return 0
     manifest, _ = _load(a.pkg)
     if (manifest.get("kind") == "delta") != bool(a.base_dir):

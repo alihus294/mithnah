@@ -152,5 +152,34 @@ class MupToolTest(unittest.TestCase):
             self.assertTrue(lines[i + 1].startswith("python tools/ci/mup_tool.py check %s stage/app" % out), lines[i + 1])
 
 
+    def test_rules_strict_fails_on_a_path_that_the_vectors_do_not_know(self):
+        import json
+        vectors = os.path.join(self.t.name, "vectors.json")
+        for known, expect in ((["mithnah.exe", "Qt5Core.dll", "platforms/qwindows.dll", "new.dll"], 0), (["mithnah.exe", "Qt5Core.dll"], 1)):
+            with open(vectors, "w") as f:
+                json.dump({"released": {"paths": known}}, f)
+            rc, out = run(TOOL, "rules", self.full2, "--released", vectors, "--strict")
+            self.assertEqual(rc, expect, out)
+            if expect:
+                self.assertIn("INVALID: 2 paths of", out)
+                self.assertIn("'new.dll'", out)
+            rc, out = run(TOOL, "rules", self.full2, "--released", vectors)       # without --strict it only lists, as before
+            self.assertEqual(rc, 0, out)
+        rc, out = run(TOOL, "rules", self.full2, "--strict")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--strict needs --released", out)
+
+    def test_a_cut_or_malformed_package_is_invalid_not_a_traceback(self):
+        cut = os.path.join(self.t.name, "cut.mup")
+        with open(self.full1, "rb") as f, open(cut, "wb") as g:
+            g.write(f.read()[:200])
+        for args in (("version", cut), ("rules", cut), ("check", cut, self.v1), ("unpack", cut, os.path.join(self.t.name, "never"))):
+            rc, out = run(TOOL, *args)
+            self.assertEqual(rc, 1, out)
+            self.assertTrue(out.startswith("INVALID: "), out)
+            self.assertNotIn("Traceback", out)
+        self.assertFalse(os.path.exists(os.path.join(self.t.name, "never")))
+
+
 if __name__ == "__main__":
     unittest.main()

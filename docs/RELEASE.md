@@ -73,12 +73,16 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
    ```sh
    python tools/update/sign.py --key key-a.key --mup Mithnah-<ver>-full.mup
    python tools/update/sign.py --key key-a.key --mup Mithnah-<prev>-to-<ver>-delta.mup          # only when there is a delta
+   python tools/update/sign.py --verify --pub key-a.pub --mup Mithnah-<ver>-full.mup           # one line per package: signed with the right key?
+   python tools/update/sign.py --verify --pub key-a.pub --mup Mithnah-<prev>-to-<ver>-delta.mup   # only when there is a delta
    python tools/update/mkupdate.py latest --full Mithnah-<ver>-full.mup --full-url <tag URL>/Mithnah-<ver>-full.mup \
        [--delta ... --delta-url ...] --out latest.json --key key-a.key
    python tools/ci/check_release_feed.py feed latest.json <owner>/<repo> v<ver> --assets Mithnah-<ver>-full.mup[,<delta>]
    python tools/update/sign.py --verify --pub key-a.pub latest.json
    sha256sum Mithnah-* > SHA256SUMS      # in the folder holding EVERY Mithnah-* file (setup.exe, signed .mup files, the card)
    ```
+   The `--verify` lines check the signature against the **public** key, the package rules and every payload hash: a package signed with the wrong key, or one
+   that a device would refuse, is found here and not after publishing. Do not publish when one says `INVALID`.
    The order matters: signing rewrites the `.mup`, and `latest.json` pins that file's size and SHA-512. Package URLs in the feed name the release tag
    (`releases/download/v<ver>/`), never `latest`. If `check_release_feed.py` fails, do not publish.
 6. **Replace** the draft's `.mup` files and `SHA256SUMS` with the signed ones, **attach** `latest.json` and `latest.json.sig`, and write the human release
