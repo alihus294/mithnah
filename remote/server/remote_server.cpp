@@ -58,12 +58,7 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     // Precise: on Windows Qt 5.15 rounds a coarse interval of 20 s or more to whole seconds, so the one-shot could fire at exactly 60 000 ms, inside the
     // inclusive minute (ruling 564). And the slot asks the age, as tick() does: a timer that fires early re-arms for what is left, it never expires early.
     timeProposalTimer_.setTimerType(Qt::PreciseTimer);
-    connect(&timeProposalTimer_, &QTimer::timeout, this, [this] {
-        if (!pendingTime_) return;
-        const qint64 age = now() - pendingTime_->receivedMs;
-        if (age > options_.limits.timeConfirmMs) expireTimeProposal();
-        else timeProposalTimer_.start(static_cast<int>(options_.limits.timeConfirmMs - age + 1));
-    });
+    connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::onTimeProposalTimer);
     locationProposalTimer_.setSingleShot(true);
     connect(&locationProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireLocationProposal);
     // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
@@ -787,6 +782,13 @@ std::optional<TimeProposalView> RemoteServer::timeProposal() const {
     v.ackOnly = pendingTime_->ackOnly;
     v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - age);
     return v;
+}
+
+void RemoteServer::onTimeProposalTimer() {
+    if (!pendingTime_) return;
+    const qint64 age = now() - pendingTime_->receivedMs;
+    if (age > options_.limits.timeConfirmMs) expireTimeProposal();
+    else timeProposalTimer_.start(static_cast<int>(options_.limits.timeConfirmMs - age + 1));   // fired early: the minute is not over, look again at its end
 }
 
 void RemoteServer::endTimeProposal() {

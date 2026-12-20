@@ -1249,6 +1249,45 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// The slot of the proposal's one-shot timer (73ad4b1, N4 of the Phase 1 review). A timer that fires early (Qt rounds a coarse interval) must not expire the question:
+    /// it re-arms for what is left. Past the minute (age > 60 000 ms) it does expire it, on both sides, with no tick() to help.
+    void theProposalTimerAsksTheAgeBeforeItExpires() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto propose = [&] {
+            w->advance(10000);
+            w->freezeMonotonic();   // the question's age is exactly what advance() adds
+            const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+            return payloadOf(r).value(QStringLiteral("outcome")).toString();
+        };
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0);   // armed by the proposal
+
+        // fired at age 30 000: nothing expires, both sides still hold the question, and the timer is running again for the rest (about 30 s)
+        w->advance(30000);
+        w->server().onTimeProposalTimer();
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 25000 && w->server().timeProposalTimerRemainingMs() <= 30001);
+
+        // fired at exactly 60 000: still inside the inclusive minute
+        w->advance(30000);
+        w->server().onTimeProposalTimer();
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0);   // asked again a millisecond later
+
+        // past the minute: the slot itself expires it (no tick() in between), on both sides
+        w->thawMonotonic();
+        QTest::qSleep(20);   // real time passes, and no event loop runs: the re-armed timer has not fired, nothing else expired the question
+        QVERIFY(w->server().timeProposal());
+        w->server().onTimeProposalTimer();
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
     /// Ruling 564 (ii): an ackOnly question (the phone agreed with a time in Doubt) whose shown time has moved 2 minutes or more from the phone's
     /// answers time.proposal_expired when confirmed, and nothing is changed: Windows' clock was set between the question and the key press.
     void anAckOnlyQuestionWhoseShownTimeMovedIsExpiredNotConfirmed() {

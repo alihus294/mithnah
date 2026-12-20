@@ -148,6 +148,11 @@ public:
     static QStringList dispatchedTypes();
     /// Runs the time-driven work now (address watch excluded). Tests with a fake monotonic clock call it after advancing.
     void tick();
+    /// The slot of the time proposal's one-shot timer: past the minute it expires the proposal, before that it re-arms for what is left. Public so a test can
+    /// fire it at a moment of its choosing (a real timer cannot be made to fire early or late on demand).
+    void onTimeProposalTimer();
+    /// Milliseconds the time proposal's timer has left; -1 when it is not running (tests).
+    int timeProposalTimerRemainingMs() const { return timeProposalTimer_.remainingTime(); }
     /// Re-reads the addresses now instead of at the next poll.
     void checkAddresses();
 
