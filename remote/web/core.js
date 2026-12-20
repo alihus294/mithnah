@@ -272,6 +272,8 @@
    * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
    */
   var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
+  /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
+  var HIJRI_UNSET_HELP = 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   /**
    * While `clockWarning` stands, whatever its value (`clock_behind`, or `tz_mismatch`), the wall's time cannot be trusted although the server goes on sending `next` (rulings 696, 709): the
@@ -819,6 +821,7 @@
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,
     isContactLine: isContactLine,
+    HIJRI_UNSET_HELP: HIJRI_UNSET_HELP,
     phoneSegments: phoneSegments,
     plainNumber: plainNumber,
     plainForCopy: plainForCopy,

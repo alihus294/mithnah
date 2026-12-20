@@ -338,3 +338,10 @@ test('telephone links: a copy yields plain digits, a leading + kept, no directio
   assert.equal(C.plainForCopy('١٢٣ ٤٥٦٧'), '123 4567');                                      // a partial selection: the digits only change script
   for (const s of ['055 123 4567', '+966 55 123 4567', 'Ali 055 123 4567']) assert.equal(/[\u202A-\u202E\u2066-\u2069]/.test(C.plainForCopy(C.contactText(s))), false, s);
 });
+
+// Ruling 740: one sentence under the Hijri correction in both causes of the unknown-clock pair (the page cannot tell them apart: ruling 695), in the form of the prayer-times sentence.
+test('hijri correction help: one sentence, the form of the prayer-times one, no word the page cannot know', () => {
+  assert.equal(C.HIJRI_UNSET_HELP, 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.');
+  assert.equal(C.HIJRI_UNSET_HELP.includes('حتى يُضبط'), false);
+  assert.ok(C.HIJRI_UNSET_HELP.endsWith(C.PRAYER_UNSET.slice(C.PRAYER_UNSET.indexOf('إن كان'))));
+});

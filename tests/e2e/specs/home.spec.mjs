@@ -113,7 +113,7 @@ for (const v of PHONE_VIEWS) {
     await tab(page, 'set');
     await expect(page.locator('[data-hijri]')).toHaveCount(3);
     for (const b of await page.locator('[data-hijri]').all()) await expect(b).toBeDisabled();
-    await expect(page.locator('#hj-help')).toContainText('حتى يُضبط وقت الشاشة');
+    await expect(page.locator('#hj-help')).toHaveText('التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.');   // ruling 740: one sentence, true for an unset wall and for a far-north mosque in Doubt alike
     await tab(page, 'home');
     // another cause (no prayer data): the old sentence, which sends to the location, and nothing else changes
     wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none', eventsEmpty: false });

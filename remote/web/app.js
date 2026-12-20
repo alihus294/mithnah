@@ -880,7 +880,7 @@
       hb[i].disabled = !ok;
       hb[i].setAttribute('aria-pressed', Number(hb[i].getAttribute('data-hijri')) === d.hijri.correction ? 'true' : 'false');
     }
-    $('hj-help').textContent = unknownClock ? 'التصحيح غير متاح حتى يُضبط وقت الشاشة.' : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائياً.' : 'التصحيح غير متاح لهذه السنة.');
+    $('hj-help').textContent = unknownClock ? C.HIJRI_UNSET_HELP : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائياً.' : 'التصحيح غير متاح لهذه السنة.');
   }
 
   $('ann-text').addEventListener('input', function () {
