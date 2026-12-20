@@ -55,8 +55,10 @@ class Ui {
 public:
     virtual ~Ui() = default;
     /// Never while the app runs. `failures`: so many in a row, for the words on it (splash_words.h). Called again while the splash is up, only the words
-    /// may change (it must not come in front of a technician's window).
+    /// may change (it must not come in front of a technician's window). The first call after hideSplash() is what puts it in front of every window.
     virtual void showSplash(int failures) = 0;
+    /// The app is on the wall: healthy, or beating for a while. Never for a run that ended before that, or the splash would cover a technician's window
+    /// again at every try of a crash loop (ruling 849).
     virtual void hideSplash() = 0;
 };
 

@@ -751,6 +751,21 @@ def point_of(pid, size, shown_at):
     return next(((x, y) for x in xs for y in ys if shown_at(x, y)[0] == pid), None)
 
 
+def check_click(st, click, in_front, manager, still_waiting, beside):
+    """A click on the splash leaves the Task Manager in front: the foreground window, the one that has the keyboard, is still its own. Only a click inside
+    the wait says anything: a next start puts the app in front of both, so a wait that ended meanwhile is said and fails."""
+    if not beside:
+        return st.check(False, "INCONCLUSIVE: no point of the splash is seen beside the Task Manager, nothing was clicked")
+    if not still_waiting():
+        return st.check(False, "INCONCLUSIVE: the wait ended before the click on the splash")
+    click(*beside)
+    time.sleep(0.5)
+    pid, exe = in_front()
+    if not still_waiting():
+        return st.check(False, "INCONCLUSIVE: the wait ended during the click on the splash (in front: '%s')" % exe)
+    return st.check(pid == manager, "a click on the splash beside the Task Manager, at %s, leaves it in front (in front: '%s')" % (beside, exe or "no window"))
+
+
 def words_on_the_splash(screenshot, strips=make_splash.STRIPS):
     """What a screenshot of the splash (below 1440 lines: pixels one to one) shows where the words stand: the name of the strip it matches pixel for pixel
     ("wait", "retry"), "other" (something is there, but no strip), "none" (only the background), or "no strip" (the PNGs are not made yet)."""
@@ -800,6 +815,7 @@ def step_kill_hang(ctx, st):
     proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=ctx.wine)
     taken = []
     middle = []   # (pid, exe) seen in the middle of the screen, one for each look
+    above = []    # what stood above the splash at the first look that saw something else in the middle
 
     def log():
         return log_of(ctx.inst)[log_base:]
@@ -813,6 +829,8 @@ def step_kill_hang(ctx, st):
     def look():
         w, h = osx.screen_size()
         middle.append(osx.shown_at(w // 2, h // 2))
+        if middle[-1][0] != proc.pid and not above:
+            above.append(osx.windows_above(proc.pid))
         return splash_up()
 
     def healthy_app(want):
@@ -823,7 +841,7 @@ def step_kill_hang(ctx, st):
         return pids
 
     def check_wait(failures, timeout, during=None):
-        del middle[:]
+        del middle[:], above[:]
         length, seen = watch_wait(log, look, failures, timeout, during)
         st.check(seen and all(seen), "wait %d (%s s): a window of the launcher is up at each look (%d of %d)" % (failures, length, sum(seen), len(seen)))
         del middle[len(seen):]   # a look that came too late
@@ -831,6 +849,8 @@ def step_kill_hang(ctx, st):
         st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
                 (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
                  ours, len(middle)))
+        if ours < len(middle) and above:
+            st.note("wait %d: above the splash, the highest first: %s" % (failures, "; ".join(above[0]) or "nothing" if above[0] is not None else "no splash seen"))
         if failures <= 4:   # in the fifth the technician's windows are in front on purpose
             st.check(middle and all(exe == "launcher.exe" and pid == proc.pid for pid, exe in middle), "wait %d: the middle of the screen shows launcher.exe at every look" % failures)
         st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
@@ -845,6 +865,10 @@ def step_kill_hang(ctx, st):
     def picture_of_the_wait():
         taken.append(osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")))
 
+    def in_fifth_wait():
+        wait = backoff_of(log(), 5, time.time())
+        return bool(wait) and time.time() < wait[0] + wait[1] and started() == 5 and proc.poll() is None
+
     def way_out():
         """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
         osx.press_chord(0x5B)
@@ -858,11 +882,9 @@ def step_kill_hang(ctx, st):
         st.check(ok and splash_up() and started() == 5, "Ctrl+Shift+Esc in the wait: the Task Manager is in front of the splash (in front: '%s')" % exe)
         osx.desktop_screenshot(os.path.join(ctx.shots, "splash-task-manager.png"))
         beside = point_of(proc.pid, osx.screen_size(), osx.shown_at) if ok else None
-        if beside:
-            osx.click(*beside)
-            time.sleep(0.5)
-        st.check(beside and osx.foreground()[0] == manager, "a click on the splash beside the Task Manager, at %s, leaves it in front (in front: '%s')" %
-                 (beside, osx.foreground()[1]))
+        if ok:
+            check_click(st, osx.click, osx.foreground, manager, in_fifth_wait, beside)
+            st.note("after the click, above the splash, the highest first: %s" % "; ".join(osx.windows_above(proc.pid) or ["nothing"]))
         st.check(proc.poll() is None, "the launcher kept running throughout")
         osx.kill_pid(proc.pid)
         if ok:

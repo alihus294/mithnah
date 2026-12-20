@@ -17,6 +17,8 @@ namespace mithnah::launcher::win {
 class Splash {
 public:
     bool create(HINSTANCE instance);
+    /// Nothing while it is up. The first time (the start of the launcher) as any window. After hide(), in the waits, it comes above every window that is
+    /// not topmost, once, without taking the focus and without staying above: a window opened later comes in front of it (ruling 849).
     void show();
     void hide();
     /// The words below the picture. None until the first call: the first paint is the picture alone, as fast as it can be. A text that cannot be read, or no
@@ -49,6 +51,7 @@ private:
     std::int64_t createdMs_ = -1;
     std::int64_t paintedMs_ = -1;
     bool painted_ = false;
+    bool shownBefore_ = false;
     bool visible_ = false;
 };
 

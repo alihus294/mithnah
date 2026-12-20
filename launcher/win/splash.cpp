@@ -51,8 +51,20 @@ bool Splash::create(HINSTANCE instance) {
 void Splash::show() {
     if (!hwnd_ || visible_) return;
     visible_ = true;
-    ShowWindow(hwnd_, SW_SHOW);
+    if (shownBefore_) {
+        // Not SW_SHOW: Windows refuses the front to a process that is not in front, puts the splash below the window that is, and still makes it the active
+        // window of this thread; a click on an active window brings it forward without asking (no WM_MOUSEACTIVATE).
+        const UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        if (!SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, keep | SWP_SHOWWINDOW)) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
+    } else {
+        ShowWindow(hwnd_, SW_SHOW);
+    }
     UpdateWindow(hwnd_);  // synchronous WM_PAINT
+    // From now on a click leaves the front to the window that has it. WM_MOUSEACTIVATE alone does not: it keeps the splash down, but the technician's
+    // window loses the keyboard.
+    if (!shownBefore_) SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+    shownBefore_ = true;
 }
 
 void Splash::hide() {

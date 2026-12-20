@@ -320,6 +320,7 @@ class FakeUi : public Ui {
 public:
     int shows = 0, hides = 0;
     bool up = false;
+    int raises = 0;                         // of the splash above every other window: at each change from hidden to shown, the launcher's start aside
     int showsOverTheApp = 0;                // only with `host`
     const FakeHost* host = nullptr;         // if set:
     std::vector<std::int64_t> hiddenAt;     // the moment of each hide, in ms since the start of the run it belongs to
@@ -327,6 +328,7 @@ public:
     char text = ' ';                        // the text on the splash: A = Wait, B = Retry
     void showSplash(int failures) override {
         ++shows;
+        if (!up && shows > 1) ++raises;
         if (host) text = words.next(failures, host->clock) == SplashText::Retry ? 'B' : 'A';
         up = true;
         if (host && host->running()) ++showsOverTheApp;
@@ -1051,6 +1053,43 @@ private slots:
         QCOMPARE(h.splashInSleep, std::vector<bool>(h.splashInSleep.size(), true));
         QCOMPARE(ui.showsOverTheApp, 0);
         if (what != 5 && what != 6) QCOMPARE(h.sleeps, (std::vector<std::int64_t>{1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000, 300000}));
+    }
+
+    // Ruling 849: the splash comes above a technician's window only when the app had been on the wall, never at each try of a crash loop.
+    void theSplashIsRaisedOncePerRunThatReachedTheWall_data() {
+        QTest::addColumn<int>("what");
+        QTest::addColumn<int>("raises");
+        QTest::newRow("crashes at once") << 0 << 0;
+        QTest::newRow("beats, crashes before it is healthy") << 1 << 0;
+        QTest::newRow("cannot be started") << 2 << 0;
+        QTest::newRow("no sign of life, killed after the grace") << 3 << 0;
+        QTest::newRow("healthy, then crashes") << 4 << 9;
+        QTest::newRow("healthy, then hangs") << 5 << 9;
+        QTest::newRow("on the wall without being healthy, then crashes") << 6 << 9;
+        QTest::newRow("healthy once, then crashes at once") << 7 << 1;
+    }
+    void theSplashIsRaisedOncePerRunThatReachedTheWall() {
+        QFETCH(int, what);
+        QFETCH(int, raises);
+        FakeFileSystem fs = install(false);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        ui.host = &h;
+        for (int i = 0; i < 9; ++i) {
+            Run run;
+            if (what == 0 || (what == 7 && i > 0)) run.steps = {exitAt(500, 1)};
+            else if (what == 1) run.steps = {beat(1000), exitAt(3000, 1)};
+            else if (what == 4 || what == 7) run.steps = {beat(1000), healthy(1500), exitAt(3000, 1)};
+            else if (what == 5) run.steps = {beat(1000), healthy(1500)};
+            else if (what == 6) run.steps = {beat(1000), beat(10000), beat(17000), exitAt(20000, 1)};
+            run.startFails = what == 2;
+            h.runs.push_back(run);
+        }
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(ui.raises, raises);
+        QCOMPARE(ui.showsOverTheApp, 0);  // after the app's end was seen, killed ones too
     }
 
     // Ruling 831: the second text from the fourth failure in a row, or from the first once the wall has been a minute without the app.

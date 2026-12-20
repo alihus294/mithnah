@@ -209,6 +209,36 @@ def shown_at(x, y):
     return _pid_and_exe(user32.WindowFromPoint(wintypes.POINT(x, y)))
 
 
+def windows_above(pid):
+    """["exe/class [x,y wxh]", ...] of the windows a person sees above the topmost visible window of `pid`, the highest first (Windows only). None when
+    `pid` shows no window. Cloaked ones (Windows' own suspended apps) are left out: they are "visible" and not seen."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    for f in (user32.GetTopWindow, user32.GetWindow):
+        f.restype = wintypes.HWND
+    user32.GetTopWindow.argtypes, user32.GetWindow.argtypes = [wintypes.HWND], [wintypes.HWND, wintypes.UINT]
+    out, hwnd = [], user32.GetTopWindow(None)
+    while hwnd:
+        if user32.IsWindowVisible(wintypes.HWND(hwnd)):
+            owner, exe = _pid_and_exe(hwnd)
+            if owner == pid:
+                return out
+            r, cloaked, name = wintypes.RECT(), wintypes.DWORD(), ctypes.create_unicode_buffer(128)
+            user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+            try:
+                ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), 4)
+            except OSError:
+                pass
+            if not cloaked.value and r.right > r.left and r.bottom > r.top and not user32.IsIconic(wintypes.HWND(hwnd)):
+                user32.GetClassNameW(wintypes.HWND(hwnd), name, 128)
+                out.append("%s/%s [%d,%d %dx%d]" % (exe or "?", name.value, r.left, r.top, r.right - r.left, r.bottom - r.top))
+        hwnd = user32.GetWindow(hwnd, 2)
+    return None
+
+
 def pids_of(exe):
     """Process ids of every process of that exe file name (Windows only)."""
     if not IS_WINDOWS:

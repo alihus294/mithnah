@@ -1142,6 +1142,23 @@ class KillHangCleansUp(unittest.TestCase):
             self.assertTrue(0 < at[0] < 1024 and 0 < at[1] < 768)
         self.assertIsNone(acceptance.point_of(7, size, window(0, 0, 1024, 768)))
 
+    def test_the_click_beside_the_task_manager(self):
+        import acceptance
+        from lib import report
+        from unittest import mock
+
+        def verdict(front, waiting=(True, True), beside=(51, 38)):
+            st, clicks, waits = report.Step("kill-hang", ""), [], iter(waiting)
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(acceptance.time, "sleep", lambda s: None):
+                acceptance.check_click(st, lambda x, y: clicks.append((x, y)), lambda: front, 9, lambda: next(waits), beside)
+            return st.status, "INCONCLUSIVE" in st.checks[0][1], len(clicks)
+        self.assertEqual(verdict((9, "taskmgr.exe")), ("pass", False, 1))
+        self.assertEqual(verdict((7, "launcher.exe")), ("fail", False, 1), "run 50608475670")
+        self.assertEqual(verdict((0, "")), ("fail", False, 1), "the Task Manager lost the keyboard, variant r of run 50618691876")
+        self.assertEqual(verdict((9, "taskmgr.exe"), (True, False)), ("fail", True, 1), "the wait ended during the click")
+        self.assertEqual(verdict((9, "taskmgr.exe"), (False,)), ("fail", True, 0), "the wait was over before it")
+        self.assertEqual(verdict((9, "taskmgr.exe"), beside=None), ("fail", True, 0), "no splash beside it")
+
     def test_ends_its_own_task_manager_and_every_wall(self):
         import acceptance
         from unittest import mock

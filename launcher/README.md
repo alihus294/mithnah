@@ -398,9 +398,16 @@ The text is chosen when the splash is shown and when a wait begins, never by a t
 repaints: the window does not come forward. An update that takes long is not a failure and keeps the first text. On a screen too narrow for the words
 the picture stands alone.
 
+**Above the other windows** (ruling 849). At the start of the launcher the splash is shown like any window. When it comes back after the app had been on
+the wall, after the app's end was seen, it is raised once above every window that is open (topmost and at once not topmost again), without taking the focus.
+Until 1.0.2 it was shown in the ordinary way, and Windows left it below the window that then had the front. It is raised once for each run that had
+reached the wall (healthy, or 15 s after its first heartbeat) and not at each try: a run that ended before that never hid the splash. A window opened later
+comes in front of it and stays there until the app covers the screen again.
+
 **The way to the desktop while the splash stands** (a crash loop has no end). The splash is an ordinary window, not topmost, and the launcher has no keyboard
 hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, sets no mouse pointer of its own,
-and ignores Alt+F4 and clicks (a click does not activate it: `WM_MOUSEACTIVATE`). So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
+and ignores Alt+F4 and clicks (`WS_EX_NOACTIVATE` from the first paint on, and `WM_MOUSEACTIVATE`: a click neither brings
+it forward nor takes the keyboard from the window in front). So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
 come forward again; but an app that starts covers the screen, so end the launcher first. Running the installer also ends it (section 4). The acceptance step
 `kill-hang` does it on the runner; on Windows 7 and 10 nobody has tried it.
 
