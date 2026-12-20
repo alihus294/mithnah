@@ -44,10 +44,9 @@ QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 QString supportContactLine(const QString& contact) {
     return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::contactText(contact);
 }
-// Ruling 559: with no contact written the toast first says whom to call (the card's sentence, glossary G30: «الجهاز» on a screen; singular, G45),
-// then, quieter, where to write one.
+// Ruling 559: with no contact written the toast says whom to call (the card's sentence, glossary G30: «الجهاز» on a screen; singular, G45).
+// Ruling 631: it is the only sentence of the none-case; the old quieter one («لم يُكتب رقم ... اكتبه في الإعدادات») is gone from the toast.
 QString supportContactAskInstaller() { return QStringLiteral("اتصل بمن ثبّت الجهاز."); }
-QString supportContactNone() { return QStringLiteral("لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 
@@ -55,7 +54,7 @@ QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
             quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
-            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), supportContactNone(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
+            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
 }  // namespace mithnah::shell::strings

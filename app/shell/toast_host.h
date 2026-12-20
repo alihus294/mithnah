@@ -23,8 +23,7 @@ struct ToastSpec {
     Kind kind = Kind::Info;
     QString title;
     QString hint;                ///< optional second line
-    QString footer;              ///< optional small lines (the support code, who to call)
-    QString note;                ///< optional last line, quieter than the footer (the none-case sentence: where to write the support contact)
+    QString footer;              ///< optional small line (the support code)
     int durationMs = 6000;       ///< 0 = until dismissed
     QString actionLabel;         ///< optional button text (undo)
     std::function<void()> action;

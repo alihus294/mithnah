@@ -546,6 +546,21 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
             QVERIFY2(!e.hint.contains(QStringLiteral("الافتراضية تلقائياً")), e.code.c_str());
         }
     }
+
+    /// Ruling 631: one instruction in a message. The toast adds its own «who to call» line only when the hint does not say it, so the test that
+    /// tells them apart must see every wording the catalogue uses to name a person: no hint says «تواصل» or «اتصل» or «من الدعم» without it
+    /// being seen, and the wrong-PIN hint no longer names anyone (the toast's line does: the support contact, or whoever installed the device).
+    void aHintThatNamesWhomToContactIsSeenAsSuch() {
+        QVERIFY(!errors::hintNamesWhomToContact(errors::describe("security.pin_wrong").hint));
+        QVERIFY(errors::hintNamesWhomToContact(QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.")));
+        QVERIFY(errors::hintNamesWhomToContact(QStringLiteral("اطلب من الدعم ملف التحديث الكامل.")));
+        QVERIFY(!errors::hintNamesWhomToContact(QStringLiteral("ثبّت أحدث إصدار من التطبيق ثم أعد المحاولة.")));   // installing is not contacting
+        for (const errors::Entry& e : errors::allEntries()) {
+            const bool says = e.hint.contains(QStringLiteral("تواصل")) || e.hint.contains(QStringLiteral("اتصل")) || e.hint.contains(QStringLiteral("من الدعم"));
+            QVERIFY2(!says || errors::hintNamesWhomToContact(e.hint), e.code.c_str());
+            QVERIFY2(!e.hint.contains(QStringLiteral("من ثبّت")), e.code.c_str());   // glossary G04 retires it; the toast's line says it
+        }
+    }
 };
 
 QTEST_APPLESS_MAIN(TestErrorsCatalogue)

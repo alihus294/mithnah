@@ -42,6 +42,10 @@ struct ErrorInfo {
 ErrorInfo describe(const std::string& code);
 inline ErrorInfo describe(const common::Error& error) { return describe(error.code); }
 
+/// True when the hint itself says whom to contact («تواصل مع الدعم»، «اطلب ... من الدعم»). The toast adds its own line that says whom to call
+/// (the support contact, or whoever installed the device) only when the hint does not (ruling 631: one instruction in a message).
+bool hintNamesWhomToContact(const QString& hint);
+
 /// The number as text ("1004") for the "رمز الدعم" line.
 QString supportNumberText(int supportNumber);
 

@@ -150,7 +150,7 @@ std::vector<Entry> buildEntries() {
     add("security.pin_format", 7001, QStringLiteral("الرقم السري غير صالح"),
         QStringLiteral("اكتب أرقاماً فقط، من أربعة إلى ثمانية أرقام."));
     add("security.pin_wrong", 7002, QStringLiteral("الرقم السري غير صحيح"),
-        QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى. لو نسيته، تواصل مع من ثبّت التطبيق."));
+        QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
     add("security.pin_locked", 7003, QStringLiteral("تم تجاوز عدد محاولات إدخال الرقم السري"),
         QStringLiteral("انتظر بضع دقائق ثم حاول مرة أخرى."));
     add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رقم سري لحذفه"), QStringLiteral("لم يُضبط رقم سري أصلاً."));

@@ -25,13 +25,12 @@ public:
     static constexpr int kReadMaxMs = 60000;
     /// Words separated by white space (the support-number isolate counts as one).
     static int wordCount(const QString& text);
-    /// How long the toast with this title, hint, footer and note stays, in ms.
-    static int readingTimeMs(const QString& title, const QString& hint, const QString& footer, const QString& note = QString());
+    /// How long the toast with this title, hint and footer stays, in ms.
+    static int readingTimeMs(const QString& title, const QString& hint, const QString& footer);
 
     /// The toast for an error (the same code refreshes the visible toast instead of stacking another). `durationMs` < 0: the reading time.
     /// D3: the footer says who to call: the support code, then a second line with the operator's support contact when one is registered, else
-    /// (ruling 559) the line that says to call whoever installed the device, and the sentence about where to register one as the toast's
-    /// quieter `note`. `supportContact` is a parameter of every call (ruling 414: no stored provider, no global): the caller passes
+    /// (ruling 559) «اتصل بمن ثبّت الجهاز.»; no second line when the hint already says whom to contact (ruling 631). `supportContact` is a parameter of every call (ruling 414: no stored provider, no global): the caller passes
     /// config.supportContact from the config it has at that point; empty or blank means none registered.
     static ToastSpec specFor(const std::string& code, int durationMs, const QString& supportContact);
     void show(const common::Error& error, const QString& supportContact) { toasts_->post(specFor(error.code, -1, supportContact)); }

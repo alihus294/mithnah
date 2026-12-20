@@ -47,6 +47,11 @@ ErrorInfo describe(const std::string& code) {
     return info;
 }
 
+bool hintNamesWhomToContact(const QString& hint) {
+    // the party is «الدعم» (glossary G04): «تواصل مع الدعم», «اطلب ... من الدعم»; «رمز الدعم» alone is the code, not a person
+    return hint.contains(QStringLiteral("مع الدعم")) || hint.contains(QStringLiteral("من الدعم"));
+}
+
 QString supportNumberText(int supportNumber) { return QString::number(supportNumber); }
 
 }  // namespace mithnah::errors

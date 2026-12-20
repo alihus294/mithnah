@@ -35,7 +35,15 @@ private slots:
     void theToastWithAContactOfThreeGroups_data() { sizes(QStringLiteral("error-toast-contact")); }
     void theToastWithAContactOfThreeGroups() { shoot(QStringLiteral("0770 123 4567")); }
 
-    /// Ruling 559: with no contact written, line 1 says whom to call now and the old sentence is the quieter note under it.
+    /// Ruling 630: a name and a number, as the operator types them: the number stands whole, left of the name that came first.
+    void theToastWithANameAndANumber_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("error-toast-name-1366x768");
+    }
+    void theToastWithANameAndANumber() { shoot(QStringLiteral("أبو أحمد 055 123 4567")); }
+
+    /// Ruling 559, 631: with no contact written the toast has one more line, «اتصل بمن ثبّت الجهاز.», and nothing under it.
     void theToastWithNoContact_data() { sizes(QStringLiteral("error-toast-none")); }
     void theToastWithNoContact() { shoot(QString()); }
 
