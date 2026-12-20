@@ -313,6 +313,8 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد من وجود مساحة على القرص. التطبيق الحالي يعمل كما هو."));
     add("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
         QStringLiteral("التطبيق الحالي يعمل كما هو. يمكنك التحديث في وقت آخر."));
+    add("update.not_confirmed", 9117, QStringLiteral("تغيّر ملف التحديث على الفلاش"),
+        QStringLiteral("لم يُثبَّت شيء. أخرج الفلاش ثم ركّبه من جديد."));
     add("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
     add("update.no_package", 9122, QStringLiteral("لا يوجد تحديث جديد"),

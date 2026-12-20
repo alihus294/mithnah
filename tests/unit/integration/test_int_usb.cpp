@@ -1270,7 +1270,7 @@ private slots:
                 a.win().resize(size);
                 QTRY_COMPARE(a.win().size(), size);
                 for (const char* c : {update::errors::kOpenFailed, update::errors::kNotAPackage, update::errors::kBadSignature, update::errors::kNoTrustedKey,
-                                      update::errors::kWrongBase, update::errors::kBadVersion, update::errors::kNotNewer}) {
+                                      update::errors::kWrongBase, update::errors::kBadVersion, update::errors::kNotNewer, update::errors::kNotConfirmed}) {
                     a.win().toasts()->post(updateRefusalToast(c, QStringLiteral("أبو أحمد 0770 000 0000")));
                     QVERIFY2(a.win().rect().contains(a.win().toasts()->geometry()), c);
                 }

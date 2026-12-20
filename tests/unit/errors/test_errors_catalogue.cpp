@@ -508,6 +508,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"update.hash_mismatch", 9114},
         {"update.io", 9115},
         {"update.cancelled", 9116},
+        {"update.not_confirmed", 9117},
         {"update.bad_feed", 9121},
         {"update.no_package", 9122},
         {"update.url_refused", 9123},

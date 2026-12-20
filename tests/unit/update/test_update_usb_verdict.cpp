@@ -41,7 +41,7 @@ private slots:
             QVERIFY2(usbRefusalGroup(code).has_value(), code.c_str());
             ++codes;
         }
-        QVERIFY(codes >= 22);
+        QVERIFY(codes >= 23);
         QVERIFY(!usbRefusalGroup("update.something_new").has_value());
     }
 
