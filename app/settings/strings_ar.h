@@ -43,6 +43,8 @@ enum class Str {
     TimeNo, TimeQuestionSuspect, TimeFixStep1, TimeFixStep2,
     // «نعم» while a warning stays after it (M-G5 Phase 0): never «تم تأكيد», say what is still wrong
     TimeStillOld, TimeStillZone, TimeStillWarn,
+    // the question of the time tab (core/time/README.md): which time is right, the zone that changed, the answers
+    TimeWarnDoubt, TimeZoneChanged, TimeBeforeChange, TimeWhich, TimeCapWall, TimeCapWindows, TimeKeepWall, TimeTakeWindows, TimeNeither, TimeMoved,
     // ruling 204: the details the other tabs do not show (the zone, the Fajr angle)
     CalcHeader, FajrAngle,
     // diagnostics: the second copy of a file is not being refreshed

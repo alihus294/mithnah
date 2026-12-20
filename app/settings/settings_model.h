@@ -15,6 +15,7 @@
 #include <QVector>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "library/library_service.h"
 #include "settings/hub.h"
 #include "settings/strings_ar.h"
+#include "settings/time_port.h"
 #include "storage/file_ops.h"
 #include "time/time_source.h"
 
@@ -47,7 +49,8 @@ struct Row {
     bool enabled = true;
     bool danger = false;
     bool compact = false;   ///< a Clock row drawn smaller, so a warning screen keeps its questions and steps on screen (ruling 206)
-    bool half = false;   ///< an Action that shares its line with the next half row (two buttons side by side; the first at the right)
+    bool half = false;   ///< an Action or a Clock that shares its line with the next half row (side by side; the first at the right)
+    bool answersTime = false;   ///< an Action that confirms a time (the wall's or Windows'): never the focus a tab opens on (ruling 151)
     bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };
 
@@ -121,6 +124,7 @@ inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
 inline constexpr char kImportNoTables[] = "settings.import_no_tables";
 inline constexpr char kImportMarker[] = "settings.import_marker";   ///< the restore marker could not be written: nothing was changed (ruling 110)
 inline constexpr char kClockBeforeBuild[] = "time.clock_before_build";      ///< core/time: the time shown is before the build, «نعم» is refused
+inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time under the buttons is not the time that was read: nothing was answered
 }  // namespace codes
 
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.
@@ -182,22 +186,35 @@ public:
     /// What the last import of an old file could not carry over unchanged (legacy_import notice codes); empty after any other import.
     const QStringList& lastImportNotices() const { return lastNotices_; }
 
-    // the time tab (ruling 85)
+    // the time tab (ruling 85; the screen of the question: core/time/README.md)
     struct ClockView {
         common::CivilDateTime wall;   ///< what the app (and the wall) shows as now
         unsigned warnings = 0;        ///< time::TimeWarning bits
+        time::TimeTrust trust = time::TimeTrust::Trusted;                     ///< time::trustOf(warnings): the rows follow this and `question`, never the bits
+        time::TimeQuestion question = time::TimeQuestion::None;
+        std::optional<common::CivilDateTime> windowsWall;       ///< what useWindowsTime() would show; set from 2 minutes of difference, question or not
+        std::optional<common::CivilDateTime> wallBeforeChange;  ///< ZoneChanged only: what the wall showed before the change
     };
     /// One reading of the application's clock. It advances the clock's last-seen stamp, so the screen takes it when the tab opens and once a
-    /// minute while it is shown, never while painting. No reading (null view) when the app has no clock.
+    /// minute while it is shown, never while painting. No reading (null view) when the app has no clock. All the times of the view come from
+    /// this one reading.
     void refreshClock();
     const std::optional<ClockView>& clockView() const { return clock_; }
-    /// "The date and time shown are right": TimeSource::acknowledgeClock(). Needs unlock().
+    /// "The date and time shown are right": the port's acknowledgeClock(). Needs unlock(). Nothing is answered (kClockMoved) when the time
+    /// under the buttons is not the one that was read: Windows' clock was set meanwhile.
     common::Status acknowledgeClock();
+    /// "Windows' time is right": the port's useWindowsTime(). Same rules.
+    common::Status useWindowsTime();
+    /// Replaces the application's clock for what the tab asks of it (tests: a fake source of the question states the real one does not give yet).
+    void setTimePort(TimePort* port) { timePortOverride_ = port; }
     /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to fix the Windows clock show in place under the buttons.
     void showClockFix() { clockFixShown_ = true; }
     bool clockFixShown() const { return clockFixShown_; }
-    /// True when the last reading carried a warning (the date is old or the zone disagrees): then the time tab asks "no" first.
+    /// True when the last reading carried a warning (the date is old or the zone disagrees).
     bool clockSuspect() const { return clock_ && clock_->warnings != 0; }
+    /// The kind of screen the last reading gives (trust, question, whether two times show): when it changes under an open tab the focus goes
+    /// back to the answer that does no harm.
+    int clockShape() const;
     /// «الخميس ١٢ كانون الأول ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
     QString clockDateText(const common::CivilDateTime& t) const;
     QString clockTimeText(const common::CivilDateTime& t) const;
@@ -221,6 +238,9 @@ private:
     QVector<Row> rowsForDefs(Tab tab) const;
     Row rowFromDef(const SettingDef& d, const config::Config& c) const;
     void addAdvancedSpecials(QVector<Row>& rows) const;
+    void addTimeRows(QVector<Row>& rows) const;
+    TimePort* port() const;   ///< the override, else the real source of the app (null without one)
+    bool shownTimeMoved(const time::TimeReading& now) const;
     public:
     /// "٢٠٢٦/١٢/١٢ ٠٩:٣٠" (Arabic-Indic digits, isolated left-to-right); without the time when `withTime` is false.
     QString formatWall(const common::CivilDateTime& t, bool withTime = true) const;
@@ -232,6 +252,8 @@ private:
     std::optional<ClockView> clock_;
     bool unlocked_ = false;
     bool clockFixShown_ = false;
+    TimePort* timePortOverride_ = nullptr;
+    mutable std::unique_ptr<TimeSourcePort> sourcePort_;
     mutable Row lastFound_;
 };
 

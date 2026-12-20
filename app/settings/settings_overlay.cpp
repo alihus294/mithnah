@@ -39,6 +39,8 @@ Str tabLabel(Tab t) {
     return Str::TabBasics;
 }
 
+int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28); }
+
 bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
 
 // What «نعم» says when the clock still carries a warning after it (M-G5 Phase 0): the date older than this build first, then the zone.
@@ -147,8 +149,10 @@ void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
     for (const Row& r : rows)
         if (r.id == focusId_ && r.focusable()) return;
     focusId_.clear();
+    // a button that confirms a time is never what Enter does on a tab that has just opened (ruling 151): the focus starts on the first control that
+    // does not, and on none when there is only such a button (an arrow key then reaches it, a deliberate move)
     for (const Row& r : rows) {
-        if (r.focusable()) {
+        if (r.focusable() && !r.answersTime) {
             focusId_ = r.id;
             return;
         }
@@ -183,11 +187,14 @@ void SettingsOverlay::focusRow(const QString& rowId) {
 void SettingsOverlay::refreshClock() {
     clockTimer_.stop();
     if (!open_ || tab_ != Tab::Time) return;
-    const bool wasSuspect = model_.clockSuspect();
+    const int shape = model_.clockShape();
     model_.refreshClock();
-    // a clock that turns suspect while the tab is open (the minute reading): the focus goes to «no», never stays on «yes» for an Enter that was meant
-    // for something else (ruling 151)
-    if (model_.clockSuspect() && !wasSuspect) focusId_.clear();
+    // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
+    // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
+    if (model_.clockShape() != shape) {
+        focusId_.clear();
+        ensureFocus(currentRows());
+    }
     // the next reading is when the minute changes on the clock just read (never while painting; a hidden tab reads nothing)
     const int secs = model_.clockView() ? model_.clockView()->wall.second : 0;
     clockTimer_.start(std::max(1000, (60 - secs) * 1000 + 50));
@@ -526,20 +533,34 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
         update();
     } else if (rowId == QLatin1String("time.confirm")) {
-        const common::Status s = model_.acknowledgeClock();   // refreshes the clock (SettingsModel::acknowledgeClock)
-        const bool beforeBuild = !s.ok() && s.error().code == codes::kClockBeforeBuild;   // refused: said in the words of this tab, below
-        if (!beforeBuild && (!s.ok() || !model_.clockSuspect())) {
-            report(s, str(Str::TimeConfirmedToast));
-        } else {
-            postInfo(QStringLiteral("settings.info"), stillText(model_.clockView()->warnings));   // a warning stays: never «تم تأكيد»
-            update();
-        }
+        answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
+    } else if (rowId == QLatin1String("time.windows")) {
+        answerTime(model_.useWindowsTime());
     } else if (rowId == QLatin1String("update.action")) {
         const UpdateStatus us = hub_->update()->status();
         if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
         else hub_->update()->checkNow();
         update();
     }
+}
+
+// What the operator is told after one of the time answers. The question stays up unless the call returned ok (a refused or failed call changed
+// nothing), and «تم تأكيد» is said only when the reading taken AFTER the call has no warning left (R-0).
+void SettingsOverlay::answerTime(const common::Status& s) {
+    update();
+    if (s.ok()) {
+        const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+        if (!v || v->trust == time::TimeTrust::Trusted) {
+            report(s, str(Str::TimeConfirmedToast));
+        } else {
+            postInfo(QStringLiteral("settings.info"), stillText(v->warnings));   // a warning stays: never «تم تأكيد»
+        }
+        return;
+    }
+    const std::string& code = s.error().code;
+    if (code == codes::kClockMoved) postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
+    else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
+    else present(s.error());   // the store's own error: the question is still up
 }
 
 // ---- layout and painting ---------------------------------------------------------------------------------------------------------
@@ -550,7 +571,9 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     const int pad = look.px(8);
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
-        case RowKind::Clock: return look.px(row.compact ? kClockDateBoxCompact : kClockDateBox) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) + pad * 3;
+        case RowKind::Clock:
+            return look.px(row.compact ? kClockDateBoxCompact : kClockDateBox) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) + pad * 3 +
+                   (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
         case RowKind::Info:
             if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
             return labelP + pad * 2;
@@ -686,8 +709,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (row.kind == RowKind::Clock) {
             // the date and the time of this PC, large enough to read from a few steps away
             const int dateH = look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);
-            kit::drawLine(&p, QRect(r.left(), r.top() + pad, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
-            kit::drawLine(&p, QRect(r.left(), r.top() + pad * 2 + dateH, r.width(), r.height() - dateH - pad * 3), row.value, kit::style(look, row.compact ? 58 : 88, look.pal.accentBright, Qt::AlignHCenter));
+            int top = r.top() + pad;
+            if (!row.hint.isEmpty()) {   // which time it is («وقت الشاشة» / «وقت ويندوز») when two show side by side
+                const int capH = labelCaptionHeight(look);
+                kit::drawLine(&p, QRect(r.left(), top, r.width(), capH), row.hint, kit::style(look, 28, look.pal.accent, Qt::AlignHCenter));
+                top += capH;
+            }
+            kit::drawLine(&p, QRect(r.left(), top, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawLine(&p, QRect(r.left(), top + pad + dateH, r.width(), r.top() + r.height() - (top + pad + dateH) - pad), row.value, kit::style(look, row.compact ? 58 : 88, look.pal.accentBright, Qt::AlignHCenter));
             continue;
         }
         if (row.kind == RowKind::Info) {

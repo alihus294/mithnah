@@ -324,21 +324,81 @@ common::UtcMs SettingsModel::nowUtc() const {
 }
 
 void SettingsModel::refreshClock() {
-    time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
-    if (!source) {
+    TimePort* p = port();
+    if (!p) {
         clock_.reset();
         return;
     }
-    const time::TimeReading r = source->read();
-    clock_ = ClockView{r.wall, r.warnings};
+    const time::TimeReading r = p->read();
+    ClockView v;
+    v.wall = r.wall;
+    v.warnings = r.warnings;
+    v.trust = time::trustOf(r.warnings);
+    v.question = r.question;
+    v.windowsWall = r.windowsWall;
+    v.wallBeforeChange = r.wallBeforeChange;
+    clock_ = v;
+}
+
+TimePort* SettingsModel::port() const {
+    if (timePortOverride_) return timePortOverride_;
+    time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
+    if (!source) {
+        sourcePort_.reset();
+        return nullptr;
+    }
+    if (!sourcePort_ || sourcePort_->source() != source) sourcePort_ = std::make_unique<TimeSourcePort>(*source);
+    return sourcePort_.get();
+}
+
+namespace {
+std::int64_t minutesOf(const common::CivilDateTime& t) { return common::daysFromCivil(t.date) * 1440 + t.hour * 60 + t.minute; }
+}  // namespace
+
+// The buttons answer for the time that is under them. A minute is the most the tab's own reading is behind, so more than that is a clock that was
+// set meanwhile (the Windows dialog the steps send the operator to is the usual way): then the screen is read again and nothing is answered.
+bool SettingsModel::shownTimeMoved(const time::TimeReading& now) const {
+    if (!clock_) return false;
+    const ClockView& v = *clock_;
+    if (time::trustOf(now.warnings) != v.trust || now.question != v.question || now.windowsWall.has_value() != v.windowsWall.has_value()) return true;
+    if (v.windowsWall && now.windowsWall) {
+        // the wall and Windows run on together: a gap that has changed means one of them was set
+        const std::int64_t before = minutesOf(*v.windowsWall) - minutesOf(v.wall);
+        const std::int64_t after = minutesOf(*now.windowsWall) - minutesOf(now.wall);
+        return before - after > 1 || after - before > 1;
+    }
+    const std::int64_t drift = minutesOf(now.wall) - minutesOf(v.wall);
+    return drift > 3 || drift < -1;
+}
+
+int SettingsModel::clockShape() const {
+    if (!clock_) return -1;
+    return static_cast<int>(clock_->trust) * 100 + static_cast<int>(clock_->question) * 10 + (clock_->windowsWall ? 1 : 0) + (clock_->wallBeforeChange ? 1000 : 0);
 }
 
 common::Status SettingsModel::acknowledgeClock() {
     if (const common::Status l = locked(); !l.ok()) return l;
-    time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
-    if (!source) return fail(codes::kClockUnavailable, "the application has no clock to confirm");
-    const common::Status s = source->acknowledgeClock();
+    TimePort* p = port();
+    if (!p) return fail(codes::kClockUnavailable, "the application has no clock to confirm");
+    if (shownTimeMoved(p->read())) {
+        refreshClock();
+        return fail(codes::kClockMoved, "the time under the button is not the time that was read");
+    }
+    const common::Status s = p->acknowledgeClock();
     refreshClock();   // the warning (if any) is gone from the next reading
+    return s;
+}
+
+common::Status SettingsModel::useWindowsTime() {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    TimePort* p = port();
+    if (!p) return fail(codes::kClockUnavailable, "the application has no clock to take Windows' time from");
+    if (shownTimeMoved(p->read())) {
+        refreshClock();
+        return fail(codes::kClockMoved, "the time under the button is not the time that was read");
+    }
+    const common::Status s = p->useWindowsTime();
+    refreshClock();
     return s;
 }
 
@@ -441,47 +501,7 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
             break;
         }
-        case Tab::Time: {
-            const bool suspect = clockSuspect();
-            if (!suspect) header(Str::TimeTabHeader);   // (a suspect clock needs the room for the two buttons and the first step)
-            if (!clock_) {
-                info(QStringLiteral("time.none"), QString(), QString(), str(Str::TimeNoSource));
-            } else {
-                Row r;
-                r.id = QStringLiteral("time.clock");
-                r.kind = RowKind::Clock;
-                r.label = clockDateText(clock_->wall);
-                r.value = clockTimeText(clock_->wall);
-                r.compact = clock_->warnings != 0;
-                out.push_back(r);
-                if (clock_->warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) {
-                    info(QStringLiteral("time.warn"), QString(), QString(), str(Str::TimeWarnOld));
-                    out.last().danger = true;
-                }
-                if (clock_->warnings & time::kTimeWarningOsOffsetDisagrees) {
-                    info(QStringLiteral("time.zone"), QString(), QString(), str(Str::TimeWarnZone));
-                    out.last().danger = true;
-                }
-                if (suspect) {
-                    // ruling 151: the answer that does no harm comes first and has the focus; "yes" needs a deliberate move and is never what Enter
-                    // does on a freshly opened tab. The two buttons share one line, both fix steps are under them (ruling 206: nothing is hidden; where the second
-                    // does not fit the screen shows its scroll bar, and "no" scrolls to it).
-                    info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestionSuspect));
-                    action(QStringLiteral("time.no"), str(Str::TimeNo));
-                    out.last().half = true;
-                    action(QStringLiteral("time.confirm"), str(Str::TimeYes));
-                    out.last().half = true;
-                    info(QStringLiteral("time.fix"), QString(), QString(), str(Str::TimeFixStep1));
-                    info(QStringLiteral("time.fix2"), QString(), QString(), str(Str::TimeFixStep2));
-                    break;
-                }
-                info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestion));
-                action(QStringLiteral("time.confirm"), str(Str::TimeYes));
-            }
-            header(Str::TimeFixHeader);
-            info(QStringLiteral("time.fix"), QString(), QString(), str(Str::TimeFixSteps));
-            break;
-        }
+        case Tab::Time: addTimeRows(out); break;
         case Tab::Advanced: {
             header(Str::Features);
             for (const char* id : {"feature.autoContentToday", "feature.configBackup"}) D(id);
@@ -490,6 +510,109 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
         }
     }
     return out;
+}
+
+// The rows of the time tab, by what the reading says (core/time/README.md): the question that is up (TimeReading::question), how far the time is
+// trusted (time::trustOf), and whether Windows' time differs from the wall's (windowsWall). Never from the warning bits themselves (ruling 549).
+//  - the wall and Windows differ: BOTH times, each with its own button; a third button says that neither is right and is what the tab opens on;
+//  - one time: the question, «لا» first and with the focus, «نعم» after it (ruling 151), and "compare with a phone";
+//  - before the build: no «نعم» at all (core refuses it); a zone warning alone is not a question and has none either (only Windows can fix it).
+void SettingsModel::addTimeRows(QVector<Row>& out) const {
+    auto header = [&](Str s) {
+        Row r;
+        r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
+        r.kind = RowKind::Header;
+        r.label = str(s);
+        out.push_back(r);
+    };
+    auto info = [&](const QString& id, const QString& hint, bool danger = false) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Info;
+        r.hint = hint;
+        r.danger = danger;
+        out.push_back(r);
+    };
+    auto action = [&](const QString& id, const QString& label, bool half = false, bool answers = false) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Action;
+        r.label = label;
+        r.half = half;
+        r.answersTime = answers;
+        out.push_back(r);
+    };
+    auto clockRow = [&](const QString& id, const common::CivilDateTime& t, const QString& caption, bool compact, bool half) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Clock;
+        r.label = clockDateText(t);
+        r.value = clockTimeText(t);
+        r.hint = caption;
+        r.compact = compact;
+        r.half = half;
+        out.push_back(r);
+    };
+
+    if (!clock_) {
+        info(QStringLiteral("time.none"), str(Str::TimeNoSource));
+        header(Str::TimeFixHeader);
+        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
+        return;
+    }
+    const ClockView& v = *clock_;
+    const bool unset = v.trust == time::TimeTrust::Unset;
+    const bool trusted = v.trust == time::TimeTrust::Trusted;
+    const bool asks = v.question == time::TimeQuestion::Confirm || v.question == time::TimeQuestion::ZoneChanged;
+    const bool two = v.windowsWall.has_value();
+    const bool pair = two && (asks || trusted);   // both times, a button for each: only where «the wall's time is right» can be answered
+
+    if (trusted && !two) {
+        // nothing to ask: today's screen
+        header(Str::TimeTabHeader);
+        clockRow(QStringLiteral("time.clock"), v.wall, QString(), false, false);
+        info(QStringLiteral("time.question"), str(Str::TimeQuestion));
+        action(QStringLiteral("time.confirm"), str(Str::TimeYes));
+        header(Str::TimeFixHeader);
+        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
+        return;
+    }
+
+    if (unset) info(QStringLiteral("time.warn"), str(Str::TimeWarnOld), true);
+    else if (v.trust == time::TimeTrust::Doubt) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
+    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) info(QStringLiteral("time.zone"), str(Str::TimeWarnZone), true);
+    if (v.question == time::TimeQuestion::ZoneChanged) {
+        info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
+        if (v.wallBeforeChange) info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*v.wallBeforeChange), formatWall(v.wall)));
+    }
+
+    if (pair) {
+        info(QStringLiteral("time.question"), str(Str::TimeWhich));
+        clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true);
+        clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true);
+        action(QStringLiteral("time.confirm"), str(Str::TimeKeepWall), true, true);
+        action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), true, true);
+        action(QStringLiteral("time.no"), str(Str::TimeNeither));
+    } else {
+        clockRow(QStringLiteral("time.clock"), v.wall, QString(), true, false);
+        if (two) {
+            // before the build, or only the zone is wrong: the wall's time cannot be called right here, Windows' can be taken
+            info(QStringLiteral("time.windowsline"), str(Str::TimeCapWindows) + QStringLiteral(": ") + formatWall(*v.windowsWall));
+            action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), false, true);
+        }
+        if (asks) {
+            info(QStringLiteral("time.question"), str(Str::TimeQuestionSuspect));
+            action(QStringLiteral("time.no"), str(Str::TimeNo), true);
+            action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true);
+        }
+    }
+    if (asks) {
+        info(QStringLiteral("time.fix"), str(Str::TimeFixStep1));
+        info(QStringLiteral("time.fix2"), str(Str::TimeFixStep2));
+    } else {
+        header(Str::TimeFixHeader);
+        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
+    }
 }
 
 void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {

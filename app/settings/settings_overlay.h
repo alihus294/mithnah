@@ -92,6 +92,7 @@ private:
     void report(const common::Status& status, const QString& okMessage = QString());
     void present(const common::Error& error);
     void postInfo(const QString& key, const QString& title);
+    void answerTime(const common::Status& s);
     ListDialog* openList(const QString& id, const QString& title, const QVector<ListItem>& items, int selected);
     void confirm(const QString& title, const QString& text, const QString& yesLabel, bool danger, std::function<void()> onYes);
     void editText(const QString& rowId);
