@@ -1,4 +1,4 @@
-# Rulings 316–833 (after 1.0.0's first release run; phase 8)
+# Rulings 316–838 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1998,6 +1998,30 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 833. **The words hold 1.0.3 as well. This settles what ruling 802 left open.** Only the installer replaces the launcher, the first mosque is to be installed from 1.0.3, and ruling 536 names the splash's words in what that installer carries: a wall installed without them keeps a wordless screen in its worst state until somebody reinstalls it by hand. No date was given. If the words fail on the cap or on the start gates after the cuts of ruling 832, that is the one case that comes back to me, and then ruling 536's sentence and the handover page change by a ruling, not by silence.
      - **Order:** the fix on top of the package rules, its own run with START GATES: MEASURED, PASS; then the words on top of it. One critical-builder continued, the one who drafted the plan.
      - Noted: both halves of `l103-note` and all pieces of `l103-d1` accepted by their reviewers; their ci and pictures still to come.
+
+### 2026-12-20 — The wall's notice row: twelve pictures (UX-D8, UX-B6)
+
+834. **The twelve pictures of `l103-note` are APPROVED.** Looked at: the sheet (1920x1080 and 1280x720 of the four scenes), and in the files `updated`, `rolled-back` and `security-file-crowded` at 1280x720; the four at 1366x768 on the coordinator's look.
+     - **`updated`, `rolled-back`:** one quiet line under the place, «تم تحديث التطبيق بنجاح. لا تحتاج إلى فعل شيء» and «لم ينجح تحديث التطبيق، فرجع إلى الإصدار السابق وهو يعمل. لا تحتاج إلى فعل شيء», whole at 1280x720 with the long mosque name, the announcement and the default-place line above and below it. Ruling 816's short form is not needed and is not built.
+     - **`security-file`:** «تعذّرت قراءة ملف الأمان. اضغط F3 ثم «نسيت الرقم السري؟»، أو اتصل بالدعم.» whole in its band with the triangle, not red.
+     - **`security-file-crowded`:** the band, the default-place line and the red zone warning all drawn, the clock and the five times whole below them, «الوقت غير مؤكد» in place of the countdown. The time warning is not pushed out (ruling 817) and is the one red thing on the wall.
+     - **For 1.0.4's layout list:** in the crowded wall the band sits above the time warning. The order by who must act (the time's line first, since it is the room's) is decided there with the other rows, not by moving one row now.
+835. **Point 1, the band taking the occasion's accent: accepted for 1.0.3, a 1.0.4 item.** On a day whose accent is near the danger red the band is close to it, as the default-place line already is. In 1.0.4 the warning colour of a notice does not follow the occasion. The guide naming no colour is right until then.
+836. **Point 2, the guide's line 605: approved as written.** «ويزول السطر خلال نحو خمس دقائق من عودة الملف مقروءاً، أو فوراً بعد نجاح الخطوات أدناه. والملف التالف لا يعود وحده.»
+     - **Noted:** the splash fix accepted on condition of ci, the start gates and the acceptance pictures; a technician leaves the splash by Ctrl+Shift+Esc or the Windows key and the guide says so. That answers ruling 829's question: he can.
+
+### 2026-12-20 — Lane W's pictures (UX-D1, D11, D14, D15, D22, UX-B4)
+
+837. **The 31 pictures of `l103-d1` are APPROVED, except the unavailable prompts, whose words change by ruling 838.** Looked at on the two sheets (1280x720 at normal and x-large); the 1366x768 and 1920x1080 ones on the coordinator's look.
+     - **Wrong PIN, gate and quit (ruling 814):** the title with the attempts left and the hint «تأكّد من الرقم السري وحاول مرة أخرى.» stand at both sizes; at x-large the «٤ إلى ٨ أرقام» line and the prompt's body have given way and the keys are the size they were in ruling 797's pictures. Accepted; the size of those keys is on 1.0.4's list.
+     - **The undo toast (ruling 818):** «أو اختر «تراجع عن آخر تغيير» في قسم «متقدّم».» whole under «تم الحفظ» at x-large. UX-D22 stays in 1.0.3.
+     - **The resumed deck (ruling 819):** the line whole in its band at both sizes, clear of the text above.
+     - **The editor over its limit, the pasted short link, the gate while checking:** title and hint, nothing cut, the on-the-spot form of ruling 810.
+838. **The unavailable prompts: two word changes now, since D1 is what put them on the screen and their pictures are in this lane.**
+     - **The hint loses its tail.** «لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق.» and nothing after it: the code and the contact line follow on the same panel, so «ولو تكرّرت المشكلة تواصل مع الدعم» says support twice, in a register and with a verb the app does not use (rulings 812 and 821). The same cut, and only the cut, is made in every catalogue hint that ends in that tail and is drawn in the full form; the builder lists them in the commit. Hints that need a new sentence stay for 1.0.4's terms work (ruling 821, point 7).
+     - **One label for one act:** the gate's «إعادة المحاولة» becomes «حاول مرة أخرى», as the quit dialog has it and as the hints say it.
+     - The pictures that change by these two come back on the coordinator's comparison and are approved by it if only those words differ and nothing moves out of its panel.
+     - **For 1.0.4's list:** the hint says "restart the app" on a panel whose first button is "try again"; which of the two the person should do first is decided with the terms work.
 
 ---
 
