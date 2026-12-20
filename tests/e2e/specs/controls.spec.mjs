@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, openDeckViaLibrary, requireMock, tab } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -178,3 +178,28 @@ test('no deck open: a stale next gets the friendly no_deck message', async ({ pa
   wall.mock.releasePushes();
   await expect(page.locator('#ss-next')).toBeDisabled();
 });
+
+// UX-C20 (ruling 539): the page is right-to-left, so «السابق» sits on the right and «التالي» on the left, and each arrow points the way its button goes:
+// back to the right, forward to the left. Before, the two arrows pointed at each other. Proven at 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C20: previous and next arrows point away from each other, in the slideshow and in the prayer tracker (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'ctrl');
+    for (const [prev, next] of [['#ss-prev', '#ss-next'], ['#tr-prev', '#tr-next']]) {
+      await page.locator(prev).scrollIntoViewIfNeeded();
+      const [p, n] = [await page.locator(prev).boundingBox(), await page.locator(next).boundingBox()];
+      expect(p.x, `${prev} is to the right of ${next}`).toBeGreaterThan(n.x);   // right-to-left: the first button is the rightmost
+      const [pt, nt] = [(await page.locator(prev).textContent()).trim(), (await page.locator(next).textContent()).trim()];
+      expect(pt, `${prev} text`).toContain('السابق');
+      expect(nt, `${next} text`).toContain('التالي');
+      expect(pt.includes('\u2192'), `${prev} points right (back): ${pt}`).toBe(true);
+      expect(nt.includes('\u2190'), `${next} points left (forward): ${nt}`).toBe(true);
+      expect(pt.includes('\u2190') || nt.includes('\u2192'), 'no arrow points at the other button').toBe(false);
+      // the arrow stands on the outer side of its word: before «السابق» (its right end) and after «التالي» (its left end)
+      expect(pt.indexOf('\u2192')).toBeLessThan(pt.indexOf('السابق'));
+      expect(nt.indexOf('\u2190')).toBeGreaterThan(nt.indexOf('التالي'));
+    }
+    await expectNoSidewaysScroll(page);
+  });
+}
