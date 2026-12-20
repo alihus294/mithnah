@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 import { captureSockets } from '../harness/ws-capture.mjs';
 
@@ -215,3 +215,29 @@ test('two phones paired at once both see the same push', async ({ browser, page,
   await expect(p2.locator('#ss-page')).toContainText(pageText(2, D.kumayl.pages));
   await ctx2.close();
 });
+
+// UX-C8 (ruling 539): a login that timed out (close 4401 for a reason other than a lost pairing) said «تعذّر الدخول، حاول.», a sentence with no end. Now it says
+// what to do, with or without the wait the wall named. Proven at 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C8: a login that timed out says what to do, with or without a wait (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    wall.mock.authTimeout = {};
+    await page.reload();
+    await expect(page.locator('#conn')).toContainText('تعذّر الدخول');
+    await expect(page.locator('#conn')).not.toHaveText('تعذّر الدخول، حاول.');
+    await expect(page.locator('#conn')).toHaveText('تعذّر الدخول. اضغط «إعادة الاتصال» للمحاولة مرة أخرى.');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    // with a wait named by the wall
+    wall.mock.authTimeout = { retryAfterSec: 30 };
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#conn')).toHaveText('تعذّر الدخول. حاول مرة أخرى بعد ٣٠ ثانية.');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    // and the button works: once the wall lets the phone in, it is connected
+    wall.mock.authTimeout = null;
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#conn')).toHaveText('متصل');
+  });
+}

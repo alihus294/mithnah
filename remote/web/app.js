@@ -226,8 +226,10 @@
       } else {
         // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
         manualStop = true;
-        var wait = (authReplyErr && authReplyErr.retryAfterSec) ? ' بعد ' + C.formatRetry(authReplyErr.retryAfterSec) : '';
-        setConn('تعذّر الدخول، حاول' + wait + '.', true, true);
+        // UX-C8: always a whole sentence that says what to do (it used to end at «حاول»)
+        setConn((authReplyErr && authReplyErr.retryAfterSec)
+          ? 'تعذّر الدخول. حاول مرة أخرى بعد ' + C.formatRetry(authReplyErr.retryAfterSec) + '.'
+          : 'تعذّر الدخول. اضغط «إعادة الاتصال» للمحاولة مرة أخرى.', true, true);
       }
       return;
     }
