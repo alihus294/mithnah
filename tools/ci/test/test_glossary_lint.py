@@ -23,18 +23,25 @@ def read_glossary():
         return f.read()
 
 
+def mode(a):
+    """The tests run the script in report-only mode unless they pass --strict, so flipping FAIL_ON_HITS (the one change that makes ci fail) breaks none of them;
+    the default mode itself is tested in FailSwitch, which patches the constant."""
+    a = list(a)
+    return a if "--strict" in a or "--report-only" in a else ["--report-only"] + a
+
+
 def run(*a, **kw):
     env = dict(os.environ)
     env.pop("GITHUB_STEP_SUMMARY", None)
     env.update(kw.get("env", {}))
-    r = subprocess.run([sys.executable, TOOL] + list(a), capture_output=True, cwd=REPO, env=env)
+    r = subprocess.run([sys.executable, TOOL] + mode(a), capture_output=True, cwd=REPO, env=env)
     return r.returncode, r.stdout.decode("utf-8")
 
 
 def run_full(*a):
     env = dict(os.environ)
     env.pop("GITHUB_STEP_SUMMARY", None)
-    r = subprocess.run([sys.executable, TOOL] + list(a), capture_output=True, cwd=REPO, env=env)
+    r = subprocess.run([sys.executable, TOOL] + mode(a), capture_output=True, cwd=REPO, env=env)
     return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
 
 
@@ -116,8 +123,9 @@ class FailSwitch(unittest.TestCase):
             code = g.main(["glossary_lint.py", "--root", self.root, "--glossary", GLOSSARY] + list(a))
         return code, buf.getvalue()
 
-    def test_the_constant_is_false_so_ci_does_not_fail(self):
-        self.assertIs(self.saved, False)
+    def test_a_run_with_no_flag_follows_the_constant(self):
+        # ci runs the script with no flag: report-only while the constant is False (exit 0 with hits), failing when it is True
+        g.FAIL_ON_HITS = False
         code, out = self.main()
         self.assertEqual(code, 0)
         self.assertTrue(out.rstrip("\n").endswith("(report-only)"))
@@ -283,6 +291,17 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 2), ("app/x/strings_ar.cpp", 3), ("app/x/strings_ar.cpp", 4),
                                        ("remote/web/app.js", 2), ("remote/web/app.js", 3)])   # line 2 of the page: the plural negative, the second G45 row
 
+    def test_G45_flags_the_plural_imperative_with_a_pronoun_even_when_it_is_the_only_one(self):
+        write(self.root, "app/x/strings_ar.cpp", 'const char* a = "افتحوها";\nconst char* b = "أعيدوه ثم اتبعوهم";\nconst char* c = "افتحها";\n')
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 1), ("app/x/strings_ar.cpp", 2)])
+
+    def test_G45_plural_address_with_marks_and_the_suffix_kum(self):
+        write(self.root, "app/x/strings_ar.cpp",
+              'const char* a = "قريتكم";\nconst char* b = "إن تغيّروا الموقع";\nconst char* c = "ثم تُطفئون الشاشة";\nconst char* d = "التحكم من الجوال وحكم الشرع";\nconst char* e = "قريتك";\n')
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 1), ("app/x/strings_ar.cpp", 2), ("app/x/strings_ar.cpp", 3)])
+
     def test_G45_other_plural_address_is_flagged(self):
         write(self.root, "app/x/strings_ar.cpp", 'const char* a = "يمكنكم تغييره";\nconst char* b = "حتى تختاروا الموقع";\nconst char* c = "يمكنك تغييره";\n')
         flat = [x for hs in self.hits("G45") for x in hs]
@@ -345,7 +364,7 @@ class Synthetic(unittest.TestCase):
     def test_an_unwritable_step_summary_is_a_warning_and_changes_no_exit_code(self):
         write(self.root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
         env = dict(os.environ, GITHUB_STEP_SUMMARY=self.root)   # a directory: opening it for append fails
-        r = subprocess.run([sys.executable, TOOL, "--root", self.root, "--glossary", GLOSSARY], capture_output=True, cwd=REPO, env=env)
+        r = subprocess.run([sys.executable, TOOL, "--report-only", "--root", self.root, "--glossary", GLOSSARY], capture_output=True, cwd=REPO, env=env)
         self.assertEqual(r.returncode, 0)
         self.assertIn("cannot write the job summary", r.stderr.decode("utf-8"))
         self.assertNotIn("Traceback", r.stderr.decode("utf-8"))
