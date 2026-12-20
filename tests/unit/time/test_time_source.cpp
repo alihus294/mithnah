@@ -855,7 +855,11 @@ private slots:
                         if (closed) store.reload();
                         else {
                             clock.setOsOffsetSeconds(10800);
-                            QVERIFY(ts.read().question == TimeQuestion::ZoneChanged);
+                            const TimeReading r = ts.read();
+                            QVERIFY(r.question == TimeQuestion::ZoneChanged);
+                            QCOMPARE(r.wall.hour, 15);
+                            QVERIFY(r.wallBeforeChange.has_value());
+                            QCOMPARE(r.wallBeforeChange->hour, 12);
                         }
                     }
                     clock.setOsOffsetSeconds(10800);
@@ -865,8 +869,7 @@ private slots:
                             const TimeReading r = ts.read();
                             QVERIFY(r.question == TimeQuestion::ZoneChanged);
                             QCOMPARE(r.wall.hour, 15 + start);
-                            QVERIFY(r.wallBeforeChange.has_value());
-                            QCOMPARE(r.wallBeforeChange->hour, 12 + start);
+                            QVERIFY(!r.wallBeforeChange);   // ruling 676: nobody knows what happened to Windows' UTC while the app was closed
                             QVERIFY(!r.windowsWall);   // the taskbar shows what the wall shows
                         }
                         clock.advanceMs(common::kMsPerHour);
@@ -886,6 +889,58 @@ private slots:
                     }
                 }
             }
+        }
+    }
+
+    // Ruling 676: "before the change it was X" is said only while the app has seen Windows' UTC run on since the change. The wall shows 15:00, the zone is
+    // put right (18:00), then the hour: 15:01 is right, and the line would say that the wall had shown 12:01. The question stays.
+    void theTimeBeforeTheChangeIsNotNamedOnceWindowsClockWasSet() {
+        const std::int64_t min = common::kMsPerMinute;
+        struct Case { std::int64_t by; bool together; bool line; };
+        for (const Case& c : {Case{0, false, true}, Case{2 * min - 1, false, true}, Case{-2 * min + 1, false, true}, Case{2 * min, false, false},
+                              Case{-2 * min, false, false}, Case{-180 * min, false, false}, Case{-180 * min, true, false}}) {
+            common::FakeClock clock(at(2027, 3, 1, 15, 0), 0);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QCOMPARE(ts.read().wall.hour, 15);
+            clock.advanceMs(min);
+            clock.setOsOffsetSeconds(10800);
+            if (!c.together) QVERIFY(ts.read().wallBeforeChange.has_value());   // together: both are set between two readings
+            clock.setUtc(common::plusMs(clock.nowUtc(), c.by));
+            for (int i = 0; i < 3; ++i) {
+                const TimeReading r = ts.read();
+                QVERIFY(r.question == TimeQuestion::ZoneChanged);
+                QCOMPARE(r.wallBeforeChange.has_value(), c.line);
+                clock.advanceMs(60 * min);
+            }
+            if (c.line) continue;
+            clock.setUtc(common::plusMs(clock.nowUtc(), -c.by));   // set back: what was seen is still not one piece
+            QVERIFY(!ts.read().wallBeforeChange);
+            clock.setOsOffsetSeconds(0);                           // a change of its own, seen whole
+            ts.read();
+            clock.setOsOffsetSeconds(10800);
+            QVERIFY(ts.read().wallBeforeChange.has_value());
+        }
+    }
+
+    // The same when the clock was set to a time before the build, where the zones are not compared, and has ticked past it since.
+    void aClockSetBeforeTheBuildTakesTheLineAwayToo() {
+        for (const bool zoneFirst : {true, false}) {
+            common::FakeClock clock(at(2027, 3, 1, 15, 0), 0);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            ts.read();
+            if (zoneFirst) {
+                clock.setOsOffsetSeconds(10800);
+                QVERIFY(ts.read().wallBeforeChange.has_value());
+            }
+            clock.setUtc(common::plusMs(kBuild, -4 * common::kMsPerHour));
+            ts.read();
+            clock.setOsOffsetSeconds(10800);
+            ts.read();
+            clock.advanceMs(5 * common::kMsPerHour);
+            QVERIFY(ts.read().question != TimeQuestion::None);
+            QVERIFY(!ts.read().wallBeforeChange);
         }
     }
 

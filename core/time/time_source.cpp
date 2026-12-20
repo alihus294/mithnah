@@ -79,15 +79,21 @@ UtcMs TimeSource::shownUtc(const SavedTime& s, const ClockReading& r) const {
 
 std::int64_t TimeSource::zoneDiffMs(const ClockReading& r) const { return common::diffMs(deriveFromOs(r).osDerivedUtc, r.utc); }
 
-void TimeSource::trackZones(const ClockReading& r) {
+void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
+    if (clockSet) {
+        beforeChangeKnown_ = false;
+        if (lastTracked_) lastTracked_->zoneDiffMs = 0;   // what comes to agree now was not seen in one piece
+    }
     if (deriveFromOs(r).osDerivedUtc < buildTime_) return;
     const int windows = lastTracked_ ? r.osOffsetSeconds - lastTracked_->osOffsetSeconds : 0;
     const int mosque = lastTracked_ ? zone_.offsetSecondsAt(r.utc) - zone_.offsetSecondsAt(lastTracked_->utc) : 0;
     const bool windowsMoved = windows != 0 && windows != mosque;
-    lastTracked_ = LastTracked{r.utc, r.osOffsetSeconds};
+    const std::int64_t diff = zoneDiffMs(r);
+    if (diff != 0) beforeChangeKnown_ = false;
+    else if (lastTracked_ && lastTracked_->zoneDiffMs != 0) beforeChangeKnown_ = true;
+    lastTracked_ = LastTracked{r.utc, r.osOffsetSeconds, diff};
     SavedTime s = store_.saved();
     if (absurd(s) || s.oldForm() || !zonesTracked(s)) return;
-    const std::int64_t diff = zoneDiffMs(r);
     const bool changed = s.zoneDiffMs && *s.zoneDiffMs != diff;
     if (s.zoneDiffMs && !changed && !s.fromLastRun) return;
     const bool start = s.fromLastRun;
@@ -108,12 +114,14 @@ void TimeSource::trackZones(const ClockReading& r) {
 ClockReading TimeSource::readClock() {
     const ClockReading r = clock_.read();
     const std::int64_t monotonicMs = clock_.monotonicMs();
+    bool clockSet = false;
     if (lastRead_) {
         const std::int64_t moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
-        if (moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs) store_.endPerRun();
+        clockSet = moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs;
     }
+    if (clockSet) store_.endPerRun();
     lastRead_ = LastRead{r.utc, monotonicMs};
-    trackZones(r);
+    trackZones(r, clockSet);
     return r;
 }
 
@@ -148,7 +156,8 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     if (out.question == TimeQuestion::Confirm && saved.unconfirmed && !saved.tiedMs && !saved.oldForm() && saved.zoneDiffMs.value_or(0) != 0 &&
         zoneDiffMs(r) == 0) {
         out.question = TimeQuestion::ZoneChanged;
-        if (*saved.zoneDiffMs >= kIgnoreBelowMs || *saved.zoneDiffMs <= -kIgnoreBelowMs) out.wallBeforeChange = zone_.wallAt(common::plusMs(out.utc, *saved.zoneDiffMs));
+        if (beforeChangeKnown_ && (*saved.zoneDiffMs >= kIgnoreBelowMs || *saved.zoneDiffMs <= -kIgnoreBelowMs))
+            out.wallBeforeChange = zone_.wallAt(common::plusMs(out.utc, *saved.zoneDiffMs));
     }
     const std::int64_t fromWindows = common::diffMs(out.utc, d.osDerivedUtc);
     if (d.osDerivedUtc >= buildTime_ && (fromWindows >= kIgnoreBelowMs || fromWindows <= -kIgnoreBelowMs)) out.windowsWall = zone_.wallAt(d.osDerivedUtc);
@@ -237,7 +246,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
     // future must not leave every correct time looking "too early" forever), in the same write as the correction.
     const Status saved = saveTied(phoneNow, r);
-    if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
+    if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
     pending_.reset();
     declined_.reset();
     return {};

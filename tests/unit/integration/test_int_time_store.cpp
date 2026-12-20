@@ -336,7 +336,7 @@ private slots:
         QVERIFY(!source.read().lostAtRestart);   // marked, and the next start shows the same time
     }
 
-    // The same for a plain wall, where the question is up at once: it is on the disk with the time before the change, and the power may go.
+    // The same for a plain wall, where the question is up at once: it is on the disk, and the power may go.
     void theQuestionOfAChangedZoneIsOnTheDiskAtOnce() {
         Rig r;
         r.clock.setOsOffsetSeconds(0);
@@ -360,8 +360,7 @@ private slots:
             TimeSource source(r.clock, r.zone(), kBuild, store);
             const TimeReading shown = source.read();
             QVERIFY(shown.question == TimeQuestion::ZoneChanged);
-            QVERIFY(shown.wallBeforeChange.has_value());
-            QCOMPARE(common::diffMs(common::utcMsFromUtcFields(*shown.wallBeforeChange), common::utcMsFromUtcFields(shown.wall)), std::int64_t(-3 * 3600000));
+            QVERIFY(!shown.wallBeforeChange);   // ruling 676
             if (start == 2) {
                 r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
                 QVERIFY(!source.acknowledgeClock().ok());   // not saved: still up

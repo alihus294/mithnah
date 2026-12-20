@@ -10,7 +10,7 @@ The rules are in `time_source.h`, the file format in `file_time_store.h`. This p
 | `None` | nothing to ask | nothing | see "Windows' time without a question" |
 | `BeforeBuild` | the date is older than the app | fix Windows, or send the time from a phone | neither: both calls refuse with `time.clock_before_build` |
 | `Confirm` | the time may be wrong | the time or the two times, below | as below |
-| `ZoneChanged` | Windows' zone and the mosque's have come to agree, and the wall, which follows Windows, has moved | as `Confirm`, and the time before the change | as below |
+| `ZoneChanged` | Windows' zone and the mosque's have come to agree, and the wall, which follows Windows, has moved | as `Confirm`, and the time before the change when it is known | as below |
 
 One question at a time. It stays until it is answered, across restarts too. A zone warning alone (`TimeTrust::Zone`) is not a question.
 
@@ -25,7 +25,8 @@ zone changes again. `lostAtRestart` stays false for it: the time is kept, only t
   `acknowledgeClock()`, `windowsWall` with `useWindowsTime()`. After a successful `useWindowsTime()` the wall shows what `windowsWall` said.
 - **`windowsWall` is not set:** one large time, `wall`, and "compare with a phone". «نعم» is `acknowledgeClock()`.
 - **`wallBeforeChange` is set** (only with `ZoneChanged`): a line of text, "before the change it was X, now it is Y". It has no button: nothing
-  takes the wall back there. If X was right, Windows' clock is wrong: set it, or send the time from a phone.
+  takes the wall back there. If X was right, Windows' clock is wrong: set it, or send the time from a phone. `ZoneChanged` often comes without it:
+  after a restart, and once Windows' clock has been set, the app no longer knows the time before, so say nothing about it (ruling 676).
 
 All three are in the mosque's zone and run on: read again at every refresh, and do not keep a time from an earlier reading beside a new one.
 

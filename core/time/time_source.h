@@ -53,7 +53,8 @@ struct SavedTime {
     std::int64_t correctionMs = 0;
     std::optional<std::int64_t> tiedMs;
     /// As last seen while Windows' time was after the build; absent: not known. One exception: when the zones have come to agree under a plain time,
-    /// the last difference stays here until the question about it is answered, for the line "before the change" (also after a restart).
+    /// the last difference stays here until the question about it is answered: it says that this is the question (ZoneChanged), and in the run of
+    /// the change it gives the time before it.
     std::optional<std::int64_t> zoneDiffMs;
     bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
@@ -204,7 +205,8 @@ struct TimeReading {
     /// What the wall would show after useWindowsTime(). Set when that is 2 minutes or more from `wall`, question or not; never while Windows' own
     /// time is before the build (useWindowsTime() refuses then).
     std::optional<common::CivilDateTime> windowsWall;
-    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`.
+    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`, and when
+    /// Windows' UTC may have moved since the change: after a restart, or once somebody has set the clock (ruling 676).
     std::optional<common::CivilDateTime> wallBeforeChange;
 };
 
@@ -288,7 +290,7 @@ private:
     /// the app." Plain: the zones come to agree, it asks now, because the wall has just moved with Windows. Tied: the wall has not moved, so it only
     /// leaves the mark, and a start that finds another difference than the last run left asks. Not while Windows' time is
     /// before the build (its rules for that year say nothing about today) and not under a time of this run only (ruling 633).
-    void trackZones(const common::ClockReading& r);
+    void trackZones(const common::ClockReading& r, bool clockSet);
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
     /// Ties the wall to Windows' UTC so that it shows `now` at `r`. Whether it holds for this run only (perRun) follows from Windows' own time,
@@ -335,8 +337,11 @@ private:
     struct LastTracked {
         common::UtcMs utc;
         int osOffsetSeconds = 0;
+        std::int64_t zoneDiffMs = 0;
     };
     std::optional<LastTracked> lastTracked_;
+    /// The app has seen the zones come to agree in this run, and Windows' clock has not been set since: the time before the change is known.
+    bool beforeChangeKnown_ = false;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
     std::uint64_t nextProposalId_ = 1;
