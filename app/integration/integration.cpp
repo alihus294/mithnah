@@ -497,7 +497,7 @@ void Integration::askAboutUsb(UsbFindings found) {
     if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
         // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
         const auto body = [h] { return strings::usbResetBody(h->secrets.pinState() != security::PinState::Unavailable); };
-        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }};
+        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }, nullptr};
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
@@ -507,7 +507,8 @@ void Integration::askAboutUsb(UsbFindings found) {
             *told = updates_->clockHold();
             return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
         };
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); }};
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
+                               [told] { return *told == update::ClockHold::Unset; }};
     }
     askNext();
 }
@@ -639,7 +640,9 @@ void Integration::askNext() {
         QTimer::singleShot(0, this, [this] { askNext(); });
         return;
     }
-    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body ? q.body() : QString(), &h->window);
+    const QString body = q.body ? q.body() : QString();
+    const UsbPrompt::Focus opensOn = q.opensOnNo && q.opensOnNo() ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes;
+    auto* prompt = new UsbPrompt(&h->theme, q.title, body, opensOn, &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;

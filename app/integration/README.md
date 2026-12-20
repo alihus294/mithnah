@@ -149,6 +149,8 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   not answer the next queued question (ruling 435). Esc is immediate.
 - A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
   prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- Under an unset clock the update question opens on «لا» (rulings 759, 763): Enter answers the button that has the focus, the arrows and Tab
+  move it, and the key names under the buttons follow it. Every other question keeps the focus on «نعم».
 - A package that is refused says why (UX-D7): one toast a look, with the catalogue's words, after any question. Only for a file that is clearly
   ours (`update/usb_verdict.h`), and never when a good package is there too. A drive put in while the app runs always gets its answer. One
   already in at the start is spoken about once for each file (ruling 569), and not at all for "not newer" and "failed here before".

@@ -11,6 +11,10 @@
 // Ruling 435: Enter answers "yes" only when the key is released after a press that came at least kClickGuardMs after the card appeared;
 // auto-repeat is ignored. So an Enter held down (or pressed for the question before) never answers the next queued question. Esc stays
 // immediate.
+//
+// Rulings 759, 763: the update question under an unset clock opens on «لا» (Focus::No), because its text asks the person to press «لا» near a
+// prayer. There Enter answers the button that has the focus; the arrows and Tab move it. The key names under the buttons say what the keys do
+// at that moment. Every other question has the focus on «نعم» all the time, and the arrows do nothing.
 #pragma once
 
 #include <QElapsedTimer>
@@ -33,7 +37,9 @@ public:
     /// ruling 435).
     static constexpr int kClickGuardMs = 1000;
 
-    UsbPrompt(theme::ThemeController* theme, QString title, QString body, QWidget* parent = nullptr);
+    enum class Focus { Yes, No };   ///< the button that has the focus when the question opens
+
+    UsbPrompt(theme::ThemeController* theme, QString title, QString body, Focus opensOn = Focus::Yes, QWidget* parent = nullptr);
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
     bool requestClose() override;
@@ -45,13 +51,18 @@ public:
     /// The on-screen buttons in this widget's coordinates (painted and hit-tested from the same layout).
     QRect yesButton() const { return computeLayout().yes; }
     QRect noButton() const { return computeLayout().no; }
+    /// The button that Enter answers now.
+    Focus focusNow() const { return focus_; }
+    /// The key names under the buttons, as painted now.
+    QString yesKeys() const { return computeLayout().yesKeys; }
+    QString noKeys() const;
     /// The card: title, text, the closing line, both buttons and the key names under them.
     QRect cardRect() const { return computeLayout().card; }
     /// Tests: the clock of the one-second guard (milliseconds, monotonic); the guard counts again from now. Default: a steady clock.
     void setGuardClock(std::function<qint64()> nowMs);
 
 signals:
-    /// Exactly once per question: true only from Enter or the «نعم» button.
+    /// Exactly once per question: true only from Enter with the focus on «نعم», or the «نعم» button.
     void answered(bool yes);
 
 protected:
@@ -64,6 +75,7 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, notice, yes, no, yesKey, noKey;
+        QString yesKeys;
     };
     Layout computeLayout() const;
     Layout layoutFor(int cardDesignW, double spacing) const;
@@ -73,12 +85,14 @@ private:
     theme::ThemeController* theme_;
     QString title_;
     QString body_;
+    const Focus opensOn_;
+    Focus focus_;
     bool answered_ = false;
     qint64 nowMs() const { return clock_ ? clock_() : steady_.elapsed(); }
     std::function<qint64()> clock_;
     QElapsedTimer steady_;
     qint64 shownAtMs_ = 0;   ///< when the card came on the screen (the guard counts from here)
-    bool enterDown_ = false;  ///< Enter was pressed for this card, after the guard: its release answers "yes"
+    bool enterDown_ = false;  ///< Enter was pressed for this card, after the guard: its release answers the focused button
 };
 
 }  // namespace mithnah::integration

@@ -14,8 +14,10 @@
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
 #include "shell/error_presenter.h"
+#include "shell/key_map.h"
 #include "shell/overlay_manager.h"
 #include "text/arabic_digits.h"
+#include "text/text_layout.h"
 #include "update/http_client.h"
 #include "update/update_errors.h"
 #include "update/usb_verdict.h"
@@ -132,13 +134,30 @@ private:
     storage::FileOps& real_ = storage::platformFileOps();
 };
 
+QString keyNameAr(Qt::Key k) {
+    shell::KeyBinding b;
+    b.key = k;
+    return shell::KeyMap::keyNameAr(b);
+}
+/// A key press on a question that is in no window.
+void press(UsbPrompt& p, Qt::Key k) {
+    QKeyEvent e(QEvent::KeyPress, k, Qt::NoModifier);
+    p.handleKey(&e);
+}
+
+/// The keys that answer «نعم»: under an unset clock the question opens on «لا» (ruling 759), and the right arrow goes to «نعم».
+void pressYes(App& a) {
+    if (prompt(a)->focusNow() == UsbPrompt::Focus::No) key(a, Qt::Key_Right);
+    key(a, Qt::Key_Return);
+}
+
 /// Puts `stick` in, waits for its question, does `during`, and answers «نعم».
 void sayYes(App& a, const Sticks& s, const QString& stick, const std::function<void()>& during = {}) {
     *s.roots = QStringList{stick};
     QTRY_VERIFY(prompt(a));
     if (during) during();
     pastTheGuard(prompt(a));
-    key(a, Qt::Key_Return);
+    pressYes(a);
     QTRY_VERIFY(!prompt(a));
 }
 
@@ -558,14 +577,28 @@ private slots:
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
             theme::ThemeController theme;
             theme.setTextSize(textSize);
-            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768)}) {
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                 for (const auto& t : texts) {
-                    UsbPrompt p(&theme, t.first, t.second);
+                    const bool opensOnNo = t.second == strings::usbUpdateBody(false, update::ClockHold::Unset);
+                    UsbPrompt p(&theme, t.first, t.second, opensOnNo ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes);
                     p.resize(size);
                     const QString what = textSize + QLatin1Char(' ') + QString::number(size.width());
                     QVERIFY2(p.rect().contains(p.cardRect()), qPrintable(what));
                     QVERIFY2(p.cardRect().contains(p.yesButton()) && p.cardRect().contains(p.noButton()), qPrintable(what));
                     QVERIFY2(p.yesButton().height() >= 44 && p.noButton().height() >= 44, qPrintable(what));   // large targets
+                    if (!opensOnNo) continue;
+                    // ruling 763: one line under «نعم» with either focus, and the card does not move when the focus does
+                    text::TextStyle keyStyle = text::uiStyle(static_cast<int>(theme.metrics(size).textPx(theme::type::kSmall)), theme.palette().textSecondary);
+                    keyStyle.align = Qt::AlignHCenter;
+                    const QRect card = p.cardRect();
+                    const QString onNo = p.yesKeys();
+                    QVERIFY2(text::layoutText(onNo, keyStyle, p.yesButton().width()).lineCount() == 1, qPrintable(what + QLatin1Char(' ') + onNo));
+                    // the short form only where the full one needs a second line
+                    const QString full = strings::usbArrowThen(keyNameAr(Qt::Key_Right), keyNameAr(Qt::Key_Return));
+                    QCOMPARE(onNo == full, text::layoutText(full, keyStyle, p.yesButton().width()).lineCount() == 1);
+                    press(p, Qt::Key_Right);
+                    QVERIFY2(text::layoutText(p.yesKeys(), keyStyle, p.yesButton().width()).lineCount() == 1, qPrintable(what));
+                    QCOMPARE(p.cardRect(), card);
                 }
             }
         }
@@ -1290,7 +1323,7 @@ private slots:
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);
         QTRY_VERIFY(a.integration->updates()->staged());
         QCOMPARE(a.integration->updates()->ledger().stagedAtMs, std::int64_t(stamp));
     }
@@ -1353,7 +1386,7 @@ private slots:
             QTest::qWait(200);   // seen while the first question is open
         }
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
         QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet));
         if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
@@ -1404,6 +1437,112 @@ private slots:
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>());
         QCOMPARE(int(a.integration->updates()->status().wait), int(unset ? settings::UpdateStatus::Wait::ClockUnset : settings::UpdateStatus::Wait::ClockLostAtRestart));
+    }
+    /// Rulings 759, 763: under an unset clock the question opens on «لا», and Enter answers the focused button.
+    /// On adf066b: Enter at opening installs (the first row), and so does Enter after the left arrow or after a move there and back.
+    void enterUnderAnUnsetClockAnswersTheFocusedButton_data() {
+        QTest::addColumn<QVector<int>>("moves");
+        QTest::addColumn<bool>("yes");
+        QTest::newRow("at opening") << QVector<int>{} << false;
+        QTest::newRow("right") << QVector<int>{Qt::Key_Right} << true;
+        QTest::newRow("right twice") << QVector<int>{Qt::Key_Right, Qt::Key_Right} << true;
+        QTest::newRow("left") << QVector<int>{Qt::Key_Left} << false;
+        QTest::newRow("there and back") << QVector<int>{Qt::Key_Right, Qt::Key_Left} << false;
+        QTest::newRow("tab") << QVector<int>{Qt::Key_Tab} << true;
+    }
+    void enterUnderAnUnsetClockAnswersTheFocusedButton() {
+        QFETCH(QVector<int>, moves);
+        QFETCH(bool, yes);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        for (const int k : moves) key(a, Qt::Key(k));
+        auto send = [&](QEvent::Type type, bool autoRepeat) {
+            QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : &a.win();
+            QKeyEvent e(type, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), autoRepeat);
+            QApplication::sendEvent(target, &e);
+        };
+        send(QEvent::KeyPress, false);   // held a while (rulings 435, 701): one answer, when it is let go
+        for (int i = 0; i < 5; ++i) {
+            send(QEvent::KeyRelease, true);
+            send(QEvent::KeyPress, true);
+        }
+        QCOMPARE(spy.size(), 0);
+        send(QEvent::KeyRelease, false);
+        QTRY_COMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), yes);
+        QTRY_VERIFY(!prompt(a));
+        if (yes) QTRY_VERIFY(a.integration->updates()->staged());
+        else QTest::qWait(200);   // what a «نعم» would have started
+        QCOMPARE(a.integration->updates()->staged(), yes);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, yes ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+    }
+    /// Ruling 763: the key names say what the keys do at that moment, and the arrow they name is the one that goes to «نعم» as it is drawn.
+    /// On adf066b: «زر الإدخال (Enter)» under «نعم» whatever has the focus. The ordinary question is a guard.
+    void theKeyNamesFollowTheFocus() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));   // the bundled fonts, as on the wall
+        QVERIFY(a.settled());
+        theme::ThemeController theme;
+        theme.setTextSize(QStringLiteral("normal"));   // room for the full name; theCardFitsAtEveryTextSize has the rest
+        const QString title = strings::usbUpdateTitle(QStringLiteral("99.0.0"));
+        const QString enter = keyNameAr(Qt::Key_Return), esc = keyNameAr(Qt::Key_Escape);
+        QVector<Qt::Key> named;
+        for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down}) {
+            UsbPrompt p(&theme, title, strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+            p.resize(1920, 1080);
+            QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
+            QCOMPARE(p.noKeys(), esc);
+            if (!p.yesKeys().startsWith(keyNameAr(k))) continue;
+            named << k;
+            // the side that the named arrow points to is the side of «نعم»
+            QCOMPARE(k == Qt::Key_Right, p.yesButton().center().x() > p.noButton().center().x());
+            press(p, k);
+            QVERIFY(p.focusNow() == UsbPrompt::Focus::Yes);
+            QCOMPARE(p.yesKeys(), enter);
+            QCOMPARE(p.noKeys(), esc);
+            press(p, Qt::Key_Left);
+            QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+            QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
+        }
+        QCOMPARE(named.size(), 1);
+        UsbPrompt ordinary(&theme, title, strings::usbUpdateBody(false));
+        ordinary.resize(1920, 1080);
+        for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Tab}) {
+            press(ordinary, k);
+            QVERIFY(ordinary.focusNow() == UsbPrompt::Focus::Yes);
+            QCOMPARE(ordinary.yesKeys(), enter);
+            QCOMPARE(ordinary.noKeys(), esc);
+        }
+    }
+    /// An Enter that went down on one button and is let go after the focus moved answers neither.
+    void anEnterHeldAcrossAMoveAnswersNothing() {
+        theme::ThemeController theme;
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        QSignalSpy answers(&p, &UsbPrompt::answered), closes(&p, &shell::Overlay::closeRequested);
+        pastTheGuard(&p);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        press(p, Qt::Key_Return);
+        press(p, Qt::Key_Right);
+        QApplication::sendEvent(&p, &release);
+        QCOMPARE(answers.size() + closes.size(), 0);
+        press(p, Qt::Key_Return);   // a press of its own does
+        QApplication::sendEvent(&p, &release);
+        QCOMPARE(answers.size(), 1);
+        QVERIFY(answers.at(0).at(0).toBool());
     }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 

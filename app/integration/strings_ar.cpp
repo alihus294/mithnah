@@ -11,6 +11,7 @@ QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات ا
 
 QString usbYes() { return QStringLiteral("نعم"); }
 QString usbNo() { return QStringLiteral("لا"); }
+QString usbArrowThen(const QString& arrow, const QString& key) { return QStringLiteral("%1 ثم %2").arg(arrow, key); }
 QString usbClosesBy(int minutes) {
     QString span;
     if (minutes == 1) span = QStringLiteral("دقيقة واحدة");
@@ -47,7 +48,7 @@ QString phoneLocationName() { return QStringLiteral("موقع من الجوال"
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
+    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
             usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(UsbStaged::AtOnce), usbStagedHint(UsbStaged::ClockLost), usbStagedHint(UsbStaged::TimeNotKept),
             usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }

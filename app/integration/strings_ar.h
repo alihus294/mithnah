@@ -17,6 +17,8 @@ QString evictedHint();
 /// The USB question (usb_prompt.h) and its answers.
 QString usbYes();
 QString usbNo();
+/// The keys under «نعم» while «لا» has the focus (ruling 763): the arrow that goes to it, then the key that answers.
+QString usbArrowThen(const QString& arrow, const QString& key);
 /// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
 QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);

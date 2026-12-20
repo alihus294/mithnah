@@ -50,7 +50,8 @@ private slots:
         testutil::ShellFixture f;
         f.start();
         if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
-        UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody(false, clockHold ? update::ClockHold::Unset : update::ClockHold::None));
+        UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody(false, clockHold ? update::ClockHold::Unset : update::ClockHold::None),
+                    clockHold ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes);   // rulings 759, 763
         p.resize(size);
         // everything inside the window: the card, both buttons and the key names under them
         QVERIFY(p.rect().contains(p.yesButton()));
