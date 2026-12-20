@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "integration", "launcher"))
 sys.path.insert(0, os.path.join(HERE, "..", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
+import launcher_log as ll  # noqa: E402
 from lib import hooks, install_info, osx, pairing_ui, phone, seed  # noqa: E402
 
 
@@ -280,7 +281,7 @@ def main():
     last = [c for m, c in rows][-10:]
     run_s = time.monotonic() - t0
     result = {"hours": a.hours, "samples": len(rows), "problems": problems, "notes": notes, "launcher_alive_at_end": alive, "stop_rc": rc,
-              "app_starts": log.count("event=app.started"), "phone": phone_state, "phone_commands": cmdr.sent if cmdr else 0,
+              "app_starts": ll.app_starts(log), "phone": phone_state, "phone_commands": cmdr.sent if cmdr else 0,
               "phone_errors": cmdr.errors[:20] if cmdr else [], "resumes": cmdr.resumes if cmdr else [], "phone_cycles": cmdr.cycles_done if cmdr else 0}
     verdict = []
 
@@ -289,7 +290,7 @@ def main():
         print(("PASS  " if ok else "FAIL  ") + text, flush=True)
 
     check(alive and not problems, "the launcher and the app ran for the whole time (%s)" % (problems or "no problem"))
-    check(log.count("event=app.started") == 1 and "event=app.failed" not in log and "event=backoff" not in log, "0 kills and 0 restarts in launcher.log (starts: %d)" % log.count("event=app.started"))
+    check(ll.app_starts(log) == 1 and not ll.shows_kill_or_restart(log), "0 kills and 0 restarts in launcher.log (starts: %d)" % ll.app_starts(log))
     if base and last:
         med = lambda xs, k: statistics.median(x[k] for x in xs)
         for k, lim, unit in (("ws_mb", a.ws_growth_mb, "MB"), ("gdi", a.handle_growth, ""), ("user", a.handle_growth, "")):

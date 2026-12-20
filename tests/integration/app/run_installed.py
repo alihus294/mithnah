@@ -28,6 +28,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "launcher"))
 import run_scenarios as s  # noqa: E402
+import launcher_log as ll  # noqa: E402
 
 
 def load_tree(d):
@@ -125,7 +126,7 @@ def main():
     wall = s.run_launcher(root, ["--launcher-hang-ms=9000", "--launcher-grace-ms=20000"] + size, background=True)
     time.sleep(45)
     log = log_of(root)
-    s.check(wall.poll() is None and log.count("event=app.started") == 1 and "event=app.failed" not in log,
+    s.check(wall.poll() is None and ll.app_starts(log) == 1 and not ll.has(log, "app.failed"),
             "i1 the real wall outlives grace (20 s) and hang (9 s): one start, no failure in 45 s")
     cmd = ([s.ARGS.wine_bin] if s.ARGS.wine else []) + [os.path.join(root, "app", "mithnah.exe"), "--data-dir",
                                                         s.winpath(os.path.join(root, "data"))] + size
@@ -135,13 +136,13 @@ def main():
         rc = None
     time.sleep(3)
     log = log_of(root)
-    s.check(rc == 0 and wall.poll() is None and log.count("event=app.started") == 1 and "event=app.quit" not in log,
+    s.check(rc == 0 and wall.poll() is None and ll.app_starts(log) == 1 and not ll.has(log, "app.quit"),
             "i2 a second start by hand ends with 0, the first goes on (rc=%s)" % rc)
     port = phone_page()
     s.check(port is not None, "i11 the phone page is served (port %s)" % port)
     rc = stop(wall)
     s.check(phone_page() is None, "i11 nothing listens after the stop")
-    s.check(rc == 0 and "event=app.failed" not in log_of(root), "i3 the stop request ends the launcher with 0 (rc=%s)" % rc)
+    s.check(rc == 0 and not ll.has(log_of(root), "app.failed"), "i3 the stop request ends the launcher with 0 (rc=%s)" % rc)
     s.check(os.path.exists(os.path.join(root, "data", "time.json")), "i3 time.json written on quit")
 
     without_data = {k: v for k, v in real.items() if not k.startswith("content/data/")}
@@ -181,7 +182,7 @@ def main():
     wait_for(lambda: by_hand.poll() is not None, 20)
     time.sleep(5)
     log = log_of(root)
-    s.check(running and by_hand.poll() == 0 and wall.poll() is None and log.count("event=app.started") == 1 and "event=app.quit" not in log,
+    s.check(running and by_hand.poll() == 0 and wall.poll() is None and ll.app_starts(log) == 1 and not ll.has(log, "app.quit"),
             "i7 the launcher's wall takes over from one started by hand (rc=%s)" % by_hand.poll())
     stop(wall)
     if by_hand.poll() is None:
@@ -200,8 +201,8 @@ def main():
     time.sleep(5)
     log = log_of(root)
     app_log = s.read(os.path.join(root, "data", "logs", "mithnah.log"))
-    s.check(len(pids) == 1 and by_hand.poll() is not None and wall.poll() is None and log.count("event=app.started") == 1
-            and "event=app.failed" not in log and "its process was ended" in app_log,
+    s.check(len(pids) == 1 and by_hand.poll() is not None and wall.poll() is None and ll.app_starts(log) == 1
+            and not ll.has(log, "app.failed") and "its process was ended" in app_log,
             "i10 a hanging wall started by hand is ended, the launcher's goes on (frozen %s, rc=%s) %s" % (pids, by_hand.poll(), app_log[-300:]))
     stop(wall)
     if by_hand.poll() is None:
@@ -214,9 +215,9 @@ def main():
     time.sleep(150)
     log = log_of(root)
     alive = wall.poll() is None
-    bad = [l for l in log.splitlines() if "event=app.failed" in l or "event=backoff" in l or "event=app.start_failed" in l or "event=app.quit" in l]
-    s.check(alive and log.count("event=app.started") == 1 and not bad,
-            "i9 150 s with the default limits: launcher alive=%s, starts=%d, kills/restarts=%s" % (alive, log.count("event=app.started"), bad))
+    bad = ll.lines(log, "app.failed", "backoff", "app.start_failed", "app.quit")
+    s.check(alive and ll.app_starts(log) == 1 and not bad,
+            "i9 150 s with the default limits: launcher alive=%s, starts=%d, kills/restarts=%s" % (alive, ll.app_starts(log), bad))
     rc = stop(wall)
     s.check(rc == 0, "i9 the stop request ends the launcher with 0 (rc=%s)" % rc)
 
@@ -233,10 +234,10 @@ def main():
     except subprocess.TimeoutExpired:
         rc = None
     s.check(len(pids) == 1 and rc == 0, "i8 a start by hand beside a frozen wall ends with 0 (rc=%s, frozen %s)" % (rc, pids))
-    wait_for(lambda: log_of(root).count("event=app.started") == 2, 40)
+    wait_for(lambda: ll.app_starts(log_of(root)) == 2, 40)
     time.sleep(5)
     log = log_of(root)
-    s.check("event=app.failed reason=hang" in log and log.count("event=app.started") == 2 and wall.poll() is None,
+    s.check(ll.has(log, "app.failed", " reason=hang") and ll.app_starts(log) == 2 and wall.poll() is None,
             "i8 the launcher kills the frozen wall and starts it again")
     stop(wall)
 

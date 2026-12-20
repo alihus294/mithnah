@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
+import launcher_log as ll  # noqa: E402  (the launcher's event names, by its own table)
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
 from lib import citycheck  # noqa: E402
 from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_retrying, stamps_ms  # noqa: E402,F401
@@ -372,7 +373,7 @@ def step_ten_minutes(ctx, st):
             if proc.poll() is not None:
                 st.check(False, "the launcher is still running after %.0f s (it ended with %s)" % (now - t0, proc.returncode))
                 break
-            if app_started_at is None and log_of(ctx.inst)[base_len:].count("event=app.started") > base_started:
+            if app_started_at is None and ll.app_starts(log_of(ctx.inst)[base_len:]) > base_started:
                 app_started_at = now
             if osx.IS_WINDOWS and not ctx.wine and splash_gone is None:
                 mine = [w for w in osx.visible_windows() if w[0] == proc.pid]
@@ -389,7 +390,7 @@ def step_ten_minutes(ctx, st):
             if now >= next_sample:
                 next_sample = now + 30
                 log = log_of(ctx.inst)[base_len:]
-                if "event=app.failed" in log or "event=backoff" in log:
+                if ll.shows_kill_or_restart(log):
                     st.note("launcher.log shows a failure at %.0f s" % (now - t0))
                     break
             time.sleep(0.25)
@@ -402,8 +403,8 @@ def step_ten_minutes(ctx, st):
     ctx.report.end(phone_step)
     log = log_of(ctx.inst)[base_len:]
     st.check(rc == 0, "the stop request ended the launcher with 0 (rc=%s)" % rc)
-    st.check(log.count("event=app.started") - base_started == 1, "the app was started once (starts: %d)" % (log.count("event=app.started") - base_started))
-    st.check("event=app.failed" not in log and "event=backoff" not in log and "event=app.start_failed" not in log,
+    st.check(ll.app_starts(log) - base_started == 1, "the app was started once (starts: %d)" % (ll.app_starts(log) - base_started))
+    st.check(not ll.shows_kill_or_restart(log) and not ll.shows_start_failure(log),
              "0 kills and 0 restarts in launcher.log over %.0f minutes" % minutes)
     if osx.IS_WINDOWS and not ctx.wine:
         st.check(splash_seen is not None, "the splash was seen")
@@ -708,11 +709,11 @@ def step_kill_hang(ctx, st):
     data = os.path.join(ctx.work, "kh-data")
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
-    base = log_of(ctx.inst).count("event=app.started")
+    base = ll.app_starts(log_of(ctx.inst))
     proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=True)
 
     def started():
-        return log_of(ctx.inst).count("event=app.started") - base
+        return ll.app_starts(log_of(ctx.inst)) - base
 
     try:
         st.check(poll(lambda: started() >= 1 and ri.wall_pids(ctx.inst), 60, 0.25), "the app runs under the launcher")
@@ -727,14 +728,14 @@ def step_kill_hang(ctx, st):
             for pid in pids:
                 osx.kill_pid(pid, ctx.wine)
             want = 2
-            st.check(poll(lambda: started() >= 2, 90, 0.25) and "event=app.failed reason=crash" in log_of(ctx.inst),
+            st.check(poll(lambda: started() >= 2, 90, 0.25) and ll.has(log_of(ctx.inst), "app.failed", " reason=crash"),
                      "killed: restarted (starts %d, reason=crash logged)" % started())
             time.sleep(10)
             pids = ri.wall_pids(ctx.inst)
             st.check(len(pids) == 1, "the restarted app runs (%s)" % pids)
         ri.freeze(pids)
         want += 1
-        st.check(poll(lambda: started() >= want, 120, 0.5) and "event=app.failed reason=hang" in log_of(ctx.inst),
+        st.check(poll(lambda: started() >= want, 120, 0.5) and ll.has(log_of(ctx.inst), "app.failed", " reason=hang"),
                  "hung (every thread suspended): killed as hung and started again (starts %d)" % started())
         time.sleep(5)
         st.check(proc.poll() is None, "the launcher kept running throughout")
@@ -757,7 +758,7 @@ def step_mid_apply(ctx, st):
     points = (("build", lambda root: journal_phase(root) == "build" and os.path.isdir(os.path.join(root, "app.new")) and
                                      any(fs for _, _, fs in os.walk(os.path.join(root, "app.new")))),
               ("swap", lambda root: journal_phase(root) == "swap"),
-              ("trial", lambda root: journal_phase(root) == "trial" and "event=app.started trial=1" in log_of(root)))
+              ("trial", lambda root: journal_phase(root) == "trial" and ll.has(log_of(root), "app.started", " trial=1")))
     for name, cond in points:
         hit_root = None
         for attempt in range(1, 4):
@@ -836,7 +837,7 @@ def step_bad_version(ctx, st):
     time.sleep(6)
     ri.stop(proc) if proc.poll() is None else None
     log = log_of(root)
-    st.check(s.tree_version(app) == "1.0.0" and "event=update.rejected" in log, "staged again: rejected by the launcher, never applied (update.rejected logged)")
+    st.check(s.tree_version(app) == "1.0.0" and ll.has(log, "update.rejected"), "staged again: rejected by the launcher, never applied (update.rejected logged)")
     # the app side (ruling 170, a real assert): the REAL app's update controller is offered the bad version by a signed feed and must not download or stage it;
     # the same feed then offers a good 2.0.1, which it must stage: that is the proof the controller really looked at the feed
     need = ("test_hooks", "update_feed", "update_pub")

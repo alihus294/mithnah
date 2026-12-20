@@ -21,6 +21,8 @@ import sys
 import tempfile
 import time
 
+import launcher_log as ll
+
 ARGS = None
 FAILS = []
 
@@ -166,8 +168,8 @@ def main():
     check(rc == 0, "s1 launcher exit code 0 (got %s, %.1fs)" % (rc, secs))
     check(len(r) == 1 and "launcher=1" in r[0], "s1 one start, contract env present: %s" % r)
     check(len(r) == 1 and r[0].endswith('args=--size 800x600 --tick-log "C:\\a b\\log.csv"'), "s1 arguments forwarded verbatim")
-    check("event=launcher.exit code=0" in read(os.path.join(root, "update", "launcher.log")), "s1 launcher.log written")
-    check("event=launcher.data_dir source=flag" in read(os.path.join(root, "update", "launcher.log")), "s1 the absolute --launcher-data-dir is used")
+    check(ll.has(read(os.path.join(root, "update", "launcher.log")), "launcher.exit", " code=0"), "s1 launcher.log written")
+    check(ll.has(read(os.path.join(root, "update", "launcher.log")), "launcher.data_dir", " source=flag"), "s1 the absolute --launcher-data-dir is used")
 
     # 2. crash restart with backoff: first 2 starts crash, the third runs and quits
     root = fresh_install("s2-crash", version_files("1.0.0", run_ms="800", bad_first="2"), "1.0.0")
@@ -175,7 +177,7 @@ def main():
     r = runs(root)
     log = read(os.path.join(root, "update", "launcher.log"))
     check(rc == 0 and len(r) == 3, "s2 crashed twice, restarted, then quit (rc=%s starts=%d)" % (rc, len(r)))
-    check("event=backoff ms=100 failures=1" in log and "event=backoff ms=200 failures=2" in log, "s2 backoff 100, 200 ms (scaled 10%)")
+    check(ll.has(log, "backoff", " ms=100 failures=1") and ll.has(log, "backoff", " ms=200 failures=2"), "s2 backoff 100, 200 ms (scaled 10%)")
 
     # 3. hang: first start stops beating; killed after --launcher-hang-ms and restarted
     root = fresh_install("s3-hang", version_files("1.0.0", run_ms="800", bad_first="1", bad_mode="hang"), "1.0.0")
@@ -480,7 +482,7 @@ def main():
         apps = [os.path.join(dp, f) for top in (root, elsewhere) for dp, _, fns in os.walk(top) for f in fns if f == "runs.log"]
         check(rc == 2 and secs < 15, "s21 %s: exit code 2 at once (rc=%s, %.1fs)" % (what, rc, secs))
         events = [l.split(" ", 1)[-1] for l in log.splitlines()]  # each line is "<timestamp> event=..."
-        check(events == ["event=launcher.refused reason=" + reason], "s21 %s: only the refused line, reason %s: %r" % (what, reason, log))
+        check(events == [ll.ev("launcher.refused") + " reason=" + reason], "s21 %s: only the refused line, reason %s: %r" % (what, reason, log))
         check(not apps, "s21 %s: the app never started: %s" % (what, apps))
         check(tree_version(os.path.join(root, "app")) == "1.0.0" and os.path.exists(os.path.join(root, "update", "staging", "staging.txt")) and
               os.path.exists(os.path.join(root, "update", "armed")) and not os.path.exists(os.path.join(root, "update", "snapshot.tmp")) and
@@ -491,7 +493,7 @@ def main():
     # the last --launcher-data-dir wins: a bad one followed by a good one runs normally, in the good folder
     root = fresh_install("s21-last-wins", v1, "1.0.0")
     rc, _ = run_launcher(root, ["--launcher-data-dir=" + winpath(os.path.join(root, "data"))], data_flag="--launcher-data-dir=data\\..\\x")
-    check(rc == 0 and len(runs(root)) == 1 and "event=launcher.data_dir source=flag" in read(os.path.join(root, "update", "launcher.log")),
+    check(rc == 0 and len(runs(root)) == 1 and ll.has(read(os.path.join(root, "update", "launcher.log")), "launcher.data_dir", " source=flag"),
           "s21 a refused value followed by a good one: the last one wins (rc=%s, starts=%d)" % (rc, len(runs(root))))
     # the refusal comes before the single-instance lock: with a wall running, a bad flag still exits 2 (a second good launcher exits 0, s4)
     root = fresh_install("s21-while-running", version_files("1.0.0", run_ms="5000"), "1.0.0")
@@ -501,7 +503,7 @@ def main():
         time.sleep(0.2)
     check(len(runs(root)) == 1, "s21 the first wall has started before the second launch (starts=%d)" % len(runs(root)))
     rc, secs = run_launcher(root, [], timeout=30, data_flag="--launcher-data-dir=data")
-    check(rc == 2 and secs < 10 and "event=launcher.refused reason=data_dir_not_absolute" in read(os.path.join(root, "update", "launcher.log")),
+    check(rc == 2 and secs < 10 and ll.has(read(os.path.join(root, "update", "launcher.log")), "launcher.refused", " reason=data_dir_not_absolute"),
           "s21 refused with exit code 2 while a wall runs (rc=%s, %.1fs)" % (rc, secs))
     first.wait(timeout=60)
     check(first.returncode == 0 and len(runs(root)) == 1, "s21 the running wall went on undisturbed (rc=%s, starts=%d)" % (first.returncode, len(runs(root))))
