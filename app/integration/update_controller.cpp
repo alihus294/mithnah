@@ -245,9 +245,13 @@ void UpdateController::checkNow() {
 }
 
 void UpdateController::installNow() {
-    // Ruling 703: the press counts for what the settings showed. If the clock has gone since the line was last looked at, no request is taken: the
-    // line says it now, and the next press is made under it. (A request that already stands under the unset clock goes on standing.)
-    takeArm(status_.wait == settings::UpdateStatus::Wait::ClockUnset || (operatorArm_ && armUnderUnset_));
+    // Rulings 703, 750: the press counts for the reason the settings showed. If the clock's hold is another one by now, or has ended, no request is
+    // taken: the line says it now, and the next press is made under it. (A request that stands goes on standing, but for ruling 700.)
+    using Wait = settings::UpdateStatus::Wait;
+    using Hold = update::ClockHold;
+    dropArmOfAKnownTime();
+    const Hold shown = status_.wait == Wait::ClockUnset ? Hold::Unset : status_.wait == Wait::ClockLostAtRestart ? Hold::LostAtRestart : Hold::None;
+    if (operatorArm_ || clockHold() == shown) takeArm(shown == Hold::Unset || (operatorArm_ && armUnderUnset_));
     if (!operatorArm_) {
         refreshWait();
         return;

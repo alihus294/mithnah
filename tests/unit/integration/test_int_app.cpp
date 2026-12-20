@@ -299,6 +299,28 @@ private slots:
         }
         QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
     }
+    /// Ruling 750: the settings' line follows the wall's own look at the time, which comes at once when a phone's time is confirmed; not the update's
+    /// minute. On 5dc2b6e: it changes only at the next tick of the updates.
+    void theLineFollowsTheWallsTime() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir data, install;
+        const common::UtcMs night{kNow + 52200000};
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, night.ms - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const auto wait = [&] { return int(a.integration->updates()->status().wait); };
+        QCOMPARE(wait(), int(W::ClockUnset));
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::plusMs(night, 5 * 60000)).id).ok());
+        a.wall().tick();   // as PhoneTime does after a confirmation
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        a.clock.setUtc(night);   // Windows is put right, and the wall looks
+        a.wall().tick();
+        QCOMPARE(wait(), int(W::None));
+        QCOMPARE(a.exits, std::vector<int>());   // a look at the time never installs
+    }
     /// Ruling 724: both at once. The confirmed time could not be saved (a newer app's time file), so a restart would lose it; then Windows' clock falls
     /// before the build. The wall says that the time is not set, which must be mended first, and no prayer of that wrong date holds a request back.
     /// A guard for the order in quietNow: red if lostAtRestart were asked first.

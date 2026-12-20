@@ -401,6 +401,11 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
         if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
     });
+    // The wall reads the time source: at every change of its clock or of its warnings, and at once when a phone's time is confirmed (PhoneTime).
+    if (controller_)
+        connect(controller_, &wall::WallController::changed, updates_.get(), [this](unsigned groups) {
+            if (updates_ && (groups & (wall::kGroupClock | wall::kGroupMasthead))) updates_->timeChanged();
+        });
     connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);

@@ -119,6 +119,8 @@ public:
     /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716), and a check that is due is made
     /// now and not at the next minute (rulings 729, 731).
     void autoEnabledChanged();
+    /// The wall's time, or how far it is trusted, may have changed: the settings' line follows at once (ruling 750).
+    void timeChanged() { if (!exiting_) refreshWait(); }
 
     // settings::UpdateBackend
     settings::UpdateStatus status() const override { return status_; }

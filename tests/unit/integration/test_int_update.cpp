@@ -1670,6 +1670,42 @@ private slots:
         s.c->installNow();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+    /// Ruling 750, the same rule for every reason of the clock: pressed before the line changed, the button refreshes it and asks for nothing; the next
+    /// press counts. A press under a line that still warns, after the clock was put right, is the same.
+    /// On 5dc2b6e: the first press exits with 75.
+    void aPressUnderAnotherReasonOnlyRefreshesTheLine_data() {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("now");
+        const int none = int(update::ClockHold::None), unset = int(update::ClockHold::Unset), lost = int(update::ClockHold::LostAtRestart);
+        QTest::newRow("a phone's time confirmed over a dead battery") << none << lost;
+        QTest::newRow("the same, from the unset line") << unset << lost;
+        QTest::newRow("Windows put right, the line warns of the restart") << lost << none;
+        QTest::newRow("Windows put right, the line says unset") << unset << none;
+    }
+    void aPressUnderAnotherReasonOnlyRefreshesTheLine() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, shown);
+        QFETCH(int, now);
+        const auto line = [](int hold) {
+            return int(hold == int(update::ClockHold::Unset) ? W::ClockUnset : hold == int(update::ClockHold::LostAtRestart) ? W::ClockLostAtRestart : W::None);
+        };
+        QTemporaryDir root;
+        Start s(root);
+        s.hour = 14;
+        s.stage("2.0.0");
+        s.hold = update::ClockHold(shown);
+        s.make().start();
+        QCOMPARE(int(s.c->status().wait), line(shown));
+        s.hold = update::ClockHold(now);   // and no look yet
+        s.c->installNow();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(int(s.c->status().wait), line(now));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // no request stands
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
     /// A request made under the unset clock, by somebody who read that the app does not know the prayer times, stands (ruling 641). A guard for ruling 700.
     void aRequestUnderAnUnsetClockStands_data() {
         QTest::addColumn<bool>("stick");
