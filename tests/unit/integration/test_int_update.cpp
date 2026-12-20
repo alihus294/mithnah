@@ -1427,6 +1427,32 @@ private slots:
         for (const QString& name : gone) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)) != tidied, qPrintable(name));
         for (const QString& name : kept) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)), qPrintable(name));
     }
+    /// The launcher's "confirmed" is read at a start where the next update is already prepared: the settings say "ready", with its version, and the
+    /// button that belongs to it installs it, also with automatic updates off (nothing looks online then, so nothing would correct the line).
+    /// On 13fe870: "up to date", and no button.
+    void aPreparedUpdateIsShownAfterAConfirmation_data() {
+        QTest::addColumn<bool>("prepared");
+        QTest::newRow("a newer update is prepared") << true;
+        QTest::newRow("nothing is prepared") << false;   // a guard
+    }
+    void aPreparedUpdateIsShownAfterAConfirmation() {
+        QFETCH(bool, prepared);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.hour = 14;
+        if (prepared) s.stage("2.0.0");
+        s.lastResult(result("confirmed", "1.0.0", "-"));
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, prepared ? settings::UpdateStatus::Phase::Ready : settings::UpdateStatus::Phase::UpToDate);
+        QCOMPARE(s.c->status().version, prepared ? QStringLiteral("2.0.0") : QString());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        if (!prepared) return;
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
 };
 
 QTEST_GUILESS_MAIN(TestIntUpdate)

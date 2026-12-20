@@ -167,7 +167,7 @@ void UpdateController::start() {
         case ResultAction::Updated:
             if (!stagedVersion_) QFile::remove(kept);   // else it is the copy of the next update, staged before this result was read
             if (trialOver) removeInstalledPackages(d_.downloadDir, d_.installed);
-            setPhase(Phase::UpToDate);
+            setPhase(stagedVersion_ ? Phase::Ready : Phase::UpToDate);
             break;
         case ResultAction::NeedsAttention: setPhase(Phase::Failed, kErrUpdateNeedsAttention); break;
         case ResultAction::StageAgain:
