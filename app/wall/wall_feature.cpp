@@ -13,7 +13,7 @@ namespace mithnah::app {
 void registerFeature_wall(mithnah::shell::FeatureHost& host) {
     host.setWallFactory([&host](QWidget* parent) -> QWidget* {
         wall::WallControllerOptions o;
-        o.clock = &host.clock;
+        o.osClock = &host.osClock;
         o.config = &host.config;
         o.theme = &host.theme;
         o.state = &host.state;

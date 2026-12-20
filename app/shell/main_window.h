@@ -12,7 +12,6 @@
 
 #include <functional>
 
-#include "common/clock.h"
 #include "security/secrets_store.h"
 #include "shell/error_presenter.h"
 #include "shell/floating_menu.h"
@@ -27,7 +26,7 @@ namespace mithnah::shell {
 class MainWindow : public QWidget {
     Q_OBJECT
 public:
-    MainWindow(theme::ThemeController* theme, const common::Clock* clock, security::SecretsStore* secrets, QWidget* parent = nullptr);
+    MainWindow(theme::ThemeController* theme, security::SecretsStore* secrets, QWidget* parent = nullptr);
     ~MainWindow() override;
 
     OverlayManager* overlays() { return overlays_; }
@@ -73,7 +72,6 @@ private:
     void registerDefaultBindings();
 
     theme::ThemeController* theme_;
-    const common::Clock* clock_;
     security::SecretsStore* secrets_;
     OverlayManager* overlays_;
     ToastHost* toasts_;

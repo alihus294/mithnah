@@ -134,9 +134,9 @@ struct UndoListItem {
 class ConfigStore : public QObject {
     Q_OBJECT
 public:
-    /// `dataDir` holds config.json and backups/; it is created (options.ensureDir) before the first save. `files` and `clock` must
+    /// `dataDir` holds config.json and backups/; it is created (options.ensureDir) before the first save. `files` and `osClock` must
     /// outlive the store.
-    ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& clock,
+    ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& osClock,
                 ConfigStoreOptions options = ConfigStoreOptions(), QObject* parent = nullptr);
 
     LoadReport load();
@@ -227,10 +227,10 @@ private:
     /// locking files): the next save tries again.
     void maybeDailyBackup(const storage::RetryPolicy& retry);
     storage::Validator validator() const;
-    common::CivilDate today() const { return clock_.osWallFields().date; }
+    common::CivilDate today() const { return osClock_.osWallFields().date; }
 
     storage::DurableFiles& files_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     ConfigStoreOptions options_;
     QString dataDir_;
     QString configPath_;

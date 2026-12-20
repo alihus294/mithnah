@@ -37,7 +37,7 @@ struct DiagnosticsResult {
     QStringList notes;        ///< English lines about what was left out or replaced (also written to system.txt)
 };
 
-common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& request, const common::Clock& clock);
+common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& request, const common::Clock& osClock);
 
 /// The config text as it is exported: sensitive keys removed at any depth, string values redacted. `*ok` is false (and the result
 /// empty) when `json` is not a JSON object.

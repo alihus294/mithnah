@@ -132,7 +132,7 @@ void LocationOverlay::prepareRegionCard() {
     in.zone = c.zone;
     place_confirm::Sources src;
     src.regions = hub_ ? hub_->regions() : nullptr;
-    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.read().utc);   // the config's own method: «نعم» keeps it
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.osClock.read().utc);   // the config's own method: «نعم» keeps it
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
@@ -387,7 +387,7 @@ void LocationOverlay::prepareConfirm() {
     place_confirm::Sources src;
     src.cities = hub_ ? hub_->cityIndex() : nullptr;
     src.regions = hub_ ? hub_->regions() : nullptr;
-    card_ = place_confirm::buildCard(in, src, host_.config.config(), host_.clock.read().utc);
+    card_ = place_confirm::buildCard(in, src, host_.config.config(), host_.osClock.read().utc);
 }
 
 void LocationOverlay::activate() {
@@ -423,7 +423,7 @@ bool LocationOverlay::onAction(const QString& a) {
 
 void LocationOverlay::regionYes() {
     if (stage_ != Stage::Region) return;
-    const common::Status s = confirmDefaultLocation(host_.config, host_.clock);
+    const common::Status s = confirmDefaultLocation(host_.config, host_.osClock);
     if (!s.ok()) {
         error_ = str(Str::SaveFailed);
         host_.errors().show(s.error(), host_.config.config().supportContact);
@@ -539,7 +539,7 @@ void LocationOverlay::back() {
 
 void LocationOverlay::save(const LocationChoice& choice) {
     const bool first = mode_ == Mode::Onboarding;
-    const common::Status s = applyLocation(host_.config, host_.clock, choice, first,
+    const common::Status s = applyLocation(host_.config, host_.osClock, choice, first,
                                               first && hub_ && !pendingFromProfile_ ? hub_->regions() : nullptr);
     if (!s.ok()) {
         error_ = str(Str::SaveFailed);

@@ -424,7 +424,7 @@ private slots:
             settings::ModelEnv env;
             env.config = &a.rt->config();
             env.secrets = &a.rt->secrets();
-            env.clock = &a.clock;
+            env.osClock = &a.clock;
             env.hub = a.win().findChild<settings::SettingsHub*>();
             env.dataDir = data.path();
             env.timeSource = [&a] { return a.integration->timeSource(); };
@@ -480,7 +480,7 @@ private slots:
         settings::ModelEnv env;
         env.config = &a.rt->config();
         env.secrets = &a.rt->secrets();
-        env.clock = &a.clock;
+        env.osClock = &a.clock;
         env.hub = a.win().findChild<settings::SettingsHub*>();
         env.dataDir = data.path();
         settings::SettingsModel model(env);
@@ -854,6 +854,32 @@ private slots:
         }
         QTRY_VERIFY(phone.received(QStringLiteral("state.dashboard")) > pushes);
         QCOMPARE(static_cast<qint64>(phone.dashboard().value(QStringLiteral("serverTimeUtcMs")).toDouble()), right);
+    }
+
+    /// Ruling 621: neither the open settings nor a phone's session is measured by the wall's clock.
+    void aConfirmedTimeClosesNobodysSession() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("1234"), QString()).granted());
+        auto* settings = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(settings);
+        settings->submitGatePin(QStringLiteral("1234"));
+        QTRY_VERIFY(settings->gateStatus().open());
+        time::TimeSource* source = a.integration->timeSource();
+        for (const std::int64_t off : {26 * 3600000LL, -26 * 3600000LL}) {
+            QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{kNow + off}).id).ok());
+            a.wall().tick();
+            QTest::qWait(50);
+            QVERIFY(settings->gateStatus().open());
+            QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSettings)));
+            QVERIFY(!phone.closed);
+            QCOMPARE(phone.ask(QStringLiteral("state.get")), QStringLiteral("state.snapshot"));   // still the same authenticated session
+        }
+        QCOMPARE(phone.schemaErrors, QStringList());
     }
 
     void aDeclinedTimeChangesNothing() {

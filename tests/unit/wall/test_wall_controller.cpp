@@ -302,7 +302,7 @@ private slots:
     void withoutZoneDataTheOsClockIsUsedAndTheWallSaysSo() {
         Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
         WallControllerOptions o;
-        o.clock = &rig.clock;
+        o.osClock = &rig.clock;
         o.config = &rig.store;
         o.data = WallData();   // no tz dir, no regions, no events
         o.theme = &rig.theme;

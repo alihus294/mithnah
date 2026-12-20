@@ -47,7 +47,7 @@ struct SettingsFixture : ShellFixture {
         g_libraryPaths = paths;
         shell::RuntimeOptions o;
         o.dataDir = dir.path();
-        o.clock = &clock;
+        o.osClock = &clock;
         o.fileOps = ops;
         o.secrets.pinIterations = 100;
         o.features = {{"library", &wireTestLibrary}, {"settings", &mithnah::app::registerFeature_settings}};

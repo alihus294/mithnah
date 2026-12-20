@@ -26,7 +26,7 @@
 namespace mithnah::wall {
 
 struct WallControllerOptions {
-    const common::Clock* clock = nullptr;     ///< required
+    const common::Clock* osClock = nullptr;   ///< required: the raw clock, the input of the time source it may have to make
     config::ConfigStore* config = nullptr;    ///< required
     WallData data;
     theme::ThemeController* theme = nullptr;
@@ -79,7 +79,7 @@ private:
     WallControllerOptions options_;
     WallData data_;
     WallContext ctx_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     time::MemoryTimeStore store_;
     std::unique_ptr<time::TimeSource> ownTime_;
     time::TimeSource* time_ = nullptr;

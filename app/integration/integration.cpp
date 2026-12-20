@@ -100,7 +100,7 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
-    time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
+    time_ = std::make_unique<TimeHub>(host.files, host.osClock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
     host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
     // around the feature's own wall: what depends on its controller
@@ -124,7 +124,7 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
         // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
         // makes a source of its own.
-        wallClock_ = std::make_unique<WallClock>(host.clock, [this] { return timeSource(); });
+        wallClock_ = std::make_unique<WallClock>(host.osClock, [this] { return timeSource(); });
         todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
         library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });

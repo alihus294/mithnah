@@ -65,7 +65,7 @@ struct TodayCard {
 
 struct ServiceDeps {
     storage::DurableFiles* files = nullptr;
-    const common::Clock* clock = nullptr;
+    const common::Clock* osClock = nullptr;
     log::Logger* logger = nullptr;
     config::ConfigStore* config = nullptr;
     appstate::AppState* state = nullptr;

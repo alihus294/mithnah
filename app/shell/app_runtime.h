@@ -35,7 +35,7 @@ class AppRuntime;
 
 struct RuntimeOptions {
     QString dataDir;                            ///< see resolveDataDir(); must be set
-    const common::Clock* clock = nullptr;       ///< default: the system clock
+    const common::Clock* osClock = nullptr;     ///< the raw clock of this PC; default: common::systemClock()
     storage::FileOps* fileOps = nullptr;        ///< default: platformFileOps()
     security::RandomSource* random = nullptr;   ///< default: systemRandom()
     security::SecretsOptions secrets;
@@ -81,7 +81,7 @@ private:
     void reportLoadProblems(const config::LoadReport& report, const common::Status& secretsStatus);
 
     RuntimeOptions options_;
-    const common::Clock* clock_;
+    const common::Clock* osClock_;
     std::unique_ptr<storage::DurableFiles> files_;
     std::unique_ptr<log::Logger> logger_;
     std::unique_ptr<config::ConfigStore> config_;

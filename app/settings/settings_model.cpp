@@ -109,7 +109,7 @@ std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config
         date = r.wall.date;
         now = r.utc;
     } else {
-        const common::ClockReading r = env.clock->read();
+        const common::ClockReading r = env.osClock->read();
         date = r.wall.date;
         now = r.utc;
     }
@@ -565,7 +565,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             if (connected.contains(d.id)) {
                 r.value = str(Str::DeviceConnected);
             } else {
-                const common::UtcMs local = common::plusMs(common::UtcMs{d.lastSeenUtcMs}, static_cast<std::int64_t>(env_.clock->osOffsetSeconds()) * 1000);
+                const common::UtcMs local = common::plusMs(common::UtcMs{d.lastSeenUtcMs}, static_cast<std::int64_t>(env_.osClock->osOffsetSeconds()) * 1000);
                 r.value = str(Str::DeviceLastSeen).arg(formatWall(common::utcFieldsFromUtcMs(local), false));
             }
             out.push_back(r);
@@ -755,7 +755,7 @@ common::Status SettingsModel::removeLogo() {
 
 common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     if (!unlocked_) return common::Result<QString>::failure(codes::kLocked, "export before the gate opened");
-    const common::CivilDateTime t = env_.clock->osWallFields();
+    const common::CivilDateTime t = env_.osClock->osWallFields();
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     const QString stamp = QStringLiteral("%1%2%3-%4%5%6").arg(t.date.y, 4, 10, QLatin1Char('0')).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute)).arg(two(t.second));
     QJsonObject root;
@@ -920,7 +920,7 @@ common::Result<QString> SettingsModel::exportDiagnostics(const QString& dir) con
     req.configPath = env_.config->configPath();
     req.appVersion = env_.hub->services.appVersion;
     req.appRevision = env_.hub->services.appRevision;
-    const auto r = diagnostics::exportDiagnostics(req, *env_.clock);
+    const auto r = diagnostics::exportDiagnostics(req, *env_.osClock);
     if (!r.ok()) return common::Result<QString>::failure(r.error().code, r.error().message);
     return r.value().folder;
 }

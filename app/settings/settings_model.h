@@ -67,7 +67,7 @@ struct TextSpec {
 struct ModelEnv {
     config::ConfigStore* config = nullptr;
     security::SecretsStore* secrets = nullptr;
-    const common::Clock* clock = nullptr;
+    const common::Clock* osClock = nullptr;
     SettingsHub* hub = nullptr;
     QString dataDir;
     /// The application's clock (the wall's one TimeSource), looked up when it is needed: it may be installed late or not at all.

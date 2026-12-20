@@ -86,8 +86,8 @@ void LibraryService::ensureLoaded() {
     }
     index_.setTasbih(tasbih_);
     rebuildIndex();
-    if (!todayProvider_ && d_.clock && d_.config) {
-        todaySource_ = std::make_unique<TodayDuaSource>(*d_.clock, *d_.config, paths_);
+    if (!todayProvider_ && d_.osClock && d_.config) {
+        todaySource_ = std::make_unique<TodayDuaSource>(*d_.osClock, *d_.config, paths_);
         if (maghribFn_) todaySource_->setMaghribProvider(maghribFn_);
         todayProvider_ = [this] { return todaySource_->pick(); };
     }
@@ -271,7 +271,7 @@ QByteArray LibraryService::exportBytes() const {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("mithnah.custom-content"));
     root.insert(QStringLiteral("version"), 2);
-    root.insert(QStringLiteral("exportedAt"), QDateTime::fromMSecsSinceEpoch(d_.clock->nowUtc().ms, Qt::UTC).toString(Qt::ISODateWithMs));
+    root.insert(QStringLiteral("exportedAt"), QDateTime::fromMSecsSinceEpoch(d_.osClock->nowUtc().ms, Qt::UTC).toString(Qt::ISODateWithMs));
     for (int t = 0; t < kTabCount; ++t) {
         QJsonArray arr;
         for (const content::CustomItem& it : custom_.items(tabOf(t))) {

@@ -66,8 +66,8 @@ QByteArray capBytes(QByteArray line, int maxBytesWithoutNewline) {
 
 }  // namespace
 
-Logger::Logger(const common::Clock& clock, LoggerOptions options)
-    : clock_(clock), options_(std::move(options)), minLevel_(options_.minLevel) {
+Logger::Logger(const common::Clock& osClock, LoggerOptions options)
+    : osClock_(osClock), options_(std::move(options)), minLevel_(options_.minLevel) {
     if (options_.fileCount < 1) options_.fileCount = 1;
     if (options_.maxFileBytes < 64) options_.maxFileBytes = 64;
     const int half = static_cast<int>(options_.maxFileBytes / 2);
@@ -94,7 +94,7 @@ QStringList Logger::existingFiles() const {
 
 common::Status Logger::open() {
     QMutexLocker lock(&mutex_);
-    lastOpenAttemptMs_ = clock_.nowUtc().ms;
+    lastOpenAttemptMs_ = osClock_.nowUtc().ms;
     if (ensureOpenLocked()) return common::Status::success();
     return common::Status::failure("log.open_failed", "cannot open the log file in " + options_.directory.toStdString());
 }
@@ -152,7 +152,7 @@ bool Logger::rotateLocked() {
 
 void Logger::writeLineLocked(const QByteArray& line) {
     if (!file_.isOpen()) {
-        const std::int64_t now = clock_.nowUtc().ms;
+        const std::int64_t now = osClock_.nowUtc().ms;
         const bool due = lastOpenAttemptMs_ < 0 || now - lastOpenAttemptMs_ >= kReopenIntervalMs || now < lastOpenAttemptMs_;
         if (!due) {
             ++dropped_;
@@ -187,7 +187,7 @@ void Logger::log(Level level, const QString& category, const QString& message) {
         QMutexLocker lock(&mutex_);
         if (static_cast<int>(level) < static_cast<int>(minLevel_)) return;
     }
-    const common::CivilDateTime t = common::utcFieldsFromUtcMs(clock_.nowUtc());
+    const common::CivilDateTime t = common::utcFieldsFromUtcMs(osClock_.nowUtc());
     const QString stamp = QStringLiteral("%1-%2-%3T%4:%5:%6.%7Z")
                               .arg(t.date.y, 4, 10, QLatin1Char('0'))
                               .arg(t.date.m, 2, 10, QLatin1Char('0'))

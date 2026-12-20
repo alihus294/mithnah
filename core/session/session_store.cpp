@@ -61,8 +61,8 @@ std::optional<Parsed> parse(const QByteArray& bytes, int* schemaOut) {
 
 }  // namespace
 
-SessionStore::SessionStore(storage::DurableFiles& files, QString path, const common::Clock& clock)
-    : files_(files), path_(std::move(path)), clock_(clock) {}
+SessionStore::SessionStore(storage::DurableFiles& files, QString path, const common::Clock& osClock)
+    : files_(files), path_(std::move(path)), osClock_(osClock) {}
 
 storage::Verdict SessionStore::judge(const QByteArray& bytes) {
     int schema = 0;
@@ -107,7 +107,7 @@ common::Status SessionStore::setRestoreNotice(bool pending) {
 }
 
 common::Status SessionStore::writeNow() {
-    const std::int64_t now = clock_.nowUtc().ms;
+    const std::int64_t now = osClock_.nowUtc().ms;
     if (const common::Status s = readSaved(); !s.ok() && onlyLastGoodUnread_) {
         if (!restoreNotice_) restoreNotice_ = true;  // file comment
     } else if (!s.ok()) {
@@ -145,7 +145,7 @@ common::Status SessionStore::writeNow() {
 std::int64_t SessionStore::msUntilFlushDue() const {
     if (!pending_) return -1;
     if (!lastWriteUtcMs_) return 0;
-    const std::int64_t elapsed = clock_.nowUtc().ms - *lastWriteUtcMs_;
+    const std::int64_t elapsed = osClock_.nowUtc().ms - *lastWriteUtcMs_;
     if (elapsed < 0) return 0;  // clock went back: do not wait an unknown time
     return std::max<std::int64_t>(0, kSessionWriteIntervalMs - elapsed);
 }
@@ -179,7 +179,8 @@ ResumeDecision SessionStore::resume(const DeckLookup& lookup) {
         d.skip = ResumeSkip::Unreadable;
     } else {
         const std::optional<Parsed> p = parse(r.value().bytes, nullptr);
-        const std::int64_t age = clock_.nowUtc().ms - (p ? p->updatedAtUtcMs : 0);
+        // The raw clock on both sides: a time confirmed between the last page and the crash would make the record look old, or from the future.
+        const std::int64_t age = osClock_.nowUtc().ms - (p ? p->updatedAtUtcMs : 0);
         if (!p) {
             d.skip = ResumeSkip::Unreadable;
         } else if (p->deckId.isEmpty()) {

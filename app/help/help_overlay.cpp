@@ -32,7 +32,7 @@ HelpOverlay::HelpOverlay(shell::FeatureHost& host, HelpHub* hub, QWidget* parent
 }
 
 void HelpOverlay::refresh() {
-    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config(), host_.helpSources(), host_.clock.read().utc);
+    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config(), host_.helpSources(), host_.osClock.read().utc);
     update();
 }
 

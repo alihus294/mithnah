@@ -27,13 +27,13 @@ namespace mithnah::shell {
 
 class FeatureHost {
 public:
-    FeatureHost(const common::Clock& clock_, storage::DurableFiles& files_, log::Logger& logger_, config::ConfigStore& config_,
+    FeatureHost(const common::Clock& osClock_, storage::DurableFiles& files_, log::Logger& logger_, config::ConfigStore& config_,
                 security::SecretsStore& secrets_, session::SessionStore& session_, appstate::AppState& state_,
                 ForwardingPaginator& paginator_, theme::ThemeController& theme_, MainWindow& window_, QString dataDir_)
-        : clock(clock_), files(files_), logger(logger_), config(config_), secrets(secrets_), session(session_), state(state_),
+        : osClock(osClock_), files(files_), logger(logger_), config(config_), secrets(secrets_), session(session_), state(state_),
           paginator(paginator_), theme(theme_), window(window_), dataDir(std::move(dataDir_)) {}
 
-    const common::Clock& clock;
+    const common::Clock& osClock;   ///< the raw clock of this PC: what the time source reads, and the stamps nobody reads off the wall
     storage::DurableFiles& files;
     log::Logger& logger;
     config::ConfigStore& config;

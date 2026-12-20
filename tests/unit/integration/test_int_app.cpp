@@ -57,6 +57,13 @@ private slots:
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
     }
 
+    /// A phone's time is confirmed at the wall.
+    static void confirmTime(App& a, std::int64_t utcMs) {
+        time::TimeSource* source = a.integration->timeSource();
+        QVERIFY(source);
+        QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{utcMs}).id).ok());
+        QCOMPARE(source->read().utc.ms, utcMs);
+    }
     /// The night window with a weekly restart due (`staged` false: exit 76) or an update staged (true: exit 75), nothing open yet.
     std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged) {
         seedConfig(data);
@@ -477,6 +484,56 @@ private slots:
         QVERIFY(a.rt->config().update([](config::Config& c) { c.zone = QStringLiteral("Europe/London"); }).ok());
         QCOMPARE(a.integration->timeSource(), source);
         QCOMPARE(source->read().zoneOffsetSeconds, 0);   // the wall moved the shared source to the new zone
+    }
+
+    /// The host carries two clocks of one type: the PC's and the one the wall shows. The time source must read the PC's; its own output would
+    /// compile and add a confirmed correction again and again (ruling 621, B15).
+    void theTimeSourceReadsThePcsClockAndAddsACorrectionOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        time::TimeSource* source = a.integration->timeSource();
+        QVERIFY(source);
+        const std::int64_t off = 25 * 60000;
+        confirmTime(a, kNow + off);
+        for (int i = 0; i < 3; ++i) {
+            const time::TimeReading r = source->read();
+            QCOMPARE(r.utc.ms, kNow + off);
+            QCOMPARE(r.osWall.hour, 12);   // what Windows shows, untouched
+            QCOMPARE(r.osWall.minute, 0);
+            QCOMPARE(r.correctionMs, off);
+        }
+    }
+
+    /// Ruling 621: the time question opens without the PIN, so a phone's time confirmed at the wall must not shorten a lockout.
+    void aConfirmedTimeDoesNotEndALockout() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        security::SecretsStore& secrets = a.rt->secrets();
+        QVERIFY(secrets.setPin(QStringLiteral("1234"), QString()).granted());
+        for (int i = 0; i < security::kPinMaxFailures; ++i) QVERIFY(!secrets.authorize(QStringLiteral("9999")).granted());
+        QCOMPARE(secrets.pinLockedForMs(), security::kPinFailureWindowMs);
+        confirmTime(a, kNow + 2 * security::kPinFailureWindowMs);
+        QCOMPARE(secrets.pinLockedForMs(), security::kPinFailureWindowMs);
+        QVERIFY(!secrets.authorize(QStringLiteral("1234")).granted());
+        a.clock.advanceMs(security::kPinFailureWindowMs);   // real time ends it
+        QVERIFY(secrets.authorize(QStringLiteral("1234")).granted());
+    }
+
+    /// The slideshow's place is kept by the PC's clock on both sides: a confirmed time hours away does not make it stale.
+    void theSlideshowsPlaceSurvivesAConfirmedTime() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        for (const std::int64_t off : {5 * 3600000LL, -5 * 3600000LL}) {
+            QVERIFY(a.rt->session().record(QStringLiteral("deck"), 3).ok());
+            QVERIFY(a.rt->session().flush().ok());
+            confirmTime(a, kNow + off);
+            const session::ResumeDecision d = a.rt->session().resume([](const QString&) { return std::optional<int>(10); });
+            QCOMPARE(static_cast<int>(d.skip), static_cast<int>(session::ResumeSkip::None));
+            QCOMPARE(d.point->page, 3);
+        }
     }
 
     void aDeadClockBatteryStillGivesARunningHealthyWall() {

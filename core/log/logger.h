@@ -41,8 +41,8 @@ struct LoggerOptions {
 
 class Logger {
 public:
-    /// `clock` must outlive the logger.
-    Logger(const common::Clock& clock, LoggerOptions options);
+    /// `osClock`, the raw clock of this PC, must outlive the logger.
+    Logger(const common::Clock& osClock, LoggerOptions options);
     ~Logger();
     Logger(const Logger&) = delete;
     Logger& operator=(const Logger&) = delete;
@@ -72,7 +72,7 @@ private:
     bool rotateLocked();
     void writeLineLocked(const QByteArray& line);
 
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     LoggerOptions options_;
     mutable QMutex mutex_;
     QFile file_;
