@@ -55,8 +55,9 @@
     el.textContent = '';
     for (var i = 0; i < lines.length; i++) {
       var d = document.createElement('div');
-      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted support';
-      else if (C.isSupportLine(lines[i])) d.className = 'support';
+      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted support-none';
+      else if (C.isContactLine(lines[i])) d.className = 'support';
+      else if (C.isSupportLine(lines[i])) d.className = 'support-none';
       d.textContent = lines[i];
       el.appendChild(d);
     }
@@ -69,7 +70,8 @@
       // UX-C12: an error stays as long as its words take to read (the wall's rule, UX-D2), or until it is tapped; it says so
       var how = document.createElement('div');
       how.className = 'muted';
-      how.textContent = text.split('\n').some(C.isSupportLine) ? 'اضغط على الرسالة لإخفائها (إلا سطر الدعم، لتنسخ منه الرقم)' : 'اضغط على الرسالة لإخفائها';
+      // the copy clause only where a contact line is really there: the «call whoever installed the screen» lines carry no number to copy, and a tap on them hides the message (F8b)
+      how.textContent = text.split('\n').some(C.isContactLine) ? 'اضغط على الرسالة لإخفائها (إلا سطر الدعم، لتنسخ منه الرقم)' : 'اضغط على الرسالة لإخفائها';
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
@@ -106,10 +108,12 @@
     $('toast').className = 'toast';
   }
 
+  var applyNavHeight = function () {};   // set by keepRoomForTheTabBar
   function showScreen(name) {
     currentScreen = name;
     $('screen-pair').hidden = name !== 'pair';
     $('screen-app').hidden = name !== 'app';
+    if (name === 'app') applyNavHeight();   // the bar has a height only now (F10)
   }
 
   var noNetworkShown = false;   // the «no network» banner is up while the socket may still be alive (F5): the next answer from the wall takes it down
@@ -566,7 +570,12 @@
     for (var si = 0; si < document.styleSheets.length && !sheet; si++) if (/app\.css/.test(document.styleSheets[si].href || '')) sheet = document.styleSheets[si];
     if (!sheet) return;
     var rule = sheet.cssRules[sheet.insertRule(':root { --nav-h: 76px; }', sheet.cssRules.length)];
-    var apply = function () { rule.style.setProperty('--nav-h', Math.ceil(nav.getBoundingClientRect().height) + 'px'); };
+    // A hidden tab bar (the pairing screen) measures 0: that is no height to keep, so the default stays until the bar shows (F10 of the page review); showScreen asks again then.
+    var apply = function () {
+      var h = Math.ceil(nav.getBoundingClientRect().height);
+      if (h > 0) rule.style.setProperty('--nav-h', h + 'px');
+    };
+    applyNavHeight = apply;
     apply();
     if (window.ResizeObserver) new ResizeObserver(apply).observe(nav);
     window.addEventListener('resize', apply);
@@ -650,7 +659,7 @@
       var u = d.upcoming[j];
       var l2 = mk('li');
       l2.appendChild(mk('div', null, u.titleAr));
-      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غدًا' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يومًا')));
+      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غداً' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يوماً')));
       up.appendChild(l2);
     }
   }
@@ -820,7 +829,8 @@
     $('set-method').textContent = d.method.nameAr;
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
-    $('set-support').textContent = d.supportContact ? C.supportContactText(d.supportContact) : 'لم يُكتب بعد';
+    // a contact that is blank once drawn (only spaces or marks) is no contact: the same words as none (F14)
+    $('set-support').textContent = (d.supportContact ? C.supportContactText(d.supportContact) : '') || 'لم يُكتب بعد';
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;
@@ -835,7 +845,7 @@
       hb[i].disabled = !ok;
       hb[i].setAttribute('aria-pressed', Number(hb[i].getAttribute('data-hijri')) === d.hijri.correction ? 'true' : 'false');
     }
-    $('hj-help').textContent = unknownClock ? 'التصحيح غير متاح حتى يُضبط وقت الشاشة.' : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائيًا.' : 'التصحيح غير متاح لهذه السنة.');
+    $('hj-help').textContent = unknownClock ? 'التصحيح غير متاح حتى يُضبط وقت الشاشة.' : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائياً.' : 'التصحيح غير متاح لهذه السنة.');
   }
 
   $('ann-text').addEventListener('input', function () {
@@ -848,7 +858,7 @@
 
   onTap('ann-save', function () {
     var text = C.sanitizeWallText($('ann-text').value);
-    if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصًا يحتوي على حرف أو رقم', true); return; }
+    if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصاً يحتوي على حرف أو رقم', true); return; }
     var enabled = text ? $('ann-enabled').checked : false;
     return cmd('announcement.set', { text: text, enabled: enabled }, 'تم حفظ نص الإعلان', function (m) {
       if (m.type !== 'error') annDirty = false;
@@ -1079,7 +1089,7 @@
   // and the wall asks before it keeps them (a name near the point). Parsed offline by core.js, the same rules as the wall's parser.
   var GEO_MESSAGES = {
     'geo.empty': 'الصق الموقع أولاً',
-    'geo.too_long': 'النص طويل جدًا. انسخ الموقع فقط',
+    'geo.too_long': 'النص طويل جداً. انسخ الموقع فقط',
     'geo.short_link': 'هذا رابط مختصر يحتاج إلى الإنترنت. افتحه في الخرائط وانسخ الإحداثيات أو الرابط الكامل',
     'geo.short_plus_code': 'هذا رمز قصير غير كامل. انسخ الرمز الكامل أو الإحداثيات',
     'geo.no_coordinates': 'لم أجد إحداثيات في هذا النص',
@@ -1113,7 +1123,7 @@
       var o = m.payload.outcome;
       if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
       else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها اعتماده.', false);
-      else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقًا.', false);
+      else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
     });
   });

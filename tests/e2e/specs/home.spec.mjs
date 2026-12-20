@@ -19,7 +19,7 @@ test('home shows the next prayer, countdown, Hijri date, today list, events and 
   await expect(page.locator('#prayer-list .p')).toHaveCount(7);
   await expect(page.locator('#prayer-list .p.next')).toContainText('العصر');
   await expect(page.locator('#events-today-list')).toContainText('ولادة السيدة فاطمة الزهراء');
-  await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يومًا');
+  await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يوماً');
   await expect(page.locator('#warn')).toBeHidden();
 });
 

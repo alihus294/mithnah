@@ -210,6 +210,8 @@
 
   /** A line of the support block of a message: the contact line, or the none-case lines. A tap on one keeps the toast up (ruling 596), so the number can be selected. */
   var SUPPORT_CONTACT_PREFIX = 'للمساعدة اتصل بالدعم: ';
+  /** Only the line that carries the wall's contact (a number or a name to copy), not the «none» lines (F8b). */
+  function isContactLine(line) { return String(line).indexOf(SUPPORT_CONTACT_PREFIX) === 0; }
   function isSupportLine(line) {
     return line === SUPPORT_NONE_LINE || line === SUPPORT_NONE_DETAIL || String(line).indexOf(SUPPORT_CONTACT_PREFIX) === 0;
   }
@@ -769,6 +771,7 @@
     TIME_UNCERTAIN: TIME_UNCERTAIN,
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,
+    isContactLine: isContactLine,
     supportContactText: supportContactText,
     contactText: supportContactText,
     keepPhoneNumbers: keepPhoneNumbers,

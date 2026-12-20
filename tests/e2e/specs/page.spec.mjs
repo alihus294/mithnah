@@ -129,3 +129,16 @@ test('the Arabic-Indic UI digits: page numbers and counts', async ({ page, wall 
   await tab(page, 'ctrl');
   await expect(page.locator('#ss-page')).toContainText(pageText(1, D.kumayl.pages));
 });
+
+// F10 of the page review: the tab bar is hidden on the pairing screen and measures 0 there; that is no height to keep. The default stays until the bar shows, and then the variable
+// holds the bar's real height (the toast and the room under the content use it).
+test('the tab bar height variable is not written as 0 while the bar is hidden, and holds the real height once it shows', async ({ page, wall }) => {
+  await page.goto(wall.url);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--nav-h').trim());
+  expect(before).not.toBe('0px');
+  expect(before).not.toBe('');
+  await pairedPage(page, wall);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--nav-h').trim())).toBe(
+    await page.evaluate(() => Math.ceil(document.querySelector('.nav').getBoundingClientRect().height) + 'px'));
+});

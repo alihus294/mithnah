@@ -431,6 +431,8 @@ for (const row of PHONE_ROWS.filter((r) => r.output && !/[\u202A-\u202E\u2066-\u
     const lastGroup = row.phones.length ? row.phones[0][row.phones[0].length - 1] : null;
     if (/^أبو/.test(row.input) && row.phones.length) await expectGroupsRightToLeft(page, '#set-support', ['أبو', row.phones[0][0]]);          // the name first, at the right
     if (/أبو أحمد$/.test(row.input) && lastGroup) await expectGroupsRightToLeft(page, '#set-support', [lastGroup, 'أبو']);                       // the number first, the name at its left
+    expect(await page.locator('#set-support').evaluate((el) => getComputedStyle(el).direction)).toBe('rtl');   // F14: a right-to-left paragraph, as the wall and the toast, whatever the first letter
+    if (/^[A-Za-z]/.test(row.input) && row.phones.length) await expectGroupsLeftToRight(page, '#set-support', [row.input.split(' ')[0], row.phones[0][0]]);   // a Latin name first reads left to right with its number, in a paragraph that is right to left
     if (row.phones.length && row.name === 'number alone, spaced') {
       await page.locator('#ann-text').fill('إعلان');
       wall.mock.internalNext = true;
@@ -603,5 +605,41 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
     await expect(page.locator('#arm-note')).toHaveText('');
     expect(cmds()).toBe(before + 1);
+  });
+}
+
+
+// F14 of the page review: a contact that is blank once drawn (only spaces: the wall trims it away, the page is defensive) shows the same words as none, never an empty line.
+test('the support line of the settings says «لم يُكتب بعد» for a blank contact, never an empty line', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  wall.mock.setDashboard({ supportContact: '   ' });                      // the schema refuses it (the wall trims): sent on purpose, to test the page's own defence
+  await expect(page.locator('#set-support')).toHaveText('لم يُكتب بعد');
+  wall.mock.violations.length = 0;
+  wall.mock.setDashboard({ supportContact: '' });
+  await expect(page.locator('#set-support')).toHaveText('لم يُكتب بعد');
+});
+
+// F8b of the page review: an error's hint says to copy the number only where a contact line is there. With no contact the support lines carry nothing to copy, so the hint is the plain
+// one and a tap on those lines hides the message like a tap anywhere else.
+for (const v of PHONE_VIEWS) {
+  test(`error hint: the copy clause only with a contact line, and the none lines hide on a tap (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, '055 123 4567');
+    await expect(page.locator('#toast.err .muted').last()).toContainText('لتنسخ منه الرقم');
+    await page.locator('#toast.err > div').first().click();
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    wall.mock.setDashboard({ supportContact: '' });
+    await page.locator('#ann-text').fill('إعلان ٢');
+    wall.mock.internalNext = true;
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err.show')).toContainText('اتصل بمن ثبّت جهاز الشاشة');
+    await expect(page.locator('#toast.err')).not.toContainText('لتنسخ');
+    await expect(page.locator('#toast.err')).toContainText('اضغط على الرسالة لإخفائها');
+    await page.locator('#toast.err div', { hasText: 'اتصل بمن ثبّت جهاز الشاشة' }).first().click();
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
   });
 }
