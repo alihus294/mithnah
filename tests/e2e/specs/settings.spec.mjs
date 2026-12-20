@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect, pairedPage, chooseCity, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
@@ -410,32 +413,49 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
-// B1 of the review of step 1: a support number typed with spaces or dashes read its groups right to left (`055 123 4567` showed as `4567 123 055`): the digits are
-// Eastern Arabic, bidi class AN, and inside an LTR isolate the groups still ran right to left. The proof is the VISUAL order, measured on the rendered glyphs
-// (Range.getClientRects per group), in the toast line and in the settings row, with a name around the number too. Red before the fix.
-for (const [name, contact, groups] of [
-  ['spaced', '055 123 4567', ['055', '123', '4567']],
-  ['dashed', '055-123-4567', ['055', '123', '4567']],
-  ['international', '+966 55 123 4567', ['966', '55', '123', '4567']],
-  ['a name and a number', 'Office 055 123 4567', ['055', '123', '4567']],
-  ['Persian digits after an Arabic name', 'أحمد ۰۵۵ ۱۲۳ ۴۵۶۷', ['۰۵۵', '۱۲۳', '۴۵۶۷']],
-  ['an Arabic name, then a spaced number', 'أحمد ٠٥٥ ١٢٣ ٤٥٦٧', ['٠٥٥', '١٢٣', '٤٥٦٧']],
-]) {
-  test(`B1: a support number keeps its groups in reading order, in the toast and in the settings row (${name})`, async ({ page, wall }) => {
+// The telephone-number rule (rulings 629, 630, 653; B1 of the review of step 1 before them). The rows are the wall's own file, tests/data/phone_number_vectors.json
+// (`contact`): the settings row shows exactly contactText(input), the toast line shows the prefix and the same, and the PROOF is the visual order measured on the rendered
+// glyphs (Range.getClientRects per group): the groups of every kept number stand left to right, two numbers each in order, and a name comes first at the right and a number
+// after it (no outer isolate: the paragraph stays right to left). A single group, a list or a slash-joined number is left as it is. Red before the rule.
+const PHONE_ROWS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'phone_number_vectors.json'), 'utf8')).contact;
+// (a row whose input carries bidi controls is the unit test's: the dashboard schema does not let such a contact travel)
+for (const row of PHONE_ROWS.filter((r) => r.output && !/[\u202A-\u202E\u2066-\u2069]/.test(r.input))) {
+  test(`phone numbers: the support contact «${row.name}» is drawn as the wall draws it, groups in typed order`, async ({ page, wall }) => {
     requireMock(test);
     await pairedPage(page, wall);
     await tab(page, 'set');
-    wall.mock.setDashboard({ supportContact: contact });
-    const shown = groups.map(toArabic);
-    await expect(page.locator('#set-support')).toContainText(shown[0]);
-    await expectGroupsLeftToRight(page, '#set-support', shown);
-    await page.locator('#ann-text').fill('إعلان');
-    wall.mock.internalNext = true;
-    await page.click('#ann-save');
-    await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
-    await expectGroupsLeftToRight(page, '#toast.err', shown);
+    wall.mock.setDashboard({ supportContact: row.input });
+    await expect(page.locator('#set-support')).toHaveText(row.output);
+    for (const groups of row.phones) if (groups.length > 1) await expectGroupsLeftToRight(page, '#set-support', groups);
+    const lastGroup = row.phones.length ? row.phones[0][row.phones[0].length - 1] : null;
+    if (/^أبو/.test(row.input) && row.phones.length) await expectGroupsRightToLeft(page, '#set-support', ['أبو', row.phones[0][0]]);          // the name first, at the right
+    if (/أبو أحمد$/.test(row.input) && lastGroup) await expectGroupsRightToLeft(page, '#set-support', [lastGroup, 'أبو']);                       // the number first, the name at its left
+    if (row.phones.length && row.name === 'number alone, spaced') {
+      await page.locator('#ann-text').fill('إعلان');
+      wall.mock.internalNext = true;
+      await page.click('#ann-save');
+      await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+      await expectGroupsLeftToRight(page, '#toast.err', row.phones[0]);
+    }
   });
 }
+
+// What the announcement's edit field shows is what was typed and stored: never wrapped, never stored with a control character (the controls are added where text is drawn,
+// by the wall). The page has no other place that shows the announcement text (ruling 630, point c).
+test('the announcement field keeps a typed phone number as typed: no control character in the field or in what is sent', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  const typed = 'للتواصل 055 123 4567 بعد الصلاة';
+  await page.fill('#ann-text', typed);
+  await page.click('#ann-save');
+  await expect(page.locator('#toast')).toContainText('تم حفظ نص الإعلان');
+  await expect(page.locator('#ann-text')).toHaveValue(typed);
+  const sent = JSON.parse(wall.mock.frames.filter((f) => JSON.parse(f).type === 'announcement.set').pop()).payload.text;
+  expect(sent).toBe(typed);
+  expect(sent).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+  expect((await wall.state()).announcement.text).toBe(typed);
+});
 
 // UX-C12, ruling 596: a tap on the support lines of an error toast does not hide the message (that is where the number is); a tap anywhere else still does; the
 // number can be selected and copied. At 360 px and at 130 % and 200 % font (ruling 359).
@@ -503,22 +523,6 @@ test('UX-C12 (596): an error does not end under a selection inside it; it ends w
   await page.evaluate(() => window.getSelection().removeAllRanges());
   await page.waitForTimeout(5_600);                                          // the next look, 5 s later
   await expect(page.locator('#toast.err.show')).toHaveCount(0);
-});
-
-// Review note 1 of the B1 fix: an unbroken group between two words is not forced. Forcing it reordered the words («مكتب ١٤ الدعم» read «الدعم ١٤ مكتب»): the three
-// words stay in reading order, right to left, in the toast and in the settings row.
-test('B1: an unbroken group between two words keeps the words in reading order', async ({ page, wall }) => {
-  requireMock(test);
-  await pairedPage(page, wall);
-  await tab(page, 'set');
-  wall.mock.setDashboard({ supportContact: 'مكتب ١٤ الدعم' });
-  await expect(page.locator('#set-support')).toContainText('مكتب');
-  await expectGroupsRightToLeft(page, '#set-support', ['مكتب', '١٤', 'الدعم']);
-  await page.locator('#ann-text').fill('إعلان');
-  wall.mock.internalNext = true;
-  await page.click('#ann-save');
-  await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
-  await expectGroupsRightToLeft(page, '#toast.err', ['مكتب', '١٤', 'الدعم']);
 });
 
 // UX-C2 (ruling 295): a result of the city search is set by the second tap, not the first. The first tap arms it and names the city; a tap on another result or elsewhere, or 4 s,

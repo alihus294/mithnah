@@ -161,15 +161,7 @@ class SchemaAnnotation(unittest.TestCase):
             self.assertTrue(any(n == row or n.startswith(row) for n in names), "the schema names a vector row that does not exist: " + row)
 
 
-_EASTERN = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-_DIGIT_RUN = re.compile("[+(]*[\u0660-\u0669\u06f0-\u06f9](?:[\u0660-\u0669\u06f0-\u06f9+()\\-./ ]*[\u0660-\u0669\u06f0-\u06f9)])?")
-_NOT_A_DIGIT = re.compile("[^\u0660-\u0669\u06f0-\u06f9]")
-
-
-def contact_text(contact):
-    """The rule of README 4.2 (B1): Eastern digits, each digit run between LRO and PDF, the whole inside an LTR isolate. The page and the wall implement the same."""
-    force = lambda m: "\u202d" + m.group(0) + "\u202c" if _NOT_A_DIGIT.search(m.group(0)) else m.group(0)   # an unbroken group is left alone
-    return "\u2066" + _DIGIT_RUN.sub(force, contact.translate(_EASTERN)) + "\u2069"
+PHONE_VECTORS = os.path.join(ROOT, "tests", "data", "phone_number_vectors.json")   # the wall's rows of the telephone-number rule (rulings 629, 630, 653)
 
 
 class SupportContact(unittest.TestCase):
@@ -190,7 +182,12 @@ class SupportContact(unittest.TestCase):
                 continue
             c = v["contact"].strip()
             if c:
-                self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: " + contact_text(c), v["name"])
+                with open(PHONE_VECTORS, encoding="utf-8") as pf:
+                    ascii_digits = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+                    rows = {r["input"].translate(ascii_digits): r["output"] for r in json.load(pf)["contact"]}
+                if c.translate(ascii_digits) in rows:                                  # a row of the wall's file: the page's line is the prefix and that output, no outer isolate
+                    self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: " + rows[c.translate(ascii_digits)], v["name"])
+                self.assertNotIn("\u2066", v["line"], v["name"])
             else:
                 self.assertEqual(v["line"], s["noneLine"] + "\n" + s["noneDetail"], v["name"])
         self.assertTrue(any(v["contact"] == "" for v in s["lines"]))
@@ -221,6 +218,22 @@ class SupportContact(unittest.TestCase):
                     text = f.read()
                 if '"eventsToday"' in text and name != "server-dashboard-no-support-contact.json":
                     self.assertIn('"supportContact"', text, name)
+
+
+class PhoneNumberVectors(unittest.TestCase):
+    """Rulings 629, 630, 653: the page reads the wall's file; both sides are held to the same rows."""
+
+    def test_the_file_and_its_readers(self):
+        with open(PHONE_VECTORS, encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertGreaterEqual(len(d["freeText"]), 43)
+        self.assertGreaterEqual(len(d["contact"]), 25)
+        for r in d["freeText"] + d["contact"]:
+            self.assertEqual(r["output"].count("\u202d"), r["output"].count("\u202c"), r["name"])
+            self.assertNotIn("\u2066", r["output"], r["name"])                                    # no outer isolate any more
+        for rel in ("tests/e2e/unit/core.test.mjs", "tests/e2e/specs/settings.spec.mjs"):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+                self.assertIn("phone_number_vectors.json", f.read(), rel + " no longer reads the wall's phone number rows")
 
 
 class Readers(unittest.TestCase):

@@ -1,0 +1,691 @@
+{
+ "description": "Cases of the phone-number helper, shared by the C++ test (tests/unit/app_shell) and the phone page test. keepPhoneNumbers(input)==output for freeText; contactText(input)==output for contact (trim, ASCII digits to Arabic-Indic, then keepPhoneNumbers). phones: the digit groups of every number the helper keeps whole, in typed order; the visual order of those groups must be left to right when the text is drawn in a right-to-left paragraph. Rule: two or more groups of digits (a group may be in brackets) joined by single spaces or hyphens, optional leading +, 7 to 15 digits in all; a leading + alone is enough for one group; not a list (every group of 1-2 digits), not a date (three groups, 4+1-2+1-2 or 1-2+1-2+4 digits), not years (every group 4 digits from 1300 to 1500 or 1900 to 2100); not part of a longer number joined by : / . , before or after. Rows with a note are cases that cannot be told apart from a telephone number and are kept on purpose (ruling 653). A match is wrapped in U+202D .. U+202C; anything else stays byte for byte.",
+ "freeText": [
+  {
+   "name": "phone, spaced",
+   "input": "055 123 4567",
+   "output": "\u202d055 123 4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, one group",
+   "input": "0551234567",
+   "output": "0551234567",
+   "phones": []
+  },
+  {
+   "name": "phone, 013 prefix",
+   "input": "013 123 4567",
+   "output": "\u202d013 123 4567\u202c",
+   "phones": [
+    [
+     "013",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, two groups of 3+4",
+   "input": "123 4567",
+   "output": "\u202d123 4567\u202c",
+   "phones": [
+    [
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, +966 spaced",
+   "input": "+966 55 123 4567",
+   "output": "\u202d+966 55 123 4567\u202c",
+   "phones": [
+    [
+     "966",
+     "55",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, 00966 spaced",
+   "input": "00966 55 123 4567",
+   "output": "\u202d00966 55 123 4567\u202c",
+   "phones": [
+    [
+     "00966",
+     "55",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, +966 one group",
+   "input": "+966551234567",
+   "output": "\u202d+966551234567\u202c",
+   "phones": [
+    [
+     "966551234567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, hyphens",
+   "input": "055-123-4567",
+   "output": "\u202d055-123-4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "phone, Arabic-Indic spaced",
+   "input": "٠٥٥ ١٢٣ ٤٥٦٧",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "phone, Arabic-Indic hyphens",
+   "input": "٠٥٥-١٢٣-٤٥٦٧",
+   "output": "\u202d٠٥٥-١٢٣-٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "phone, Arabic-Indic +966",
+   "input": "+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧",
+   "output": "\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٩٦٦",
+     "٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "phone, Persian digits",
+   "input": "۰۵۵ ۱۲۳ ۴۵۶۷",
+   "output": "\u202d۰۵۵ ۱۲۳ ۴۵۶۷\u202c",
+   "phones": [
+    [
+     "۰۵۵",
+     "۱۲۳",
+     "۴۵۶۷"
+    ]
+   ]
+  },
+  {
+   "name": "phone, brackets",
+   "input": "(011) 123-4567",
+   "output": "\u202d(011) 123-4567\u202c",
+   "phones": [
+    [
+     "011",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "words before, spaced",
+   "input": "للتواصل 055 123 4567",
+   "output": "للتواصل \u202d055 123 4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "words before, +966",
+   "input": "للتواصل +966 55 123 4567",
+   "output": "للتواصل \u202d+966 55 123 4567\u202c",
+   "phones": [
+    [
+     "966",
+     "55",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "words before, hyphens",
+   "input": "للتواصل 055-123-4567",
+   "output": "للتواصل \u202d055-123-4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "words before, Arabic-Indic",
+   "input": "للتواصل ٠٥٥ ١٢٣ ٤٥٦٧",
+   "output": "للتواصل \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "words after",
+   "input": "055 123 4567 للتواصل",
+   "output": "\u202d055 123 4567\u202c للتواصل",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "words around",
+   "input": "اتصلوا على 055 123 4567 بعد الصلاة",
+   "output": "اتصلوا على \u202d055 123 4567\u202c بعد الصلاة",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "two numbers and a word",
+   "input": "055 123 4567 أو 050 111 2222",
+   "output": "\u202d055 123 4567\u202c أو \u202d050 111 2222\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ],
+    [
+     "050",
+     "111",
+     "2222"
+    ]
+   ]
+  },
+  {
+   "name": "sentence end",
+   "input": "للتواصل 055 123 4567.",
+   "output": "للتواصل \u202d055 123 4567\u202c.",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "Latin name",
+   "input": "Ali 055 123 4567",
+   "output": "Ali \u202d055 123 4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "date, hyphens year first",
+   "input": "2026-12-20",
+   "output": "2026-12-20",
+   "phones": []
+  },
+  {
+   "name": "date, hyphens year last",
+   "input": "20-12-2026",
+   "output": "20-12-2026",
+   "phones": []
+  },
+  {
+   "name": "date, starts with 0",
+   "input": "05-12-2026",
+   "output": "05-12-2026",
+   "phones": []
+  },
+  {
+   "name": "date, spaces",
+   "input": "2026 12 20",
+   "output": "2026 12 20",
+   "phones": []
+  },
+  {
+   "name": "date, Arabic-Indic hyphens",
+   "input": "٢٠٢٦-١٢-٢٠",
+   "output": "٢٠٢٦-١٢-٢٠",
+   "phones": []
+  },
+  {
+   "name": "date and time",
+   "input": "٢٠٢٦/١٢/٢٠ ٠٩:٣٠",
+   "output": "٢٠٢٦/١٢/٢٠ ٠٩:٣٠",
+   "phones": []
+  },
+  {
+   "name": "date with slashes",
+   "input": "20/12/2026",
+   "output": "20/12/2026",
+   "phones": []
+  },
+  {
+   "name": "list of days",
+   "input": "الأيام 10 20 30",
+   "output": "الأيام 10 20 30",
+   "phones": []
+  },
+  {
+   "name": "list of four",
+   "input": "10 20 30 40",
+   "output": "10 20 30 40",
+   "phones": []
+  },
+  {
+   "name": "years list",
+   "input": "1446 1447 1448",
+   "output": "1446 1447 1448",
+   "phones": []
+  },
+  {
+   "name": "years range",
+   "input": "1446-1448",
+   "output": "1446-1448",
+   "phones": []
+  },
+  {
+   "name": "range with spaces",
+   "input": "من 5 - 6",
+   "output": "من 5 - 6",
+   "phones": []
+  },
+  {
+   "name": "time range",
+   "input": "الساعة 10:30 - 11:45",
+   "output": "الساعة 10:30 - 11:45",
+   "phones": []
+  },
+  {
+   "name": "single number in words",
+   "input": "مكتب 14 الدعم",
+   "output": "مكتب 14 الدعم",
+   "phones": []
+  },
+  {
+   "name": "no digits",
+   "input": "مسجد الإمام علي",
+   "output": "مسجد الإمام علي",
+   "phones": []
+  },
+  {
+   "name": "empty",
+   "input": "",
+   "output": "",
+   "phones": []
+  },
+  {
+   "name": "KEPT ON PURPOSE: three groups of three digits",
+   "input": "100 200 300",
+   "output": "\u202d100 200 300\u202c",
+   "phones": [
+    [
+     "100",
+     "200",
+     "300"
+    ]
+   ],
+   "note": "Same case as the thousands row (100 200 300): kept as a telephone number on purpose, ruling 653."
+  },
+  {
+   "name": "KEPT ON PURPOSE: thousands written with spaces",
+   "input": "12 345 678",
+   "output": "\u202d12 345 678\u202c",
+   "phones": [
+    [
+     "12",
+     "345",
+     "678"
+    ]
+   ],
+   "note": "Cannot be told apart from a telephone number (12 345 678 is three groups of 2, 3 and 3 digits, 8 digits). Ruling 653: it is kept as a telephone number, knowingly, because the other choice reverses real numbers, which is the defect the helper fixes. Do not change this row to make it come out unchanged."
+  },
+  {
+   "name": "ambiguous: time before a number",
+   "input": "12:30 055 123 4567",
+   "output": "12:30 055 123 4567",
+   "phones": []
+  },
+  {
+   "name": "mixed separators: space then dot",
+   "input": "055 123.4567",
+   "output": "\u202d055 123.4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123.4567"
+    ]
+   ]
+  },
+  {
+   "name": "mixed separators: slash then space",
+   "input": "055/123 4567",
+   "output": "\u202d055/123 4567\u202c",
+   "phones": [
+    [
+     "055/123",
+     "4567"
+    ]
+   ]
+  }
+ ],
+ "contact": [
+  {
+   "name": "number alone, spaced",
+   "input": "055 123 4567",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number alone, one group",
+   "input": "0770123456",
+   "output": "٠٧٧٠١٢٣٤٥٦",
+   "phones": []
+  },
+  {
+   "name": "number alone, hyphens",
+   "input": "055-123-4567",
+   "output": "\u202d٠٥٥-١٢٣-٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number alone, +966 spaced",
+   "input": "+966 55 123 4567",
+   "output": "\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٩٦٦",
+     "٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number alone, +966 one group",
+   "input": "+966551234567",
+   "output": "\u202d+٩٦٦٥٥١٢٣٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٩٦٦٥٥١٢٣٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number alone, brackets",
+   "input": "(011) 123-4567",
+   "output": "\u202d(٠١١) ١٢٣-٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠١١",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "Arabic name then number",
+   "input": "أبو أحمد 055 123 4567",
+   "output": "أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "Latin name then number",
+   "input": "Ali 055 123 4567",
+   "output": "Ali \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number then Arabic name",
+   "input": "055 123 4567 أبو أحمد",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c أبو أحمد",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "number then Latin name",
+   "input": "055 123 4567 Ali",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c Ali",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "two numbers joined by slash",
+   "input": "055 123 4567 / 050 111 2222",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c / \u202d٠٥٠ ١١١ ٢٢٢٢\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ],
+    [
+     "٠٥٠",
+     "١١١",
+     "٢٢٢٢"
+    ]
+   ]
+  },
+  {
+   "name": "two numbers joined by Arabic comma",
+   "input": "055 123 4567، 050 111 2222",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c، \u202d٠٥٠ ١١١ ٢٢٢٢\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ],
+    [
+     "٠٥٠",
+     "١١١",
+     "٢٢٢٢"
+    ]
+   ]
+  },
+  {
+   "name": "two numbers with a word",
+   "input": "055 123 4567 أو 050 111 2222",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c أو \u202d٠٥٠ ١١١ ٢٢٢٢\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ],
+    [
+     "٠٥٠",
+     "١١١",
+     "٢٢٢٢"
+    ]
+   ]
+  },
+  {
+   "name": "Persian digits after a name",
+   "input": "أبو أحمد ۰۵۵ ۱۲۳ ۴۵۶۷",
+   "output": "أبو أحمد \u202d۰۵۵ ۱۲۳ ۴۵۶۷\u202c",
+   "phones": [
+    [
+     "۰۵۵",
+     "۱۲۳",
+     "۴۵۶۷"
+    ]
+   ]
+  },
+  {
+   "name": "slashes inside one number",
+   "input": "055/123/4567",
+   "output": "٠٥٥/١٢٣/٤٥٦٧",
+   "phones": []
+  },
+  {
+   "name": "dots inside one number",
+   "input": "055.123.4567",
+   "output": "٠٥٥.١٢٣.٤٥٦٧",
+   "phones": []
+  },
+  {
+   "name": "mixed separators: space then dot",
+   "input": "055 123.4567",
+   "output": "\u202d٠٥٥ ١٢٣.٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣.٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "mixed separators: slash then space",
+   "input": "055/123 4567",
+   "output": "\u202d٠٥٥/١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥/١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "single group between words",
+   "input": "مكتب 14 الدعم",
+   "output": "مكتب ١٤ الدعم",
+   "phones": []
+  },
+  {
+   "name": "name only",
+   "input": "مكتب الدعم",
+   "output": "مكتب الدعم",
+   "phones": []
+  },
+  {
+   "name": "spaced slash then extension",
+   "input": "055 123 4567 / 8",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c / ٨",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "typed controls dropped",
+   "input": "055⁩ 123‮ 4567",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "trimmed",
+   "input": "  055 123 4567  ",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "blank",
+   "input": "   ",
+   "output": "",
+   "phones": []
+  },
+  {
+   "name": "empty",
+   "input": "",
+   "output": "",
+   "phones": []
+  }
+ ]
+}

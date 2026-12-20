@@ -11,6 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const C = require(join(here, '..', '..', '..', 'remote', 'web', 'core.js'));
 
 // remote/protocol/vectors.json: the example data every side of the protocol is held to (ruling 404; README 8).
+// tests/data/phone_number_vectors.json: the wall's rows of the telephone-number rule (rulings 629, 630, 653), the same file the wall's C++ test reads
+const PHONE = JSON.parse(readFileSync(join(here, '..', '..', 'data', 'phone_number_vectors.json'), 'utf8'));
 const VECTORS = JSON.parse(readFileSync(join(here, '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
 const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
 
@@ -233,6 +235,20 @@ test('error reading time: the page follows the wall\'s rule, by remote/protocol/
   assert.ok(C.errorReadingMs(internal) > 15000 && C.errorReadingMs(internal) <= 60000);
 });
 
+// The shared rows of the telephone-number rule (the wall's C++ test reads the same file).
+test('telephone numbers: keepPhoneNumbers and contactText give the strings of tests/data/phone_number_vectors.json', () => {
+  assert.ok(PHONE.freeText.length >= 43 && PHONE.contact.length >= 25);
+  for (const r of PHONE.freeText) assert.equal(C.keepPhoneNumbers(r.input), r.output, r.name);
+  for (const r of PHONE.contact) assert.equal(C.contactText(r.input), r.output, r.name);
+  // the support line is the prefix and contactText, or the none lines
+  for (const r of PHONE.contact) {
+    const want = r.output ? 'للمساعدة اتصل بالدعم: ' + r.output : C.supportLine('');
+    assert.equal(C.supportLine(r.input), want, r.name);
+  }
+  // every number kept is one forced run and nothing else carries a control
+  for (const r of PHONE.freeText) assert.equal((r.output.match(/\u202D/g) || []).length, (r.output.match(/\u202C/g) || []).length, r.name);
+});
+
 // UX-C11 (ruling 414 Q4b, 442): where a message says to call support the page adds whom, from the dashboard's supportContact.
 test('support contact: the page names the same codes and builds the same lines as remote/protocol/vectors.json', () => {
   const s = VECTORS.supportContact;
@@ -242,14 +258,7 @@ test('support contact: the page names the same codes and builds the same lines a
   for (const l of s.lines) assert.equal(C.supportLine(l.contact), l.line, l.name);
   assert.equal(C.supportLine(undefined), s.noneLine);   // the dashboard is not known yet (pre-auth): the first line only, no promise of a contact
   assert.equal(C.SUPPORT_NONE_DETAIL, s.noneDetail);
-  assert.ok(C.supportLine('0555123456').includes('\u2066\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u2069'));   // Eastern Arabic digits inside an LTR isolate; an unbroken group is not forced
-  // B1: every digit run is one forced-LTR run, so its groups cannot swap; the settings row and the toast line use the one helper
-  assert.equal(C.supportContactText('055 123 4567'), '\u2066\u202D\u0660\u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
-  assert.equal(C.supportContactText('+966 55 123 4567'), '\u2066\u202D+\u0669\u0666\u0666 \u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
-  assert.equal(C.supportContactText('أبو أحمد - 055-123'), '\u2066أبو أحمد - \u202D\u0660\u0665\u0665-\u0661\u0662\u0663\u202C\u2069');   // a name keeps its own direction, a bare dash is not a run
-  assert.equal(C.supportContactText('مكتب 14 الدعم'), '\u2066مكتب \u0661\u0664 الدعم\u2069');   // an unbroken group is left alone: forcing it would reorder the words
-  assert.equal(C.supportContactText('أحمد ۰۵۵ ۱۲۳ ۴۵۶۷'), '\u2066أحمد \u202D۰۵۵ ۱۲۳ ۴۵۶۷\u202C\u2069');   // Persian digits are covered
-  assert.equal(C.supportContactText('+966555123456'), '\u2066\u202D+\u0669\u0666\u0666\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u202C\u2069');   // holds a +: forced
-  assert.equal(C.supportContactText('(011) 123.'), '\u2066\u202D(\u0660\u0661\u0661) \u0661\u0662\u0663\u202C.\u2069');    // a trailing full stop is not part of the run
+  // Rulings 629, 630, 653: the page keeps a telephone number's groups in typed order by the same bound as the wall; the cases are the wall's file, tests/data/phone_number_vectors.json
+  for (const l of s.lines) if (l.contact && l.contact.trim()) assert.ok(!l.line.includes('\u2066') && !l.line.includes('\u2069'), l.name);   // no outer isolate any more
   for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
 });

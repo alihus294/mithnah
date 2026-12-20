@@ -114,19 +114,98 @@
   var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
 
   /**
-   * A support contact as a person reads it (B1 of the review of step 1). The digits are Eastern Arabic (bidi class AN), and inside a left-to-right
-   * isolate the groups of one number still come out right to left: `055 123 4567` showed as `4567 123 055`. So each digit run is forced left to
-   * right: U+202D (LRO) before and U+202C (PDF) after, the whole text inside an LTR isolate (U+2066 ... U+2069) so nothing leaks into the line around it.
-   * A digit run is the digits (Eastern Arabic U+0660-0669 or Persian U+06F0-06F9) with + ( ) - . / and the spaces between them; it starts with a digit
-   * (after any + or opening bracket) and ends with a digit or a closing bracket. It is forced only when it holds something besides digits: an unbroken
-   * group never needed it, and wrapping it reorders the words around it («مكتب ١٤ الدعم» would read «الدعم ١٤ مكتب»). A name before or after a number is
-   * not touched and keeps its own direction. remote/protocol/vectors.json supportContact.lines pins it; the wall has the same rule in C++ (README next to the vectors).
+   * The telephone-number rule, shared with the wall (rulings 629, 630, 653; the cases are tests/data/phone_number_vectors.json, read by the wall's C++ test and by this page's
+   * unit test). Digits are bidi class AN: in right-to-left text the groups of `055 123 4567` are drawn `4567 123 055`. A TELEPHONE NUMBER is therefore wrapped in U+202D .. U+202C
+   * so its groups stand left to right, and nothing else is touched (a text without one comes back byte for byte; there is no outer isolate, the paragraph stays right to left,
+   * so a name comes first at the right and the number whole after it). A number: an optional leading +, then two or more groups of digits (ASCII, Arabic-Indic or Persian; a group
+   * may be in brackets and may hold a single . or / between digits) joined by ONE space or ONE hyphen each, 7 to 15 digits in all; a leading + alone is enough for one group.
+   * It is NOT one when every group has one or two digits (a list), when it is three groups shaped like a date (4+1..2+1..2 or 1..2+1..2+4 digits), when every group is a year
+   * (four digits, 1300-1500 or 1900-2100), or when it is joined to more digits by : or a comma before or after (a time, a list). «100 200 300» and «12 345 678» cannot be told
+   * apart from a number and are kept as one. This is a port of keepPhoneNumbers (app/text/arabic_digits.cpp); a difference is a bug on one side.
    */
-  var DIGIT_RUN = /[+(]*[\u0660-\u0669\u06F0-\u06F9](?:[\u0660-\u0669\u06F0-\u06F9+()\-.\/ ]*[\u0660-\u0669\u06F0-\u06F9)])?/g;
-  var NOT_A_DIGIT = /[^\u0660-\u0669\u06F0-\u06F9]/;
+  function isAnyDigit(u) { return (u >= 48 && u <= 57) || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9); }
+  function digitValue(u) { return u <= 57 ? u - 48 : (u <= 0x0669 ? u - 0x0660 : u - 0x06F0); }
+  function joinsDigits(u) { return u === 58 || u === 44 || u === 0x066B || u === 0x066C; }   // : , and the Arabic decimal and thousands separators
+  function digitsRunEnd(s, at, g) {
+    var n = s.length, k = at;
+    for (;;) {
+      var runStart = k;
+      while (k < n && isAnyDigit(s.charCodeAt(k))) {
+        g.value = g.value * 10 + digitValue(s.charCodeAt(k));
+        if (g.digits >= 6) g.value = 0;   // only four-digit values are used
+        g.digits++;
+        k++;
+      }
+      if (k === runStart) return -1;
+      if (k + 1 < n && (s.charAt(k) === '.' || s.charAt(k) === '/') && isAnyDigit(s.charCodeAt(k + 1))) { g.value = 0; k++; continue; }
+      return k;
+    }
+  }
+  function digitGroupAt(s, at) {
+    var n = s.length;
+    var bracket = at < n && s.charAt(at) === '(';
+    var g = { digits: 0, value: 0 };
+    var k = digitsRunEnd(s, bracket ? at + 1 : at, g);
+    if (k < 0) return null;
+    if (bracket) {
+      if (k >= n || s.charAt(k) !== ')') return null;
+      k++;
+    }
+    return { end: k, digits: g.digits, value: g.digits === 4 ? g.value : 0 };
+  }
+  function isYear(g) { return g.digits === 4 && ((g.value >= 1300 && g.value <= 1500) || (g.value >= 1900 && g.value <= 2100)); }
+  function looksLikeAPhoneNumber(groups, plus) {
+    var digits = 0, i;
+    for (i = 0; i < groups.length; i++) digits += groups[i].digits;
+    if (digits < 7 || digits > 15) return false;
+    if (plus) return true;
+    if (groups.length < 2) return false;
+    var anyLong = false, allYears = true;
+    for (i = 0; i < groups.length; i++) {
+      anyLong = anyLong || groups[i].digits > 2;
+      allYears = allYears && isYear(groups[i]);
+    }
+    if (!anyLong || allYears) return false;
+    if (groups.length === 3) {
+      var a = groups[0].digits, b = groups[1].digits, c = groups[2].digits;
+      if ((a === 4 && b <= 2 && c <= 2) || (a <= 2 && b <= 2 && c === 4)) return false;
+    }
+    return true;
+  }
+  function keepPhoneNumbers(text) {
+    var s = String(text), n = s.length, out = '', copied = 0, i = 0;
+    while (i < n) {
+      var ch = s.charAt(i);
+      if (!isAnyDigit(s.charCodeAt(i)) && ch !== '+' && ch !== '(') { i++; continue; }
+      var j = i, plus = ch === '+';
+      if (plus) j++;
+      var groups = [];
+      var g = digitGroupAt(s, j);
+      if (!g) { i++; continue; }
+      groups.push(g);
+      j = g.end;
+      while (j + 1 < n && (s.charAt(j) === ' ' || s.charAt(j) === '-') && (g = digitGroupAt(s, j + 1))) {
+        groups.push(g);
+        j = g.end;
+      }
+      var joinedBefore = (i > 0 && isAnyDigit(s.charCodeAt(i - 1))) || (i > 1 && joinsDigits(s.charCodeAt(i - 1)) && isAnyDigit(s.charCodeAt(i - 2)));
+      var joinedAfter = j + 1 < n && joinsDigits(s.charCodeAt(j)) && isAnyDigit(s.charCodeAt(j + 1));
+      if (!joinedBefore && !joinedAfter && looksLikeAPhoneNumber(groups, plus)) {
+        out += s.substring(copied, i) + '\u202D' + s.substring(i, j) + '\u202C';
+        copied = j;
+      }
+      i = j;
+    }
+    if (copied === 0) return s;
+    return out + s.substring(copied);
+  }
+  /**
+   * The support contact the operator typed, ready to draw in a right-to-left paragraph (the wall's contactText, ruling 630): typed bidi controls dropped, trimmed, ASCII digits
+   * Eastern Arabic (Persian digits typed as such are kept), then keepPhoneNumbers. Empty or blank gives ''.
+   */
   function supportContactText(contact) {
-    var s = toArabicDigits(contact).replace(DIGIT_RUN, function (run) { return NOT_A_DIGIT.test(run) ? '\u202D' + run + '\u202C' : run; });
-    return '\u2066' + s + '\u2069';
+    var s = String(contact).replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/^\s+|\s+$/g, '');
+    return s ? keepPhoneNumbers(toArabicDigits(s)) : '';
   }
 
   /** A line of the support block of a message: the contact line, or the none-case lines. A tap on one keeps the toast up (ruling 596), so the number can be selected. */
@@ -137,16 +216,16 @@
 
   /**
    * What follows a message that says to call support, from `dashboard.supportContact` (ruling 559; lines are separated by "\n"):
-   *   a contact written: the wall's D3 wording with the digits in Eastern Arabic inside an LTR isolate;
+   *   a contact written: the wall's D3 wording with the contact as contactText gives it (Eastern Arabic digits, a telephone number kept in typed order, no isolate);
    *   none written (the empty string): «اتصل بمن ثبّت جهاز الشاشة.» and, muted, the detail line;
    *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
    *   promises a contact the page cannot show.
    */
   function supportLine(contact) {
     if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
-    var c = contact.replace(/^\s+|\s+$/g, '');
+    var c = supportContactText(contact);
     if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
-    return SUPPORT_CONTACT_PREFIX + supportContactText(c);
+    return SUPPORT_CONTACT_PREFIX + c;
   }
 
   /**
@@ -155,7 +234,8 @@
    * says one sentence that is true for both, hides the Hijri date and disables the Hijri correction (a day computed from a wrong date is the same error as a prayer
    * time computed from it). The wall sends today's events and the upcoming ones empty. An `unavailable` without that warning (no prayer data) keeps its older sentence, which
    * sends to the location. remote/protocol/vectors.json `prayerUnavailable` pins the rows, all three effects together.
-   * CAUTION (reported to the director): the same pair from a far-north mosque in Doubt, whose Hijri date may be right, hides it too, because the page cannot tell the two apart.
+   * KNOWN OVERLAP (ruling 695, accepted for 1.0.3): a far-north mosque in Doubt sends the same pair, so its Hijri date, which may be right, is hidden and its correction disabled too;
+   * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
    */
   var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
@@ -671,6 +751,8 @@
     clockUnknown: clockUnknown,
     isSupportLine: isSupportLine,
     supportContactText: supportContactText,
+    contactText: supportContactText,
+    keepPhoneNumbers: keepPhoneNumbers,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
     SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
     SUPPORT_CODES: SUPPORT_CODES,
