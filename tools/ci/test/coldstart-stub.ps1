@@ -27,7 +27,55 @@ function Invoke-MemList([int]$Cmd) {
 function Get-DefenderInfo { return [ordered]@{ available = $true; realtime_protection = $false } }
 function Set-DefenderExclusion([string]$Path, [bool]$On) { return $true }
 
-function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs) {
+# Ruling 783: a start with a data folder of its own (--data-dir "<dir>": only the special starts pass it). The stub reads time.json there and does what the app does
+# before its first frame: a file of 1.0.2 gets the runner's zone difference (-10800000) and costs 40 ms, another zone difference is replaced by it for 60 ms, a file
+# that is right costs nothing. The text of the file at the first frame is returned (the snapshot); the app's save on quit comes after it.
+# Tokens: special-slow (both writes cost 700 ms), special-slow-zone (only the changed-difference write costs 700 ms), special-nowrite (the app writes nothing),
+# special-nozone (it does not replace a changed zone difference), special-nopaint (it never paints with a data folder), special-throws (the launch throws),
+# special-gone (it deletes time.json), special-ordinary-writes (a file that is right is rewritten with another zone difference), special-quitonly (the write is
+# only made by the save on quit, after the first frame), special-nosnapshot (the file cannot be read at the first frame).
+function Invoke-StubSpecialLaunch([string]$Data, [string]$Startup, [string]$SnapshotFile) {
+  if (Has 'special-throws') { throw 'stub: the launch of a special start failed' }
+  $tf = Join-Path $Data 'time.json'
+  $present = -10800000
+  $ms = 3500
+  $o = $null
+  if (Test-Path $tf) { try { $o = Get-Content $tf -Raw | ConvertFrom-Json } catch { $o = $null } }
+  $write = $null
+  if ($o) {
+    $names = @($o.PSObject.Properties | ForEach-Object { $_.Name })
+    $cost = 0
+    if (-not ($names -contains 'zoneDiffMs')) { $write = $present; $cost = 40; if (Has 'special-slow') { $cost = 700 } }
+    elseif ($o.zoneDiffMs -ne $present) {
+      $write = $present; $cost = 60
+      if (Has 'special-slow') { $cost = 700 }
+      if (Has 'special-slow-zone') { $cost = 700 }
+      if (Has 'special-nozone') { $write = $null; $cost = 0 }
+    }
+    elseif (Has 'special-ordinary-writes') { $write = -7200000; $cost = 5 }
+    if ($null -ne $write -and (Has 'special-nowrite')) { $write = $null; $cost = 0 }
+    if ($null -ne $write -and (Has 'special-quitonly')) { $cost = 0 }   # the write comes later: the first frame does not wait for it
+    $ms += $cost
+  }
+  $text = $null
+  if ($null -ne $write) { $text = '{"schema":1,"lastSeenUtcMs":1,"correctionMs":0,"utcOffsetMs":null,"zoneDiffMs":' + $write + '}' }
+  if ($null -ne $text -and -not (Has 'special-quitonly')) { [IO.File]::WriteAllText($tf, $text, (New-Object System.Text.UTF8Encoding($false))) }
+  $snapshot = $null
+  if (Test-Path $tf) { $snapshot = Get-Content $tf -Raw }   # what is in the file when the first frame is drawn
+  if (Has 'special-nosnapshot') { $snapshot = $null }
+  if ($null -ne $text -and (Has 'special-quitonly')) { [IO.File]::WriteAllText($tf, $text, (New-Object System.Text.UTF8Encoding($false))) }   # the save on quit
+  if (Has 'special-gone') { Remove-Item $tf -Force -ErrorAction SilentlyContinue }
+  if (Has 'special-nopaint') { $ms = $null; $snapshot = $null }
+  $kv = $null
+  if ($null -ne $ms) { $kv = [ordered]@{ first_paint_ms = ($ms - 20); shown_ms = ($ms - 40) } }
+  $res = [ordered]@{ first_paint_ms_outside = $ms; exited = $true; startup = $kv }
+  if ($SnapshotFile) { $res.time_file_at_first_frame = $snapshot }
+  return $res
+}
+
+function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs, [string]$SnapshotFile = '') {
+  if ($env:COLDSTART_STUB_ARGSLOG) { Add-Content -Path $env:COLDSTART_STUB_ARGSLOG -Value ($Startup + ' ' + $LaunchArgs) }   # the arguments of every app start, in order
+  if ($LaunchArgs -match '--data-dir "([^"]+)"') { return (Invoke-StubSpecialLaunch $Matches[1] $Startup $SnapshotFile) }
   $cold = ($Startup -match '-cold\d+\.csv\.startup$')
   $warmMs = 600
   $coldMs = 3500

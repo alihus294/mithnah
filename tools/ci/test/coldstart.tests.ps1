@@ -92,6 +92,106 @@ $seq = @(Get-Content $ol | Where-Object { $_ -match 'cold' }) -join ' '
 Assert ($seq -eq 'splash-cold1 ctl-cold1 ctl-cold2 splash-cold2 splash-cold3 ctl-cold3 ctl-cold4 splash-cold4 splash-cold5 ctl-cold5 ctl-cold6 splash-cold6 splash-cold7 ctl-cold7 ctl-cold8 splash-cold8 splash-cold9 ctl-cold9 ctl-cold10 splash-cold10 splash-cold11 ctl-cold11 ctl-cold12 splash-cold12 splash-cold13 ctl-cold13 ctl-cold14 splash-cold14 splash-cold15 ctl-cold15 ctl-cold16 splash-cold16 splash-cold17 ctl-cold17 ctl-cold18 splash-cold18 splash-cold19 ctl-cold19 ctl-cold20 splash-cold20') ("cold launches in the order: $seq")
 Assert ((@($r.json.splash.pairs | ForEach-Object { $_.order }) -join ',') -eq ((1..20 | ForEach-Object { if ($_ % 2) { 'launcher-first' } else { 'control-first' } }) -join ',')) 'pair orders recorded (odd pairs launcher first, even pairs control first)'
 
+Write-Host "special starts (ruling 783): the 1.0.2 time file and the changed zone difference, beside the ordinary start, after the gates' own measurements"
+$sp = $r.json.special_starts   # $r is still the 'pass' run of the alternation test
+$flat = ($r.gateLog -replace '\s+', ' ')
+$flatM = ($r.log -replace '\s+', ' ')
+Assert ($sp.ruling -eq 783 -and $sp.runs_per_kind -eq 3 -and $sp.affects_verdict -eq $false -and $sp.asks_director_above_ms -eq 500) 'special_starts is in coldstart.json: ruling 783, 3 starts per kind, no effect on the verdict, 500 ms line'
+Assert ($sp.ordinary.state -eq 'measured' -and $sp.old_file.state -eq 'measured' -and $sp.zone_changed.state -eq 'measured') 'all three kinds measured when every start showed its write'
+Assert ($sp.ordinary.median_ms -eq 3500 -and $sp.old_file.median_ms -eq 3540 -and $sp.zone_changed.median_ms -eq 3560 -and $sp.old_file.diff_ms -eq 40 -and $sp.zone_changed.diff_ms -eq 60) 'medians 3500 / 3540 / 3560 ms, differences to the ordinary start +40 and +60 ms'
+Assert (@($sp.old_file.runs).Count -eq 3 -and @($sp.old_file.runs | Where-Object { $_.counted -and $_.wrote }).Count -eq 3 -and @($sp.ordinary.runs | Where-Object { $_.counted -and -not $_.wrote }).Count -eq 3) 'three starts of each kind; the file had changed at the first frame in every 1.0.2 start and in no ordinary start'
+Assert ($sp.old_file.min_ms -eq 3540 -and $sp.old_file.max_ms -eq 3540 -and @($sp.old_file.ms_sorted).Count -eq 3) 'min, max and the sorted values are in the record'
+Assert ($flat -match "SPECIAL STARTS: 1.0.2 time file: median 3540 ms \(ordinary 3500 ms, \+40 ms\)" -and $flat -match "SPECIAL STARTS: changed zone difference: median 3560 ms \(ordinary 3500 ms, \+60 ms\)" -and $flat -match "runner's disk, not a mosque's") '-Gate prints the two lines with the ordinary start beside them, labelled as the runner'"'"'s disk'
+Assert ($flat -match 'SPECIAL STARTS: ordinary start: median 3500 ms \(min 3500, max 3500\), 3 starts' -and $flatM -match "SPECIAL STARTS: 1.0.2 time file: median 3540 ms" -and $flat -notmatch 'ABOVE \d+ ms: ruling 783') 'the ordinary line is printed, the measuring step prints them too, and nothing is above 500 ms'
+Assert ($flat -match 'information only, no limit, not part of the START GATES verdict') 'the lines say that they are information only'
+$mdp = Get-Content (Join-Path $r.out 'coldstart.md') -Raw
+Assert ($mdp -match 'Special starts \(ruling 783' -and $mdp -match '1.0.2 time file: median 3540 ms \(\+40 ms\)') 'coldstart.md has the special-starts line'
+Assert (-not ($r.verdict.PSObject.Properties.Name -contains 'special_starts') -and $r.verdict.result -eq 'pass' -and $r.verdict.measured -eq $true -and @($r.verdict.gates.PSObject.Properties).Count -eq 6) 'the verdict file is as it was: six gates, no special starts in it'
+$al = Join-Path $tmp 'args.log'
+$env:COLDSTART_STUB_ARGSLOG = $al
+$ra = Measure-Scenario 'pass'
+$env:COLDSTART_STUB_ARGSLOG = ''
+$starts = @(Get-Content $al)
+$firstSpecial = -1; for ($ix = 0; $ix -lt $starts.Count; $ix++) { if ($starts[$ix] -match 'special-') { $firstSpecial = $ix; break } }
+Assert ($starts.Count -gt 0 -and $firstSpecial -gt 0 -and @($starts[0..($firstSpecial - 1)] | Where-Object { $_ -match 'special-' -or $_ -match '--data-dir' }).Count -eq 0) 'the starts of the gates come first and carry no --data-dir: nothing of theirs moves'
+Assert (@($starts[$firstSpecial..($starts.Count - 1)] | Where-Object { $_ -notmatch 'special-' -or $_ -notmatch '--data-dir "' }).Count -eq 0 -and ($starts.Count - $firstSpecial) -eq 9) 'the 9 special starts come after them, every one with a data folder of its own'
+$round1 = @($starts[$firstSpecial..($firstSpecial + 2)] | ForEach-Object { [regex]::Match($_, 'special-(\w+)-cold1').Groups[1].Value })
+$round2 = @($starts[($firstSpecial + 3)..($firstSpecial + 5)] | ForEach-Object { [regex]::Match($_, 'special-(\w+)-cold2').Groups[1].Value })
+Assert (($round1 -join ',') -eq 'old_file,zone_changed,ordinary' -and ($round2 -join ',') -eq 'zone_changed,ordinary,old_file') 'round 1 starts with the 1.0.2 file (it gives the runner'"'"'s zone difference), round 2 turns the order'
+
+Write-Host "scenario special-slow (both writes cost 700 ms over the ordinary start): ABOVE 500 ms asks for the director, and the verdict is the same"
+$r = Measure-Scenario 'special-slow'
+$flat = ($r.gateLog -replace '\s+', ' ')
+Assert ($r.json.special_starts.above_limit -eq $true -and $r.json.special_starts.old_file.diff_ms -eq 700 -and $r.json.special_starts.zone_changed.diff_ms -eq 700) 'above_limit is set; both differences are +700 ms'
+Assert ($flat -match 'ABOVE 500 ms: ruling 783 asks for the director \(1.0.2 time file \+700 ms; changed zone difference \+700 ms\)') '-Gate prints ABOVE 500 ms: ruling 783 asks for the director, with both kinds'
+Assert (($r.log -replace '\s+', ' ') -match 'ABOVE 500 ms: ruling 783 asks for the director' -and $flat -match '::warning title=special starts::ruling 783') 'the measuring step prints it too, with an annotation'
+Assert ($r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass' -and $r.verdict.measured -eq $true -and $r.gateLog -match 'START GATES: MEASURED, PASS') 'no failure and no change of the verdict from the size of the number'
+Assert ($r.json.gate.state -eq 'pass' -and $r.json.gate_warm.state -eq 'pass' -and $r.json.gate_splash.state -eq 'pass' -and $r.json.gate_phase.state -eq 'pass') 'every gate state is what it was'
+$r = Measure-Scenario 'special-slow-zone'
+Assert ($r.json.special_starts.above_limit -eq $true -and @($r.json.special_starts.above_kinds).Count -eq 1 -and (@($r.json.special_starts.above_kinds)[0] -match 'changed zone difference \+700') -and ($r.gateLog -replace '\s+', ' ') -notmatch '1.0.2 time file \+') 'only the changed-difference start is above: only it is named'
+$r = Measure-Scenario 'pass' -More @{ SpecialAboveMs = 30 }
+Assert ($r.json.special_starts.above_limit -eq $true -and $r.json.special_starts.asks_director_above_ms -eq 30 -and ($r.gateLog -replace '\s+', ' ') -match 'ABOVE 30 ms: ruling 783') 'the line is a parameter: at 30 ms +40 and +60 are above it, and the line says 30'
+$r = Measure-Scenario 'pass' -More @{ SpecialRuns = 5 }
+Assert ($r.json.special_starts.runs_per_kind -eq 5 -and @($r.json.special_starts.ordinary.runs).Count -eq 5 -and $r.json.special_starts.old_file.median_ms -eq 3540) 'the number of starts per kind is a parameter (5 here)'
+
+Write-Host "scenario special-nowrite (the app does not rewrite the 1.0.2 file): NOT EXERCISED, never a number that pretends"
+$r = Measure-Scenario 'special-nowrite'
+$flat = ($r.gateLog -replace '\s+', ' ')
+Assert ($r.json.special_starts.old_file.state -eq 'not_exercised' -and $null -eq $r.json.special_starts.old_file.median_ms -and $null -eq $r.json.special_starts.old_file.diff_ms) '1.0.2 time file: not_exercised, no median, no difference'
+Assert ($flat -match 'SPECIAL STARTS: 1.0.2 time file: NOT EXERCISED - 0 of 3 starts counted \(the file was not in the new form when the first frame was seen' -and $flat -notmatch 'SPECIAL STARTS: 1.0.2 time file: median') 'the line says NOT EXERCISED and why, and prints no median'
+Assert ($r.json.special_starts.zone_changed.state -eq 'not_exercised' -and $r.json.special_starts.ordinary.state -eq 'not_exercised' -and $flat -match 'changed zone difference: NOT EXERCISED - 0 of 3 starts counted \(no zone difference of the runner yet') 'without the runner'"'"'s zone difference the other two have nothing to compare with: NOT EXERCISED too'
+Assert ($flat -notmatch 'ABOVE \d+ ms: ruling 783' -and $r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass') 'no ABOVE line, no failure, the verdict is as it was'
+
+Write-Host "scenario special-nozone (a changed zone difference is not replaced): only that kind is NOT EXERCISED"
+$r = Measure-Scenario 'special-nozone'
+Assert ($r.json.special_starts.old_file.state -eq 'measured' -and $r.json.special_starts.ordinary.state -eq 'measured' -and $r.json.special_starts.zone_changed.state -eq 'not_exercised') '1.0.2 file and ordinary measured, the changed zone difference not exercised'
+Assert (($r.gateLog -replace '\s+', ' ') -match 'changed zone difference: NOT EXERCISED - 0 of 3 starts counted \(the stored zone difference was not replaced when the first frame was seen') 'and says that the write did not happen'
+
+Write-Host "scenario special-nopaint (the app does not start in the extra runs): the section ends at the first start, no number, no failure"
+$env:COLDSTART_STUB_ARGSLOG = $al
+Remove-Item $al -ErrorAction SilentlyContinue
+$r = Measure-Scenario 'special-nopaint'
+$env:COLDSTART_STUB_ARGSLOG = ''
+Assert ($r.json.special_starts.old_file.state -eq 'not_exercised' -and $r.json.special_starts.ordinary.state -eq 'not_exercised' -and ($r.gateLog -replace '\s+', ' ') -match 'the app did not paint') 'every kind NOT EXERCISED, the reason is that the app did not paint'
+Assert (@(Get-Content $al | Where-Object { $_ -match 'special-(old_file|zone_changed|ordinary)-cold' }).Count -eq 1 -and $r.json.special_starts.stopped -match 'the app did not paint in special-old_file-cold1') 'the first start that does not paint ends the section: one special start, not nine (a hung app costs its timeout once)'
+Assert ($r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass' -and $r.json.gate.state -eq 'pass') 'the gates and the verdict do not notice'
+
+Write-Host "scenario special-quitonly (the file is converted only by the save on quit, after the first frame): NOT EXERCISED, whatever the file says afterwards"
+$r = Measure-Scenario 'special-quitonly'
+$q = @($r.json.special_starts.old_file.runs)[0]
+Assert ($q.zone_diff_ms_after_quit -eq -10800000 -and $null -eq $q.zone_diff_ms_at_first_frame -and $q.counted -eq $false) 'the file is in the new form after the quit and was not at the first frame: the start does not count'
+Assert ($r.json.special_starts.old_file.state -eq 'not_exercised' -and $null -eq $r.json.special_starts.old_file.median_ms -and ($r.gateLog -replace '\s+', ' ') -match 'no write before the frame') 'no number, and the line says that there was no write before the frame'
+Assert ($r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass') 'and no failure'
+
+Write-Host "scenario special-nosnapshot (time.json cannot be read at the first frame), special-gone (deleted only after the first frame)"
+$r = Measure-Scenario 'special-nosnapshot'
+Assert ($r.json.special_starts.old_file.state -eq 'not_exercised' -and ($r.gateLog -replace '\s+', ' ') -match 'time.json could not be read when the first frame was seen') 'no snapshot: NOT EXERCISED'
+$r = Measure-Scenario 'special-gone'
+Assert ($r.json.special_starts.old_file.state -eq 'measured' -and $null -eq @($r.json.special_starts.old_file.runs)[0].zone_diff_ms_after_quit) 'a file that is gone after the quit does not change what was seen at the first frame'
+
+Write-Host "scenario special budget (-SpecialBudgetSeconds 0): no start is made, NOT EXERCISED, no failure"
+$env:COLDSTART_STUB_ARGSLOG = $al
+Remove-Item $al -ErrorAction SilentlyContinue
+$r = Measure-Scenario 'pass' -More @{ SpecialBudgetSeconds = 0 }
+$env:COLDSTART_STUB_ARGSLOG = ''
+Assert (@(Get-Content $al | Where-Object { $_ -match 'special-(old_file|zone_changed|ordinary)-cold' }).Count -eq 0 -and $r.json.special_starts.old_file.state -eq 'not_exercised' -and ($r.gateLog -replace '\s+', ' ') -match 'the time budget of 0 s was used up') 'the budget is checked before every start'
+Assert ($r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass') 'and the verdict is as it was'
+Assert ($null -ne $r.json.special_starts.seconds -and ($r.gateLog -replace '\s+', ' ') -match 'SPECIAL STARTS: these starts took \d+ s of the step') 'the seconds the starts took are in the record and printed'
+
+Write-Host "scenario special-ordinary-writes (an ordinary start rewrites the zone difference)"
+$r = Measure-Scenario 'special-ordinary-writes'
+Assert ($r.json.special_starts.ordinary.state -eq 'not_exercised' -and $r.json.special_starts.old_file.state -eq 'measured' -and $null -eq $r.json.special_starts.old_file.diff_ms) 'an ordinary start that changed the file is not an ordinary start: the other two have no difference'
+Assert (($r.gateLog -replace '\s+', ' ') -match '1.0.2 time file: median 3540 ms \(no ordinary start to compare with\)') 'and the line says so'
+
+Write-Host "scenario special-throws (the extra starts fail outright): printed, recorded, the verdict is not changed"
+$r = Measure-Scenario 'special-throws'
+$flat = ($r.gateLog -replace '\s+', ' ')
+Assert ($r.mexit -eq 0 -and $r.gateExit -eq 0 -and $r.verdict.result -eq 'pass' -and $r.verdict.measured -eq $true -and $r.gateLog -match 'START GATES: MEASURED, PASS') 'measurement and -Gate exit 0, START GATES: MEASURED, PASS'
+Assert ($r.json.special_starts.error -match 'stub: the launch of a special start failed' -and $flat -match 'SPECIAL STARTS: NOT MEASURED - the extra starts failed: stub: the launch' -and $flat -match 'the START GATES verdict is not changed by this') 'the error is in the record and the output says that the verdict is not changed'
+Assert ($r.json.gate.state -eq 'pass' -and $r.json.gate_warm.state -eq 'pass' -and $r.json.gate_launcher.state -eq 'pass' -and $r.json.gate_splash.state -eq 'pass' -and $r.json.gate_splash_warm.state -eq 'pass' -and $r.json.gate_phase.state -eq 'pass') 'all six gates keep their states'
+$r = Measure-Scenario 'pass' -More @{ SpecialRuns = 0 }
+Assert ($r.json.special_starts.error -match 'switched off' -and $r.verdict.result -eq 'pass') '-SpecialRuns 0 switches them off, said in the record'
+
 Write-Host "scenario fail (purge proven, cold median 11.5 s > 10 s)"
 $r = Measure-Scenario 'fail'
 Assert ($r.mexit -eq 0) 'measurement still exits 0 (the gate step decides)'
@@ -549,6 +649,9 @@ $qmax = ($medians | Where-Object { $_ -le 1000 } | Measure-Object -Maximum).Maxi
 $nmin = ($medians | Where-Object { $_ -gt 1000 } | Measure-Object -Minimum).Minimum
 $line = $hv['C'].runner.noisy_line_ms   # the line the script itself used
 Assert ($qmax -eq 641 -and $nmin -eq 1347 -and $line -eq 1000 -and $qmax -lt $line -and $line -lt $nmin) 'the 1000 ms line sits in the empty gap of the history (quiet maximum 641, noisy minimum 1347): a change that crosses it fails here'
+
+$gl = & $cs -Gate -OutDir (Join-Path $tmp 'hist-1') *>&1 | Out-String
+Assert ($gl -match 'SPECIAL STARTS: NOT MEASURED - there are no special starts in this coldstart.json') 'a coldstart.json of an older run (no special starts): -Gate says so and judges as before'
 
 Write-Host "-Gate without coldstart.json"
 $gl = & $cs -Gate -OutDir (Join-Path $tmp 'nothing-here') *>&1 | Out-String

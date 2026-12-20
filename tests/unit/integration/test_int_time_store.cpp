@@ -2,6 +2,7 @@
 // at once; a dead clock battery warns and breaks nothing; damaged, newer, locked files.
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QtTest>
 
 #include "common/clock.h"
@@ -206,6 +207,54 @@ private slots:
         QVERIFY(store.load().ok());
         TimeSource source(r.clock, r.zone(), kBuild, store);
         QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // Ruling 783: the one write before the first frame (the first difference learned from a file of 1.0.2, and the write of a start that finds another difference)
+    // over a disk that fails, refuses or is locked. The first reading does not wait for it and does not change: the wall shows what it read (the same as over a
+    // healthy disk), the pauses are the one call's at most, the failure is in the log, the file is as it was, and the hourly flush tries again.
+    void aWriteThatFailsAtTheFirstReadingDoesNotHoldTheFirstFrameBack() {
+        for (const char* code : {storage::kErrNoSpace, storage::kErrIo, storage::kErrTransient}) {
+            for (const bool changed : {false, true}) {   // a file of 1.0.2 / a file whose difference (0) is not the present one (Windows 3 h behind the mosque)
+                const QByteArray file = changed ? timeJson(0) : oldJson(0);
+                Rig sound;
+                sound.clock.setOsOffsetSeconds(0);
+                sound.fs.putDurable(kPath, file);
+                FileTimeStore soundStore(sound.df, kPath);
+                QVERIFY(soundStore.load().ok());
+                TimeSource reference(sound.clock, sound.zone(), kBuild, soundStore);
+                const TimeReading expected = reference.read();
+                QVERIFY(sound.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));   // over a healthy disk the write is there: that is what fails below
+
+                Rig r;
+                r.clock.setOsOffsetSeconds(0);
+                r.fs.putDurable(kPath, file);
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), code, 100000);
+                r.fs.resetCounters();
+                QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("event=time_store\\.write result=failed reason=") + QRegularExpression::escape(QString::fromLatin1(code))));
+                const TimeReading shown = source.read();
+                QCOMPARE(shown.utc.ms, expected.utc.ms);   // what the wall shows is what was read
+                QVERIFY(shown.wall == expected.wall);
+                QCOMPARE(shown.correctionMs, expected.correctionMs);
+                QCOMPARE(shown.warnings, expected.warnings);
+                QVERIFY(shown.question == expected.question);
+                QCOMPARE(shown.lostAtRestart, expected.lostAtRestart);
+                int waited = 0;
+                for (const int ms : r.fs.pauses()) waited += ms;
+                QVERIFY2(waited <= FileTimeStore::kMaxPauseMs, qPrintable(QString::number(waited)));   // it runs on the UI thread, before the frame
+                QCOMPARE(r.fs.readAll(kPath).value(), file);   // nothing half written over it
+                QVERIFY(store.dirty());
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) QCOMPARE(source.read().utc.ms, expected.utc.ms);
+                QCOMPARE(r.fs.steps(), 0);   // not tried again at every reading
+                r.fs.clearFailures();
+                QVERIFY(store.flush().ok());   // the hourly one does
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));
+                QVERIFY(!store.dirty());
+            }
+        }
     }
 
     // A PC that has saved nothing yet stays untouched, whether its data folder exists and is empty or is not there: the first difference waits for the
