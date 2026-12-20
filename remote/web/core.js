@@ -316,15 +316,36 @@
    * While `clockWarning` stands, whatever its value (`clock_behind`, or `tz_mismatch`), the wall's time cannot be trusted although the server goes on sending `next` (rulings 696, 709): the
    * page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer, as the wall does (app/wall/wall_model.cpp).
    * Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. The
-   * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (ruling 697), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
+   * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (rulings 697, 801: it names the card «ضبط الوقت», which a tap on the banner brings into view; the tap proposes nothing), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
    * (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)
    */
   var TIME_UNCERTAIN = 'الوقت غير مؤكد';
-  var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
+  var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».';
   /** How long a two-tap button stays armed after its first tap (ruling 711): one number for every two-tap button of the page. 4 s was too short for an elderly reader; a tap elsewhere disarms it. */
   var TWO_TAP_MS = 10000;
   /** The shortest gap between the first tap and the second (ruling 737, the same idea as the wall's guard: an answer counts only for what was read): a second tap sooner than this is ignored and the button stays armed. One number for every two-tap button. */
   var TWO_TAP_MIN_GAP_MS = 1000;
+  /** The gap after the banner's tap (ruling 801) in which a press of the time card's button is taken for the second half of a double tap and proposes nothing. Shorter than TWO_TAP_MIN_GAP_MS on purpose: here the first tap is only a trip to the card, nothing to read before acting, so a deliberate press soon after must work; the gap only has to outlast one double tap. */
+  var TIME_CARD_TAP_GAP_MS = 700;
+  /** Is a press `elapsedMs` after its first tap inside the gap? True only for 0 <= elapsed < gap: a negative elapsed (the phone's clock stepped back) is outside it, so a guard never goes silent until the clock catches up. */
+  function insideGap(elapsedMs, gapMs) { return elapsedMs >= 0 && elapsedMs < gapMs; }
+  /**
+   * The guard of a second tap, on the phone's clock (`now`, Date.now when not given). mark() stamps the first tap; tooSoon() says whether a press now is to be ignored.
+   * When the clock has stepped back since the stamp, the elapsed time is unknown: `ignoreWhenClockStepped` decides. A two-tap button that asks for a second tap AFTER the gap passes true
+   * (a step must never turn a double tap into the act; the button disarms by its own timer within TWO_TAP_MS, so nothing stays silent); a guard that only ignores a double tap passes false.
+   */
+  function tapGuard(gapMs, ignoreWhenClockStepped, now) {
+    var stamp = null;
+    var clock = now || function () { return Date.now(); };
+    return {
+      mark: function () { stamp = clock(); },
+      tooSoon: function () {
+        if (stamp === null) return false;
+        var elapsed = clock() - stamp;
+        return elapsed < 0 ? !!ignoreWhenClockStepped : insideGap(elapsed, gapMs);
+      }
+    };
+  }
   function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
@@ -859,6 +880,9 @@
     timeUncertain: timeUncertain,
     TWO_TAP_MS: TWO_TAP_MS,
     TWO_TAP_MIN_GAP_MS: TWO_TAP_MIN_GAP_MS,
+    TIME_CARD_TAP_GAP_MS: TIME_CARD_TAP_GAP_MS,
+    insideGap: insideGap,
+    tapGuard: tapGuard,
     TIME_UNCERTAIN: TIME_UNCERTAIN,
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,

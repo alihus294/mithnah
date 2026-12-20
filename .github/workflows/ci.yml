@@ -128,11 +128,17 @@ jobs:
           sh -n tools/ci/test/ctest_tz.tests.sh
           bash -n tools/ci/nolibm_check.sh
           bash -n tools/ci/wine_installer_test.sh
+          # every PowerShell script of tools/ci is pure ASCII: Windows PowerShell 5.1 reads a file without a BOM as cp1252, where UTF-8 Arabic turns into quotes and the file does not parse
+          for f in $(find tools/ci -name '*.ps1' | sort); do
+            if LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | head -3 | grep -q .; then echo "$f holds bytes above 127 (write Arabic as \\u escapes)"; LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | cut -c1-120; exit 1; fi
+          done
           for f in tools/ci/*.ps1 tools/ci/test/*.ps1; do
             PSFILE="$f" pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:PSFILE,[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "$($env:PSFILE) parses"'
           done
           # coldstart.ps1 with the platform layer stubbed: measurement path, JSON, gate states (pass / fail / cold not achieved / unpainted)
           pwsh -NoProfile -File tools/ci/test/coldstart.tests.ps1
+          # the proof that Windows' date and time window opens in front of the wall (UX-D5), its Windows layer stubbed: every fact, the gate and the cleanup
+          pwsh -NoProfile -File tools/ci/test/timedate_front.tests.ps1
           # the load trace comparison, the PBKDF2 timing parser, the launcher tree manifest writer, the .mup release helper
           pwsh -NoProfile -File tools/ci/test/loadtrace.tests.ps1
           pwsh -NoProfile -File tools/ci/test/pbkdf2_timing.tests.ps1
@@ -1004,6 +1010,13 @@ jobs:
           .\tools\ci\test\coldstart.tests.ps1
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'Date and time window in front of the wall - self-test of timedate_front.ps1 under Windows PowerShell 5.1 (the shell the step runs in; platform layer stubbed)'
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          .\tools\ci\test\timedate_front.tests.ps1
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 25
@@ -1026,6 +1039,24 @@ jobs:
         with:
           name: start-gates-verdict
           path: out-ci/coldstart/start-gates-verdict.json
+          if-no-files-found: warn
+
+      - name: 'Date and time window in front of the wall (UX-D5, rulings 379, 533, 801) - the app full screen as the kiosk runs it, its settings button "افتح ضبط التاريخ والوقت في ويندوز" pressed by keys (F3, PageDown x3, End, Enter), then: the new window is the foreground window, above the wall in the z-order, inside the screen, not minimized, the wall still full screen, a picture of the screen, nothing left open; a control run of control.exe timedate.cpl from the step itself says what the runner can show if the app route fails (tools/ci/timedate_front.ps1; fails when the window does not open or is behind the wall; after the start gates, so it cannot disturb them)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          .\tools\ci\timedate_front.ps1 -AppDir stage\app -OutDir out-ci\timedate-front
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Upload the date and time window evidence (verdict, step log, pictures of the wall, the time tab and the dialog in front, the app's log)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: timedate-front
+          path: |
+            out-ci/timedate-front/
+            !out-ci/timedate-front/data/**
           if-no-files-found: warn
 
       - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
@@ -1059,7 +1090,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ci-evidence
-          path: out-ci/
+          path: |
+            out-ci/
+            !out-ci/timedate-front/data/**
           if-no-files-found: warn
 
       - name: The ctest step of this run must have passed

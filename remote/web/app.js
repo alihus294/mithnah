@@ -224,7 +224,7 @@
     var el = $(id);
     var label = el.textContent;
     var timer = null;
-    var armedAt = 0;
+    var guard = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true);   // a clock step back must not let the second tap act at once
     function disarm() {
       if (timer) { clearTimeout(timer); timer = null; }
       if (el.classList.contains('armed')) announceArmed('', el);
@@ -233,12 +233,12 @@
     }
     el.addEventListener('click', function () {
       if (el.classList.contains('armed')) {
-        if (Date.now() - armedAt < C.TWO_TAP_MIN_GAP_MS) return;
+        if (guard.tooSoon()) return;
         disarm(); fn(el); return;
       }
       el.classList.add('armed');
       el.textContent = armedLabel;
-      armedAt = Date.now();
+      guard.mark();
       announceArmed(armedLabel, el);
       showArmed(el);
       timer = setTimeout(disarm, C.TWO_TAP_MS);
@@ -745,7 +745,31 @@
   }
   setInterval(tickCountdown, 1000);
 
-  onTap('warn', function () { switchTab('set'); });
+  // UX-C16 (ruling 801): the banner over a doubtful time leads to the card it names, «ضبط الوقت», and its button: the card is in view below the page's top bar and above the tab bar, and the
+  // button has the focus. Nothing is sent: the proposal is the button's own press. The card is in the settings of every paired phone (no permission hides it): if a page ever lacks it, the
+  // settings tab is what opens, as before. switchTab has scrolled to the top by then; at a large text size the card is longer than the room, and then the button is what must be whole.
+  var timeCardGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);   // the banner's tap stamps it: a second tap of the same double tap may land on the button that is now under the finger; a clock step back only ends the guard
+  function showTimeCard() {
+    switchTab('set');
+    timeCardGuard.mark();
+    var card = $('time-card'), btn = $('time-sync');
+    if (!card || !btn) return;
+    var top = document.querySelector('.top'), nav = document.querySelector('.nav');
+    var topH = top ? Math.ceil(top.getBoundingClientRect().height) : 0;
+    var navH = nav ? Math.ceil(nav.getBoundingClientRect().height) : 0;
+    var base = window.pageYOffset || 0;
+    var cardAtTop = base + card.getBoundingClientRect().top - topH - 8;                         // the card's top just under the bar
+    var buttonShown = base + btn.getBoundingClientRect().bottom + 8 - (window.innerHeight - navH);   // the least scroll that clears the tab bar below the button
+    window.scrollTo(0, Math.max(0, Math.max(cardAtTop, buttonShown)));
+    try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); }
+  }
+  // Only a doubtful clock (clock_behind) goes to the card: its button proposes the phone's time. A wrong zone is mended in Windows, not by the phone's time, so a tap on that banner only opens the
+  // settings tab, as it always did, and leaves the focus where it was.
+  onTap('warn', function () {
+    var d = data.dashboard;
+    if (d && d.clockWarning === 'clock_behind') showTimeCard();
+    else switchTab('set');
+  });
 
   // ---------------------------------------------------------------- controls
   function setBtn(id, enabled) { $(id).disabled = !enabled; }
@@ -1121,7 +1145,7 @@
   // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
   var armedCity = null;
   var armedCityTimer = null;
-  var armedCityAt = 0;
+  var armedCityGuard = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true);   // as the two-tap buttons: a step back never lets the second tap act at once
   function disarmCity() {
     if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
     if (armedCity) {
@@ -1145,13 +1169,13 @@
       var s = b.querySelector('.item__s');
       var ask = 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent + (s && s.textContent ? '، ' + s.textContent : '');
       b.appendChild(mk('div', 'item__ask', ask));
-      armedCityAt = Date.now();
+      armedCityGuard.mark();
       announceArmed(ask, 'city');
       showArmed(b);
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
-    if (Date.now() - armedCityAt < C.TWO_TAP_MIN_GAP_MS) return;   // too soon after arming (ruling 737): ignored, still armed
+    if (armedCityGuard.tooSoon()) return;   // too soon after arming (ruling 737): ignored, still armed
     disarmCity();
     hideFar();
     sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);
@@ -1196,6 +1220,7 @@
   }, true);
 
   onTap('time-sync', function () {
+    if (timeCardGuard.tooSoon()) return;   // the other half of a double tap on the banner: it proposes nothing (ruling 801: the button's own press does)
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;

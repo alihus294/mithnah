@@ -227,6 +227,15 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   const s = VECTORS.clockDoubt;
   assert.equal(C.TIME_UNCERTAIN, s.uncertain);
   assert.equal(C.CLOCK_DOUBT_BANNER, s.banner);
+  // UX-C16 (ruling 801): the banner quotes the heading of a card the page really has, and the tap goes there instead of only to the tab
+  assert.ok(s.banner.includes(`«${s.bannerTarget}»`), 'the banner names the card');
+  assert.ok(!s.banner.includes('لاقتراح'), 'the old sentence promised a proposal the tap does not make');
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  assert.match(html, new RegExp(`<div class="card" id="time-card">\\s*<h2>${s.bannerTarget}</h2>[\\s\\S]*?id="time-sync"`), 'the card with that heading holds the time button');
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.match(app, /onTap\('warn', function \(\) \{\s*var d = data\.dashboard;\s*if \(d && d\.clockWarning === 'clock_behind'\) showTimeCard\(\);\s*else switchTab\('set'\);/, 'only clock_behind goes to the card; a zone warning opens the tab as before');
+  assert.match(app, /var timeCardGuard = C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/, 'the banner guard only ignores a double tap');
+  assert.match(app, /if \(timeCardGuard\.tooSoon\(\)\) return;/, 'the second tap of a double tap does not press the button');
   for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
   assert.equal(C.timeUncertain(undefined), false);
 });
@@ -399,4 +408,58 @@ test('message hint: by case, decided by contactSegments', () => {
   assert.equal(C.HINT_PLAIN, 'اضغط على الرسالة لإخفائها.');
   // a number in the message text itself is no linked contact
   assert.equal(C.messageHint('الرمز 0555123456'), C.HINT_PLAIN);
+});
+
+// The guards of a second tap read the phone's clock: a step back (or forward) must neither silence a press for minutes nor let a double tap act.
+function clockAt(t0) { const c = { t: t0, now: () => c.t }; return c; }
+test('insideGap: only 0 <= elapsed < gap is inside', () => {
+  assert.equal(C.insideGap(0, 700), true);
+  assert.equal(C.insideGap(699, 700), true);
+  assert.equal(C.insideGap(700, 700), false);
+  assert.equal(C.insideGap(-1, 700), false);
+  assert.equal(C.insideGap(-3600000, 700), false);
+});
+
+test('the banner guard (the time card button): ignores a double tap, never goes silent when the clock steps', () => {
+  assert.equal(C.TIME_CARD_TAP_GAP_MS, 700);
+  assert.ok(C.TIME_CARD_TAP_GAP_MS < C.TWO_TAP_MIN_GAP_MS, 'a trip to a card needs less than a sentence to read');
+  const k = clockAt(1_000_000);
+  const g = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false, k.now);
+  assert.equal(g.tooSoon(), false, 'before any tap');
+  g.mark();
+  k.t += 100;
+  assert.equal(g.tooSoon(), true, 'the second tap of a double tap');
+  k.t += C.TIME_CARD_TAP_GAP_MS;
+  assert.equal(g.tooSoon(), false, 'a deliberate press later');
+  g.mark();
+  k.t -= 5 * 60 * 1000;   // the phone's clock steps back five minutes
+  assert.equal(g.tooSoon(), false, 'a step back does not silence the button');
+  g.mark();
+  k.t += 60 * 60 * 1000;  // and forward an hour
+  assert.equal(g.tooSoon(), false, 'a step forward ends the gap');
+});
+
+for (const [name, what] of [['a two-tap button', 'the second tap'], ['the city list', 'the second tap on a city']]) {
+  test(`${name}: ${what} is ignored inside the gap, and a clock step never lets a double tap act`, () => {
+    const k = clockAt(5_000_000);
+    const g = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true, k.now);   // as app.js builds it
+    g.mark();
+    k.t += 200;
+    assert.equal(g.tooSoon(), true, 'a double tap is ignored');
+    k.t += C.TWO_TAP_MIN_GAP_MS;
+    assert.equal(g.tooSoon(), false, 'a second tap after the gap acts');
+    g.mark();
+    k.t -= 60 * 60 * 1000;   // a step back right after the first tap: the elapsed time is unknown
+    assert.equal(g.tooSoon(), true, 'the second tap does not act at once (the button disarms by its own timer within TWO_TAP_MS)');
+    g.mark();                // armed again: a new stamp on the new clock
+    k.t += C.TWO_TAP_MIN_GAP_MS + 1;
+    assert.equal(g.tooSoon(), false, 'and a second tap after the gap on the stepped clock acts');
+  });
+}
+
+test('app.js builds the three guards from the shared helper and keeps no raw clock subtraction', () => {
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal((app.match(/C\.tapGuard\(C\.TWO_TAP_MIN_GAP_MS, true\)/g) || []).length, 2, 'the two-tap handler and the city arm');
+  assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 1);
+  assert.equal(/Date\.now\(\) - \w+ </.test(app), false, 'no guard compares Date.now() - stamp by itself');
 });
