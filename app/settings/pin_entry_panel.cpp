@@ -118,17 +118,30 @@ bool PinEntryPanel::handleKey(QKeyEvent* e) {
 }
 
 PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
-    // UX-D1: the message under the prompt now holds the title AND the hint of an error (and, for a store that cannot answer, the support code and whom to call),
-    // so it can be several lines. The card must stay whole in the window, so what gives way, in this order, is: (1) the line «٤ إلى ٨ أرقام» (the prompt above
-    // it says to type the PIN, and the hint of the error says what was wrong); (2) the prompt itself where there is no keypad (nothing can be typed: the store
-    // cannot be used), since the message says what to do; (3) the keypad's height, down to a floor. The message itself is never cut.
-    Layout l = layoutWith(true, true);
-    if (l.card.height() > height()) l = layoutWith(false, true);
-    if (l.card.height() > height() && mode_ != Mode::Entry) l = layoutWith(false, false);
-    return l;
+    // UX-D1: the message under the prompt holds the title (with the attempts left) AND the hint of an error, and for a store that cannot answer the support code
+    // and whom to call, so it can be several lines. The card must stay whole in the window and the keys of the keypad never get smaller than they are in the idle
+    // panel (ruling 814: at x-large on 1280x720 they are already the smallest in the app). What gives way, in this order: (1) the line «٤ إلى ٨ أرقام»; (2) the
+    // prompt; (3) the hint of the error (the paragraphs after the first). The title with the attempts left stays. Where there is no keypad (a store that cannot
+    // answer) the message is whole and only (1) and (2) give way.
+    const bool entry = mode_ == Mode::Entry;
+    Shown idle;
+    idle.idle = true;
+    const int idlePad = entry ? layoutWith(idle).pad.height() : 0;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!entry || l.pad.height() >= idlePad); };
+    Shown s;
+    Layout l = layoutWith(s);
+    if (fits(l)) return l;
+    s.digitsLine = false;
+    l = layoutWith(s);
+    if (fits(l)) return l;
+    s.body = false;
+    l = layoutWith(s);
+    if (fits(l) || !entry) return l;
+    s.messageHint = false;
+    return layoutWith(s);
 }
 
-PinEntryPanel::Layout PinEntryPanel::layoutWith(bool withHint, bool withBody) const {
+PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     const kit::Look look(theme_, window()->size());
     Layout l;
     const int pad = look.px(theme::space::k6);
@@ -143,9 +156,10 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(bool withHint, bool withBody) co
         y += h;
     };
     place(&l.title, title_, theme::type::kTitle);
-    place(&l.body, withBody ? text_ : QString(), theme::type::kBody);
-    place(&l.hint, entry && withHint ? hint_ : QString(), theme::type::kSmall);
-    place(&l.message, message_, theme::type::kSmall);
+    place(&l.body, shown.body ? text_ : QString(), theme::type::kBody);
+    place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), theme::type::kSmall);
+    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    place(&l.message, l.messageText, theme::type::kSmall);
     y += pad / 2;
     const int bh = look.px(110);
     if (entry) {
@@ -187,7 +201,7 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
     if (!l.body.isEmpty()) kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
     if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
-    kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
+    kit::drawBlock(&p, l.message.translated(o), l.messageText, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
     const bool ready = !checking_ && ((mode_ == Mode::Unavailable && !helpSelected()) || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     if (helpOffered()) {

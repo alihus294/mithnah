@@ -73,7 +73,7 @@ public:
     /// False while the line «٤ إلى ٨ أرقام» has given way to a long message (see computeLayout).
     bool hintShown() const { return !computeLayout().hint.isEmpty(); }
     /// The keypad is never drawn smaller than this (design px).
-    static constexpr double kPadFloor = 200;
+    static constexpr double kPadFloor = 240;
 
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
@@ -92,9 +92,15 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
+        QString messageText;   ///< what is drawn in `message`: all of it, or its first paragraph when the hint has given way
+    };
+    /// What stays and what gives way (ruling 814), the same as the gate's panel (settings::PinEntryPanel): the digits line, the prompt, the hint of the error;
+    /// `idle` lays the dialog out with no message (the keypad's height the pictures were approved with).
+    struct Shown {
+        bool digitsLine = true, body = true, messageHint = true, idle = false;
     };
     Layout computeLayout() const;
-    Layout layoutWith(bool withHint, bool withBody) const;
+    Layout layoutWith(const Shown& shown) const;
     void refreshMode();
     void applyResult(const security::PinResult& result);
     void finishCheck(const security::PinResult& result);

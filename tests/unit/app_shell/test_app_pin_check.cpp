@@ -1,6 +1,7 @@
 // The quit dialog's PIN handling: the reason line of an unavailable store never reaches a PIN check (FIX-QUEUE 4), and a PIN check that
 // takes time (PBKDF2, about a second on a weak PC) shows "checking", ignores more input and is dropped when the dialog closes meanwhile
 // (ruling 4).
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -403,6 +404,21 @@ private slots:
             d.dlg->setHelpOffered(true);   // the wider card with three buttons
             std::function<void(const security::PinResult&)> finish;
             d.dlg->setSupportContact(QStringLiteral("أبو أحمد الحاج عبد الله 055 123 4567"));   // the longest line the unavailable message can carry
+            // the keypad's height in the idle dialog at each window and text size: the figure of the pictures the keys were approved with (ruling 814), taken from the
+            // present layout and not guessed
+            QHash<QString, int> idlePad;
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                d.theme.setTextSize(QLatin1String(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    d.host.resize(size);
+                    d.dlg->resize(size);
+                    idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), unavailable ? 0 : d.dlg->padRect().height());
+                }
+            }
+            if (!unavailable) {
+                const theme::Metrics m720 = d.theme.metrics(QSize(1280, 720));
+                QVERIFY2(idlePad.value(QStringLiteral("x-large 1280x720")) >= static_cast<int>(m720.px(QuitDialog::kPadFloor)), "the idle keypad is never under its floor");
+            }
             if (!unavailable) {
                 d.dlg->setPinChecker([&](const QString&, std::function<void(const security::PinResult&)> done) { finish = std::move(done); });
                 for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
@@ -430,13 +446,18 @@ private slots:
                     QVERIFY2(card.contains(d.dlg->helpButton()), qPrintable(what));
                     // the message is whole: its box is as tall as its lines, it stays in the card and ends above the buttons
                     const theme::Metrics m = d.theme.metrics(size);
-                    const text::LaidText laid = text::layoutText(d.dlg->message(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), d.dlg->messageRect().width());
+                    // the message is whole where there is no keypad; under a keypad the title with the attempts left always stays and the hint gives way last
+                    const QString shown = unavailable ? d.dlg->message() : d.dlg->message().section(QLatin1Char('\n'), 0, 0);
+                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), d.dlg->messageRect().width());
                     QVERIFY2(d.dlg->messageRect().height() >= laid.height(), qPrintable(what));
                     QVERIFY2(card.contains(d.dlg->messageRect()) && d.dlg->messageRect().bottom() < d.dlg->primaryButton().top(), qPrintable(what));
                     if (!unavailable) {
                         QVERIFY2(card.contains(d.dlg->padRect()) && d.dlg->padRect().top() > d.dlg->messageRect().bottom() && d.dlg->padRect().bottom() < d.dlg->primaryButton().top(),
                                  qPrintable(what));
                         QVERIFY2(d.dlg->padRect().height() >= static_cast<int>(m.px(QuitDialog::kPadFloor)), qPrintable(what));
+                        // the keys are never smaller than in the idle dialog (ruling 814): the hint, not the keypad, gives way
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        QVERIFY2(d.dlg->padRect().height() >= idlePad.value(key), qPrintable(what + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
                     }
                 }
             }

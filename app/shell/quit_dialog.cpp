@@ -205,16 +205,28 @@ bool QuitDialog::handleKey(QKeyEvent* e) {
 }
 
 QuitDialog::Layout QuitDialog::computeLayout() const {
-    // UX-D1: the message holds the title AND the hint of an error, so it can be several lines; what gives way to keep the card in the window is, in order: the
-    // line «٤ إلى ٨ أرقام», then (where no keypad is shown) the prompt, then the keypad's height down to its floor. The message is never cut. Same order as the
-    // gate's panel (settings::PinEntryPanel).
-    Layout l = layoutWith(true, true);
-    if (l.card.height() > height()) l = layoutWith(false, true);
-    if (l.card.height() > height() && mode_ != Mode::Pin) l = layoutWith(false, false);
-    return l;
+    // UX-D1, ruling 814: the message holds the title (with the attempts left) AND the hint of an error, so it can be several lines. The card stays whole in the window
+    // and the keys never get smaller than in the idle dialog. What gives way, in order: the line «٤ إلى ٨ أرقام», the prompt, then the hint of the error; the title with
+    // the attempts left stays. Where no keypad is shown the message is whole and only the first two give way. Same order as settings::PinEntryPanel.
+    const bool pin = mode_ == Mode::Pin;
+    Shown idle;
+    idle.idle = true;
+    const int idlePad = pin ? layoutWith(idle).pad.height() : 0;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!pin || l.pad.height() >= idlePad); };
+    Shown s;
+    Layout l = layoutWith(s);
+    if (fits(l)) return l;
+    s.digitsLine = false;
+    l = layoutWith(s);
+    if (fits(l)) return l;
+    s.body = false;
+    l = layoutWith(s);
+    if (fits(l) || !pin) return l;
+    s.messageHint = false;
+    return layoutWith(s);
 }
 
-QuitDialog::Layout QuitDialog::layoutWith(bool withHint, bool withBody) const {
+QuitDialog::Layout QuitDialog::layoutWith(const Shown& shown) const {
     const theme::Metrics m = theme_->metrics(size());
     Layout l;
     const int pad = static_cast<int>(m.px(theme::space::k6));
@@ -225,7 +237,7 @@ QuitDialog::Layout QuitDialog::layoutWith(bool withHint, bool withBody) const {
     int y = pad;
     const bool pin = mode_ == Mode::Pin;
     const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
-    const QString body = !withBody ? QString() : mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
+    const QString body = !shown.body ? QString() : mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
     auto place = [&](QRect* r, const QString& s, double design, QColor c) {
         const int h = static_cast<int>(measureTextBlock(s, st(design, c), inner));
         *r = QRect(pad, y, inner, h);
@@ -233,8 +245,9 @@ QuitDialog::Layout QuitDialog::layoutWith(bool withHint, bool withBody) const {
     };
     place(&l.title, title, theme::type::kTitle, pal.textPrimary);
     place(&l.body, body, theme::type::kBody, pal.textSecondary);
-    place(&l.hint, pin && withHint ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
-    place(&l.message, message_, theme::type::kSmall, pal.dangerText);
+    place(&l.hint, pin && shown.digitsLine ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
+    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    place(&l.message, l.messageText, theme::type::kSmall, pal.dangerText);
     y += pad / 2;
     const int bh = static_cast<int>(m.px(110));
     if (pin) {
@@ -288,7 +301,7 @@ void QuitDialog::paintEvent(QPaintEvent*) {
     drawTextBlock(&p, title, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title).translated(o));
     if (!l.body.isEmpty()) drawTextBlock(&p, body, st(theme::type::kBody, pal.textSecondary), QRectF(l.body).translated(o));
     if (!l.hint.isEmpty()) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
-    drawTextBlock(&p, message_, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
+    drawTextBlock(&p, l.messageText, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
 
     auto button = [&](const QRect& r, const QString& label, bool primary, bool selected, double design = theme::type::kBody) {
         const QRect rr = r.translated(o);

@@ -57,7 +57,7 @@ public:
     /// False while the line «٤ إلى ٨ أرقام» has given way to a long message (see computeLayout).
     bool hintShown() const { return !computeLayout().hint.isEmpty(); }
     /// The keypad is never drawn smaller than this (design px); a message that would leave less takes the room the line «٤ إلى ٨ أرقام» had, and no more.
-    static constexpr double kPadFloor = 200;
+    static constexpr double kPadFloor = 240;
 
     /// Digits, Backspace and Enter. True when the key was used (the owning overlay offers its keys here).
     bool handleKey(QKeyEvent* event);
@@ -79,9 +79,15 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
+        QString messageText;   ///< what is drawn in `message`: all of it, or its first paragraph (the title with the attempts left) when the hint has given way
+    };
+    /// What stays and what gives way, in the order of ruling 814: `digitsLine` is «٤ إلى ٨ أرقام», `body` the prompt, `messageHint` the paragraphs of the message after the
+    /// first; `idle` lays the panel out with no message at all (the keypad's height the pictures were approved with).
+    struct Shown {
+        bool digitsLine = true, body = true, messageHint = true, idle = false;
     };
     Layout computeLayout() const;
-    Layout layoutWith(bool withHint, bool withBody) const;
+    Layout layoutWith(const Shown& shown) const;
     void askForHelp();
 
     theme::ThemeController* theme_;

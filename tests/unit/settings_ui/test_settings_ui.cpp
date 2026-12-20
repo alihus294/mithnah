@@ -1,6 +1,7 @@
 // Work order 4-4, settings: the table-driven "every setting writes its config key" test, the PIN-flow tests (one per defect 1-4 of
 // spec-renderer-2.md), PIN set/change/clear, import/undo/devices/diagnostics/logo/update/time panels, and the string tables.
 #include <QDir>
+#include <QHash>
 #include <QDirIterator>
 #include <QFile>
 #include <QFontMetricsF>
@@ -3144,6 +3145,20 @@ private slots:
             PinEntryPanel* panel = s->gatePanel();
             QVERIFY(panel);
             const QString said = panel->message();
+            // the keypad's height in the idle panel at each combination (a panel with no message): the figure of the approved pictures (ruling 814), from the layout
+            QHash<QString, int> idlePad;
+            if (!unavailable) {
+                panel->setMessage(QString());
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        f.win().resize(size);
+                        s->resize(size);
+                        idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), panel->padRect().height());
+                    }
+                }
+                panel->setMessage(said);
+            }
             QVERIFY2(said.contains(errors::describe(unavailable ? security::kErrUnavailable : security::kErrPinWrong).hint), qPrintable(said));
             if (unavailable) QVERIFY2(said.contains(f.cfg().config().supportContact), "the number written is on the screen (the wiring passes it)");
             for (const char* textSize : {"normal", "large", "x-large"}) {
@@ -3158,13 +3173,19 @@ private slots:
                     QVERIFY2(card.contains(panel->primaryButton()) && card.contains(panel->cancelButton()) && !panel->primaryButton().intersects(panel->cancelButton()), qPrintable(where));
                     QVERIFY2(panel->helpButton().isEmpty() || card.contains(panel->helpButton()), qPrintable(where));
                     const theme::Metrics m = f.rt->host().theme.metrics(size);
-                    const text::LaidText laid = text::layoutText(said, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
-                    QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole message is in its box")));
+                    // whole where there is no keypad; under a keypad the title with the attempts left always stays and the hint gives way last (ruling 814)
+                    const QString shown = unavailable ? said : said.section(QLatin1Char('\n'), 0, 0);
+                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                    QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the message is in its box")));
                     QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->primaryButton().top(), qPrintable(where));
                     if (!unavailable) {
                         QVERIFY2(card.contains(panel->padRect()) && panel->padRect().top() > panel->messageRect().bottom() && panel->padRect().bottom() < panel->primaryButton().top(),
                                  qPrintable(where));
                         QVERIFY2(panel->padRect().height() >= static_cast<int>(m.px(PinEntryPanel::kPadFloor)), qPrintable(where));
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                        if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large"))
+                            QVERIFY2(idlePad.value(key) >= static_cast<int>(m.px(PinEntryPanel::kPadFloor)), "the idle keypad is never under its floor");
                     }
                 }
             }
