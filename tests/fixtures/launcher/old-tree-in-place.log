@@ -1,0 +1,40 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:04.003 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:04.004 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:04.005 event=old_tree.checked complete=1
+2026-12-20T02:11:05.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:05.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:05.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:06.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:06.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:06.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:07.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:07.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:07.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:08.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:08.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:08.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:09.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:09.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:09.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:10.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:10.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:10.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:11.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:11.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:11.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:12.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:12.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:12.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:13.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:13.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:13.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:14.000 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:14.001 event=prepare.failed code=fake.unreadable detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:14.002 event=tree.unreadable dir=/inst/app detail=/inst/app/.mithnah-tree
+2026-12-20T02:11:14.003 event=prepare.gave_up action=start_old_in_place
+2026-12-20T02:11:14.004 event=app.started trial=0
+2026-12-20T02:11:24.000 event=app.quit
+2026-12-20T02:11:24.001 event=launcher.exit code=0

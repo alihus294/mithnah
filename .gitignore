@@ -8,6 +8,8 @@ out/
 
 # --- Logs ---
 *.log
+# the launcher's own output, kept as test fixtures
+!/tests/fixtures/launcher/*.log
 install.log
 build-error.log
 npm-debug.log*

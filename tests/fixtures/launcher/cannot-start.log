@@ -1,0 +1,6 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=app.start_failed trial=0 code=fake.start
+2026-12-20T02:11:05.000 event=app.started trial=0
+2026-12-20T02:11:35.000 event=app.quit
+2026-12-20T02:11:35.001 event=launcher.exit code=0

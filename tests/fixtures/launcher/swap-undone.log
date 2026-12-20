@@ -1,0 +1,18 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=journal phase=trial version=1.0.1 attempts=1
+2026-12-20T02:11:04.003 event=swap.undone
+2026-12-20T02:11:04.004 event=prepare.failed code=fake.injected detail=write /inst/update/journal.txt
+2026-12-20T02:11:05.000 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:05.001 event=journal phase=swap version=1.0.1 attempts=2
+2026-12-20T02:11:05.002 event=prepare.failed code=fake.injected detail=write /inst/update/journal.txt
+2026-12-20T02:11:07.000 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:07.001 event=journal phase=swap version=1.0.1 attempts=2
+2026-12-20T02:11:07.002 event=prepare.failed code=fake.injected detail=write /inst/update/journal.txt
+2026-12-20T02:11:12.000 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:12.001 event=journal phase=swap version=1.0.1 attempts=2
+2026-12-20T02:11:12.002 event=prepare.failed code=fake.injected detail=write /inst/update/journal.txt
+2026-12-20T02:11:12.003 event=prepare.gave_up action=start_current
+2026-12-20T02:11:12.004 event=app.started trial=0
+2026-12-20T02:11:22.000 event=app.quit
+2026-12-20T02:11:22.001 event=launcher.exit code=0
