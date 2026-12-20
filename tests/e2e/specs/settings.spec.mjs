@@ -398,7 +398,7 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#toast.err')).toContainText('اضغط على الرسالة لإخفائها');
     await page.waitForTimeout(6000);                                       // past the old 5 s
     await expect(page.locator('#toast.err.show')).toBeVisible();
-    await page.locator('#toast.err.show').click();                         // a tap anywhere on it
+    await page.locator('#toast.err > div').first().click();                // a tap on the message (the support lines keep it up: ruling 596)
     await expect(page.locator('#toast.err.show')).toHaveCount(0);
     await expect(page.locator('#toast')).toHaveCSS('opacity', '0');
     // a plain confirmation is unchanged: it goes by itself
