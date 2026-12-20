@@ -1332,7 +1332,9 @@
           "description": "Why, when the code alone would mislead; messageAr is then that reason's fixed text (README section 6).",
           "enum": [
             "hijri_month_edge",
-            "restarting"
+            "restarting",
+            "pairing_closed",
+            "wrong_code"
           ]
         }
       },

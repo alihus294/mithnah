@@ -1,4 +1,10 @@
-import { test, expect, pairedPage, requireMock, tab } from '../harness/fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, pairedPage, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+
+// remote/protocol/vectors.json: the sentence for an unset wall time, shared with the page's unit test and the wall's panel.
+const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
 
 test('home shows the next prayer, countdown, Hijri date, today list, events and mosque name', async ({ page, wall }) => {
   requireMock(test);
@@ -13,7 +19,7 @@ test('home shows the next prayer, countdown, Hijri date, today list, events and 
   await expect(page.locator('#prayer-list .p')).toHaveCount(7);
   await expect(page.locator('#prayer-list .p.next')).toContainText('العصر');
   await expect(page.locator('#events-today-list')).toContainText('ولادة السيدة فاطمة الزهراء');
-  await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يومًا');
+  await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يوماً');
   await expect(page.locator('#warn')).toBeHidden();
 });
 
@@ -28,7 +34,7 @@ test('clock format 12/24 follows the wall and is shown in Arabic-Indic digits', 
 test('clock warnings show a banner that leads to the time settings', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await wall.setClockWarning('clock_behind');
-  await expect(page.locator('#warn')).toContainText('ساعة حاسوب الشاشة متأخرة');
+  await expect(page.locator('#warn')).toContainText(MSG.clockDoubt.banner);
   await page.click('#warn');
   await expect(page.locator('#panel-set')).toBeVisible();
   await wall.setClockWarning('tz_mismatch');
@@ -44,6 +50,7 @@ test('prayer times unavailable: no crash, a clear message', async ({ page, wall 
   wall.mock.setDashboard({ prayerStatus: 'unavailable' });
   await expect(page.locator('#prayer-list')).toContainText('غير متاحة');
   await expect(page.locator('#next-name')).toHaveText('—');
+  await expect(page.locator('#next-countdown')).toHaveText('أوقات الصلاة غير متاحة');   // ruling 710: G46's word, not the retired «مواقيت»
 });
 
 test('a push from the wall (location changed on the wall) updates the settings tab', async ({ page, wall }) => {
@@ -79,3 +86,74 @@ test('out-of-order pushes: each topic keeps its own rev (README section 2)', asy
   await tab(page, 'set');
   await expect(page.locator('#ann-text')).toHaveValue('إعلان أول');
 });
+
+// Ruling 624: when the wall does not know the time it sends the prayer status `unavailable` (with the clock warning `clock_behind`) instead of times. The page then
+// says in one sentence that the wall's time must be set first and where, keeps no stale time (list, next prayer, countdown), and sends no one to the location, which would
+// be untrue. The sentence is the shared vector's. At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`prayer times unavailable because the wall's time is not set: the sentence says to set it first, and no time stays on the page (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await expect(page.locator('#prayer-list .p').first()).toBeVisible();                   // times first
+    await expect(page.locator('#hijri-card')).toBeVisible();
+    await expect(page.locator('#events-today')).toBeVisible();
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'clock_behind', eventsEmpty: true });   // what the wall sends for an Unset one (rulings 624, 681)
+    await expect(page.locator('#prayer-list')).toHaveText(MSG.prayerUnavailable.unset);
+    // the three effects together: no times, no events, no Hijri date, no Hijri correction
+    await expect(page.locator('#hijri-card')).toBeHidden();
+    await expect(page.locator('#events-today')).toBeHidden();
+    await expect(page.locator('#upcoming')).toBeHidden();
+    await expect(page.locator('#prayer-list .p')).toHaveCount(0);                          // no stale row
+    await expect(page.locator('#prayer-list')).not.toContainText('الموقع');
+    await expect(page.locator('#next-name')).toHaveText('—');
+    await expect(page.locator('#next-time')).toHaveText('—');
+    expect(await page.locator('#next-countdown').textContent()).not.toMatch(/[٠-٩0-9]/);
+    await expectNoSidewaysScroll(page);
+    await tab(page, 'set');
+    await expect(page.locator('[data-hijri]')).toHaveCount(3);
+    for (const b of await page.locator('[data-hijri]').all()) await expect(b).toBeDisabled();
+    await expect(page.locator('#hj-help')).toHaveText('التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.');   // ruling 740: one sentence, true for an unset wall and for a far-north mosque in Doubt alike
+    await tab(page, 'home');
+    // another cause (no prayer data): the old sentence, which sends to the location, and nothing else changes
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none', eventsEmpty: false });
+    await expect(page.locator('#hijri-card')).toBeVisible();
+    await expect(page.locator('#prayer-list')).toContainText('أوقات الصلاة غير متاحة الآن. تأكد من الموقع');   // ruling 768: the same word as the countdown line
+    await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
+  });
+}
+
+// Rulings 696, 697: while the wall's time is in doubt (clockWarning clock_behind) the page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown
+// (nothing ticks), highlights no prayer, and the banner says the screen's time is unconfirmed (it no longer calls the clock «متأخرة»); a zone-only warning and no warning keep
+// today's behaviour. Rows are vectors.json clockDoubt. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.
+for (const v of PHONE_VIEWS) {
+  test(`clock in doubt: no ticking countdown, no highlight, the sentence and the banner of the shared rows (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const S = MSG.clockDoubt;
+    const countdown = page.locator('#next-countdown');
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(countdown).toHaveText(/[٠-٩]/);                                   // ticking
+    await expect(page.locator('#warn')).toBeHidden();
+    wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+    await expect(countdown).toHaveText(S.uncertain);
+    await expect(page.locator('#warn')).toHaveText(S.banner);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(0);
+    await expect(page.locator('#next-name')).not.toHaveText('—');                    // the name and the time stay
+    await expect(page.locator('#next-time')).not.toHaveText('—');
+    await page.waitForTimeout(2300);
+    await expect(countdown).toHaveText(S.uncertain);                                // it does not tick back
+    await expectNoSidewaysScroll(page);
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });                        // the zone only (ruling 709): no countdown and no highlight either, but the zone's own banner
+    await expect(countdown).toHaveText(S.uncertain);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(0);
+    await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+    await expect(page.locator('#warn')).not.toHaveText(S.banner);
+    await expect(page.locator('#next-name')).not.toHaveText('—');
+    wall.mock.setDashboard({ clockWarning: 'none' });
+    await expect(page.locator('#warn')).toBeHidden();
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(countdown).toHaveText(/[٠-٩]/);                                    // and the countdown ticks again
+  });
+}

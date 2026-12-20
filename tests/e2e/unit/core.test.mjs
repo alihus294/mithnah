@@ -11,6 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const C = require(join(here, '..', '..', '..', 'remote', 'web', 'core.js'));
 
 // remote/protocol/vectors.json: the example data every side of the protocol is held to (ruling 404; README 8).
+// tests/data/phone_number_vectors.json: the wall's rows of the telephone-number rule (rulings 629, 630, 653), the same file the wall's C++ test reads
+const PHONE = JSON.parse(readFileSync(join(here, '..', '..', 'data', 'phone_number_vectors.json'), 'utf8'));
 const VECTORS = JSON.parse(readFileSync(join(here, '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
 const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
 
@@ -205,6 +207,75 @@ test('coordinates: the page proposes every point of the shared vectors except (0
   for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
 });
 
+// Ruling 624: what the home tab says when the prayer times are unavailable, by the shared rows.
+test('prayer unavailable: the page gives each pair of fields the notice remote/protocol/vectors.json names', () => {
+  const s = VECTORS.prayerUnavailable;
+  assert.equal(C.PRAYER_UNSET, s.unset);
+  for (const r of s.rows) {
+    const got = C.prayerNotice({ status: r.status }, r.clockWarning);
+    const want = r.notice === 'unset' ? s.unset : r.notice === 'generic' ? C.PRAYER_UNAVAILABLE : '';
+    assert.equal(got, want, r.name);
+  }
+  assert.equal(C.prayerNotice(undefined, 'clock_behind'), '');
+  // the state the three effects hang on: unavailable together with clock_behind
+  for (const r of s.rows) assert.equal(C.clockUnknown({ prayer: { status: r.status }, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  assert.equal(C.clockUnknown(undefined), false);
+});
+
+// Rulings 696, 697: the doubt state, by the shared rows.
+test('clock doubt: the page gives each clockWarning the countdown, highlight and banner remote/protocol/vectors.json names', () => {
+  const s = VECTORS.clockDoubt;
+  assert.equal(C.TIME_UNCERTAIN, s.uncertain);
+  assert.equal(C.CLOCK_DOUBT_BANNER, s.banner);
+  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
+  assert.equal(C.timeUncertain(undefined), false);
+});
+
+// Ruling 711: one time for every two-tap button, and no literal 4000 left beside it in the page.
+test('two-tap time: one constant of 10 s, used by the page for every two-tap button', () => {
+  assert.equal(C.TWO_TAP_MS, 10000);
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal(C.TWO_TAP_MIN_GAP_MS, 1000);   // ruling 737: the shortest gap, one number for every two-tap button (the two-tap handler and the city arm both read it)
+  assert.equal((app.match(/C\.TWO_TAP_MIN_GAP_MS/g) || []).length >= 2, true);
+  assert.equal((app.match(/C\.TWO_TAP_MS/g) || []).length >= 2, true);
+  assert.equal(/setTimeout\(disarm\w*, \d+\)/.test(app), false);
+});
+
+// UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.
+test('error reading time: the page follows the wall\'s rule, by remote/protocol/vectors.json', () => {
+  const s = VECTORS.errorToast;
+  assert.deepEqual(C.ERROR_READ, { baseMs: s.baseMs, perWordMs: s.perWordMs, minMs: s.minMs, maxMs: s.maxMs });
+  for (const r of s.rows) assert.equal(C.errorReadingMs(Array.from({ length: r.words }, () => 'كلمة').join(' ')), r.ms, `${r.words} words`);
+  assert.equal(C.wordCount('  تعذّر   حفظ  الإعدادات '), 3);
+  assert.equal(C.wordCount('a\tb\nc d'), 4);
+  assert.equal(C.wordCount(''), 0);
+  // a support line counts with the rest, so the two-line message of UX-C11 is read for longer, up to the ceiling
+  const internal = 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.\n' + C.supportLine('');
+  assert.ok(C.errorReadingMs(internal) > 15000 && C.errorReadingMs(internal) <= 60000);
+});
+
+// The shared rows of the telephone-number rule (the wall's C++ test reads the same file).
+test('telephone numbers: keepPhoneNumbers and contactText give the strings of tests/data/phone_number_vectors.json', () => {
+  assert.ok(PHONE.freeText.length >= 64 && PHONE.contact.length >= 29);
+  // Rows with `knownGap` (no-break space, en dash: ruling 755) pin what is true today, a number not recognised and the text unchanged, until both sides learn the separators in 1.0.4; they carry
+  // a `note`, and `phones` empty. Their fields (knownGap, note) are read here and by nobody else: the test never trips on an unknown one.
+  for (const r of [...PHONE.freeText, ...PHONE.contact].filter((x) => x.knownGap)) {
+    assert.equal(r.knownGap, true, r.name);
+    assert.ok(typeof r.note === 'string' && r.note.length > 0, r.name);
+    assert.deepEqual(r.phones, [], r.name);
+  }
+  assert.equal([...PHONE.freeText, ...PHONE.contact].filter((x) => x.knownGap).length, 4);
+  for (const r of PHONE.freeText) assert.equal(C.keepPhoneNumbers(r.input), r.output, r.name);
+  for (const r of PHONE.contact) assert.equal(C.contactText(r.input), r.output, r.name);
+  // the support line is the prefix and contactText, or the none lines
+  for (const r of PHONE.contact) {
+    const want = r.output ? 'للمساعدة اتصل بالدعم: ' + r.output : C.supportLine('');
+    assert.equal(C.supportLine(r.input), want, r.name);
+  }
+  // every number kept is one forced run and nothing else carries a control
+  for (const r of PHONE.freeText) assert.equal((r.output.match(/\u202D/g) || []).length, (r.output.match(/\u202C/g) || []).length, r.name);
+});
+
 // UX-C11 (ruling 414 Q4b, 442): where a message says to call support the page adds whom, from the dashboard's supportContact.
 test('support contact: the page names the same codes and builds the same lines as remote/protocol/vectors.json', () => {
   const s = VECTORS.supportContact;
@@ -214,11 +285,118 @@ test('support contact: the page names the same codes and builds the same lines a
   for (const l of s.lines) assert.equal(C.supportLine(l.contact), l.line, l.name);
   assert.equal(C.supportLine(undefined), s.noneLine);   // the dashboard is not known yet (pre-auth): the first line only, no promise of a contact
   assert.equal(C.SUPPORT_NONE_DETAIL, s.noneDetail);
-  assert.ok(C.supportLine('0555123456').includes('\u2066\u202D\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u202C\u2069'));   // Eastern Arabic digits, the run forced left to right, inside an LTR isolate
-  // B1: every digit run is one forced-LTR run, so its groups cannot swap; the settings row and the toast line use the one helper
-  assert.equal(C.supportContactText('055 123 4567'), '\u2066\u202D\u0660\u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
-  assert.equal(C.supportContactText('+966 55 123 4567'), '\u2066\u202D+\u0669\u0666\u0666 \u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
-  assert.equal(C.supportContactText('أبو أحمد - 055-123'), '\u2066أبو أحمد - \u202D\u0660\u0665\u0665-\u0661\u0662\u0663\u202C\u2069');   // a name keeps its own direction, a bare dash is not a run
-  assert.equal(C.supportContactText('(011) 123.'), '\u2066\u202D(\u0660\u0661\u0661) \u0661\u0662\u0663\u202C.\u2069');    // a trailing full stop is not part of the run
+  // Rulings 629, 630, 653: the page keeps a telephone number's groups in typed order by the same bound as the wall; the cases are the wall's file, tests/data/phone_number_vectors.json
+  for (const l of s.lines) if (l.contact && l.contact.trim()) assert.ok(!l.line.includes('\u2066') && !l.line.includes('\u2069'), l.name);   // no outer isolate any more
   for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
+});
+
+// Ruling 738: the name field starts empty unless a person typed a name before; the sentence for an empty name quotes the pairing button's label as the page has it.
+test('device name: only a typed name is carried, and the empty-name sentence quotes the pairing button as the page labels it', () => {
+  assert.equal(C.typedDeviceName('أبو أحمد'), 'أبو أحمد');
+  assert.equal(C.typedDeviceName('Ali'), 'Ali');
+  for (const gen of ['هاتف ٤٢٧', C.defaultDeviceName(0.5), C.defaultDeviceName(0.999)]) assert.equal(C.typedDeviceName(gen), '', gen);
+  for (const none of [null, undefined, '', '  ', '٭٭', 5]) assert.equal(C.typedDeviceName(none), '');
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
+  assert.equal(label, C.PAIR_BUTTON_LABEL);
+  assert.equal(C.PAIR_NAME_REQUIRED, 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + label + '».');
+});
+
+// Ruling 739: where the telephone rule finds a number, that number alone is a tel: link with plain digits (a leading + kept); the drawn text is unchanged; a copy yields plain digits and
+// no direction mark. Targets for a number typed in each script and with +; no number, no link; a name beside a number is not in the link.
+test('telephone links: the target of each number, the drawn text unchanged, no number no link', () => {
+  const rows = [
+    ['055 123 4567', 'tel:0551234567'],
+    ['٠٥٥ ١٢٣ ٤٥٦٧', 'tel:0551234567'],
+    ['۰۵۵ ۱۲۳ ۴۵۶۷', 'tel:0551234567'],
+    ['055-123-4567', 'tel:0551234567'],
+    ['+966 55 123 4567', 'tel:+966551234567'],
+    ['+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧', 'tel:+966551234567'],
+    ['+966551234567', 'tel:+966551234567'],
+    ['(055) 123 4567', 'tel:0551234567'],
+  ];
+  for (const [input, tel] of rows) {
+    const drawn = C.contactText(input);
+    const parts = C.phoneSegments(drawn);
+    const numbers = parts.filter((p) => p.number);
+    assert.equal(numbers.length, 1, input);
+    assert.equal(numbers[0].tel, tel, input);
+    assert.equal(parts.map((p) => p.number || p.text).join(''), drawn, input);          // the drawn text is unchanged
+  }
+  // a name beside the number is a text part, not in the link; two numbers are two links
+  const named = C.phoneSegments(C.contactText('أبو أحمد 055 123 4567'));
+  assert.deepEqual(named.map((p) => (p.number ? 'N' : p.text)), ['أبو أحمد ', 'N']);
+  assert.equal(C.phoneSegments(C.contactText('Ali 055 123 4567 / 055 999 8888')).filter((p) => p.number).length, 2);
+  // no number, no link
+  // (the general rule has no link for one unbroken group: that is the contact field's own rule, ruling 766, below)
+  for (const input of ['', 'مكتب الدعم', 'أبو أحمد', '1 2 3', '0551234567', '12 03 2026']) assert.equal(C.phoneSegments(C.contactText(input)).some((p) => p.number), false, input);
+});
+
+test('telephone links: a copy yields plain digits, a leading + kept, no direction mark anywhere', () => {
+  assert.equal(C.plainForCopy(C.contactText('055 123 4567')), '0551234567');
+  assert.equal(C.plainForCopy(C.contactText('+966 55 123 4567')), '+966551234567');
+  assert.equal(C.plainForCopy(C.contactText('أبو أحمد 055 123 4567')), 'أبو أحمد 0551234567');
+  assert.equal(C.plainForCopy('١٢٣ ٤٥٦٧'), '123 4567');                                      // a partial selection: the digits only change script
+  for (const s of ['055 123 4567', '+966 55 123 4567', 'Ali 055 123 4567']) assert.equal(/[\u202A-\u202E\u2066-\u2069]/.test(C.plainForCopy(C.contactText(s))), false, s);
+});
+
+// Ruling 740: one sentence under the Hijri correction in both causes of the unknown-clock pair (the page cannot tell them apart: ruling 695), in the form of the prayer-times sentence.
+test('hijri correction help: one sentence, the form of the prayer-times one, no word the page cannot know', () => {
+  assert.equal(C.HIJRI_UNSET_HELP, 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.');
+  assert.equal(C.HIJRI_UNSET_HELP.includes('حتى يُضبط'), false);
+  assert.ok(C.HIJRI_UNSET_HELP.endsWith(C.PRAYER_UNSET.slice(C.PRAYER_UNSET.indexOf('إن كان'))));
+});
+
+// Ruling 741: the sentence names the button beside it by the label the page has today (tied to index.html), in the glossary's words (G01 «الجوال», G02 «إقران»).
+test('unknown phone sentence: quotes the pairing button as labelled on the page, glossary words', () => {
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
+  assert.equal(C.PAIR_UNKNOWN_PHONE, 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + label + '» لإقرانه من جديد.');
+  assert.equal(/هاتف|اربط/.test(C.PAIR_UNKNOWN_PHONE), false);
+});
+
+// Ruling 742: the connection banners. A lost connection names the screen first, then the Wi-Fi; a busy wall (4503) says it is busy and gives no Wi-Fi advice; neither says «شبكة المسجد» (G38).
+test('connection banners: the commonest cause first, no Wi-Fi advice for a busy wall', () => {
+  assert.equal(C.CONN_LOST, 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.');
+  assert.equal(C.CONN_BUSY, 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.');
+  assert.equal(C.CONN_BUSY.includes('الواي فاي'), false);
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal(app.includes('شبكة المسجد'), false);
+});
+
+// Ruling 766: in the CONTACT field a single unbroken group of 7 to 15 digits, with or without a leading +, is a telephone number for the link and the copy. A rule of the link only: the
+// general segmenting (phoneSegments, the drawing rule) does not find it, and a run of digits anywhere else (an announcement) gets no link.
+test('contact field: a single unbroken group of 7 to 15 digits is a link, with or without +, in each script; 6 and 16 digits are not', () => {
+  const nums = (input) => C.contactSegments(C.contactText(input)).filter((p) => p.number).map((p) => p.tel);
+  for (const [input, tel] of [
+    ['0555123456', 'tel:0555123456'], ['٠٥٥٥١٢٣٤٥٦', 'tel:0555123456'], ['۰۵۵۵۱۲۳۴۵۶', 'tel:0555123456'],
+    ['+966555123456', 'tel:+966555123456'], ['+٩٦٦٥٥٥١٢٣٤٥٦', 'tel:+966555123456'],
+    ['1234567', 'tel:1234567'], ['123456789012345', 'tel:123456789012345'], ['+1234567', 'tel:+1234567'],
+    ['أبو أحمد 0555123456', 'tel:0555123456'], ['0555123456 مكتب', 'tel:0555123456'], ['الدعم: 0555123456', 'tel:0555123456'],
+  ]) assert.deepEqual(nums(input), [tel], input);
+  for (const input of ['123456', '1234567890123456', '+123456', '+1234567890123456', 'مكتب', '', '2026', '12.3456789', '1234567/8']) assert.deepEqual(nums(input), [], input);
+  // the name beside it is not in the link, and the drawn text is unchanged
+  const parts = C.contactSegments(C.contactText('أبو أحمد 0555123456'));
+  assert.deepEqual(parts.map((p) => (p.number ? 'N' : p.text)), ['أبو أحمد ', 'N']);
+  assert.equal(parts.map((p) => p.number || p.text).join(''), C.contactText('أبو أحمد 0555123456'));
+  // the spaced numbers of ruling 739 are still found, once each
+  assert.deepEqual(nums('055 123 4567'), ['tel:0551234567']);
+  // the general segmenting (used for nothing but the contact field here, and by any other text) finds no single group
+  assert.equal(C.phoneSegments('0555123456').some((p) => p.number), false);
+  // a copy of a single group is its plain digits
+  assert.equal(C.plainForCopy(C.contactText('0555123456')), '0555123456');
+  assert.equal(C.plainForCopy(C.contactText('+٩٦٦٥٥٥١٢٣٤٥٦')), '+966555123456');
+});
+
+// Ruling 770: the hint goes by case, and «linked» comes from the function that makes the link, so a single unbroken group (ruling 766) counts and no second rule can drift.
+test('message hint: by case, decided by contactSegments', () => {
+  const line = (c) => C.supportLine(c);
+  for (const c of ['055 123 4567', '+966 55 123 4567', 'أبو أحمد 055-123-4567', '0555123456', '+966555123456']) assert.equal(C.messageHint(line(c)), C.HINT_CALL, c);
+  for (const c of ['مكتب الدعم', '', '   ', '055123', '1234567890123456']) assert.equal(C.messageHint(line(c)), C.HINT_PLAIN, c);
+  assert.equal(C.messageHint(C.supportLine(undefined)), C.HINT_PLAIN);
+  assert.equal(C.messageHint('رسالة بلا دعم'), C.HINT_PLAIN);
+  assert.equal(C.HINT_CALL, 'اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.');
+  assert.equal(C.HINT_PLAIN, 'اضغط على الرسالة لإخفائها.');
+  // a number in the message text itself is no linked contact
+  assert.equal(C.messageHint('الرمز 0555123456'), C.HINT_PLAIN);
 });

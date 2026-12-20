@@ -244,6 +244,8 @@ private slots:
             const QString text = messageAr(code);
             QVERIFY(!text.isEmpty() && text.size() <= 200);
             QVERIFY2(!text.contains(QRegularExpression(QStringLiteral("[A-Za-z0-9_]"))), codeName(code));
+            // UX-C10: the page's refresh button asks the wall for its state; it does not reload the page. A message that needs a reload says close and reopen.
+            QVERIFY2(!text.contains(QStringLiteral("حدّث الصفحة")), codeName(code));
         }
         QCOMPARE(QSet<QString>(mine.begin(), mine.end()), QSet<QString>(wire.begin(), wire.end()));
     }
@@ -263,7 +265,7 @@ private slots:
         }
         QCOMPARE(mine, expected);
         // a reason replaces the code's text (README section 6): none of those may point to support, the page would not add the contact to it
-        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
+        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting, ErrorReason::PairingClosed, ErrorReason::WrongCode}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
     }
 
     /// S11: the dispatch table plus the two auth types are exactly $defs/ClientType.

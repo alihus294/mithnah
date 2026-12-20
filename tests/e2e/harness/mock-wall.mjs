@@ -22,6 +22,8 @@ import Ajv2020 from 'ajv/dist/2020.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
 const require = createRequire(import.meta.url);
+// remote/protocol/vectors.json: the texts the real server sends for the pairing refusals that need a reason (UX-C3, UX-C4; the C++ server test reads the same file).
+const PAIRING_MESSAGES = JSON.parse(readFileSync(join(repo, 'remote', 'protocol', 'vectors.json'), 'utf8')).pairingMessages;
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -85,6 +87,8 @@ const ANNOUNCEMENT_MAX_UNITS = 240;
 
 /** Decision 6 (phase 7): eight paired phones, no time-based expiry. */
 export const MAX_DEVICES = 8;
+/** README 3.2: how long the wall shows a pair token and a code, and how long the pairing screen stays open without a pairing. */
+const PAIR_SECRET_MS = 120000, PAIR_SCREEN_MS = 600000;
 
 export class MockWall {
   constructor(opts = {}) {
@@ -163,10 +167,30 @@ export class MockWall {
 
   // ------------------------------------------------------------ wall-side controls (what an operator or the app does)
   openPairing() {
-    this.pairing = { token: b64url(32), code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), attemptsLeft: 5 };
+    this.pairing = this._newPairing();
     return { token: this.pairing.token, code: this.pairing.code };
   }
   closePairing() { this.pairing = null; }
+  /** Time passes for the pairing screen (the real wall's monotonic clock), and its timer runs once, as remote-testhost's clock.advance does. */
+  advancePairing(ms) { this.pairingShift = (this.pairingShift || 0) + ms; this._tickPairing(); }
+  _pairingNow() { return performance.now() + (this.pairingShift || 0); }
+  /** Fresh secrets and a fresh 10 minutes: no previous token (README 3.2). */
+  _newPairing() {
+    const now = this._pairingNow();
+    return { token: b64url(32), tokenUntil: now + PAIR_SECRET_MS, previous: null, closesAt: now + PAIR_SCREEN_MS, ...this._newCode(now) };
+  }
+  _newCode(now) { return { code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), codeUntil: now + PAIR_SECRET_MS, attemptsLeft: 5 }; }
+  /** The pairing screen's timer (remote/server/pairing.cpp tick): only this rotation keeps the token it replaces, for one more period (ruling 726). */
+  _tickPairing() {
+    const p = this.pairing, now = this._pairingNow();
+    if (!p) return;
+    if (now >= p.closesAt) { this.pairing = null; return; }
+    if (now >= p.tokenUntil) {
+      const until = p.tokenUntil + PAIR_SECRET_MS;
+      p.previous = now < until ? { token: p.token, until } : null;
+      Object.assign(p, { token: b64url(32), tokenUntil: now + PAIR_SECRET_MS, ...this._newCode(now) });
+    } else if (now >= p.codeUntil) Object.assign(p, this._newCode(now));
+  }
 
   revoke(nameOrId) {
     for (const [id, d] of [...this.devices]) {
@@ -184,7 +208,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -368,6 +392,7 @@ export class MockWall {
       this._failure(c.ip); this._error(c, m.id, 'invalid_payload', 'بيانات غير صالحة'); return this._close(c, 4400);
     }
     if (m.type === 'auth.resume') return this._resume(c, m);
+    this._tickPairing();
     return this._pair(c, m);
   }
 
@@ -380,7 +405,9 @@ export class MockWall {
   _resume(c, m) {
     const h = sha256(m.payload.deviceToken);
     const dev = [...this.devices.values()].find((d) => d.tokenHash === h);
-    if (!dev) return this._refuse(c, m, 'auth_failed', 'انتهت صلاحية الربط. اربط الهاتف من جديد.');
+    if (!dev) return this._refuse(c, m, 'auth_failed', 'لم يُقبل الاقتران. افتح شاشة الاقتران في المسجد وأعد المحاولة.');
+    // Test hook (UX-C8): `authTimeout = { retryAfterSec? }` answers auth.resume as a wall whose login window ran out: close 4401, and retryAfterSec only when given.
+    if (this.authTimeout) return this._refuse(c, m, 'auth_required', 'انتهت مهلة الدخول', this.authTimeout.retryAfterSec ? { retryAfterSec: this.authTimeout.retryAfterSec } : {}, 4401, false);
     if (this.failAuthWithFull) return this._refuse(c, m, 'server_full', 'الشاشة ممتلئة بالاتصالات الآن', { retryAfterSec: 2 }, 4503, false);
     this._authed(c, dev);
     this._send(c, 'auth.ok', { deviceId: dev.id, deviceName: dev.name, epoch: this.epoch }, m.id);
@@ -392,25 +419,27 @@ export class MockWall {
     // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists. The real server never does
     // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
     if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
-    if (!p) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
+    // Test hook (L1 of the page review): `pairBusy = { retryAfterSec }` answers the next auth.pair with `busy`, which uses nothing on the wall (the token stays valid), as a store fault does.
+    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
+    if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
-      const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
+      const accepted = p.previous && this._pairingNow() < p.previous.until ? [p.token, p.previous.token] : [p.token];
+      if (!accepted.includes(pl.pairToken)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة.');
     } else {
       if (pl.code !== p.code) {
         p.attemptsLeft--;
         if (p.attemptsLeft <= 0) {
-          p.code = String(crypto.randomInt(0, 1000000)).padStart(6, '0'); p.attemptsLeft = 5;
+          Object.assign(p, this._newCode(this._pairingNow()));
           return this._refuse(c, m, 'pair_code_locked', 'أُغلق هذا الرمز بعد محاولات خاطئة. استخدم الرمز الجديد.');
         }
-        return this._refuse(c, m, 'auth_failed', 'الرمز غير صحيح', { attemptsLeft: p.attemptsLeft });
+        return this._refuse(c, m, PAIRING_MESSAGES.wrongCode.code, PAIRING_MESSAGES.wrongCode.messageAr, { attemptsLeft: p.attemptsLeft, reason: PAIRING_MESSAGES.wrongCode.reason });
       }
     }
     const token = b64url(32);
     const dev = { id: `d_${crypto.randomBytes(8).toString('hex')}`, name: pl.deviceName, tokenHash: sha256(token) };
     this._evictForNewDevice();   // in the same turn as the new record; nothing is evicted unless the pairing succeeded
     this.devices.set(dev.id, dev);
-    this.pairing = { token: b64url(32), code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), attemptsLeft: 5 };
+    this.pairing = this._newPairing();
     this.lastPaired = dev.name;
     this._authed(c, dev);
     this._send(c, 'auth.paired', { deviceId: dev.id, deviceName: dev.name, deviceToken: token, epoch: this.epoch }, m.id);
@@ -474,8 +503,8 @@ export class MockWall {
       mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: 'الشيخ أحمد' },
       clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning,
       prayer, hijri: this.hijri,
-      eventsToday: [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
-      upcoming: [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],
+      eventsToday: this.eventsEmpty ? [] : [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
+      upcoming: this.eventsEmpty ? [] : [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],
       location: this.location,
       method: { id: 'Jafari', nameAr: 'الجعفري (معهد الجيوفيزياء، قم)' },
       announcement: this.announcement,
@@ -518,7 +547,7 @@ export class MockWall {
   _stale(c, m, topic) {
     const p = m.payload;
     if (p.ifRev !== undefined && this.topicRev[topic] > p.ifRev) {
-      this._error(c, m.id, 'conflict', 'تغيّرت الحالة، حدّث الصفحة وحاول من جديد', { currentRev: this.topicRev[topic] });
+      this._error(c, m.id, 'conflict', 'تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم أعد المحاولة.', { currentRev: this.topicRev[topic] });
       return true;
     }
     return false;

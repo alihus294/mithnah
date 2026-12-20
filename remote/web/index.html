@@ -18,14 +18,14 @@
     <h1 id="pair-title">ربط الهاتف بالشاشة</h1>
     <p id="pair-help" class="muted">امسح رمز QR الظاهر على الشاشة بكاميرا الهاتف، أو اكتب الرمز المكوّن من ستة أرقام.</p>
     <form id="pair-form" novalidate>
-      <label for="pair-code" class="label">الرمز المعروض على الشاشة</label>
+      <label id="pair-code-label" for="pair-code" class="label">الرمز المعروض على الشاشة</label>
       <input id="pair-code" class="input input--code" type="text" inputmode="numeric" autocomplete="off" maxlength="12" dir="ltr" aria-describedby="pair-status">
       <label for="pair-name" class="label">اسم هذا الهاتف</label>
       <input id="pair-name" class="input" type="text" autocomplete="off" maxlength="40">
       <button id="pair-submit" class="btn btn--primary btn--big" type="submit">ربط</button>
     </form>
     <div id="pair-status" class="status" role="status" aria-live="polite"></div>
-    <p class="muted small">يعمل هذا الاتصال داخل شبكة المسجد فقط.</p>
+    <p class="muted small">يعمل هذا الاتصال داخل نفس الواي فاي فقط.</p>
   </section>
 </main>
 
@@ -33,7 +33,7 @@
 <div id="screen-app" class="screen screen--app" hidden>
   <header class="top">
     <div class="top__name" id="mosque-name">مئذنة</div>
-    <button id="btn-refresh" class="btn btn--icon" type="button" aria-label="تحديث">⟳</button>
+    <button id="btn-refresh" class="btn btn--refresh" type="button"><span aria-hidden="true">⟳</span><span class="btn__word">تحديث</span></button>
   </header>
   <div id="conn" class="conn" role="status" aria-live="polite"></div>
   <button id="btn-reconnect" class="btn btn--primary btn--big conn__btn" type="button" hidden>إعادة الاتصال</button>
@@ -54,7 +54,7 @@
         <h2>مناسبة اليوم</h2>
         <ul id="events-today-list" class="plain"></ul>
       </div>
-      <div class="card">
+      <div id="hijri-card" class="card">
         <h2>التاريخ الهجري</h2>
         <div id="hijri-date" class="big">—</div>
       </div>
@@ -76,8 +76,8 @@
         <div id="ss-page" class="muted"></div>
         <div id="ss-hint" class="muted small">افتح دعاءً من تبويب «المكتبة».</div>
         <div class="row">
-          <button id="ss-prev" class="btn" type="button">← السابق</button>
-          <button id="ss-next" class="btn btn--primary" type="button">التالي →</button>
+          <button id="ss-prev" class="btn" type="button">→ السابق</button>
+          <button id="ss-next" class="btn btn--primary" type="button">التالي ←</button>
         </div>
         <div class="row">
           <button id="ss-first" class="btn" type="button">الأول</button>
@@ -101,8 +101,8 @@
           <button id="tr-close" class="btn btn--danger" type="button">إغلاق</button>
         </div>
         <div class="row">
-          <button id="tr-prev" class="btn" type="button">← السابق</button>
-          <button id="tr-next" class="btn btn--primary" type="button">التالي →</button>
+          <button id="tr-prev" class="btn" type="button">→ السابق</button>
+          <button id="tr-next" class="btn btn--primary" type="button">التالي ←</button>
         </div>
         <div class="row">
           <button id="tr-reset" class="btn btn--danger" type="button">إعادة من البداية</button>
@@ -148,7 +148,7 @@
 
       <div class="card">
         <h2>تصحيح التاريخ الهجري</h2>
-        <p id="hj-help" class="muted small">لهذا الشهر فقط، ثم يعود تلقائيًا.</p>
+        <p id="hj-help" class="muted small">لهذا الشهر فقط، ثم يعود تلقائياً.</p>
         <div class="row row--seg" role="group" aria-label="تصحيح التاريخ الهجري">
           <button class="btn btn--seg" type="button" data-hijri="-1" aria-pressed="false">يوم أقل</button>
           <button class="btn btn--seg" type="button" data-hijri="0" aria-pressed="false">بدون</button>
@@ -167,8 +167,8 @@
         <ul id="city-list" class="list plain"></ul>
         <div id="city-empty" class="muted center" hidden>لا توجد نتائج</div>
         <details id="coords-box" class="details">
-          <summary>إدخال الإحداثيات يدويًا</summary>
-          <label for="coord-paste" class="label">الصق موقعًا نسخته من خرائط الجوال</label>
+          <summary>إدخال الإحداثيات يدوياً</summary>
+          <label for="coord-paste" class="label">الصق موقعاً نسخته من خرائط الجوال</label>
           <div class="row">
             <input id="coord-paste" class="input" type="text" dir="ltr" autocomplete="off" maxlength="512" placeholder="25.36، 49.58">
             <button id="coord-read" class="btn" type="button">قراءة</button>
@@ -207,13 +207,14 @@
         <div class="kv"><span>التقويم</span><span id="set-calendar">—</span></div>
         <div class="kv"><span>رابط الهاتف</span><span id="set-url" dir="ltr">—</span></div>
         <div class="kv"><span>اسم هذا الهاتف</span><span id="set-device">—</span></div>
-        <div class="kv"><span>الدعم</span><span id="set-support" dir="auto">—</span></div>
+        <div class="kv"><span>الدعم</span><span id="set-support" dir="rtl">—</span></div>
         <button id="btn-forget" class="btn btn--danger" type="button">فصل هذا الهاتف</button>
       </div>
     </section>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="arm-note" class="sr-only" role="status" aria-live="polite"></div>
 
   <nav class="nav" role="tablist" aria-label="التنقل الرئيسي">
     <button class="nav__btn" id="tab-home" role="tab" aria-selected="true" aria-controls="panel-home" data-tab="home"><span class="nav__icon" aria-hidden="true">⌂</span><span>الرئيسية</span></button>

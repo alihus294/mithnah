@@ -483,7 +483,11 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
 // --- time.sync (README 4.3): a proposal, never a change ---------------------------------------------------------------------------------------------
 
 RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
-    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // valid through 60 s inclusive (ruling 564)
+    if (timeProposalOver()) expireTimeProposal();
+    // Any replacement, from this device or another, keeps the first proposal's 60 s, as for a location (ruling 728): no phone can hold the question on the
+    // wall. A question that core/time no longer holds was answered in the settings: it is over, and what comes now is a first proposal.
+    std::optional<qint64> keptSince;
+    if (pendingTime_ && deps_.time.hasPendingProposal()) keptSince = pendingTime_->askedMs;
     const common::UtcMs phone{static_cast<std::int64_t>(c.payload.value(QStringLiteral("phoneUtcMs")).toDouble())};
     const time::TimeProposal proposal = deps_.time.proposeFromPhone(phone);
     const TimeSyncReply mapped = timeSyncReply(proposal.outcome);
@@ -502,8 +506,9 @@ RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
         p.offsetMs = proposal.deltaMs;
         p.ackOnly = proposal.ackOnly;
         p.receivedMs = now();
+        p.askedMs = keptSince.value_or(p.receivedMs);
         pendingTime_ = p;
-        timeProposalTimer_.start(options_.limits.timeConfirmMs + 1);   // fires after the inclusive end, so a confirmation at exactly 60 s still wins
+        timeProposalTimer_.start(static_cast<int>(qMax<qint64>(0, options_.limits.timeConfirmMs - (p.receivedMs - p.askedMs)) + 1));   // fires after the inclusive end, so a confirmation at exactly 60 s still wins
         emit timeProposalChanged();
     }
     Reply r;

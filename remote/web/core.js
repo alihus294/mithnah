@@ -95,37 +95,244 @@
   var SUPPORT_CODES = ['internal'];
   function pointsToSupport(code) { return SUPPORT_CODES.indexOf(code) >= 0; }
 
+  /**
+   * UX-C12 (ruling 539; UX-D2's rule, ruling 371): an error stays long enough to read, or until it is tapped. The numbers are the wall's
+   * (app/shell/error_presenter.h) and are held equal by remote/protocol/vectors.json `errorToast`: base + per word, between a floor and a ceiling.
+   */
+  var ERROR_READ = { baseMs: 6000, perWordMs: 800, minMs: 15000, maxMs: 60000 };
+  function wordCount(text) {
+    var t = String(text).replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    return t ? t.split(' ').length : 0;
+  }
+  function errorReadingMs(text) {
+    return Math.max(ERROR_READ.minMs, Math.min(ERROR_READ.maxMs, ERROR_READ.baseMs + ERROR_READ.perWordMs * wordCount(text)));
+  }
+
   /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md) in the phone page's word for the wall's PC, «جهاز الشاشة» (glossary G30: on a phone «الجهاز» can be taken for the phone itself) (ruling 559). */
   var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت جهاز الشاشة.';
   /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
   var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
 
   /**
+   * The telephone-number rule, shared with the wall (rulings 629, 630, 653; the cases are tests/data/phone_number_vectors.json, read by the wall's C++ test and by this page's
+   * unit test). Digits are bidi class AN: in right-to-left text the groups of `055 123 4567` are drawn `4567 123 055`. A TELEPHONE NUMBER is therefore wrapped in U+202D .. U+202C
+   * so its groups stand left to right, and nothing else is touched (a text without one comes back byte for byte; there is no outer isolate, the paragraph stays right to left,
+   * so a name comes first at the right and the number whole after it). A number: an optional leading +, then two or more groups of digits (ASCII, Arabic-Indic or Persian; a group
+   * may be in brackets and may hold a single . or / between digits) joined by ONE space or ONE hyphen each, 7 to 15 digits in all; a leading + alone is enough for one group.
+   * It is NOT one when every group has one or two digits (a list), when it is three groups shaped like a date (4+1..2+1..2 or 1..2+1..2+4 digits), when every group is a year
+   * (four digits, 1300-1500 or 1900-2100), or when it is joined to more digits by : or a comma before or after (a time, a list). «100 200 300» and «12 345 678» cannot be told
+   * apart from a number and are kept as one. This is a port of keepPhoneNumbers (app/text/arabic_digits.cpp); a difference is a bug on one side.
+   */
+  function isAnyDigit(u) { return (u >= 48 && u <= 57) || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9); }
+  function digitValue(u) { return u <= 57 ? u - 48 : (u <= 0x0669 ? u - 0x0660 : u - 0x06F0); }
+  function joinsDigits(u) { return u === 58 || u === 44 || u === 0x066B || u === 0x066C; }   // : , and the Arabic decimal and thousands separators
+  function digitsRunEnd(s, at, g) {
+    var n = s.length, k = at;
+    for (;;) {
+      var runStart = k;
+      while (k < n && isAnyDigit(s.charCodeAt(k))) {
+        g.value = g.value * 10 + digitValue(s.charCodeAt(k));
+        if (g.digits >= 6) g.value = 0;   // only four-digit values are used
+        g.digits++;
+        k++;
+      }
+      if (k === runStart) return -1;
+      if (k + 1 < n && (s.charAt(k) === '.' || s.charAt(k) === '/') && isAnyDigit(s.charCodeAt(k + 1))) { g.value = 0; k++; continue; }
+      return k;
+    }
+  }
+  function digitGroupAt(s, at) {
+    var n = s.length;
+    var bracket = at < n && s.charAt(at) === '(';
+    var g = { digits: 0, value: 0 };
+    var k = digitsRunEnd(s, bracket ? at + 1 : at, g);
+    if (k < 0) return null;
+    if (bracket) {
+      if (k >= n || s.charAt(k) !== ')') return null;
+      k++;
+    }
+    return { end: k, digits: g.digits, value: g.digits === 4 ? g.value : 0 };
+  }
+  function isYear(g) { return g.digits === 4 && ((g.value >= 1300 && g.value <= 1500) || (g.value >= 1900 && g.value <= 2100)); }
+  function looksLikeAPhoneNumber(groups, plus) {
+    var digits = 0, i;
+    for (i = 0; i < groups.length; i++) digits += groups[i].digits;
+    if (digits < 7 || digits > 15) return false;
+    if (plus) return true;
+    if (groups.length < 2) return false;
+    var anyLong = false, allYears = true;
+    for (i = 0; i < groups.length; i++) {
+      anyLong = anyLong || groups[i].digits > 2;
+      allYears = allYears && isYear(groups[i]);
+    }
+    if (!anyLong || allYears) return false;
+    if (groups.length === 3) {
+      var a = groups[0].digits, b = groups[1].digits, c = groups[2].digits;
+      if ((a === 4 && b <= 2 && c <= 2) || (a <= 2 && b <= 2 && c === 4)) return false;
+    }
+    return true;
+  }
+  function keepPhoneNumbers(text) {
+    var s = String(text), n = s.length, out = '', copied = 0, i = 0;
+    while (i < n) {
+      var ch = s.charAt(i);
+      if (!isAnyDigit(s.charCodeAt(i)) && ch !== '+' && ch !== '(') { i++; continue; }
+      var j = i, plus = ch === '+';
+      if (plus) j++;
+      var groups = [];
+      var g = digitGroupAt(s, j);
+      if (!g) { i++; continue; }
+      groups.push(g);
+      j = g.end;
+      while (j + 1 < n && (s.charAt(j) === ' ' || s.charAt(j) === '-') && (g = digitGroupAt(s, j + 1))) {
+        groups.push(g);
+        j = g.end;
+      }
+      var joinedBefore = (i > 0 && isAnyDigit(s.charCodeAt(i - 1))) || (i > 1 && joinsDigits(s.charCodeAt(i - 1)) && isAnyDigit(s.charCodeAt(i - 2)));
+      var joinedAfter = j + 1 < n && joinsDigits(s.charCodeAt(j)) && isAnyDigit(s.charCodeAt(j + 1));
+      if (!joinedBefore && !joinedAfter && looksLikeAPhoneNumber(groups, plus)) {
+        out += s.substring(copied, i) + '\u202D' + s.substring(i, j) + '\u202C';
+        copied = j;
+      }
+      i = j;
+    }
+    if (copied === 0) return s;
+    return out + s.substring(copied);
+  }
+  /**
+   * The support contact the operator typed, ready to draw in a right-to-left paragraph (the wall's contactText, ruling 630): typed bidi controls dropped, trimmed, ASCII digits
+   * Eastern Arabic (Persian digits typed as such are kept), then keepPhoneNumbers. Empty or blank gives ''.
+   */
+  function supportContactText(contact) {
+    var s = String(contact).replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/^\s+|\s+$/g, '');
+    return s ? keepPhoneNumbers(toArabicDigits(s)) : '';
+  }
+
+  /**
+   * Ruling 739: where the telephone rule found a number (the run wrapped in U+202D .. U+202C by keepPhoneNumbers), that number and nothing else is a tel: link with plain digits,
+   * a leading + kept. Splits a drawn text into parts in order: {text} or {number, tel}. The drawn text of a number part is unchanged (controls included); a name beside it stays
+   * a text part; a text with no number is one text part. (A single unbroken group without a +, «0555123456», is not found by the rule and so has no link.)
+   */
+  function phoneSegments(text) {
+    var out = [];
+    var re = /\u202D([^\u202C]*)\u202C/g;
+    var last = 0, m;
+    var s = String(text);
+    while ((m = re.exec(s))) {
+      if (m.index > last) out.push({ text: s.slice(last, m.index) });
+      out.push({ number: m[0], tel: 'tel:' + plainNumber(m[1]) });
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  }
+  /**
+   * Ruling 766: in the CONTACT field only, a single unbroken group of 7 to 15 digits (any script), with or without a leading +, standing alone between spaces, an Arabic or Latin comma, a
+   * colon, brackets or the ends, is a telephone number too, for the link and the copy. A rule of the link only: the drawing rule (rulings 629, 653) cannot reorder one group, so it is
+   * untouched and so is the shared number file; nothing outside the contact field uses this (a run of digits in an announcement is as likely a year or a sum as a number).
+   * Same parts as phoneSegments; the number part is the group as drawn.
+   */
+  function contactSegments(text) {
+    var out = [];
+    var parts = phoneSegments(text);
+    var re = /(^|[\s\u060C,\u061B;:()])(\+?[0-9\u0660-\u0669\u06F0-\u06F9]{7,15})(?=$|[\s\u060C,\u061B;:()])/g;
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].number) { out.push(parts[i]); continue; }
+      var s = parts[i].text, last = 0, m;
+      re.lastIndex = 0;
+      while ((m = re.exec(s))) {
+        var start = m.index + m[1].length;
+        if (start > last) out.push({ text: s.slice(last, start) });
+        out.push({ number: m[2], tel: 'tel:' + plainNumber(m[2]) });
+        last = start + m[2].length;
+      }
+      if (last < s.length) out.push({ text: s.slice(last) });
+    }
+    return out;
+  }
+  /**
+   * Ruling 770: the hint under an error message goes by case, and «linked» comes from the function that makes the link (contactSegments, so ruling 766's single group counts, and no second
+   * rule can drift): a contact line with a linked number says the number calls; a contact that is only a name, or none written, gets the plain hint.
+   */
+  var HINT_PLAIN = 'اضغط على الرسالة لإخفائها.';
+  var HINT_CALL = 'اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.';
+  function messageHint(text) {
+    var lines = String(text).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (isContactLine(lines[i]) && contactSegments(lines[i]).some(function (p) { return !!p.number; })) return HINT_CALL;
+    }
+    return HINT_PLAIN;
+  }
+  /** The digits of a drawn number, ASCII, with no separator and no direction mark; a leading + is kept. */
+  function plainNumber(drawn) {
+    var t = String(drawn).replace(/[\u202A-\u202E\u2066-\u2069\s]/g, '');
+    return (t.charAt(0) === '+' ? '+' : '') + toAsciiDigits(t).replace(/[^0-9]/g, '');
+  }
+  /**
+   * What a copy of drawn support text puts on the clipboard (ruling 739): every number the rule wrapped becomes its plain digits (no separator, a leading + kept), no direction mark
+   * is left anywhere, and the digits of what remains (a partial selection of a number) are ASCII. A name beside a number is copied as it is.
+   */
+  function plainForCopy(text) {
+    var s = String(text).replace(/\u202D([^\u202C]*)\u202C/g, function (all, inner) { return plainNumber(inner); });
+    return toAsciiDigits(s.replace(/[\u202A-\u202E\u2066-\u2069]/g, ''));
+  }
+
+  /** A line of the support block of a message: the contact line, or the none-case lines. A tap on one keeps the toast up (ruling 596), so the number can be selected. */
+  var SUPPORT_CONTACT_PREFIX = 'للمساعدة اتصل بالدعم: ';
+  /** Only the line that carries the wall's contact (a number or a name to copy), not the «none» lines (F8b). */
+  function isContactLine(line) { return String(line).indexOf(SUPPORT_CONTACT_PREFIX) === 0; }
+  function isSupportLine(line) {
+    return line === SUPPORT_NONE_LINE || line === SUPPORT_NONE_DETAIL || String(line).indexOf(SUPPORT_CONTACT_PREFIX) === 0;
+  }
+
+  /**
    * What follows a message that says to call support, from `dashboard.supportContact` (ruling 559; lines are separated by "\n"):
-   *   a contact written: the wall's D3 wording with the digits in Eastern Arabic inside an LTR isolate;
+   *   a contact written: the wall's D3 wording with the contact as contactText gives it (Eastern Arabic digits, a telephone number kept in typed order, no isolate);
    *   none written (the empty string): «اتصل بمن ثبّت جهاز الشاشة.» and, muted, the detail line;
    *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
    *   promises a contact the page cannot show.
    */
-  /**
-   * A support contact as a person reads it (B1 of the review of step 1). The digits are Eastern Arabic (bidi class AN), and inside a left-to-right
-   * isolate the groups of one number still come out right to left: `055 123 4567` showed as `4567 123 055`. So each digit run is forced left to
-   * right: U+202D (LRO) before and U+202C (PDF) after, the whole text inside an LTR isolate (U+2066 ... U+2069) so nothing leaks into the line around it.
-   * A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a
-   * digit or a closing bracket. A name before or after a number is not touched and keeps its own direction. remote/protocol/vectors.json
-   * supportContact.lines pins it; the wall has the same rule in C++ (README next to the vectors).
-   */
-  var DIGIT_RUN = /[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\-.\/ ]*[\u0660-\u0669)])?/g;
-  function supportContactText(contact) {
-    var s = toArabicDigits(contact).replace(DIGIT_RUN, function (run) { return '\u202D' + run + '\u202C'; });
-    return '\u2066' + s + '\u2069';
-  }
-
   function supportLine(contact) {
     if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
-    var c = contact.replace(/^\s+|\s+$/g, '');
+    var c = supportContactText(contact);
     if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
-    return 'للمساعدة اتصل بالدعم: ' + supportContactText(c);
+    return SUPPORT_CONTACT_PREFIX + c;
+  }
+
+  /**
+   * What the home tab shows when the wall sends `prayer.status: "unavailable"` with `clockWarning: "clock_behind"` (rulings 624, 681, 683): the wall does not know the time
+   * (Unset), or it is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). The page then keeps no prayer time,
+   * says one sentence that is true for both, hides the Hijri date and disables the Hijri correction (a day computed from a wrong date is the same error as a prayer
+   * time computed from it). The wall sends today's events and the upcoming ones empty. An `unavailable` without that warning (no prayer data) keeps its older sentence, which
+   * sends to the location. remote/protocol/vectors.json `prayerUnavailable` pins the rows, all three effects together.
+   * KNOWN OVERLAP (ruling 695, accepted for 1.0.3): a far-north mosque in Doubt sends the same pair, so its Hijri date, which may be right, is hidden and its correction disabled too;
+   * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
+   */
+  var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
+  /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
+  var HIJRI_UNSET_HELP = 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
+  var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
+  /**
+   * While `clockWarning` stands, whatever its value (`clock_behind`, or `tz_mismatch`), the wall's time cannot be trusted although the server goes on sending `next` (rulings 696, 709): the
+   * page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer, as the wall does (app/wall/wall_model.cpp).
+   * Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. The
+   * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (ruling 697), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
+   * (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)
+   */
+  var TIME_UNCERTAIN = 'الوقت غير مؤكد';
+  var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
+  /** How long a two-tap button stays armed after its first tap (ruling 711): one number for every two-tap button of the page. 4 s was too short for an elderly reader; a tap elsewhere disarms it. */
+  var TWO_TAP_MS = 10000;
+  /** The shortest gap between the first tap and the second (ruling 737, the same idea as the wall's guard: an answer counts only for what was read): a second tap sooner than this is ignored and the button stays armed. One number for every two-tap button. */
+  var TWO_TAP_MIN_GAP_MS = 1000;
+  function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
+  function clockUnknown(dashboard) {
+    return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
+  }
+  /** '' while there are times; else the sentence for the cause. */
+  function prayerNotice(prayer, clockWarning) {
+    if (!prayer || prayer.status !== 'unavailable') return '';
+    return clockWarning === 'clock_behind' ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
   }
 
   /**
@@ -144,6 +351,26 @@
     var r = typeof rand === 'number' ? rand : Math.random();
     return 'هاتف ' + toArabicDigits(100 + Math.floor(r * 900));
   }
+
+  /** The shape of the name the page used to invent («هاتف ٤٢٧»). */
+  function isGeneratedDeviceName(n) { return /^هاتف [٠-٩]{3}$/.test(String(n)); }
+  /**
+   * The name field's starting value (ruling 738): a name a PERSON typed on this phone before, else empty. A stored name of the generated shape does not count as typed, so a phone
+   * paired before this rule, which stored the invented name, starts empty too; every other stored name was typed (the page never made another). A person who typed exactly that shape
+   * himself is asked again, once: the cost is accepted. A name is how the operator tells one phone from another when he must remove one.
+   */
+  function typedDeviceName(stored) {
+    var n = typeof stored === 'string' ? stored : '';
+    return n && !isGeneratedDeviceName(n) && hasLetterOrDigit(n) ? n : '';
+  }
+  /** What the page says when the name is empty (ruling 738); it quotes the label of the pairing button as it stands on the page, and a test ties the two. */
+  var PAIR_BUTTON_LABEL = 'ربط';
+  /** Ruling 741: what the pairing screen says when the wall no longer knows this phone; the button it names is the one beside it, quoted by its label (tied to index.html by a test). */
+  var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
+  /** Ruling 742: the connection banners name the commonest cause first. A lost connection: is the screen working and on the same Wi-Fi; a full screen (4503, «wait»): nothing is wrong with the Wi-Fi, so none is advised. */
+  var CONN_LOST = 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.';
+  var CONN_BUSY = 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.';
+  var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
   function StrictError(msg) { this.message = msg; }
@@ -621,13 +848,44 @@
     ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
     isProposablePoint: isProposablePoint,
     pointsToSupport: pointsToSupport,
+    ERROR_READ: ERROR_READ,
+    wordCount: wordCount,
+    errorReadingMs: errorReadingMs,
     supportLine: supportLine,
+    PRAYER_UNAVAILABLE: PRAYER_UNAVAILABLE,
+    PRAYER_UNSET: PRAYER_UNSET,
+    prayerNotice: prayerNotice,
+    clockUnknown: clockUnknown,
+    timeUncertain: timeUncertain,
+    TWO_TAP_MS: TWO_TAP_MS,
+    TWO_TAP_MIN_GAP_MS: TWO_TAP_MIN_GAP_MS,
+    TIME_UNCERTAIN: TIME_UNCERTAIN,
+    CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
+    isSupportLine: isSupportLine,
+    isContactLine: isContactLine,
+    HIJRI_UNSET_HELP: HIJRI_UNSET_HELP,
+    phoneSegments: phoneSegments,
+    messageHint: messageHint,
+    HINT_PLAIN: HINT_PLAIN,
+    HINT_CALL: HINT_CALL,
+    contactSegments: contactSegments,
+    plainNumber: plainNumber,
+    plainForCopy: plainForCopy,
     supportContactText: supportContactText,
+    contactText: supportContactText,
+    keepPhoneNumbers: keepPhoneNumbers,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
     SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
     SUPPORT_CODES: SUPPORT_CODES,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
+    isGeneratedDeviceName: isGeneratedDeviceName,
+    typedDeviceName: typedDeviceName,
+    PAIR_BUTTON_LABEL: PAIR_BUTTON_LABEL,
+    PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
+    PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
+    CONN_LOST: CONN_LOST,
+    CONN_BUSY: CONN_BUSY,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,
     RevTracker: RevTracker,

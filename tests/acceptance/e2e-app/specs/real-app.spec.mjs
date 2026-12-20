@@ -9,7 +9,17 @@ test.skip(!url || !code, 'E2E_APP_URL / E2E_APP_CODE are set by tests/acceptance
 test('pair by code, five prayer cells, city search, one command', async ({ page }) => {
   await page.goto(url);
   await expect(page.locator('#screen-pair')).toBeVisible();
+  const sockets = [];
+  page.on('websocket', (ws) => sockets.push(ws.url()));
   await page.fill('#pair-code', code);
+  // Ruling 738: the name field starts empty and an empty name is refused. The first tap, with the code but no name, says so with the page's sentence (the button quoted as labelled) and
+  // sends nothing: no socket is opened, so no attempt of the code is spent.
+  const label = (await page.locator('#pair-submit').innerText()).trim();
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status')).toHaveText(`اكتب اسمك أو اسم الجوال، ثم اضغط «${label}».`);
+  await page.waitForTimeout(500);                       // a socket would open at once; look after a short moment, not at the instant of the text
+  expect(sockets).toHaveLength(0);
+  await page.fill('#pair-name', 'جوال القبول');
   await page.click('#pair-submit');
   await expect(page.locator('#conn')).toHaveText('متصل');
 
