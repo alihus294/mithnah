@@ -32,7 +32,8 @@ QString usbResetTitle();
 /// body never says that the phones stay.
 QString usbResetBody(bool storeUsable);
 QString resetDoneTitle();
-QString resetDoneHint();
+/// `phonesKept`: what happened, not what the question said (ruling 666).
+QString resetDoneHint(bool phonesKept);
 QString usbStagedTitle();
 /// What follows the «نعم» to a package.
 enum class UsbStaged {

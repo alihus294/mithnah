@@ -25,11 +25,14 @@
 #include "launcher/client/heartbeat_client.h"
 #include "library/library_service.h"
 #include "pairing/backend.h"
+#include "pairing/pairing_overlay.h"
 #include "place_confirm/confirm_overlay.h"
+#include "settings/dialogs.h"
 #include "settings/hub.h"
 #include "settings/settings_overlay.h"
 #include "shell/error_presenter.h"
 #include "shell/platform.h"
+#include "shell/quit_dialog.h"
 #include "time/build_time.h"
 #include "update/crypto.h"
 #include "wall/prayer_instants.h"
@@ -40,12 +43,32 @@
 
 namespace mithnah::integration {
 
+namespace {
+
+/// Seconds after the stick was noticed at which a busy security file is read again (rulings 665, 670).
+constexpr int kPinRereadAtSeconds[] = {1, 3, 6, 10};
+constexpr int kPinRereads = 4;
+
+/// Whether the root of a drive asks for the forgotten PIN to be removed (ruling 634): the name on a folder or a file, also with the «.txt» of the
+/// file that 1.0.2 asks for and the second one that Windows hides. Only the name counts: nothing is opened. Runs on a worker.
+bool hasPinMarker(const QString& root) {
+    const QString name = QString::fromLatin1(settings::kPinResetName);
+    for (const char* ending : {"", ".txt", ".txt.txt"})
+        if (QFileInfo::exists(QDir(root).filePath(name + QLatin1String(ending)))) return true;
+    return false;
+}
+
+}  // namespace
+
 Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(parent), options_(std::move(options)) {
     if (options_.contentDir.isEmpty()) options_.contentDir = wall::resolveContentDir();
     if (!options_.launcher) options_.launcher = systemLauncherSignals();
     if (options_.installInfo.isEmpty()) options_.installInfo = installInfoPath();
     if (!options_.setCrashLog) options_.setCrashLog = [](const std::string& path) { shell::platform::setCrashLogFile(path); };
     launcher_ = std::make_unique<LauncherLink>(std::move(options_.launcher));
+    pinWaitTimer_.setSingleShot(true);
+    pinWaitTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&pinWaitTimer_, &QTimer::timeout, this, [this] { rereadForPinQuestion(); });
 }
 
 Integration::~Integration() {
@@ -61,6 +84,7 @@ void Integration::install(shell::RuntimeOptions& options) {
     options.onShutdown = [this] {
         updates_.reset();   // cancels and waits for its worker
         usb_.reset();
+        pinWaitTimer_.stop();
         host_ = nullptr;    // a firewall step or USB scan still running answers into nothing
         phone_.reset();
         todaysDua_.reset();
@@ -443,12 +467,29 @@ void Integration::watchUsb() {
             for (const QString& r : roots)
                 if (!usbPutIn_.contains(r)) usbPutIn_ << r;
         onUsb(roots, true);
+        lookForPinStick();
     });
     connect(usb_.get(), &UsbWatch::left, this, [this](const QStringList& roots) {
         if (usbRefusal_ && roots.contains(usbRefusal_->root)) usbRefusal_.reset();   // still waiting, and its stick is gone
+        if (pinWait_) {   // ruling 665: a stick taken out during the wait asks nothing
+            for (const QString& r : roots) pinWait_->roots.removeAll(r);
+            if (pinWait_->roots.isEmpty()) {
+                pinWait_.reset();
+                pinWaitTimer_.stop();
+            }
+        }
+        lookForPinStick();
     });
     // a refusal that waited for another toast (sayUsbRefusal)
-    if (host_) connect(&host_->toasts(), &shell::ToastHost::dismissed, this, [this] { QTimer::singleShot(0, this, [this] { askNext(); }); });
+    if (host_) {
+        connect(&host_->toasts(), &shell::ToastHost::dismissed, this, [this] { QTimer::singleShot(0, this, [this] { askNext(); }); });
+        // the card of the forgotten PIN says whether the stick has the name: looked at only while the card is open
+        const auto onCard = [this](const QString& id) {
+            if (id == QLatin1String(shell::ids::kPinHelp)) lookForPinStick();
+        };
+        connect(&host_->overlays(), &shell::OverlayManager::opened, this, onCard);
+        connect(&host_->overlays(), &shell::OverlayManager::closed, this, onCard);
+    }
     usb_->start();
 }
 
@@ -463,10 +504,13 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
     std::optional<update::VerifyContext> ctx;
     if (updates_) ctx = updates_->verifyContext();
     if (!wantMarker && !ctx) return;
+    if (wantMarker) ++markerLooks_;
     const auto scan = [this, roots, wantMarker, ctx, putIn = usbPutIn_] {
         UsbFindings found;
+        found.lookedForMarker = wantMarker;
         if (wantMarker)
-            for (const QString& r : roots) found.marker = found.marker || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
+            for (const QString& r : roots)
+                if (hasPinMarker(r)) found.markerRoots << r;
         if (ctx) {
             const update::UsbScanResult r = update::scanForPackages(roots, *ctx);
             if (r.best >= 0) {
@@ -488,6 +532,10 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
 void Integration::askAboutUsb(UsbFindings found) {
     shell::FeatureHost* h = host_;
     if (!h) return;
+    if (found.lookedForMarker) {
+        --markerLooks_;
+        h->logger.info(QStringLiteral("security"), QStringLiteral("usb pin marker: %1").arg(found.markerRoots.isEmpty() ? QStringLiteral("not found") : QStringLiteral("found")));
+    }
     // UX-D7: why each package was refused. The code only: the name and the verifier's detail come from a file nobody has vouched for.
     if (found.capped)
         h->logger.warning(QStringLiteral("update"), QStringLiteral("usb scan stopped at %1 packages on one drive").arg(int(update::kMaxCandidatesPerRoot)));
@@ -516,11 +564,7 @@ void Integration::askAboutUsb(UsbFindings found) {
         usbRefusal_ = next;
     }
     const QString package = found.package, version = found.version;
-    if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
-        // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
-        const auto body = [h] { return strings::usbResetBody(h->secrets.pinState() != security::PinState::Unavailable); };
-        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }, nullptr};
-    }
+    if (!found.markerRoots.isEmpty()) askAboutPin(found.markerRoots);
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
         const auto told = std::make_shared<update::ClockHold>(update::ClockHold::None);   // ruling 700: «نعم» answers the text that was shown
@@ -530,9 +574,96 @@ void Integration::askAboutUsb(UsbFindings found) {
             return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
         };
         questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
-                               [told] { return *told == update::ClockHold::Unset; }};
+                               [told] { return *told == update::ClockHold::Unset; }, false};
     }
     askNext();
+    lookForPinStick();
+}
+
+// Rulings 635 b, 665, 670. The question says what «نعم» removes, and that depends on whether the security file can be read. A file that is only busy
+// is not asked about yet: it is read again at 1, 3, 6 and 10 seconds, one try each, on this thread (the store's rule) and from a timer, so nothing
+// waits for it. A file that is damaged or newer is read once more and asked about at once.
+void Integration::askAboutPin(const QStringList& roots) {
+    shell::FeatureHost* h = host_;
+    if (pinWait_) {   // one question for all of them when the wait ends
+        for (const QString& r : roots)
+            if (!pinWait_->roots.contains(r)) pinWait_->roots << r;
+        return;
+    }
+    if (h->secrets.pinState() == security::PinState::Unavailable) {
+        if (h->secrets.unavailableCode() != storage::kErrTransient) (void)h->secrets.load();
+        if (h->secrets.unavailableCode() == storage::kErrTransient) {
+            PinWait wait{{}, 0};
+            for (const QString& r : roots)
+                if (usb_ && usb_->present().contains(r)) wait.roots << r;
+            if (wait.roots.isEmpty()) return;   // taken out while it was looked at
+            pinWait_ = wait;
+            armPinWait();
+            return;
+        }
+    }
+    queuePinQuestion();
+}
+
+void Integration::armPinWait() {
+    const int before = pinWait_->reads > 0 ? kPinRereadAtSeconds[pinWait_->reads - 1] : 0;
+    pinWaitTimer_.start((kPinRereadAtSeconds[pinWait_->reads] - before) * options_.pinRereadSecondMs);
+}
+
+void Integration::rereadForPinQuestion() {
+    shell::FeatureHost* h = host_;
+    if (!h || !pinWait_) return;
+    ++pinWait_->reads;
+    const bool usable = h->secrets.pinState() != security::PinState::Unavailable;   // the one try
+    if (!usable && h->secrets.unavailableCode() == storage::kErrTransient && pinWait_->reads < kPinRereads) {
+        armPinWait();
+        return;
+    }
+    pinWait_.reset();
+    queuePinQuestion();
+    askNext();
+    lookForPinStick();
+}
+
+void Integration::queuePinQuestion(bool first) {
+    shell::FeatureHost* h = host_;
+    if (h->secrets.pinState() == security::PinState::NotSet) return;
+    // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
+    const auto shownUsable = std::make_shared<bool>(false);
+    const auto body = [h, shownUsable] {
+        *shownUsable = h->secrets.pinState() != security::PinState::Unavailable;
+        return strings::usbResetBody(*shownUsable);
+    };
+    const Question q{strings::usbResetTitle(), body, [this, shownUsable] { resetPinFromUsb(*shownUsable); }, nullptr, true};
+    if (first) questions_.prepend(q);
+    else questions_.append(q);
+}
+
+bool Integration::pinQuestionOnItsWay() const {
+    return markerLooks_ > 0 || pinWait_ || askingPin_ || std::any_of(questions_.begin(), questions_.end(), [](const Question& q) { return q.pin; });
+}
+
+// The open card says whether the stick in the PC has the name (ruling 635 c). A look at the names only, on a worker; it raises no question: only
+// putting a stick in does. While that question is still coming, or is on the screen, the card says nothing about the stick.
+void Integration::lookForPinStick() {
+    ++pinStickLook_;   // whatever a look under way finds is about an earlier moment
+    shell::FeatureHost* h = host_;
+    auto* hub = h ? h->window.findChild<settings::SettingsHub*>() : nullptr;
+    if (!hub) return;
+    hub->setPinStick(settings::PinStick::None);
+    if (!usb_ || options_.besideAnotherWall || !h->overlays().isOpen(QString::fromLatin1(shell::ids::kPinHelp)) || pinQuestionOnItsWay()) return;
+    const QStringList roots = usb_->present();
+    if (roots.isEmpty()) return;
+    const auto look = [this, roots, number = pinStickLook_, hub = QPointer<settings::SettingsHub>(hub)] {
+        const bool found = std::any_of(roots.begin(), roots.end(), [](const QString& r) { return hasPinMarker(r); });
+        QMetaObject::invokeMethod(this, [this, found, number, hub] {
+            if (!host_ || !hub || number != pinStickLook_) return;
+            host_->logger.info(QStringLiteral("security"), QStringLiteral("pin help: name on the stick %1").arg(found ? QStringLiteral("found") : QStringLiteral("not found")));
+            hub->setPinStick(found ? settings::PinStick::Found : settings::PinStick::NoName);
+        }, Qt::QueuedConnection);
+    };
+    if (options_.update.runAsync) options_.update.runAsync(look);
+    else workers_.start(look);
 }
 
 // The toast of a refused package: after the questions, and not on top of a toast that has its own news (the PIN reset; at the start, any).
@@ -629,28 +760,50 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     h->toasts().post(t);
 }
 
-void Integration::resetPinFromUsb() {
+// `shownUsable`: the body the person said «نعم» to kept the phones. What that body promised is done, or nothing (ruling 635 b); a file that has become
+// readable since costs less than was said, and that is right (ruling 666).
+void Integration::resetPinFromUsb(bool shownUsable) {
     shell::FeatureHost* h = host_;
     if (!h) return;
+    const bool usable = h->secrets.pinState() != security::PinState::Unavailable;
+    if (shownUsable && !usable) {
+        h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: not done, the security file can no longer be read; asked again"));
+        queuePinQuestion(/*first=*/true);
+        return;
+    }
     const common::Status s = security::UsbPinReset::run(h->secrets);
-    h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(s.ok() ? QStringLiteral("ok") : QString::fromStdString(s.error().code)));
+    const bool phonesKept = usable || !h->secrets.devices().isEmpty();   // the reset reads once more itself
+    h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(!s.ok() ? QString::fromStdString(s.error().code)
+                                                                                          : phonesKept ? QStringLiteral("ok, phones kept") : QStringLiteral("ok, phones removed")));
     if (!s.ok()) {
         h->errors().show(s.error().code, h->config.config().supportContact);
         return;
     }
-    // a settings gate that was asking for the old PIN goes away; opened again it needs none
-    if (h->overlays().isOpen(QString::fromLatin1(shell::ids::kSettings))) (void)h->overlays().close(QString::fromLatin1(shell::ids::kSettings));
+    closePinPrompts();
     shell::ToastSpec t;
     t.key = QStringLiteral("pin-reset");
     t.title = strings::resetDoneTitle();
-    t.hint = strings::resetDoneHint();
+    t.hint = strings::resetDoneHint(phonesKept);
     t.durationMs = 20000;
     h->toasts().post(t);
+}
+
+// Whatever was asking for the old PIN goes away; opened again it needs none.
+void Integration::closePinPrompts() {
+    shell::OverlayManager& ov = host_->overlays();
+    ov.forceClose(QString::fromLatin1(shell::ids::kPinHelp));
+    (void)ov.close(QString::fromLatin1(settings::dialog_ids::kPin));
+    const QString quitId = QString::fromLatin1(shell::ids::kQuit), pairingId = QString::fromLatin1(shell::ids::kPairing);
+    if (const auto* quit = qobject_cast<shell::QuitDialog*>(ov.find(quitId)); quit && quit->mode() != shell::QuitDialog::Mode::Confirm) (void)ov.close(quitId);
+    if (const auto* gate = qobject_cast<pairing::PairingOverlay*>(ov.find(pairingId)); gate && gate->isLocked()) (void)ov.close(pairingId);
+    (void)ov.close(QString::fromLatin1(shell::ids::kSettings));
 }
 
 void Integration::askNext() {
     shell::FeatureHost* h = host_;
     if (asking_ || !h) return;
+    while (!questions_.isEmpty() && questions_.first().pin && h->secrets.pinState() == security::PinState::NotSet)
+        questions_.removeFirst();   // a second stick's question, after the first one's «نعم»
     if (questions_.isEmpty()) {
         sayUsbRefusal();
         return;
@@ -666,13 +819,23 @@ void Integration::askNext() {
     const UsbPrompt::Focus opensOn = q.opensOnNo && q.opensOnNo() ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes;
     auto* prompt = new UsbPrompt(&h->theme, q.title, body, opensOn, &h->window);
     asking_ = true;
-    connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
+    askingPin_ = q.pin;
+    const auto byItself = std::make_shared<bool>(false);   // the idle close answers "no" first and says so right after
+    connect(&h->overlays(), &shell::OverlayManager::idleClosed, prompt, [byItself](const QString& id) { *byItself = *byItself || id == QLatin1String(UsbPrompt::kId); });
+    connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes, pin = q.pin, byItself](bool ok) {
         asking_ = false;
+        askingPin_ = false;
         if (ok) yes();
-        QTimer::singleShot(0, this, [this] { askNext(); });
+        QTimer::singleShot(0, this, [this, ok, pin, byItself] {
+            if (pin && host_)
+                host_->logger.info(QStringLiteral("security"), QStringLiteral("usb pin question: %1").arg(ok ? QStringLiteral("yes") : *byItself ? QStringLiteral("closed by itself") : QStringLiteral("no")));
+            askNext();
+            lookForPinStick();
+        });
     });
     if (!h->overlays().open(prompt)) {   // another overlay refused to give way: asked again at the next drive
         asking_ = false;
+        askingPin_ = false;
         questions_.clear();
         sayUsbRefusal();
     }

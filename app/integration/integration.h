@@ -13,6 +13,7 @@
 #include <QPointer>
 #include <QString>
 #include <QThreadPool>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -60,6 +61,8 @@ struct IntegrationOptions {
     /// The removable drives now (usb_watch.h); empty: update::removableDriveRoots. `usbPollMs`: how often they are looked at.
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
+    /// One second of the wait for a security file that is only busy (rulings 665, 670); tests make it short.
+    int pinRereadSecondMs = 1000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
     /// The question is not shown, so its text is never read: an update's «نعم» counts as given under a usable clock, and while the clock is unset that
     /// request is dropped (ruling 700). An acceptance step there presses "install now" instead.
@@ -117,7 +120,8 @@ private:
     void watchUsb();
     /// What one look at the drives found (made on the worker, read on the UI thread).
     struct UsbFindings {
-        bool marker = false;
+        bool lookedForMarker = false;
+        QStringList markerRoots;                   ///< the drives whose root has a forgotten-PIN name
         QString package, version;                  ///< the package to offer, empty: none
         std::vector<update::UsbRefusal> refused;   ///< `announced` is filled on the UI thread
         bool capped = false;                       ///< a drive held more packages than are looked at
@@ -132,7 +136,14 @@ private:
     void stageUsb(const UsbPackage& package);
     void onUpdateChanged();
     void onUsbStagingEnded(const UsbStagingEnd& end);
-    void resetPinFromUsb();
+    void askAboutPin(const QStringList& roots);
+    void queuePinQuestion(bool first = false);
+    void armPinWait();
+    void rereadForPinQuestion();
+    void resetPinFromUsb(bool shownUsable);
+    void closePinPrompts();
+    bool pinQuestionOnItsWay() const;
+    void lookForPinStick();
     void askNext();
     void writePairingCode();
     void prepareCrashLog(shell::FeatureHost& host);
@@ -151,9 +162,16 @@ private:
     std::unique_ptr<UsbWatch> usb_;
     /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
     /// `opensOnNo` is read right after it, so the text and the focus are of one reading of the clock (ruling 763); none: it opens on «نعم».
-    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; };
+    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; bool pin; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
+    bool askingPin_ = false;       ///< the question on the screen is the one of the forgotten PIN
+    int markerLooks_ = 0;          ///< looks for the marker whose answer is not back yet
+    /// Sticks with the marker while the security file is only busy: read again at 1, 3, 6 and 10 seconds, then asked about (rulings 665, 670).
+    struct PinWait { QStringList roots; int reads; };
+    std::optional<PinWait> pinWait_;
+    QTimer pinWaitTimer_;
+    int pinStickLook_ = 0;         ///< counts the looks for the open card: an answer of an earlier one is dropped
     std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
     QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)

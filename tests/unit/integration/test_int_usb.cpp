@@ -14,6 +14,10 @@
 #include "place_confirm/confirm_overlay.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
+#include "settings/dialogs.h"
+#include "settings/hub.h"
+#include "settings/settings_overlay.h"
+#include "settings/strings_ar.h"
 #include "shell/error_presenter.h"
 #include "shell/key_map.h"
 #include "shell/overlay_manager.h"
@@ -134,6 +138,37 @@ public:
 private:
     storage::FileOps& real_ = storage::platformFileOps();
 };
+
+/// The platform's files, with a secrets.json that another program holds while `busy` is set. Says when it was asked for.
+class BusySecrets final : public storage::FileOps {
+public:
+    bool busy = false;
+    QElapsedTimer since;
+    QVector<qint64> triesAt;   ///< ms since `since`, for each refused read
+    common::Result<QByteArray> readAll(const QString& p) override {
+        if (busy && p.endsWith(QLatin1String("/secrets.json"))) {
+            if (since.isValid()) triesAt << since.elapsed();
+            return common::Error{storage::kErrTransient, "held by another program"};
+        }
+        return real_.readAll(p);
+    }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override { return real_.createTruncate(p); }
+    common::Status replace(const QString& from, const QString& to) override { return real_.replace(from, to); }
+    common::Status syncDir(const QString& d) override { return real_.syncDir(d); }
+    common::Status remove(const QString& p) override { return real_.remove(p); }
+    bool exists(const QString& p) override { return real_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real_.listFiles(d); }
+    void pause(int ms) override { real_.pause(ms); }
+
+private:
+    storage::FileOps& real_ = storage::platformFileOps();
+};
+
+const QString kPinName = QStringLiteral("mithnah-reset-pin");
+
+settings::PinStick stickOnCard(App& a) { return a.win().findChild<settings::SettingsHub*>()->pinStick(); }
+bool isOpen(App& a, const char* id) { return a.win().overlays()->isOpen(QString::fromLatin1(id)); }
+QByteArray logOf(const QString& dataDir) { return readAll(dataDir + QStringLiteral("/logs/mithnah.log")); }
 
 QString keyNameAr(Qt::Key k) {
     shell::KeyBinding b;
@@ -319,6 +354,366 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
     }
+    // ---- UX-D10: the way back from a forgotten PIN (rulings 634-636, 664-666, 670) ----------------------------------------------------------
+
+    /// Ruling 634: a folder or a file, with the bare name or with the endings Windows hides. Only the root, only these names.
+    void everyFormOfTheNameAsks_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("folder");
+        QTest::addColumn<bool>("asks");
+        QTest::newRow("folder") << kPinName << true << true;
+        QTest::newRow("file without an ending") << kPinName << false << true;
+        QTest::newRow("file of 1.0.2") << kPinName + QStringLiteral(".txt") << false << true;
+        QTest::newRow("hidden ending twice") << kPinName + QStringLiteral(".txt.txt") << false << true;
+        QTest::newRow("folder with the ending") << kPinName + QStringLiteral(".txt") << true << true;
+        QTest::newRow("another name") << kPinName + QStringLiteral("s") << true << false;
+        QTest::newRow("another ending") << kPinName + QStringLiteral(".doc") << false << false;
+    }
+    void everyFormOfTheNameAsks() {
+        QFETCH(QString, name);
+        QFETCH(bool, folder);
+        QFETCH(bool, asks);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        if (folder) QVERIFY(QDir(stick.path()).mkdir(name));
+        else writeAll(stick.filePath(name), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << stick.path();
+        if (asks) {
+            QTRY_VERIFY(prompt(a));
+            QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
+            QTRY_VERIFY(logOf(data.path()).contains("usb pin marker: found"));
+        } else {
+            QTRY_VERIFY(logOf(data.path()).contains("usb pin marker: not found"));
+            QVERIFY(!prompt(a));
+        }
+    }
+
+    /// Rulings 665, 670: a security file that is only busy is not asked about with "the phones go". The wall waits without a word and asks with the
+    /// true body as soon as the file can be read; «نعم» then keeps the phones.
+    void aBusySecurityFileIsWaitedFor() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QVERIFY(a.rt->secrets().addDevice(QStringLiteral("جوال الإمام")).ok());
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        files.since.start();
+        *s.roots << stick.path();
+        QTRY_VERIFY(files.triesAt.size() >= 2);
+        QVERIFY(!prompt(a));
+        files.busy = false;
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(true));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(a.rt->secrets().devices().size(), 1);
+        QTest::qWait(150);
+        QVERIFY(!prompt(a));   // one question for one stick
+    }
+
+    /// The file stays busy: it is tried again at 1, 3, 6 and 10 seconds (here tenths), from a timer, with the event loop running all the time; then
+    /// the question comes with the body that says the phones go.
+    void aFileBusyPastTheWaitIsAskedAboutAsItIs() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        int turns = 0;
+        QTimer beat;
+        connect(&beat, &QTimer::timeout, this, [&turns] { ++turns; });
+        beat.start(10);
+        files.since.start();
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        QVERIFY2(turns >= 20, qPrintable(QString::number(turns)));
+        // the tries between the arrival and the question, one for each of the four times
+        const qint64 arrived = files.triesAt.value(0);
+        QVector<qint64> later;
+        for (const qint64 t : files.triesAt)
+            if (t - arrived >= 50) later << t - arrived;
+        QVERIFY(later.size() >= 4);
+        const int due[] = {100, 300, 600, 1000};
+        for (int i = 0; i < 4; ++i) QVERIFY2(later[i] >= due[i] - 5, qPrintable(QStringLiteral("try %1 after %2 ms").arg(i + 1).arg(later[i])));
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
+        files.busy = false;
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// Ruling 665: a stick taken out during the wait asks nothing, and one that comes back during it asks once.
+    void aStickTakenOutDuringTheWaitAsksNothing() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        files.since.start();
+        *s.roots << stick.path();
+        QTRY_VERIFY(!files.triesAt.isEmpty());
+        s.roots->clear();
+        QTest::qWait(1300);   // longer than the whole wait
+        QVERIFY(!prompt(a));
+        *s.roots << stick.path();
+        const int tries = files.triesAt.size();
+        QTRY_VERIFY(files.triesAt.size() > tries);
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
+        QTest::qWait(1300);
+        QVERIFY(!prompt(a));
+        files.busy = false;
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// Ruling 635 b: the body said that the phones stay and the file cannot be read any more: «نعم» removes nothing and the question comes again with
+    /// the other body. Ruling 666: that one said they go, and the file can be read again: only the PIN goes.
+    void yesNeverRemovesMoreThanTheBodySaid() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QVERIFY(a.rt->secrets().addDevice(QStringLiteral("جوال الإمام")).ok());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(true));
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(prompt(a) && prompt(a)->body() == strings::usbResetBody(false));
+        QVERIFY(QFile::exists(data.filePath(QStringLiteral("secrets.json"))));
+        QVERIFY(toastKey(a) != QLatin1String("pin-reset"));
+        files.busy = false;
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(a.rt->secrets().devices().size(), 1);
+        QCOMPARE(a.win().toasts()->current()->hint, strings::resetDoneHint(true));   // what happened, not what the last body said
+        QTRY_VERIFY(logOf(data.path()).contains("usb pin reset: ok, phones kept"));
+        QVERIFY(!logOf(data.path()).contains("phones removed"));
+    }
+
+    /// A damaged file: asked about at once with the body that says so, and what is said afterwards is what happened.
+    void aDamagedSecurityFileIsRemovedWithThePhones() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        writeAll(data.filePath(QStringLiteral("secrets.json")), "{ this is not json");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QTRY_VERIFY(logOf(data.path()).contains("usb pin reset: ok, phones removed"));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::resetDoneHint(false));
+    }
+
+    /// Ruling 635 c: the open card says whether the stick has the name. The look goes through the worker, raises no question, and an answer that comes
+    /// after the card closed or the stick left is dropped.
+    void theCardSaysWhetherTheStickHasTheName() {
+        QTemporaryDir data, named, plain;
+        seedConfig(data.path());
+        QVERIFY(QDir(named.path()).mkdir(kPinName));
+        Sticks s;
+        Worker worker;
+        App::Options o = options(s);
+        o.integration.update.runAsync = worker.fn();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        *s.roots << named.path();
+        QTRY_VERIFY(prompt(a));
+        key(a, Qt::Key_Escape);   // «لا»: the stick stays in
+        QTRY_VERIFY(!prompt(a));
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
+        // the look waits in the worker; the card is there and says nothing yet
+        *worker.holdNext = true;
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        QVERIFY(*worker.held);
+        QTest::qWait(50);
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
+        (*worker.held)();
+        QTRY_COMPARE(stickOnCard(a), settings::PinStick::Found);
+        QVERIFY(!prompt(a));   // looking raises no question
+        ov.forceClose(QString::fromLatin1(shell::ids::kPinHelp));
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
+        // closed before the answer came: dropped
+        *worker.held = nullptr;
+        *worker.holdNext = true;
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        QVERIFY(*worker.held);
+        ov.forceClose(QString::fromLatin1(shell::ids::kPinHelp));
+        (*worker.held)();
+        QTest::qWait(50);
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
+        // another stick, without the name; then none
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        QTRY_COMPARE(stickOnCard(a), settings::PinStick::Found);
+        *s.roots = QStringList{plain.path()};
+        QTRY_COMPARE(stickOnCard(a), settings::PinStick::NoName);
+        s.roots->clear();
+        QTRY_COMPARE(stickOnCard(a), settings::PinStick::None);
+        // the right one put in while the card is open: the question comes above the card, and the card says nothing beside it
+        *s.roots << named.path();
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(isOpen(a, shell::ids::kPinHelp));
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
+        key(a, Qt::Key_Escape);
+        QTRY_COMPARE(stickOnCard(a), settings::PinStick::Found);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+    /// The card names the question as the question names itself.
+    void theCardAndTheQuestionUseOneName() {
+        QVERIFY(settings::str(settings::Str::PinHelpStep2).contains(strings::usbResetTitle()));
+        QCOMPARE(QString::fromLatin1(settings::kPinResetName), kPinName);
+    }
+
+    /// After «نعم» nothing is left asking for a PIN that no longer exists, whichever prompt the person came from.
+    void aResetClosesTheCardAndEveryPrompt_data() {
+        QTest::addColumn<QString>("from");
+        for (const char* id : {"settings", "settings.pin", "pairing", "quit"}) QTest::newRow(id) << QString::fromLatin1(id);
+    }
+    void aResetClosesTheCardAndEveryPrompt() {
+        QFETCH(QString, from);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        if (from == QLatin1String("settings.pin")) {
+            auto* screen = qobject_cast<settings::SettingsOverlay*>(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+            QVERIFY(screen);
+            screen->submitGatePin(QStringLiteral("2468"));
+            QTRY_VERIFY(!screen->isLocked());
+            screen->setTab(settings::Tab::Advanced);
+            screen->activateRow(QStringLiteral("pin.change"));
+        } else {
+            QVERIFY(ov.open(from));
+        }
+        QCOMPARE(ov.top()->overlayId(), from);
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QTRY_COMPARE(ov.count(), 0);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(a.exits, std::vector<int>());
+    }
+
+    /// Two sticks with the name: «نعم» to the first leaves nothing to ask about the second.
+    void aSecondStickIsNotAskedAboutAfterYes() {
+        QTemporaryDir data, one, two;
+        seedConfig(data.path());
+        QVERIFY(QDir(one.path()).mkdir(kPinName));
+        QVERIFY(QDir(two.path()).mkdir(kPinName));
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << one.path();
+        QTRY_VERIFY(prompt(a));
+        *s.roots << two.path();
+        QTest::qWait(150);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QTest::qWait(100);
+        QVERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+    }
+
+    /// The log says what happened on the way back, and holds neither the PIN nor the support contact.
+    void theWayBackIsInTheLog() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.supportContact = QStringLiteral("0551239876"); }).ok());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("90817263"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        *clock += UsbPrompt::kCloseAfterMs;
+        ov.idleCheck();
+        QTRY_VERIFY(logOf(data.path()).contains("usb pin question: closed by itself"));
+        QTRY_VERIFY(logOf(data.path()).contains("pin help: name on the stick found"));
+        for (const bool yes : {false, true}) {
+            s.roots->clear();
+            QTest::qWait(100);
+            *s.roots << stick.path();
+            QTRY_VERIFY(prompt(a));
+            pastTheGuard(prompt(a));
+            key(a, yes ? Qt::Key_Return : Qt::Key_Escape);
+            QTRY_VERIFY(logOf(data.path()).contains(yes ? "usb pin question: yes" : "usb pin question: no"));
+        }
+        const QByteArray log = logOf(data.path());
+        QVERIFY(log.contains("pin help: opened from settings"));
+        QVERIFY(log.contains("usb pin reset: ok, phones kept"));
+        QVERIFY(!log.contains("90817263"));
+        QVERIFY(!log.contains("0551239876"));
+    }
+
     /// Rulings 373, 374 (they amend ruling 146 for the USB question): a key or a mouse movement keeps the question open, however long the
     /// operator takes; after five minutes with neither it answers "no", exactly once, and closes. It never answers "yes" by itself, the panel
     /// under it keeps its own idle time, and the same stick asks again only when it is put in again.
@@ -1928,6 +2323,14 @@ private slots:
                 staged.hint = strings::usbStagedHint(strings::UsbStaged::TimeNotKept);
                 a.win().toasts()->post(staged);
                 QVERIFY(a.win().rect().contains(a.win().toasts()->geometry()));
+                for (const bool kept : {true, false}) {
+                    shell::ToastSpec done;
+                    done.key = QStringLiteral("pin-reset");
+                    done.title = strings::resetDoneTitle();
+                    done.hint = strings::resetDoneHint(kept);
+                    a.win().toasts()->post(done);
+                    QVERIFY(a.win().rect().contains(a.win().toasts()->geometry()));
+                }
             }
         }
     }
