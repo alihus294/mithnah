@@ -201,12 +201,20 @@ private slots:
         QCOMPARE(rig.store.resume(library).skip, ResumeSkip::NoSession);
     }
 
-    void clockRollbackDoesNotStallWrites() {
-        Rig rig;
-        QVERIFY(rig.store.record(QStringLiteral("kumayl"), 1).ok());
-        rig.clock.advanceMs(-60 * kMin);
-        QVERIFY(rig.store.record(QStringLiteral("kumayl"), 2).ok());
-        QCOMPARE(rig.diskPage(), 2);
+    /// The throttle is real time (ruling 621, B6): the PC's clock set back does not stall it, set ahead it does not skip it.
+    void settingThePcsClockDoesNotMoveTheThrottle() {
+        for (const std::int64_t jump : {-60 * kMin, 60 * kMin}) {
+            Rig rig;
+            QVERIFY(rig.store.record(QStringLiteral("kumayl"), 1).ok());
+            rig.clock.setUtc(common::UtcMs{kT0 + jump});
+            QVERIFY(rig.store.record(QStringLiteral("kumayl"), 2).ok());
+            QCOMPARE(rig.diskPage(), 1);
+            QCOMPARE(rig.store.msUntilFlushDue(), kSessionWriteIntervalMs);
+            rig.clock.advanceMs(kSessionWriteIntervalMs);
+            QVERIFY(rig.store.flushIfDue().ok());
+            QCOMPARE(rig.diskPage(), 2);
+            QCOMPARE(static_cast<std::int64_t>(rig.file().value(QStringLiteral("updatedAtUtcMs")).toDouble()), rig.clock.nowUtc().ms);   // the stamp is the PC's clock
+        }
     }
 
     void failedWriteStaysPending() {

@@ -36,6 +36,14 @@ QString LaidText::lineText(int line) const {
     return layout->text().mid(tl.textStart(), tl.textLength());
 }
 
+std::pair<double, double> LaidText::charSpan(int line, int index) const {
+    const QTextLine tl = textLine(line);
+    const int pos = tl.textStart() + index;
+    const double a = tl.cursorToX(pos, QTextLine::Leading), b = tl.cursorToX(pos, QTextLine::Trailing);
+    const double x0 = tl.position().x();
+    return {x0 + std::min(a, b), x0 + std::max(a, b)};
+}
+
 QRectF LaidText::inkBounds(int line) const {
     const QTextLine tl = textLine(line);
     QRectF ink;

@@ -54,7 +54,7 @@ struct RemoteOptions {
     quint16 port = 3100;                  ///< 0: any free port (tests)
     RemoteLimits limits;
     AddressProvider addresses;            ///< default: localPrivateAddresses
-    std::function<qint64()> monotonicMs;  ///< default: a QElapsedTimer
+    std::function<qint64()> monotonicMs;  ///< default: common::systemClock().monotonicMs(), the clock core/time's timers use
     /// Tests: every outgoing frame is checked against the schema; a violation is reported through qCritical and counted.
     bool checkOutgoing = false;
 };
@@ -74,7 +74,10 @@ struct TimeProposalView {
     QString deviceName;
     common::UtcMs proposedUtc;   ///< the phone's time, running on since the message arrived
     qint64 offsetMs = 0;         ///< phone minus wall when it arrived
-    qint64 expiresInMs = 0;
+    qint64 expiresInMs = 0;      ///< a proposal that replaced a pending one has what was left of the first one's 60 s (ruling 728)
+    /// The phone agrees (within 2 minutes) with a wall time that is in Doubt (ruling 545, README 4.3): confirming this proposal moves no clock, it only
+    /// says that the time shown is right. The panel must ask that question, not "set the phone's time"; its sentence is Phase 3's.
+    bool ackOnly = false;
 };
 
 /// The location-confirmation prompt (README 4.4, phase 7 ruling 193): typed coordinates from a phone wait for a key press at the wall.
@@ -116,7 +119,7 @@ public:
 
     // --- time-confirmation panel ----------------------------------------------------------------------------------------------------------
     std::optional<TimeProposalView> timeProposal() const;
-    /// A key press at the wall. Errors: those of TimeSource::confirmProposal.
+    /// A key press at the wall. Errors: those of TimeSource::confirmProposal; "time.proposal_expired" also past the first proposal's 60 s.
     common::Status confirmTimeProposal(quint64 id);
     void declineTimeProposal(quint64 id);
 
@@ -145,6 +148,11 @@ public:
     static QStringList dispatchedTypes();
     /// Runs the time-driven work now (address watch excluded). Tests with a fake monotonic clock call it after advancing.
     void tick();
+    /// The slot of the time proposal's one-shot timer: past the minute it expires the proposal, before that it re-arms for what is left. Public so a test can
+    /// fire it at a moment of its choosing (a real timer cannot be made to fire early or late on demand).
+    void onTimeProposalTimer();
+    /// Milliseconds the time proposal's timer has left; -1 when it is not running (tests).
+    int timeProposalTimerRemainingMs() const { return timeProposalTimer_.remainingTime(); }
     /// Re-reads the addresses now instead of at the next poll.
     void checkAddresses();
 
@@ -331,9 +339,13 @@ private:
         QString deviceName;
         common::UtcMs phoneUtc;
         qint64 offsetMs = 0;
-        qint64 receivedMs = 0;
+        qint64 receivedMs = 0;  ///< when this proposal arrived: the phone's time runs on from here
+        qint64 askedMs = 0;     ///< when the first proposal of the chain arrived: the question's 60 s count from here (ruling 728)
+        bool ackOnly = false;   ///< from core/time: the phone agreed with a time in Doubt (ruling 545)
     };
     std::optional<PendingTime> pendingTime_;
+    /// Past its 60 s: valid through the minute inclusive, the same rule as core/time (ruling 564).
+    bool timeProposalOver() const { return pendingTime_ && now() - pendingTime_->askedMs > options_.limits.timeConfirmMs; }
     QTimer timeProposalTimer_;
     struct PendingLocation {
         quint64 id = 0;

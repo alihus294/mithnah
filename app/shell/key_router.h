@@ -4,9 +4,12 @@
 //   2. Esc, no modifiers: closes exactly ONE layer (OverlayManager::closeTop());
 //   3. a global key (F1 help, F3 settings, F4 library, F5 tracker, ...) toggles its overlay, unless the top overlay is modal (swallowed);
 //   4. a text field has focus: the key is left to the field. Typing never reaches an overlay's keys (old defect 9: Space, "b" and "." in a
-//      search box blanked the wall);
-//   5. a focused control that owns navigation keys (button, list, combo box, slider, tab bar) keeps Space, Enter and the arrows;
-//   6. otherwise the top overlay gets the key (its keyMap); with no overlay open the base handler (the wall) does.
+//      search box blanked the wall). Except an auto-repeated Enter that would not type a line break: see 5;
+//   5. auto-repeat of Enter and Space is swallowed (ruling 701): a held key activates once, and nothing on the screen that came meanwhile. In a
+//      text field a held Space still types, and so does a held Enter in a field of several lines; in a field of one line Enter activates.
+//      The arrows, digits and letters repeat;
+//   6. a focused control that owns navigation keys (button, list, combo box, slider, tab bar) keeps Space, Enter and the arrows;
+//   7. otherwise the top overlay gets the key (its keyMap); with no overlay open the base handler (the wall) does.
 // A key nobody consumes goes on to Qt as usual (Tab focus changes). Focus that sits in a layer below the top overlay is ignored, so a
 // field of a covered overlay cannot own the keyboard.
 //

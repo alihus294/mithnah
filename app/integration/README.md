@@ -126,8 +126,14 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   builds cut short (3), and packages that failed their signed manifest (3). Any of them at its limit stops that version and the panel shows
   `Failed` with `update.needs_attention`. "Check now" (or a USB package the operator confirms) clears the counts. A base mismatch asks for the
   full package of the same version. `last-result.txt` is deleted only after the ledger was saved.
+- The ledger also holds what is said about the last update (D8, ruling 569): `lastVersion` (the version that last ran here), `failedVersion` (rolled
+  back here, until that one or a newer one runs; the settings name it instead of "up to date") and one `notice` (`updated` or `rolled-back`) with
+  `noticeMinutes`, 24 hours of running time, saved every hour. `UpdateController::notice()` gives it, only once it is saved. A first install
+  announces nothing and writes nothing. These keys change words only: nothing is staged, armed or refused by them.
 - Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
-  still at a quiet moment.
+  still at a quiet moment, and the settings say that a prepared update does not go by itself (ruling 716). Without
+  being asked it looks online by one rule (`checkIfDue`: switched on, nothing running, no check yet since the start or the last one 24 hours ago),
+  asked at the start, every minute and when the switch is turned on (ruling 731). A failed try counts as a check.
 - Weekly restart: after 7 days of uptime, exit 76 at the same quiet window, sharing the once-per-night slot.
 
 ## USB (decision 1; rulings 76, 132)
@@ -139,10 +145,12 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
 - After 5 minutes with no key and no mouse input the question answers "no", once, and closes (rulings 373, 374; the overlay manager's idle
   close, each queued question counting from its own opening). The card says so. It never answers "yes" by itself; the same stick asks again
   at the next start or when it is put in again.
-- Enter answers on its release, after a fresh press at least 1 s after the card appeared; auto-repeat never answers, so a held Enter does
-  not answer the next queued question (ruling 435). Esc is immediate.
+- Enter answers on its release, after a fresh press at least 1 s after the card appeared; auto-repeat never answers (the key router keeps it
+  from every screen, ruling 701), so a held Enter does not answer the next queued question (ruling 435). Esc is immediate.
 - A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
   prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- Under an unset clock the update question opens on «لا» (rulings 759, 763): Enter answers the button that has the focus, the arrows and Tab
+  move it, and the key names under the buttons follow it. Every other question keeps the focus on «نعم».
 - A package that is refused says why (UX-D7): one toast a look, with the catalogue's words, after any question. Only for a file that is clearly
   ours (`update/usb_verdict.h`), and never when a good package is there too. A drive put in while the app runs always gets its answer. One
   already in at the start is spoken about once for each file (ruling 569), and not at all for "not newer" and "failed here before".
@@ -151,6 +159,13 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   first, the log says that the look stopped, and "not newer" is not said.
 - Each refusal is one log line with the result code only; the verifier's detail can quote names from an unverified file. A «نعم» that ends in
   a failure gets the same toast; one given while an online check runs is kept until the check is over.
+- After «نعم» only the version the question named is staged (`UpdateController::stageFromUsb` takes it; `update.not_confirmed`, 9117, when the
+  drive now holds another good package). The staging gives its own answer (`usbStagingEnded`: prepared, a code, or busy), and the toast comes
+  from that, never from the general status: an older prepared update or a stopped version hides the reason there (rulings 611, 617-619). "Busy"
+  is no message: the «نعم» waits, with its version, and is carried out when the update path is free.
+- After "install now" the settings say what the update waits for (`UpdateStatus::Wait`, D12), only where the sentence is true: "after the prayer"
+  while a prayer window or the tracker holds it, whatever else does; "close the settings" when they (and their own dialogs) are all that is
+  open; nothing with a slideshow or another screen open, or without a launcher. Looked at again every minute.
 - Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
   screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 
@@ -173,5 +188,5 @@ content, the second one with phones over real sockets) and
 app from a staged folder. The script runs on Windows (ci.yml) and under Wine. Windows-only code paths: `SystemChannel` in `instance_guard.cpp`, `SystemSignals` in
 `launcher_link.cpp`, `executableDir()`.
 
-`ConfigGuard`'s retry timer is single-shot, armed from `retryDueInMs()` (ruling 62). Do not make it a poll: the store counts on the wall
-clock, so a clock set forward would end the wait early (`aClockSetForwardDoesNotShortenTheWait`).
+`ConfigGuard`'s retry timer is single-shot, armed from `retryDueInMs()` (ruling 62). The store counts its waits in real time
+(`Clock::monotonicMs()`), so a clock set forward does not end the wait early (`aClockSetForwardDoesNotShortenTheWait`).

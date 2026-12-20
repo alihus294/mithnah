@@ -438,6 +438,17 @@ private slots:
             for (const QString& fam : gs.families) QVERIFY2(fam == QLatin1String("Noto Naskh Arabic"), qPrintable(fam + QStringLiteral(" in ") + s));
         }
     }
+
+    /// Ruling 701: a held Space is one page; the arrow keeps its fast paging (a guard). Before the change: six pages.
+    void aHeldSpaceIsOnePage() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 9)).applied());
+        QVERIFY(ov());
+        f.hold(Qt::Key_Space);
+        QCOMPARE(page(), 1);
+        f.hold(Qt::Key_Left, 2);
+        QCOMPARE(page(), 4);
+    }
 };
 
 QTEST_MAIN(TestSlideshowUi)

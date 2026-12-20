@@ -53,6 +53,19 @@ QVector<Example> examples(const QString& folder) {
     return out;
 }
 
+/// remote/protocol/vectors.json, the example data shared with the page, the mock and the real server's test (ruling 404).
+QJsonObject protocolVectors() { return QJsonDocument::fromJson(readAll(kProtocolDir + QStringLiteral("vectors.json"))).object(); }
+
+/// A vector's `parts` ([[text, repeat], ...]) as the text it stands for.
+QString expandParts(const QJsonArray& parts) {
+    QString out;
+    for (const QJsonValue& part : parts) {
+        const QJsonArray pair = part.toArray();
+        for (int i = 0; i < pair.at(1).toInt(); ++i) out += pair.at(0).toString();
+    }
+    return out;
+}
+
 /// The frame the README means when a command carries `payload`.
 QByteArray frame(const QByteArray& type, const QByteArray& payload) { return "{\"v\":1,\"type\":\"" + type + "\",\"id\":\"t1\",\"payload\":" + payload + "}"; }
 
@@ -171,6 +184,45 @@ private slots:
         QCOMPARE(named(refused), expected);
     }
 
+    /// X1: what the schema alone says about each announcement vector. It counts code points, so it is the outer bound; the wall's own UTF-16
+    /// bound is the real server's test (test_remote_server.cpp) and the page's (tests/e2e/unit/core.test.mjs), from the same file.
+    void announcementVectorsAgainstTheSchema_data() {
+        QTest::addColumn<QJsonObject>("vector");
+        const QJsonObject section = protocolVectors().value(QStringLiteral("announcement")).toObject();
+        QCOMPARE(section.value(QStringLiteral("maxUtf16Units")).toInt(), 240);
+        const QJsonArray vectors = section.value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 8);
+        for (const QJsonValue& v : vectors) QTest::newRow(qPrintable(v.toObject().value(QStringLiteral("name")).toString())) << v.toObject();
+    }
+    void announcementVectorsAgainstTheSchema() {
+        QFETCH(QJsonObject, vector);
+        const QString text = expandParts(vector.value(QStringLiteral("parts")).toArray());
+        QCOMPARE(text.size(), vector.value(QStringLiteral("utf16Units")).toInt());          // QString counts UTF-16 units, as core/config does
+        QCOMPARE(text.toUcs4().size(), vector.value(QStringLiteral("codePoints")).toInt());
+        const QByteArray bytes = frame("announcement.set", QJsonDocument(QJsonObject{{"text", text}}).toJson(QJsonDocument::Compact));
+        QCOMPARE(named(checkClientMessage(bytes)), QByteArray(vector.value(QStringLiteral("schemaAccepts")).toBool() ? "ok" : "invalid_payload"));
+        // a text the schema refuses is never one the wall would ack; the other way round is the point of the vectors
+        if (!vector.value(QStringLiteral("schemaAccepts")).toBool()) QCOMPARE(vector.value(QStringLiteral("reply")).toString(), QStringLiteral("invalid_payload"));
+    }
+
+    /// X2: the schema refuses exactly the point (0, 0) and names the field (the same file is run against the real server and the page).
+    void coordinateVectorsAgainstTheSchema_data() {
+        QTest::addColumn<QJsonObject>("vector");
+        const QJsonArray vectors = protocolVectors().value(QStringLiteral("coordinates")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 5);
+        for (const QJsonValue& v : vectors) QTest::newRow(qPrintable(v.toObject().value(QStringLiteral("name")).toString())) << v.toObject();
+    }
+    void coordinateVectorsAgainstTheSchema() {
+        QFETCH(QJsonObject, vector);
+        const QJsonObject payload{{"lat", vector.value(QStringLiteral("lat")).toDouble()}, {"lng", vector.value(QStringLiteral("lng")).toDouble()}, {"source", "manual"}};
+        const bool accepts = vector.value(QStringLiteral("schemaAccepts")).toBool();
+        QCOMPARE(named(checkClientMessage(frame("location.setCoords", QJsonDocument(payload).toJson(QJsonDocument::Compact)))), QByteArray(accepts ? "ok" : "invalid_payload"));
+        const std::optional<QString> field = checkClientPayload(QStringLiteral("location.setCoords"), payload);
+        QCOMPARE(field.has_value(), !accepts);
+        if (field) QCOMPARE(*field, vector.value(QStringLiteral("field")).toString());
+        QCOMPARE(vector.value(QStringLiteral("reply")).toString(), QString::fromLatin1(accepts ? "ack" : "invalid_payload"));
+    }
+
     void fieldNames() {
         const auto field = [](const char* type, const QJsonObject& payload) { return checkClientPayload(QString::fromLatin1(type), payload).value_or(QStringLiteral("(valid)")); };
         QCOMPARE(field("slideshow.goto", {{"page", -1}}), QStringLiteral("page"));
@@ -192,8 +244,28 @@ private slots:
             const QString text = messageAr(code);
             QVERIFY(!text.isEmpty() && text.size() <= 200);
             QVERIFY2(!text.contains(QRegularExpression(QStringLiteral("[A-Za-z0-9_]"))), codeName(code));
+            // UX-C10: the page's refresh button asks the wall for its state; it does not reload the page. A message that needs a reload says close and reopen.
+            QVERIFY2(!text.contains(QStringLiteral("حدّث الصفحة")), codeName(code));
         }
         QCOMPARE(QSet<QString>(mine.begin(), mine.end()), QSet<QString>(wire.begin(), wire.end()));
+    }
+
+    /// UX-C11 (rulings 414 Q4b, 442): the page adds the support contact to every message that says to call support, and it knows which those
+    /// are from vectors.json. This is the proof that the list is the server's: a messageAr that starts or stops saying «الدعم» fails here until the
+    /// vector list (and with it the page's `SUPPORT_CODES`) is changed in the same commit.
+    void theMessagesThatPointToSupportAreTheVectorsList() {
+        const QJsonArray listed = protocolVectors().value(QStringLiteral("supportContact")).toObject().value(QStringLiteral("codesThatPointToSupport")).toArray();
+        QSet<QString> expected;
+        for (const QJsonValue& v : listed) expected.insert(v.toString());
+        QVERIFY(!expected.isEmpty());
+        QSet<QString> mine;
+        for (int i = 0; i < kErrorCodeCount; ++i) {
+            const auto code = static_cast<ErrorCode>(i);
+            if (messageAr(code).contains(QStringLiteral("الدعم"))) mine.insert(QString::fromLatin1(codeName(code)));
+        }
+        QCOMPARE(mine, expected);
+        // a reason replaces the code's text (README section 6): none of those may point to support, the page would not add the contact to it
+        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting, ErrorReason::PairingClosed, ErrorReason::WrongCode}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
     }
 
     /// S11: the dispatch table plus the two auth types are exactly $defs/ClientType.
@@ -232,6 +304,21 @@ private slots:
             QCOMPARE(checkServerMessage(reply).value_or(QStringLiteral("ok")), QStringLiteral("ok"));
         }
         for (const ProposalOutcome o : {ProposalOutcome::RejectedBeforeBuild, ProposalOutcome::RejectedOutOfRange}) QVERIFY(!timeSyncReply(o).synced);
+    }
+
+    /// Ruling 544: the schema requires a small offset only for `ignored`. `wall_confirm` and `suppressed` are valid at any offset (the wall's time in
+    /// Doubt asks even under 2 minutes); what decides it is the wall's state, which the server test pins.
+    void timeSyncedOffsetsFollowRuling544() {
+        const auto check = [](const char* offset, const char* outcome) {
+            const QByteArray reply = QByteArray("{\"v\":1,\"type\":\"time.synced\",\"id\":\"s1\",\"re\":\"c1\",\"payload\":{\"offsetMs\":") + offset + ",\"outcome\":\"" + outcome + "\"}}";
+            return checkServerMessage(reply).value_or(QStringLiteral("ok"));
+        };
+        for (const char* offset : {"0", "-5", "119999", "-119999", "120000", "-120000", "3600000"}) {
+            QCOMPARE(check(offset, "wall_confirm"), QStringLiteral("ok"));
+            QCOMPARE(check(offset, "suppressed"), QStringLiteral("ok"));
+        }
+        for (const char* offset : {"0", "119999", "-119999"}) QCOMPARE(check(offset, "ignored"), QStringLiteral("ok"));
+        for (const char* offset : {"120000", "-120000", "3600000"}) QVERIFY2(check(offset, "ignored") != QStringLiteral("ok"), offset);
     }
 
     void schemaCompilerRefusesWhatItDoesNotKnow() {

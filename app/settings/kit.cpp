@@ -1,8 +1,13 @@
 #include "settings/kit.h"
 
+#include <QFontMetricsF>
 #include <QHash>
 
 #include <algorithm>
+#include <cmath>
+
+#include "text/ink.h"
+#include "text/text_style.h"
 
 namespace mithnah::settings::kit {
 
@@ -23,6 +28,34 @@ int linePitch(const Look& look, double designPx) {
     const int h = static_cast<int>(t.height());
     cache.insert(px, h);
     return h;
+}
+
+InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples) {
+    static QHash<QString, InkSpan> cache;  // by pixel size and samples: a pure function of the bundled font
+    const int px = look.textPx(designPx);
+    const QString key = QString::number(px) + QLatin1Char('|') + samples.join(QLatin1Char('|'));
+    auto it = cache.constFind(key);
+    if (it != cache.constEnd()) return it.value();
+    int above = 0, below = 0;
+    for (const QString& sample : samples) {
+        // a canvas as wide as the line needs (its advance and room for the policy insets), not the 40 em of a block: the scan visits every pixel of it
+        const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(sample))) + 4 * px;
+        const text::LaidText t = text::layoutText(sample, text::uiStyle(px), width, 1);
+        const QRect ink = text::rasterInk(t, 0, px);   // block coordinates: y is measured from the top of the line box
+        if (ink.isNull()) continue;
+        const double baseline = t.geometry().baseline();
+        above = std::max(above, static_cast<int>(std::ceil(baseline - ink.top())));
+        below = std::max(below, static_cast<int>(std::ceil(ink.bottom() + 1 - baseline)));
+    }
+    const InkSpan span{above + kInkMargin, below + kInkMargin};
+    cache.insert(key, span);
+    return span;
+}
+
+void drawInkLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st, const InkSpan& span) {
+    if (s.isEmpty() || rect.width() <= 0) return;
+    const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
+    t.paint(p, QPointF(rect.left(), (rect.top() + span.above) - t.geometry().baseline()));
 }
 
 void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {

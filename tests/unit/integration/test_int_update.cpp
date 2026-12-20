@@ -1,10 +1,17 @@
 // The update controller (app/integration/update_controller.h) on a real folder: what last-result.txt makes it do, the three back-offs, arming
-// at most once per night, exit 75 and 76 only with a launcher, update.auto, and packages that fail their own manifest.
+// at most once per night, exit 75 and 76 only with a launcher, update.auto, packages that fail their own manifest, and (with packages signed
+// by test key A, from a stick or from a feed held in memory) what a good, a refused and an ill-fitting package change.
 #include <QtTest>
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QMap>
 #include <QTemporaryDir>
+
+#include <utility>
 
 #include "common/clock.h"
 #include "log/logger.h"
@@ -14,6 +21,7 @@
 #include "storage/file_ops.h"
 #include "update/arming.h"
 #include "update/staging.h"
+#include "../update/update_test_support.h"
 
 using namespace mithnah;
 using namespace mithnah::integration;
@@ -35,27 +43,43 @@ QByteArray result(const char* kind, const char* version, const char* reason, int
 
 struct Idle final : update::ActivityView {
     bool slideshowOpen() const override { return slideshow; }
-    bool trackerOpen() const override { return false; }
+    bool trackerOpen() const override { return tracker; }
     bool slideshow = false;
+    bool tracker = false;
 };
+
+constexpr common::UtcMs kBuild{1796000000000LL};
+constexpr std::int64_t kHour = 3600LL * 1000;
 
 /// One start of the app: a controller over the same folders.
 struct Start {
     QTemporaryDir& root;
     common::FakeClock clock{common::UtcMs{1797200000000}, 10800};
     storage::DurableFiles files{storage::platformFileOps()};
+    storage::DurableFiles* ledgerFiles = &files;   // a test may put a bad disk under the ledger
     Idle idle;
     std::vector<int> exits;
     bool launcher = true;
+    Version installed{1, 0, 0};
     QString holder;   // what holds the screen (ruling 432); not empty: mayExit says no
     bool autoOn = true;
     int hour = 2;   // 02:30, inside the window
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
+    std::optional<common::UtcMs> wall;    // the wall's time when a correction sets it apart from `clock` (Windows); empty: the same
+    bool timeTrusted = true;              // false: in Doubt or Unset
+    update::ClockHold hold = update::ClockHold::None;
     std::int64_t uptime = 0;
     log::Logger* logger = nullptr;
+    update::TrustedKeys trusted;   // empty: every package is refused
+    QString feedUrl;               // empty: no online check
+    storage::FileOps* ops = nullptr;
+    std::function<std::unique_ptr<update::HttpClient>()> http;
+    std::function<void(std::function<void()>)> runAsync = [](std::function<void()> work) { work(); };
+    std::vector<UsbStagingEnd> ends;   // what stageFromUsb answered
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
+    common::UtcMs wallNow() const { return wall ? *wall : clock.nowUtc(); }
     QString updateDir() const { return root.filePath(QStringLiteral("update")); }
     UpdateController& make() {
         UpdateDeps d;
@@ -63,27 +87,37 @@ struct Start {
         d.appDir = root.filePath(QStringLiteral("app"));
         d.stateFile = root.filePath(QStringLiteral("data/update-state.json"));
         d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
-        d.installed = Version{1, 0, 0};
-        d.files = &files;
+        d.installed = installed;
+        d.trusted = trusted;
+        d.feedUrl = feedUrl;
+        d.http = http;
+        d.files = ledgerFiles;
+        d.ops = ops;
         d.logger = logger;
         d.osClock = &clock;
         d.uptimeMs = [] { return std::int64_t(1000); };
         d.monotonicMs = [this] { return uptime; };
         d.autoEnabled = [this] { return autoOn; };
+        d.buildTime = kBuild;
+        d.graceNow = [this] { return timeTrusted ? std::optional<common::UtcMs>(wallNow()) : std::nullopt; };
         d.quietNow = [this] {
             update::QuietInputs in;
-            in.now = clock.nowUtc();
+            in.now = wallNow();
             in.localNow = common::CivilDateTime{common::CivilDate{2026, 12, 13}, hour, 30, 0};
             in.prayers = prayers;
+            in.clock = hold;
             return std::optional<update::QuietInputs>(in);
         };
         d.activity = &idle;
         d.mayExit = [this] { return launcher && holder.isEmpty(); };
         d.screenHolder = [this] { return holder; };
+        d.installsHere = [this] { return launcher; };
+        d.onlySettingsHold = [this] { return holder == QLatin1String("settings") && !idle.slideshow; };
         d.exit = [this](int code) { exits.push_back(code); };
-        d.runAsync = [](std::function<void()> work) { work(); };
+        d.runAsync = runAsync;
         QDir().mkpath(root.filePath(QStringLiteral("data")));
         c = std::make_unique<UpdateController>(std::move(d));
+        QObject::connect(c.get(), &UpdateController::usbStagingEnded, c.get(), [this](const UsbStagingEnd& end) { ends.push_back(end); });
         return *c;
     }
     void stage(const char* version) { write(updateDir() + QStringLiteral("/staging/staging.txt"), QByteArray("mithnah-staging 1\nversion ") + version + "\n"); }
@@ -91,6 +125,97 @@ struct Start {
     void lastResult(const QByteArray& b) { write(updateDir() + QStringLiteral("/last-result.txt"), b); }
     void settle() { QCoreApplication::processEvents(); QCoreApplication::processEvents(); }
 };
+
+const QString kFeedUrl = QStringLiteral("https://example.invalid/latest.json");
+
+/// The update site, in memory: what it serves and what was asked of it. A URL it does not serve is a PC without internet.
+struct Site {
+    QMap<QString, QByteArray> files;
+    QStringList asked;
+    int checks() const { return asked.count(kFeedUrl); }
+};
+struct SiteClient final : update::HttpClient {
+    explicit SiteClient(Site& s) : site(s) {}
+    common::Result<void> get(const update::HttpGet& request, update::HttpSink& sink) override {
+        site.asked << request.url;
+        // an endless "check again" ends here, as a failed count and not as a test that never returns
+        if (!site.files.contains(request.url) || site.checks() > 8) return common::Error{update::errors::kTransport, "offline"};
+        const QByteArray body = site.files.value(request.url);
+        update::HttpResponseHead head;
+        head.status = 200;
+        head.contentLength = body.size();
+        if (!sink.onHead(head) || !sink.onData(body.constData(), static_cast<size_t>(body.size()))) return common::Error{update::errors::kCancelled, "stopped"};
+        return {};
+    }
+    Site& site;
+};
+void connectTo(Start& s, Site& site) {
+    s.trusted = update::test::trustA();
+    s.feedUrl = kFeedUrl;
+    s.http = [&site] { return std::unique_ptr<update::HttpClient>(new SiteClient(site)); };
+}
+
+/// A signed package of `version` in `dir`: a full one, or (`base` given) a delta that also needs the installed lib.dll, which no test installs.
+QString package(const QTemporaryDir& dir, const QString& name, const QString& version, const QString& base = QString(), const QByteArray& seed = QByteArray()) {
+    const QByteArray exe = "mithnah.exe " + version.toUtf8();
+    QJsonArray files{update::test::fileEntry(QStringLiteral("mithnah.exe"), exe)};
+    if (!base.isEmpty()) files.append(update::test::fileEntry(QStringLiteral("lib.dll"), "lib", "base"));
+    const QString path = dir.filePath(name);
+    update::test::writePackage(path, update::test::manifestObject(version, files, base), {{QStringLiteral("mithnah.exe"), exe}}, seed);
+    return path;
+}
+
+/// The site offers `version`: `full`, and `delta` for an installed 1.0.0 when given. Signed by test key A.
+void offer(Site& site, const QString& version, const QString& full, const QString& delta = QString()) {
+    QJsonArray packages;
+    const auto add = [&](const QString& kind, const QString& file) {
+        const QByteArray bytes = update::test::readAll(file);
+        const QString url = QStringLiteral("https://example.invalid/%1.mup").arg(kind);
+        site.files.insert(url, bytes);
+        QJsonObject p{{QStringLiteral("kind"), kind}, {QStringLiteral("url"), url}, {QStringLiteral("size"), bytes.size()},
+                      {QStringLiteral("sha512"), QString::fromLatin1(update::test::sha512Hex(bytes))}};
+        if (kind == QLatin1String("delta")) p.insert(QStringLiteral("baseVersion"), QStringLiteral("1.0.0"));
+        packages.append(p);
+    };
+    add(QStringLiteral("full"), full);
+    if (!delta.isEmpty()) add(QStringLiteral("delta"), delta);
+    const QByteArray json = update::test::toJson(QJsonObject{{QStringLiteral("format"), 1}, {QStringLiteral("product"), QStringLiteral("mithnah")},
+                                                             {QStringLiteral("version"), version}, {QStringLiteral("packages"), packages}});
+    site.files.insert(kFeedUrl, json);
+    site.files.insert(kFeedUrl + QStringLiteral(".sig"), update::test::ed25519Sign(update::test::testSeed("test-key-a"), json));
+}
+
+/// The platform's files; the first `failures` new files whose path holds `where` (update\staging.tmp) cannot be made.
+struct BadDisk final : storage::FileOps {
+    int failures = 0;
+    QString where = QStringLiteral("/staging.tmp/");
+    common::Result<QByteArray> readAll(const QString& p) override { return real.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        if (failures > 0 && p.contains(where)) {
+            --failures;
+            return common::Error{storage::kErrNoSpace, "no space"};
+        }
+        return real.createTruncate(p);
+    }
+    common::Status replace(const QString& from, const QString& to) override { return real.replace(from, to); }
+    common::Status syncDir(const QString& d) override { return real.syncDir(d); }
+    common::Status remove(const QString& p) override { return real.remove(p); }
+    bool exists(const QString& p) override { return real.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real.listFiles(d); }
+    void pause(int ms) override { real.pause(ms); }
+    storage::FileOps& real = storage::platformFileOps();
+};
+
+/// Every file under `dir`, by its path.
+QMap<QString, QByteArray> tree(const QString& dir) {
+    QMap<QString, QByteArray> out;
+    QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString f = it.next();
+        out.insert(f, update::test::readAll(f));
+    }
+    return out;
+}
 
 /// The "update" lines of the log in `dir` that contain `needle`.
 QStringList logLines(const QString& dir, const char* needle) {
@@ -101,6 +226,8 @@ QStringList logLines(const QString& dir, const char* needle) {
             if (l.contains(needle)) out << QString::fromUtf8(l);
     return out;
 }
+
+void ledgerOnDisk(const QTemporaryDir& root, const UpdateLedger& l) { write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(l)); }
 
 }  // namespace
 
@@ -481,11 +608,11 @@ private slots:
         QCOMPARE(logLines(logs.path(), "waiting").size(), 1);
         const QString missing = usb.filePath(QStringLiteral("gone.mup"));   // a stick taken out: the stage fails and the staged state is read again
         QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());   // the launcher threw the staged package away
-        s.c->stageFromUsb(missing);
+        s.c->stageFromUsb(missing, QStringLiteral("2.0.0"));
         s.settle();
         QVERIFY(!s.c->staged());
         s.stage("2.0.0");   // staged again, the same version
-        s.c->stageFromUsb(missing);
+        s.c->stageFromUsb(missing, QStringLiteral("2.0.0"));
         s.settle();
         QVERIFY(s.c->staged());
         s.c->tick();
@@ -525,7 +652,7 @@ private slots:
         for (int n = 1; n <= kMaxBadDownloads; ++n) {
             Start s(root);
             s.make().start();
-            s.c->stageFromUsb(bad);
+            s.c->stageFromUsb(bad, QStringLiteral("2.0.0"));
             s.settle();
             QCOMPARE(s.c->ledger().badDownloads, n);
             QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
@@ -533,6 +660,1584 @@ private slots:
             QVERIFY(QFile::exists(bad));   // never written to a USB stick
         }
         QVERIFY(!QDir(root.filePath(QStringLiteral("update/staging"))).exists());
+    }
+
+    // ---- Guards: what the controller does today with each outcome, pinned before its staging is reworked (ruling 620). All are meant to pass
+    // on the controller they were written against; each comment names the change that would turn it red. ----
+
+    /// A stopped version stays stopped, and stays that version, when a stick brings a refused package or is pulled out; a good package lifts
+    /// the stop, whether it is the stopped version or another. Red if a refusal lifted the stop or wrote its own version into the ledger.
+    void onlyAGoodUsbPackageLiftsTheStop_data() {
+        QTest::addColumn<QString>("good");
+        QTest::newRow("the stopped version again") << QStringLiteral("2.0.0");
+        QTest::newRow("another version") << QStringLiteral("3.0.0");
+    }
+    void onlyAGoodUsbPackageLiftsTheStop() {
+        QFETCH(QString, good);
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", update::kMaxDiscards));
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->ledger().stopStaging());
+        UpdateLedger expected = s.c->ledger();
+        s.c->stageFromUsb(package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")),
+                          QStringLiteral("3.0.0"));
+        s.settle();
+        expected.badDownloads = 1;   // the refused package counts; nothing else changes
+        QVERIFY(s.c->ledger() == expected);
+        s.c->stageFromUsb(usb.filePath(QStringLiteral("pulled-out.mup")), QStringLiteral("3.0.0"));
+        s.settle();
+        QVERIFY(s.c->ledger() == expected);
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        QVERIFY(!s.c->staged());
+
+        s.c->stageFromUsb(package(usb, QStringLiteral("good.mup"), good), good);
+        s.settle();
+        QCOMPARE(s.c->ledger().version, good);
+        QVERIFY(!s.c->ledger().needsAttention());
+        QCOMPARE(s.c->ledger().discards + s.c->ledger().badDownloads, 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, good);
+        QCOMPARE(s.c->status().errorCode, std::string());
+    }
+    /// A delta that does not fit this PC: "full only" for that version, one more look at the feed, and the full package is prepared.
+    /// Red if the second look went, or asked for the delta again.
+    void aDeltaThatDoesNotFitFetchesTheFullPackage() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")),
+              package(web, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("1.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/delta.mup")), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QCOMPARE(site.asked.last(), QStringLiteral("https://example.invalid/full.mup"));
+        QVERIFY(s.c->ledger().fullOnly);
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->ledger().badDownloads, 0);   // not a bad package
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+    }
+    /// A feed whose "full" package does not fit either: the second look is the last one, and "check now" looks once, not twice.
+    /// Red (it asks until the site stops answering) if the one retry were not counted for the whole run.
+    void aWrongBaseNeverLoops() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString misfit = package(web, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("1.0.0"));
+        offer(site, QStringLiteral("2.0.0"), misfit, misfit);
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kWrongBase));
+        QVERIFY(s.c->ledger().fullOnly);
+        QVERIFY(!s.c->staged());
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(site.checks(), 3);
+    }
+    /// The same from a stick: "full only", one look at the feed, the version of the ledger unchanged; a second such stick does not look again.
+    /// Red if the stick's refusal stopped setting "full only", stopped looking online, or looked for every stick.
+    void aWrongBaseFromUsbLooksOnlineOnce() {
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;   // no check at the start
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 0);
+        const QString stick = package(usb, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("0.9.0"));
+        for (int n = 0; n < 2; ++n) {
+            s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
+            s.settle();
+            QCOMPARE(site.checks(), 1);
+            QVERIFY(s.c->ledger().fullOnly);
+            QCOMPARE(s.c->ledger().version, QString());
+            QCOMPARE(s.c->ledger().badDownloads, 0);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        }
+    }
+    /// At 14:30 an update that the app fetched by itself waits for the night; one from a stick, after «نعم», goes at the next minute.
+    /// Red if the automatic check passed for the operator's request, or the stick did not.
+    void onlyAUsbPackageIsTheOperatorsRequest() {
+        QTemporaryDir web;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        {
+            QTemporaryDir root;
+            Site site;
+            offer(site, QStringLiteral("2.0.0"), full);
+            Start s(root);
+            connectTo(s, site);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QVERIFY(!s.armed());
+            s.hour = 2;
+            s.c->tick();
+            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        }
+        QTemporaryDir root;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.hour = 14;
+        s.make().start();
+        s.c->stageFromUsb(full, QStringLiteral("2.0.0"));
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(s.armed());
+    }
+    /// An offline PC with a prepared update and nothing stopped: still "ready", with its version and no error, after the check at the start
+    /// and after "check now". Red if a failed check showed its own error over it.
+    void aFailedCheckKeepsAPreparedUpdateReady() {
+        QTemporaryDir root;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.stage("2.0.0");
+        s.make().start();
+        s.settle();
+        for (int checks = 1; checks <= 2; ++checks) {
+            QCOMPARE(site.checks(), checks);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+            QCOMPARE(s.c->status().errorCode, std::string());
+            QVERIFY(!s.c->ledger().needsAttention());
+            s.c->checkNow();
+            s.settle();
+        }
+    }
+    /// The copy kept for staging again (downloads/staged.mup) and the prepared update are those of the last package that passed, whatever was
+    /// refused after it. Red if the copy were made, or the old one removed, before the staging has succeeded.
+    void theKeptCopyFollowsOnlyASuccessfulStaging() {
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.make().start();
+        const QString kept = root.filePath(QStringLiteral("update/downloads/staged.mup"));
+        const QString descriptor = s.updateDir() + QStringLiteral("/staging/staging.txt");
+        const QString second = package(usb, QStringLiteral("second.mup"), QStringLiteral("2.0.0"));
+        s.c->stageFromUsb(second, QStringLiteral("2.0.0"));
+        s.settle();
+        const QByteArray keptBytes = update::test::readAll(kept);
+        const QByteArray prepared = update::test::readAll(descriptor);
+        QVERIFY(!keptBytes.isEmpty());
+        QCOMPARE(keptBytes, update::test::readAll(second));
+        QVERIFY(prepared.contains("version 2.0.0\n"));
+        const QStringList refused{
+            package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")),
+            package(usb, QStringLiteral("misfit.mup"), QStringLiteral("3.0.0"), QStringLiteral("0.9.0")),
+            usb.filePath(QStringLiteral("pulled-out.mup")),
+        };
+        for (const QString& path : refused) {
+            s.c->stageFromUsb(path, QStringLiteral("3.0.0"));
+            s.settle();
+            QVERIFY2(update::test::readAll(kept) == keptBytes, qPrintable(path));
+            QVERIFY2(update::test::readAll(descriptor) == prepared, qPrintable(path));
+            QVERIFY2(s.c->staged(), qPrintable(path));
+        }
+        const QString third = package(usb, QStringLiteral("third.mup"), QStringLiteral("3.0.0"));
+        s.c->stageFromUsb(third, QStringLiteral("3.0.0"));
+        s.settle();
+        QCOMPARE(update::test::readAll(kept), update::test::readAll(third));
+        QVERIFY(update::test::readAll(descriptor).contains("version 3.0.0\n"));
+    }
+
+    // ---- Ruling 626: the 48 hour grace counts on the wall's time, and only from a stamp that can be true ----
+
+    /// A dead clock battery (Windows in 2010) under a time confirmed from the phone: an update fetched at 14:30 waits for the night; 49 hours
+    /// later by the wall's time it goes at the first quiet moment. The marker for the launcher keeps Windows' own time.
+    /// Before the change: the stamp is of 2010, the grace is "over" at once, and the first tick exits with 75.
+    void aDeadClockIsNotTwoDaysOfWaiting() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs windows{1262304000000LL};   // 2010-01-01
+        const common::UtcMs staged{1797200000000LL};
+        s.clock.setUtc(windows);
+        s.wall = staged;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);
+        s.wall = common::UtcMs{staged.ms + 47 * kHour};
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.wall = common::UtcMs{staged.ms + 49 * kHour};
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("utc_ms " + QByteArray::number(static_cast<qlonglong>(windows.ms)) + "\n"));
+    }
+    /// The stamp found in the ledger at a start, at 14:30: one that cannot be true gives no grace, so the update waits for the night, and
+    /// then goes. No migration: it holds for a ledger of 1.0.2, which has Windows' own clock in it.
+    /// Before the change: "before the build" exits with 75 at 14:30. The other rows are guards.
+    void aStampThatCannotBeTrueGivesNoGrace_data() {
+        QTest::addColumn<qint64>("stamp");
+        QTest::addColumn<bool>("grace");
+        const qint64 now = 1797200000000LL;
+        QTest::newRow("49 hours ago") << qint64(now - 49 * kHour) << true;
+        QTest::newRow("the build itself") << qint64(kBuild.ms) << true;
+        QTest::newRow("just before the build") << qint64(kBuild.ms - 1) << false;
+        QTest::newRow("Windows of 2010") << qint64(1262304000000LL) << false;
+        QTest::newRow("in the future") << qint64(now + 1) << false;
+        QTest::newRow("unknown") << qint64(-1) << false;
+    }
+    void aStampThatCannotBeTrueGivesNoGrace() {
+        QFETCH(qint64, stamp);
+        QFETCH(bool, grace);
+        QTemporaryDir root;
+        Start s(root);
+        s.clock.setUtc(common::UtcMs{1797200000000LL});
+        s.stage("2.0.0");
+        UpdateLedger old;
+        old.version = QStringLiteral("2.0.0");
+        old.stagedAtMs = stamp;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(old));
+        s.make().start();
+        QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(stamp));
+        s.hour = 14;
+        s.c->tick();
+        QCOMPARE(s.exits.empty(), !grace);
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Staged while the time was in Doubt or Unset: no stamp, also when the time is put right afterwards; only the night window.
+    /// Before the change: the stamp is written, and 49 hours later the update goes at 14:30.
+    void anUntrustedTimeLeavesNoStamp() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.timeTrusted = false;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(-1));
+        s.timeTrusted = true;
+        s.clock.advanceMs(49 * kHour);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 642: neither end may be in Doubt. Windows runs 49 hours ahead under a confirmed correction; the update is staged on the right
+    /// time, then the correction is lost (Doubt) and the wall shows Windows' time: an hour after the staging the 48 hours look over. It waits
+    /// for the night window, which holds in Doubt as before. With the time confirmed again, the hours that have really passed count.
+    /// Before the change: the first tick in Doubt exits with 75 at 14:30.
+    void aLostCorrectionDoesNotEndTheGraceEarly_data() {
+        QTest::addColumn<bool>("confirmedAgain");
+        QTest::newRow("still in doubt at night") << false;
+        QTest::newRow("confirmed again") << true;
+    }
+    void aLostCorrectionDoesNotEndTheGraceEarly() {
+        QFETCH(bool, confirmedAgain);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs staged{1797200000000LL};
+        s.clock.setUtc(common::UtcMs{staged.ms + 49 * kHour});
+        s.wall = staged;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);
+        s.wall.reset();   // the correction is lost
+        s.timeTrusted = false;
+        s.clock.advanceMs(kHour);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);   // the stamp itself stays
+        if (confirmedAgain) {
+            s.timeTrusted = true;
+            s.wall = common::UtcMs{staged.ms + 2 * kHour};
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            s.wall = common::UtcMs{staged.ms + 48 * kHour};
+        } else {
+            s.hour = 2;
+        }
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+
+    // ---- Ruling 659: the same version staged again is the same wait ----
+
+    /// A wall with internet that is switched off every night, so it never sees 02:00: the feed offers the waiting version at every start. The
+    /// stamp stays that of the first staging, and 49 hours after it the update goes at 14:30. A start in Doubt does not spoil the stamp.
+    /// Before the change: every start writes a new stamp (in Doubt: none), and the update never goes by itself.
+    void aVersionStagedAgainKeepsItsStamp_data() {
+        QTest::addColumn<bool>("doubtAtTheLastStart");
+        QTest::newRow("the time is good at every start") << false;
+        QTest::newRow("the last start is in doubt") << true;
+    }
+    void aVersionStagedAgainKeepsItsStamp() {
+        QFETCH(bool, doubtAtTheLastStart);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const common::UtcMs first{1797200000000LL};
+        int starts = 0;
+        for (const std::int64_t hours : {0, 24, 49}) {
+            const bool last = hours == 49;
+            Start s(root);
+            connectTo(s, site);
+            s.clock.setUtc(common::UtcMs{first.ms + hours * kHour});
+            s.timeTrusted = !(last && doubtAtTheLastStart);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            QCOMPARE(site.checks(), ++starts);   // the feed answered, and the package was staged again
+            QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);   // from the one download (ruling 669)
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            QCOMPARE(s.c->ledger().stagedAtMs, first.ms);
+            s.c->tick();
+            if (!last) {
+                QVERIFY(s.exits.empty());
+                continue;
+            }
+            if (doubtAtTheLastStart) {
+                QVERIFY(s.exits.empty());   // ruling 642
+                s.timeTrusted = true;       // confirmed
+                s.c->tick();
+            }
+            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        }
+    }
+    /// Another version is another wait, also when the ledger already named it (a bad download of it was counted while the older one waited).
+    /// A guard: red if the stamp were kept for a version that was not the one waiting.
+    void anotherVersionGetsItsOwnStamp_data() {
+        QTest::addColumn<QString>("ledgerVersion");
+        QTest::newRow("the ledger is about the waiting version") << QStringLiteral("2.0.0");
+        QTest::newRow("the ledger is about the new one") << QStringLiteral("3.0.0");
+    }
+    void anotherVersionGetsItsOwnStamp() {
+        QFETCH(QString, ledgerVersion);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage("2.0.0");
+        UpdateLedger ledger;
+        ledger.version = ledgerVersion;
+        ledger.badDownloads = 1;
+        ledger.stagedAtMs = now.ms - 49 * kHour;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        QCOMPARE(s.c->ledger().version, QStringLiteral("3.0.0"));
+        QCOMPARE(s.c->ledger().stagedAtMs, now.ms);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+    }
+    /// What the ledger holds for the waiting version when it is staged again: a stamp that cannot be true gives way to a good one, but not to
+    /// none; the counts stay, and with them the stop. Before the change the Doubt row loses the stamp; the others are guards.
+    void stagedAgainTheLedgerOnlyGetsBetter_data() {
+        QTest::addColumn<qint64>("stamp");
+        QTest::addColumn<bool>("trusted");
+        QTest::addColumn<qint64>("expected");
+        const qint64 now = 1797200000000LL, windows2010 = 1262304000000LL;
+        QTest::newRow("Windows of 2010, a good time now") << windows2010 << true << now;
+        QTest::newRow("in the future, a good time now") << qint64(now + kHour) << true << now;
+        QTest::newRow("unknown, a good time now") << qint64(-1) << true << now;
+        QTest::newRow("a good stamp, in doubt now") << qint64(now - kHour) << false << qint64(now - kHour);
+        QTest::newRow("unknown, in doubt now") << qint64(-1) << false << qint64(-1);
+    }
+    void stagedAgainTheLedgerOnlyGetsBetter() {
+        QFETCH(qint64, stamp);
+        QFETCH(bool, trusted);
+        QFETCH(qint64, expected);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.clock.setUtc(common::UtcMs{1797200000000LL});
+        s.timeTrusted = trusted;
+        s.stage("2.0.0");
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("2.0.0");
+        ledger.buildsCut = update::kMaxInterruptedBuilds;
+        ledger.discards = 1;
+        ledger.badDownloads = 1;
+        ledger.fullOnly = true;
+        ledger.lastVersion = QStringLiteral("1.0.0");   // the version that runs: nothing to announce
+        ledger.stagedAtMs = stamp;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        ledger.stagedAtMs = expected;
+        QVERIFY(s.c->ledger() == ledger);
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+    }
+    /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
+    /// A guard: red if a version already staged were not staged again.
+    void aDamagedStagingIsPutRightAtTheNextStart() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const QString exe = root.filePath(QStringLiteral("update/staging/files/mithnah.exe"));
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            connectTo(s, site);
+            s.make().start();
+            s.settle();
+            QCOMPARE(update::test::readAll(exe), QByteArray("mithnah.exe 2.0.0"));
+            write(exe, QByteArray(17, '\0'));   // zeros after a power cut
+        }
+    }
+
+    // ---- Rulings 611, 617, 618: a USB staging gives its own answer, and only the version the person confirmed is staged ----
+
+    /// Prepared; refused, with an older update prepared (the status says "ready" for that one); pulled out; a misfit, told before the look
+    /// online that follows it. One answer each, with its own code and version. On c9e4346 there is no such answer.
+    void everyUsbStagingReportsItself() {
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.make().start();
+        int checksAtTheAnswer = -1;
+        QObject::connect(s.c.get(), &UpdateController::usbStagingEnded, s.c.get(), [&](const UsbStagingEnd&) { checksAtTheAnswer = site.checks(); });
+        struct Row {
+            QString path, asked, prepared;
+            std::string code;
+        };
+        const std::vector<Row> rows{
+            {package(usb, QStringLiteral("good.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"), QStringLiteral("2.0.0"), ""},
+            {package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")), QStringLiteral("3.0.0"),
+             QString(), update::errors::kBadSignature},
+            {usb.filePath(QStringLiteral("pulled-out.mup")), QStringLiteral("3.1.0"), QString(), update::errors::kOpenFailed},
+            {package(usb, QStringLiteral("misfit.mup"), QStringLiteral("3.2.0"), QStringLiteral("0.9.0")), QStringLiteral("3.2.0"), QString(),
+             update::errors::kWrongBase},
+        };
+        for (size_t i = 0; i < rows.size(); ++i) {
+            s.c->stageFromUsb(rows[i].path, rows[i].asked);
+            s.settle();
+            QCOMPARE(s.ends.size(), i + 1);
+            QVERIFY(!s.ends[i].busy);
+            QCOMPARE(s.ends[i].code, rows[i].code);
+            QCOMPARE(s.ends[i].asked, rows[i].asked);
+            QCOMPARE(s.ends[i].prepared, rows[i].prepared);
+            QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        }
+        QCOMPARE(checksAtTheAnswer, 0);
+        QCOMPARE(site.checks(), 1);
+    }
+    /// A «نعم» while the app checks online: "busy", said inside the call and changing nothing; asked again when the check is over, it is carried
+    /// out. On c9e4346 the call returns without a word.
+    void busyIsSaidAtOnce() {
+        QTemporaryDir root, usb;
+        Site site;
+        Start s(root);
+        connectTo(s, site);
+        std::function<void()> held;
+        s.runAsync = [&held](std::function<void()> work) { held = std::move(work); };
+        s.make().start();
+        QVERIFY(held);   // the check at the start
+        const UpdateLedger before = s.c->ledger();
+        const QString stick = package(usb, QStringLiteral("good.mup"), QStringLiteral("2.0.0"));
+        s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
+        QCOMPARE(s.ends.size(), size_t(1));
+        QVERIFY(s.ends[0].busy);
+        QCOMPARE(s.ends[0].code, std::string());
+        QCOMPARE(s.ends[0].asked, QStringLiteral("2.0.0"));
+        QCOMPARE(s.ends[0].prepared, QString());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Checking);
+        QVERIFY(s.c->ledger() == before);
+        std::exchange(held, nullptr)();
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));   // the check's own end is not the stick's
+        s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
+        QVERIFY(held);
+        std::exchange(held, nullptr)();
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(2));
+        QCOMPARE(s.ends[1].prepared, QStringLiteral("2.0.0"));
+        QVERIFY(s.c->staged());
+    }
+    /// The stick holds another good package than the one confirmed. An update prepared by the app stays byte for byte, with its kept copy, and
+    /// the ledger with it; the refused «نعم» is nobody's request (14:30 does not arm), and the night goes ahead with the earlier update. With
+    /// nothing prepared before, nothing is prepared after. On c9e4346 the other package is staged and armed at the next minute.
+    void aSwappedStickLeavesThePreparedUpdate_data() {
+        QTest::addColumn<bool>("prepared");
+        QTest::newRow("an update prepared before") << true;
+        QTest::newRow("nothing prepared") << false;
+    }
+    void aSwappedStickLeavesThePreparedUpdate() {
+        QFETCH(bool, prepared);
+        QTemporaryDir root, web, usb;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        s.trusted = update::test::trustA();
+        if (prepared) connectTo(s, site);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->staged(), prepared);
+        const auto files = tree(root.path());   // staging, the kept copy and the state file
+        const UpdateLedger ledger = s.c->ledger();
+        const settings::UpdateStatus before = s.c->status();
+        QCOMPARE(before.phase, prepared ? settings::UpdateStatus::Phase::Ready : settings::UpdateStatus::Phase::Idle);
+        s.c->stageFromUsb(package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0")), QStringLiteral("2.5.0"));
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));
+        QCOMPARE(s.ends[0].code, std::string(update::errors::kNotConfirmed));
+        QCOMPARE(s.ends[0].asked, QStringLiteral("2.5.0"));
+        QCOMPARE(s.ends[0].prepared, QString());
+        QCOMPARE(tree(root.path()), files);
+        QVERIFY(s.c->ledger() == ledger);
+        QCOMPARE(s.c->status().phase, before.phase);
+        QCOMPARE(s.c->status().version, before.version);
+        QCOMPARE(s.c->status().errorCode, std::string());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, prepared ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+    }
+    /// Three swapped sticks are not three bad packages: the code of the swap each time, no count, no stop.
+    /// On c9e4346 each is staged. A guard against counting it: red if the refusal were taken for a bad package.
+    void threeSwapsAreNotABadVersion() {
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.make().start();
+        UpdateLedger fresh;
+        fresh.lastVersion = QStringLiteral("1.0.0");
+        const QString swapped = package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0"));
+        for (size_t n = 1; n <= size_t(kMaxBadDownloads); ++n) {
+            s.c->stageFromUsb(swapped, QStringLiteral("2.0.0"));
+            s.settle();
+            QCOMPARE(s.ends.size(), n);
+            QCOMPARE(s.ends.back().code, std::string(update::errors::kNotConfirmed));
+            QVERIFY(s.c->ledger() == fresh);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Idle);
+        }
+        QVERIFY(QFile::exists(swapped));
+        QVERIFY(!s.c->staged());
+    }
+    /// What the settings said before the stick, they say after it, with its reason. On c9e4346: prepared.
+    void aSwapPutsThePhaseBack_data() {
+        QTest::addColumn<bool>("stopped");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("a failed check") << false << QString::fromLatin1(update::errors::kTransport);
+        QTest::newRow("a stopped version") << true << QString::fromLatin1(kErrUpdateNeedsAttention);
+    }
+    void aSwapPutsThePhaseBack() {
+        QFETCH(bool, stopped);
+        QFETCH(QString, code);
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        if (stopped) s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", update::kMaxDiscards));
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, code.toStdString());
+        const UpdateLedger ledger = s.c->ledger();
+        s.c->stageFromUsb(package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0")), QStringLiteral("2.0.0"));
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));
+        QCOMPARE(s.ends[0].code, std::string(update::errors::kNotConfirmed));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, code.toStdString());
+        QVERIFY(s.c->ledger() == ledger);
+    }
+
+    // ---- D12: what the settings say after «تثبيت التحديث الآن» ----
+
+    /// The line must be true: "within a minute after the settings are closed" only when nothing else is in the way, "after the prayer" whenever
+    /// a prayer window or the tracker is, and neither where no launcher installs anything. Once nothing holds it, the next minute installs it.
+    /// On c9e4346 the status has no such answer, installNow() says nothing (no changed()), and the row keeps its button.
+    void installNowSaysWhatItWaitsFor_data() {
+        using W = settings::UpdateStatus::Wait;
+        QTest::addColumn<bool>("launcher");
+        QTest::addColumn<bool>("nearPrayer");
+        QTest::addColumn<bool>("tracker");
+        QTest::addColumn<bool>("slideshow");
+        QTest::addColumn<int>("wait");
+        QTest::newRow("the settings only") << true << false << false << false << int(W::CloseSettings);
+        QTest::newRow("near a prayer") << true << true << false << false << int(W::AfterPrayer);
+        QTest::newRow("the tracker") << true << false << true << false << int(W::AfterPrayer);
+        QTest::newRow("near a prayer, and a slideshow") << true << true << false << true << int(W::AfterPrayer);
+        QTest::newRow("a slideshow") << true << false << false << true << int(W::None);
+        QTest::newRow("no launcher") << false << false << false << false << int(W::None);
+        QTest::newRow("no launcher, near a prayer") << false << true << false << false << int(W::None);
+    }
+    void installNowSaysWhatItWaitsFor() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, launcher);
+        QFETCH(bool, nearPrayer);
+        QFETCH(bool, tracker);
+        QFETCH(bool, slideshow);
+        QFETCH(int, wait);
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.holder = QStringLiteral("settings");
+        s.launcher = launcher;
+        s.idle.tracker = tracker;
+        s.idle.slideshow = slideshow;
+        if (nearPrayer) s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(int(s.c->status().wait), int(W::None));   // not asked for yet
+        int changes = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&changes] { ++changes; });
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), wait);
+        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(int(s.c->status().wait), wait);
+        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);   // the same answer is not news
+        QVERIFY(s.exits.empty());
+        s.launcher = true;
+        s.holder.clear();
+        s.idle.tracker = s.idle.slideshow = false;
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// The settings stay open while a prayer comes and goes: the line follows within a minute, each way. On c9e4346: no line.
+    void theWaitFollowsThePrayer() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.holder = QStringLiteral("settings");
+        s.make().start();
+        s.c->installNow();
+        for (const bool prayer : {false, true, false}) {
+            s.prayers = prayer ? std::vector<common::UtcMs>{s.wallNow()} : std::vector<common::UtcMs>();
+            s.c->tick();
+            QCOMPARE(int(s.c->status().wait), int(prayer ? W::AfterPrayer : W::CloseSettings));
+        }
+        QVERIFY(s.exits.empty());
+    }
+
+    // ---- Rulings 669, 673: the finished download is used again, and goes when its version is installed ----
+
+    /// On c9e4346 every row asks for the package; the last two are guards. Whatever was there, the update is staged from the feed's bytes.
+    void aFinishedDownloadIsUsed_data() {
+        QTest::addColumn<int>("damage");
+        QTest::addColumn<int>("downloads");
+        QTest::newRow("the feed's file") << 0 << 0;
+        QTest::newRow("one byte short") << 1 << 1;
+        QTest::newRow("the right size, another hash") << 2 << 1;
+    }
+    void aFinishedDownloadIsUsed() {
+        QFETCH(int, damage);
+        QFETCH(int, downloads);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        const QByteArray bytes = update::test::readAll(full);
+        QByteArray there = bytes;
+        if (damage == 1) there.chop(1);
+        if (damage == 2) there[there.size() / 2] = static_cast<char>(there[there.size() / 2] ^ 1);
+        const QString finished = root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup"));
+        write(finished, there);
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), downloads);
+        QCOMPARE(update::test::readAll(finished), bytes);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        QCOMPARE(update::test::readAll(root.filePath(QStringLiteral("update/staging/files/mithnah.exe"))), QByteArray("mithnah.exe 2.0.0"));
+    }
+    /// A finished file that cannot be staged is fetched anew, once (here the feed's own file is refused each time: signed by another key). A guard for
+    /// the reuse: red if the file were tried again without end, or never fetched anew.
+    void aFinishedDownloadThatCannotBeStagedIsFetchedOnce() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"), QString(), update::test::testSeed("test-key-b"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        write(root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup")), update::test::readAll(full));
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QVERIFY(!s.c->staged());
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kBadSignature));
+    }
+    /// Ruling 688: when only the disk refuses, the finished file stays and nothing is fetched; the settings show the disk's error. The next check
+    /// with a writable disk stages that file.
+    /// On bdbd098: the file is deleted and fetched again, over a connection the mosque may pay for.
+    void aFullDiskDoesNotCostTheDownload() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        const QString finished = root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup"));
+        write(finished, update::test::readAll(full));
+        BadDisk disk;
+        disk.failures = 100;
+        Start s(root);
+        connectTo(s, site);
+        s.ops = &disk;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+        QCOMPARE(update::test::readAll(finished), update::test::readAll(full));
+        QVERIFY(!s.c->staged());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kIo));
+        disk.failures = 0;
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+    }
+    /// When the launcher has confirmed the installed version, the packages up to it go; a newer one, the copy of the prepared update, an
+    /// unfinished download and files that are not ours stay. Without that confirmation (a trial may be running) nothing goes.
+    /// On c9e4346 the two packages stay for good, and the copy of the prepared update is deleted.
+    void onlyInstalledPackagesAreTidiedAway_data() {
+        QTest::addColumn<QByteArray>("lastResult");
+        QTest::addColumn<bool>("tidied");
+        QTest::newRow("confirmed") << result("confirmed", "1.0.0", "-") << true;
+        QTest::newRow("no word from the launcher") << QByteArray() << false;
+        QTest::newRow("another version was confirmed") << result("confirmed", "0.9.0", "-") << false;
+        QTest::newRow("rolled back to this one") << result("rolled-back", "2.0.0", "trial.failed") << false;
+    }
+    void onlyInstalledPackagesAreTidiedAway() {
+        QFETCH(QByteArray, lastResult);
+        QFETCH(bool, tidied);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        const QStringList gone{QStringLiteral("0.9.0-full.mup"), QStringLiteral("1.0.0-delta.mup")};
+        const QStringList kept{QStringLiteral("2.0.0-full.mup"), QStringLiteral("staged.mup"), QStringLiteral("0.9.0-full.mup.part"),
+                               QStringLiteral("my-0.9.0-full.mup"), QStringLiteral("0.9.0-full.mup.bak"), QStringLiteral("0.9-full.mup")};
+        for (const QString& name : gone + kept) write(root.filePath(QStringLiteral("update/downloads/") + name), "x");
+        if (!lastResult.isEmpty()) s.lastResult(lastResult);
+        s.make().start();
+        s.settle();
+        for (const QString& name : gone) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)) != tidied, qPrintable(name));
+        for (const QString& name : kept) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)), qPrintable(name));
+    }
+    /// The launcher's "confirmed" is read at a start where the next update is already prepared: the settings say "ready", with its version, and the
+    /// button that belongs to it installs it, also with automatic updates off (nothing looks online then, so nothing would correct the line).
+    /// On 13fe870: "up to date", and no button.
+    void aPreparedUpdateIsShownAfterAConfirmation_data() {
+        QTest::addColumn<bool>("prepared");
+        QTest::newRow("a newer update is prepared") << true;
+        QTest::newRow("nothing is prepared") << false;   // a guard
+    }
+    void aPreparedUpdateIsShownAfterAConfirmation() {
+        QFETCH(bool, prepared);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.hour = 14;
+        if (prepared) s.stage("2.0.0");
+        s.lastResult(result("confirmed", "1.0.0", "-"));
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, prepared ? settings::UpdateStatus::Phase::Ready : settings::UpdateStatus::Phase::UpToDate);
+        QCOMPARE(s.c->status().version, prepared ? QStringLiteral("2.0.0") : QString());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        if (!prepared) return;
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+
+    // ---- R9 (rulings 567, 641): nothing goes by itself while the clock is held ----
+
+    /// "Check now" prepares the update; under an unset clock it is not a request to install it, because no prayer time would hold it back, nor while a
+    /// restart would lose the time shown (review N2: nobody has told him so). The install button is. With a good clock "check now" still installs at the next quiet moment, as before (a guard).
+    /// Before the change: the tick exits with 75 under the unset clock too; on d03e282: where the restart would lose the time.
+    void checkNowUnderAnUnsetClockDoesNotInstall_data() {
+        QTest::addColumn<int>("clock");
+        QTest::newRow("unset") << int(update::ClockHold::Unset);
+        QTest::newRow("lost at a restart") << int(update::ClockHold::LostAtRestart);
+        QTest::newRow("a good clock") << int(update::ClockHold::None);
+    }
+    void checkNowUnderAnUnsetClockDoesNotInstall() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, clock);
+        const update::ClockHold hold = update::ClockHold(clock);
+        const bool held = hold != update::ClockHold::None;
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        s.timeTrusted = hold != update::ClockHold::Unset;
+        s.hold = hold;
+        s.make().start();
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        // and the settings say so: it does not go by itself
+        QCOMPARE(int(s.c->status().wait), int(hold == update::ClockHold::Unset ? W::ClockUnset : held ? W::ClockLostAtRestart : W::None));
+        s.c->tick();
+        QCOMPARE(s.exits.empty(), held);
+        if (!held) return;
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// The settings name the clock for as long as it holds a prepared update that nobody has asked for; it follows within a minute. Once asked for, it is
+    /// on its way, and only what that waits for is said. Without a launcher nothing can be installed here, so nothing is promised.
+    /// Before the change: no such answer, and the line promises "a quiet moment".
+    void theStatusNamesTheClock() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.hold = update::ClockHold::Unset;
+        s.make().start();
+        const auto wait = [&] { return int(s.c->status().wait); };
+        QCOMPARE(wait(), int(W::ClockUnset));
+        int told = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&] { ++told; });
+        s.hold = update::ClockHold::LostAtRestart;
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        QCOMPARE(told, 1);
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.hold = update::ClockHold::Unset;
+        s.launcher = false;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.launcher = true;
+        s.holder = QStringLiteral("settings");
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockUnset));
+        s.c->installNow();
+        QCOMPARE(wait(), int(W::CloseSettings));
+        QVERIFY(s.exits.empty());
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 700: a request made five minutes before the prayer was promised to wait for it. The clock falls before the build, where no prayer is known:
+    /// the request ends, for the install button, "check now" and the «نعم» to a stick alike, and the settings name the clock and offer the button again.
+    /// The clock coming back does not revive it: the person asks again, or the automatic rules install it at night.
+    /// Before the change: the first tick under the unset clock exits with 75, minutes before the adhan.
+    void aRequestEndsWhenTheClockIsLost_data() {
+        QTest::addColumn<QString>("by");
+        QTest::addColumn<QString>("then");
+        QTest::newRow("install now, asked again") << QStringLiteral("install") << QStringLiteral("asked");
+        QTest::newRow("install now, then the night") << QStringLiteral("install") << QStringLiteral("night");
+        QTest::newRow("check now") << QStringLiteral("check") << QStringLiteral("asked");
+        QTest::newRow("a stick") << QStringLiteral("stick") << QStringLiteral("asked");
+        QTest::newRow("a stick, and the clock goes while it is checked") << QStringLiteral("stick, slow") << QStringLiteral("asked");
+    }
+    void aRequestEndsWhenTheClockIsLost() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(QString, by);
+        QFETCH(QString, then);
+        QTemporaryDir root, web, logs;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), full);
+        Start s(root);
+        connectTo(s, site);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        std::function<void()> held;
+        if (by == QLatin1String("stick, slow")) s.runAsync = [&held](std::function<void()> work) { held = std::move(work); };
+        s.hour = 14;
+        s.autoOn = then == QLatin1String("night");
+        if (by == QLatin1String("install")) s.stage("2.0.0");
+        const std::vector<common::UtcMs> soon{common::plusMs(s.wallNow(), 5 * 60000)};
+        s.prayers = soon;
+        s.make().start();
+        s.settle();
+        if (by == QLatin1String("install")) s.c->installNow();
+        else if (by == QLatin1String("check")) s.c->checkNow();
+        else s.c->stageFromUsb(full, QStringLiteral("2.0.0"), update::ClockHold::None);
+        s.settle();
+        const auto fall = [&] {
+            s.hold = update::ClockHold::Unset;
+            s.prayers.clear();   // as Integration gives them
+            s.timeTrusted = false;
+        };
+        if (held) {
+            fall();
+            held();
+            s.settle();
+        } else {
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QCOMPARE(int(s.c->status().wait), int(W::AfterPrayer));
+            fall();
+        }
+        s.c->tick();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        QCOMPARE(int(s.c->status().wait), int(W::ClockUnset));
+        QCOMPARE(logLines(logs.path(), "operator request dropped 2.0.0: clock_unset").size(), 1);
+        s.hold = update::ClockHold::None;   // the clock is set: between the prayers of the same afternoon
+        s.timeTrusted = true;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(int(s.c->status().wait), int(s.autoOn ? W::None : W::AutoOff));
+        if (then == QLatin1String("night")) {
+            s.hour = 2;
+            s.c->tick();
+        } else {
+            s.c->installNow();
+        }
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
+    /// Ruling 703: the clock is lost, and within the minute before the settings say so somebody presses "install now": the press shows the line and asks
+    /// for nothing. The next one, under the line, counts. The same when an earlier request, promised the quiet moment, still waits.
+    /// Before the change: the first press exits with 75, at an hour nobody was asked to judge.
+    void aPressCountsForWhatTheScreenShowed_data() {
+        QTest::addColumn<bool>("askedBefore");
+        QTest::newRow("the first press") << false;
+        QTest::newRow("an earlier request waits") << true;
+    }
+    void aPressCountsForWhatTheScreenShowed() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, askedBefore);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.hour = 14;
+        s.stage("2.0.0");
+        s.make().start();
+        if (askedBefore) {
+            s.holder = QStringLiteral("slideshow");
+            s.c->installNow();
+        }
+        QCOMPARE(int(s.c->status().wait), int(askedBefore ? W::None : W::AutoOff));
+        s.hold = update::ClockHold::Unset;   // and no tick yet
+        s.timeTrusted = false;
+        s.holder.clear();
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), int(W::ClockUnset));
+        QVERIFY(s.exits.empty());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 750, the same rule for every reason of the clock: pressed before the line changed, the button refreshes it and asks for nothing; the next
+    /// press counts. A press under a line that still warns, after the clock was put right, is the same.
+    /// On 5dc2b6e: the first press exits with 75.
+    void aPressUnderAnotherReasonOnlyRefreshesTheLine_data() {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("now");
+        const int none = int(update::ClockHold::None), unset = int(update::ClockHold::Unset), lost = int(update::ClockHold::LostAtRestart);
+        QTest::newRow("a phone's time confirmed over a dead battery") << none << lost;
+        QTest::newRow("the same, from the unset line") << unset << lost;
+        QTest::newRow("Windows put right, the line warns of the restart") << lost << none;
+        QTest::newRow("Windows put right, the line says unset") << unset << none;
+    }
+    void aPressUnderAnotherReasonOnlyRefreshesTheLine() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, shown);
+        QFETCH(int, now);
+        const auto line = [](int hold) {
+            return int(hold == int(update::ClockHold::Unset) ? W::ClockUnset : hold == int(update::ClockHold::LostAtRestart) ? W::ClockLostAtRestart : W::None);
+        };
+        QTemporaryDir root;
+        Start s(root);
+        s.hour = 14;
+        s.stage("2.0.0");
+        s.hold = update::ClockHold(shown);
+        s.make().start();
+        QCOMPARE(int(s.c->status().wait), line(shown));
+        s.hold = update::ClockHold(now);   // and no look yet
+        s.c->installNow();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(int(s.c->status().wait), line(now));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // no request stands
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// A request made under the unset clock, by somebody who read that the app does not know the prayer times, stands (ruling 641). A guard for ruling 700.
+    void aRequestUnderAnUnsetClockStands_data() {
+        QTest::addColumn<bool>("stick");
+        QTest::newRow("install now") << false;
+        QTest::newRow("a stick") << true;
+    }
+    void aRequestUnderAnUnsetClockStands() {
+        QFETCH(bool, stick);
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.autoOn = false;
+        s.hour = 14;
+        s.hold = update::ClockHold::Unset;
+        s.timeTrusted = false;
+        if (!stick) s.stage("2.0.0");
+        s.holder = QStringLiteral("settings");
+        s.make().start();
+        if (stick) s.c->stageFromUsb(package(usb, QStringLiteral("a.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"), update::ClockHold::Unset);
+        else s.c->installNow();
+        s.settle();
+        s.c->tick();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 751, the one rule of 700 and 750 as well: a request is valid for the hold that was on the screen when it was made, and for no worse one.
+    /// Where it ends the settings give the clock's reason again, although somebody had asked, and the next press counts.
+    /// On 2d8129b: in every row that ends "then lost at a restart" the request goes on and exits with 75; "then unset" ends only at the next minute.
+    /// The rows that stand are guards.
+    void aRequestIsValidForTheHoldItWasMadeUnder_data() {
+        QTest::addColumn<int>("told");
+        QTest::addColumn<int>("now");
+        QTest::addColumn<bool>("stick");
+        QTest::addColumn<bool>("stands");
+        const int none = int(update::ClockHold::None), unset = int(update::ClockHold::Unset), lost = int(update::ClockHold::LostAtRestart);
+        QTest::newRow("unset, then lost at a restart") << unset << lost << false << false;
+        QTest::newRow("nothing, then lost at a restart") << none << lost << false << false;
+        QTest::newRow("lost at a restart, then unset") << lost << unset << false << false;
+        QTest::newRow("lost at a restart, as he was told") << lost << lost << false << true;
+        QTest::newRow("lost at a restart, then Windows is put right") << lost << none << false << true;
+        QTest::newRow("unset, then Windows is put right") << unset << none << false << true;
+        QTest::newRow("a stick: nothing, then lost at a restart") << none << lost << true << false;
+        QTest::newRow("a stick: unset, then lost at a restart") << unset << lost << true << false;
+        QTest::newRow("a stick: lost at a restart, as he was told") << lost << lost << true << true;
+    }
+    void aRequestIsValidForTheHoldItWasMadeUnder() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, told);
+        QFETCH(int, now);
+        QFETCH(bool, stick);
+        QFETCH(bool, stands);
+        QTemporaryDir root, usb, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.trusted = update::test::trustA();
+        s.hour = 14;
+        s.holder = QStringLiteral("slideshow");   // the request waits
+        s.hold = update::ClockHold(told);
+        if (!stick) s.stage("2.0.0");
+        s.make().start();
+        if (stick) {
+            const QString path = package(usb, QStringLiteral("a.mup"), QStringLiteral("2.0.0"));
+            s.hold = update::ClockHold(now);   // it changes while the package is prepared
+            s.c->stageFromUsb(path, QStringLiteral("2.0.0"), update::ClockHold(told));
+            s.settle();
+        } else {
+            s.c->installNow();
+            QCOMPARE(int(s.c->status().wait), int(W::None));   // asked for: no reason of the clock
+            s.hold = update::ClockHold(now);
+            s.c->timeChanged();   // the wall's look, before the minute
+        }
+        QVERIFY(s.c->staged());
+        const W reason = now == int(update::ClockHold::Unset) ? W::ClockUnset : W::ClockLostAtRestart;
+        QCOMPARE(int(s.c->status().wait), int(stands ? W::None : reason));
+        QCOMPARE(logLines(logs.path(), "operator request dropped 2.0.0").size(), stands ? 0 : 1);
+        s.holder.clear();
+        s.c->tick();
+        if (!stands) {
+            QVERIFY(s.exits.empty());
+            QVERIFY(!s.armed());
+            s.c->installNow();   // under the line
+        }
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
+    /// Ruling 716: with automatic updates off a prepared update never goes by itself, and the status says so until somebody asks for it. The clock's
+    /// two reasons come first (ruling 724), and the switch is followed at once, not at the next minute.
+    /// On 626bbfa: None throughout, where the settings promise "a quiet moment".
+    void theStatusSaysThatAutomaticUpdatesAreOff() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        s.make().start();
+        const auto wait = [&] { return int(s.c->status().wait); };
+        QCOMPARE(wait(), int(W::AutoOff));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // 02:30, and it does not go
+        int told = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&] { ++told; });
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::None));
+        s.autoOn = false;
+        s.c->autoEnabledChanged();
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::AutoOff));
+        QCOMPARE(told, 2);
+        s.hold = update::ClockHold::Unset;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockUnset));
+        s.hold = update::ClockHold::LostAtRestart;   // ruling 724: installing loses the time shown, which he must know before he presses
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        s.autoOn = true;    // the switch changes nothing while the clock's reason stands
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        s.autoOn = false;
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::AutoOff));
+        s.launcher = false;   // nothing can be installed here, so the button is not recommended
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.launcher = true;
+        s.holder = QStringLiteral("slideshow");
+        s.c->installNow();    // asked for: as before
+        QCOMPARE(wait(), int(W::None));
+        s.holder = QStringLiteral("settings");
+        s.c->tick();
+        QCOMPARE(wait(), int(W::CloseSettings));
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 729: the app was started with automatic updates off. Switched on, it looks online once, as the start would have, and the settings' line
+    /// changes; off and on again looks no second time.
+    /// On 0dec3a8: no check, and the line goes on saying "not checked yet" until the next start.
+    void switchingAutomaticUpdatesOnChecksOnce() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->autoEnabledChanged();   // still off
+        s.settle();
+        QCOMPARE(site.checks(), 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Idle);
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        s.c->tick();
+        s.settle();
+        QCOMPARE(site.checks(), 1);   // ruling 731: the immediate step and the next minute do not both check
+        QVERIFY(s.exits.empty());   // not the operator's request to install: it waits for the night
+        for (const bool on : {false, true}) {
+            s.uptime += 3600000;
+            s.autoOn = on;
+            s.c->autoEnabledChanged();
+            s.c->tick();
+            s.settle();
+        }
+        QCOMPARE(site.checks(), 1);
+    }
+    /// Switched on while a check or a staging is running: nothing new starts beside it. Ruling 731: after the stick's preparation the next minute makes
+    /// the one check that is still owed; after a check nothing is owed.
+    /// On aff50e0: the stick's row looks online only after the next start. The check's row is a guard.
+    void switchingOnStartsNothingBesideRunningWork_data() {
+        QTest::addColumn<bool>("stick");
+        QTest::newRow("a check") << false;
+        QTest::newRow("a stick being prepared") << true;
+    }
+    void switchingOnStartsNothingBesideRunningWork() {
+        QFETCH(bool, stick);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        s.holder = QStringLiteral("settings");   // where the switch is: nothing is installed meanwhile
+        std::vector<std::function<void()>> works;
+        s.runAsync = [&works](std::function<void()> work) { works.push_back(std::move(work)); };
+        s.make().start();
+        QCOMPARE(works.size(), size_t(0));
+        if (stick) s.c->stageFromUsb(full, QStringLiteral("2.0.0"));
+        else s.c->checkNow();
+        QCOMPARE(works.size(), size_t(1));
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        QCOMPARE(works.size(), size_t(1));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Checking);
+        works[0]();
+        s.settle();
+        QCOMPARE(works.size(), size_t(1));
+        QCOMPARE(site.checks(), stick ? 0 : 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(works.size(), size_t(stick ? 2 : 1));
+        if (stick) works[1]();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        for (int n = 0; n < 3; ++n) s.c->tick();
+        QCOMPARE(works.size(), size_t(stick ? 2 : 1));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QVERIFY(s.exits.empty());
+    }
+    /// Ruling 731 (review N1): the launcher threw the prepared update away, and the start stages it again from the kept copy. The start's check, skipped
+    /// because that was running, is made by the next minute, once. The same version again is not a new one: what was counted against it stays.
+    /// On aff50e0: no check until the next start.
+    void theCheckSkippedByStagingAgainFollowsOnce() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        write(root.filePath(QStringLiteral("update/downloads/staged.mup")), update::test::readAll(full));
+        Start s(root);
+        connectTo(s, site);
+        s.hour = 14;
+        s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", 1));
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->staged());   // from the kept copy
+        QCOMPARE(site.checks(), 0);
+        QCOMPARE(s.c->ledger().discards, 1);
+        s.c->tick();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->ledger().discards, 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        for (int n = 0; n < 3; ++n) {
+            s.c->tick();
+            s.settle();
+        }
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->ledger().discards, 1);
+        QVERIFY(s.exits.empty());
+    }
+    /// Ruling 731: without a network a try that fails counts for the day, at the start and by the switch alike: never one try a minute.
+    /// Red if checkIfDue() looked at the last check that worked, or if check() noted the time only at its end.
+    void aFailedCheckIsNotTriedEveryMinute_data() {
+        QTest::addColumn<bool>("onAtTheStart");
+        QTest::newRow("at the start") << true;
+        QTest::newRow("by the switch") << false;
+    }
+    void aFailedCheckIsNotTriedEveryMinute() {
+        QFETCH(bool, onAtTheStart);
+        QTemporaryDir root;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = onAtTheStart;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        for (s.uptime = 60000; s.uptime < UpdateController::kCheckEveryMs; s.uptime += 60000) {
+            s.c->tick();
+            if (s.uptime % 3600000 == 0) s.settle();
+        }
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        s.c->tick();   // a day after it
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+    }
+    /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the
+    /// reason changes. Once the clock is right the update goes.
+    /// Before the change: no such line, and the first tick exits with 75.
+    void theClockHoldIsLoggedOnce() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        s.uptime = UpdateController::kWeeklyRestartMs;
+        const auto lines = [&](const char* needle) { return logLines(logs.path(), needle).size(); };
+        s.hold = update::ClockHold::Unset;
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines("waiting 2.0.0 (scheduled): clock_unset"), 1);
+        QCOMPARE(lines("weekly restart waiting: clock_unset"), 1);
+        s.hold = update::ClockHold::LostAtRestart;
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines("waiting 2.0.0 (scheduled): clock_lost_at_restart"), 1);
+        QCOMPARE(lines("weekly restart waiting: clock_lost_at_restart"), 1);
+        QCOMPARE(lines("waiting"), 4);
+        QVERIFY(s.exits.empty());
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
+
+    // ---- D8 (ruling 569): the last update leaves one notice for a day of running time ----
+
+    /// The first start of a newer version announces it, once, whether the launcher's "confirmed" is there already, comes only with the next start
+    /// (the usual order), or never. Before the change: nothing says that the wall was updated.
+    void anUpdateIsAnnouncedOnce_data() {
+        QTest::addColumn<int>("confirmedAtStart");
+        QTest::newRow("confirmed is there at once") << 0;
+        QTest::newRow("confirmed comes with the next start") << 1;
+        QTest::newRow("confirmed never comes") << 2;
+    }
+    void anUpdateIsAnnouncedOnce() {
+        QFETCH(int, confirmedAtStart);
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        ledgerOnDisk(root, before);
+        for (int n = 0; n < 3; ++n) {
+            Start s(root);
+            s.installed = Version{1, 1, 0};
+            if (n == confirmedAtStart && n < 2) s.lastResult(result("confirmed", "1.1.0", "-"));
+            s.make().start();
+            QCOMPARE(int(s.c->notice()), int(n < 2 ? UpdateNotice::Updated : UpdateNotice::None));   // a restart during the day keeps it
+            QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.1.0"));
+            QVERIFY(s.c->ledger().failedVersion.isEmpty());
+            if (n == 1) {   // the day is over; the third start must not begin another
+                s.uptime = 25 * kHour;
+                s.c->tick();
+                QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+            }
+        }
+    }
+    /// What is no update is not announced: a first install, which also writes no file; the same version again; an older one put back by an
+    /// installer, which ends an "updated" too. A ledger without the version is of 1.0.2 or older, so this version is new here.
+    /// Before the change: no notice in any row; the rows without one are guards.
+    void onlyANewerVersionIsAnnounced_data() {
+        QTest::addColumn<bool>("ledger");
+        QTest::addColumn<QString>("last");
+        QTest::addColumn<bool>("announced");
+        QTest::newRow("first install") << false << QString() << false;
+        QTest::newRow("a ledger of 1.0.2") << true << QString() << true;
+        QTest::newRow("an older version ran") << true << QStringLiteral("0.9.0") << true;
+        QTest::newRow("the same version") << true << QStringLiteral("1.0.0") << false;
+        QTest::newRow("a newer version ran") << true << QStringLiteral("1.0.1") << false;
+    }
+    void onlyANewerVersionIsAnnounced() {
+        QFETCH(bool, ledger);
+        QFETCH(QString, last);
+        QFETCH(bool, announced);
+        QTemporaryDir root;
+        if (ledger) {
+            UpdateLedger l;
+            l.lastVersion = last;
+            if (last == QLatin1String("1.0.1")) {
+                l.notice = UpdateNotice::Updated;
+                l.noticeMinutes = 600;
+            }
+            ledgerOnDisk(root, l);
+        }
+        Start s(root);
+        s.make().start();
+        QCOMPARE(int(s.c->notice()), int(announced ? UpdateNotice::Updated : UpdateNotice::None));
+        QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.0.0"));
+        QCOMPARE(QFile::exists(root.filePath(QStringLiteral("data/update-state.json"))), ledger);
+    }
+    /// After a rollback the wall says so in place of an older "updated", and the settings name the version, also after a check that finds nothing else
+    /// than the barred version, and after a restart. When a newer version runs, that is over.
+    /// Before the change: the settings say "up to date" on a wall whose update has just failed.
+    void aRollbackIsNeverUpToDate() {
+        using P = settings::UpdateStatus::Phase;
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        UpdateLedger before;   // as the launcher put it back
+        before.lastVersion = QStringLiteral("1.0.0");
+        before.notice = UpdateNotice::Updated;
+        before.noticeMinutes = 30;
+        ledgerOnDisk(root, before);
+        write(root.filePath(QStringLiteral("update/bad-versions.txt")), "mithnah-bad-versions 1\n2.0.0\n");
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            connectTo(s, site);
+            if (n == 0) s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+            s.make().start();
+            s.settle();
+            QCOMPARE(site.checks(), n + 1);
+            QCOMPARE(int(s.c->status().phase), int(P::UpToDate));   // nothing newer that may be installed
+            QCOMPARE(s.c->status().failedVersion, QStringLiteral("2.0.0"));
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::RolledBack));
+            QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
+        }
+        Start s(root);
+        s.installed = Version{2, 0, 1};
+        s.make().start();
+        QVERIFY(s.c->status().failedVersion.isEmpty());
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+    }
+    /// A last-result.txt left over from an earlier failure, while that version or a newer one runs: nothing is said and nothing changes but the file,
+    /// which goes. On afeac02: the running version is named as failed here, and the wall would announce a rollback.
+    void anOldRollbackSaysNothingAboutTheRunningVersion_data() {
+        QTest::addColumn<int>("patch");
+        QTest::newRow("that version runs") << 0;
+        QTest::newRow("a newer one runs") << 1;
+    }
+    void anOldRollbackSaysNothingAboutTheRunningVersion() {
+        QFETCH(int, patch);
+        QTemporaryDir root;
+        Start s(root);
+        s.installed = Version{2, 0, patch};
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("2.0.%1").arg(patch);
+        before.version = QStringLiteral("3.0.0");
+        before.badDownloads = 1;
+        ledgerOnDisk(root, before);
+        s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+        s.make().start();
+        QVERIFY(s.c->status().failedVersion.isEmpty());
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        QVERIFY(s.c->ledger() == before);
+        QVERIFY(!QFile::exists(s.updateDir() + QStringLiteral("/last-result.txt")));
+    }
+    /// The launcher's file could not be deleted and is read at every start: the notice does not start its day again.
+    /// Before the change: no notice. With the version not compared: red at the second start.
+    void aRollbackReadTwiceIsAnnouncedOnce() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        ledgerOnDisk(root, before);
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+            s.make().start();
+            QCOMPARE(int(s.c->notice()), int(n == 0 ? UpdateNotice::RolledBack : UpdateNotice::None));
+            s.uptime = 25 * kHour;
+            s.c->tick();
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        }
+    }
+    /// 24 hours of the app running, whatever the PC's clock does, and at most an hour more over a restart. The end is told, once.
+    /// Before the change: no notice.
+    void theNoticeEndsAfterADay() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("0.9.0");
+        ledgerOnDisk(root, before);
+        const std::int64_t minute = 60000;
+        {
+            Start s(root);
+            s.autoOn = false;
+            s.make().start();
+            for (s.uptime = 0; s.uptime <= 10 * kHour + 59 * minute; s.uptime += minute) {
+                if (s.uptime == 5 * kHour) s.clock.advanceMs(72 * kHour);
+                if (s.uptime == 6 * kHour) s.clock.advanceMs(-200 * kHour);
+                s.c->tick();
+            }
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        }
+        Start s(root);   // ten hours are saved, the 59 minutes after them are not
+        s.autoOn = false;
+        s.make().start();
+        QCOMPARE(s.c->ledger().noticeMinutes, 14 * 60);
+        int told = 0;
+        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
+        s.uptime = 14 * kHour - minute;
+        s.c->tick();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(told, 0);
+        s.uptime = 14 * kHour;
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        QCOMPARE(told, 1);
+    }
+    /// A notice that cannot be saved is not shown: on a full disk it would come back at every start. Once the ledger can be saved, it shows.
+    /// Before the change: no notice. With the save not asked about: red at the first line.
+    void aNoticeThatCannotBeSavedIsNotShown() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("0.9.0");
+        ledgerOnDisk(root, before);
+        BadDisk disk;
+        disk.failures = 1000;
+        disk.where = QStringLiteral("update-state.json");
+        storage::DurableFiles onBadDisk(disk);
+        Start s(root);
+        s.ledgerFiles = &onBadDisk;
+        s.make().start();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        int told = 0;
+        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
+        s.uptime = 30 * kHour;
+        s.c->tick();
+        disk.failures = 0;
+        s.c->checkNow();   // saves
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
+        QCOMPARE(told, 1);
+    }
+    /// A hand-edited or damaged ledger changes words at most: what is no version is not shown, a longer notice is cut to a day, an unknown kind is none.
+    void theNoticeKeysAreRead() {
+        UpdateLedger l;
+        l.lastVersion = QStringLiteral("1.0.3");
+        l.failedVersion = QStringLiteral("1.0.4");
+        l.notice = UpdateNotice::RolledBack;
+        l.noticeMinutes = 61;
+        const QByteArray good = renderLedger(l);
+        QVERIFY(parseLedger(good) && *parseLedger(good) == l);
+        const auto with = [&](const char* from, const char* to) { return *parseLedger(QByteArray(good).replace(from, to)); };
+        QCOMPARE(with("1.0.4", "call 555").failedVersion, QString());
+        QCOMPARE(with("61", "999999").noticeMinutes, kNoticeMinutes);
+        QCOMPARE(int(with("61", "-5").notice), int(UpdateNotice::None));
+        QCOMPARE(int(with("rolled-back", "other").notice), int(UpdateNotice::None));
+        QCOMPARE(with("rolled-back", "other").noticeMinutes, 0);
     }
 };
 

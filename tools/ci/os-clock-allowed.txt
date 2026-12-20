@@ -1,0 +1,51 @@
+# The files that may name the raw clock of the PC (`osClock`, `systemClock()`: raw) or read the OS clock themselves (direct), and why each of them may
+# not use the time the wall shows (FeatureHost::clock). Read by rule 3 of tools/ci/hygiene.sh (phase 8 rulings 605, 607, 621, 627).
+# path | raw or direct | reason
+
+# --- where the raw clock comes in and is handed on ---
+app/shell/app_runtime.h | raw | the option and the member: the runtime owns the raw clock and the wall's clock over it
+app/shell/app_runtime.cpp | raw | chooses the system's clock and hands it to the stores, the logger and the host
+app/shell/feature_host.h | raw | carries both clocks to the features
+app/shell/wall_clock.h | raw | the input of the wall's clock
+app/shell/wall_clock.cpp | raw | the input of the wall's clock; the fallback without a time source
+app/integration/time_hub.h | raw | the input of the one time source: fed with the wall's clock it would add a confirmed correction twice (B15)
+app/integration/time_hub.cpp | raw | the input of the one time source (B15)
+app/integration/integration.h | raw | the test seam of the raw clock for the updater
+app/integration/integration.cpp | raw | hands the raw clock to the time source and to the updater
+app/wall/wall_feature.cpp | raw | hands the wall's controller the input of the time source it may have to make
+app/wall/wall_controller.h | raw | the input of the time source the controller makes when nobody gave it one
+app/wall/wall_controller.cpp | raw | the same, and the clock of a wall without zone rules, which says so
+app/integration/acceptance_switches.cpp | raw | a test build's faster clock takes the place of the raw one
+
+# --- what must not move when somebody confirms a time ---
+core/security/secrets_store.h | raw | the PIN lockout: the time question opens without the PIN, so a phone time 15 minutes ahead would end a lockout (ruling 621)
+core/security/secrets_store.cpp | raw | the PIN lockout: the time question opens without the PIN, so a phone time 15 minutes ahead would end a lockout (ruling 621)
+core/session/session_store.h | raw | the age of the slideshow's place: stamped and compared by one clock across restarts
+core/session/session_store.cpp | raw | the age of the slideshow's place: stamped and compared by one clock across restarts
+core/config/config_store.h | raw | the day of the daily backup, below the time source; and the monotonic clock of the waits
+core/config/config_store.cpp | raw | the monotonic clock of the waits and of the undo window
+core/log/logger.h | raw | the stamp of a line: the logger runs before the time source, on every thread, and logs the time source's own work
+core/log/logger.cpp | raw | the stamp of a line, and the monotonic clock of the reopen wait
+core/update/arming.h | raw | the launcher compares the stamp with the PC's clock
+core/update/arming.cpp | raw | the launcher compares the stamp with the PC's clock
+app/integration/update_controller.h | raw | the stamp of an armed update, which the launcher compares with the PC's clock
+app/integration/update_controller.cpp | raw | the stamp of an armed update, which the launcher compares with the PC's clock
+
+# --- stamps on files for support, beside the log's own ---
+core/diagnostics/export.h | raw | the stamp of the support file lies beside log lines stamped by the same clock
+core/diagnostics/export.cpp | raw | the stamp of the support file lies beside log lines stamped by the same clock
+app/settings/settings_model.h | raw | the stamps of the exports; secrets.json is stamped with this clock (ruling 622)
+app/settings/settings_model.cpp | raw | the stamps of the exports; the last contact of a phone is the difference between the two clocks (ruling 622)
+app/settings/settings_overlay.cpp | raw | hands the model its two clocks
+app/library/library_service.h | raw | the stamp of the own items' export
+app/library/library_service.cpp | raw | the stamp of the own items' export
+app/library/library_wiring.cpp | raw | hands the service its two clocks
+
+# --- measuring and testing ---
+app/shell/run_probe.cpp | raw | the lateness of a timer on this PC; there may be no host and no time source
+remote/server/remote_server.h | raw | the default of the monotonic clock, the one the time source's timers use
+remote/server/remote_server.cpp | raw | the default of the monotonic clock, the one the time source's timers use
+remote/server/testhost/fake_wall.cpp | raw | a test program: the wall it plays has no correction
+
+# --- the one direct read ---
+app/shell/platform.cpp | direct | the crash handler: the process may be out of memory or its heap damaged, so it may not call Qt

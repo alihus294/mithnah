@@ -1,0 +1,121 @@
+// Link graph of commit 47d329b (1.0.2 line), reconstructed from the CMake sources by hand-run script, NOT written by cmake: every
+// mithnah_add_core_module(... LIBRARIES ...) edge, mithnah_core -> every module, and core/update/CMakeLists.txt:34 (mithnah_update -> mithnah_core).
+// check_link_cycles.py must fail on it (the red evidence of the 1.0.3 link-cycle fix); test_check_link_cycles.py also runs it with the fix applied.
+digraph "Mithnah" {
+node [
+  fontsize = "12"
+];
+    "node0" [ label = "Qt5::Core", shape = egg ];
+    "node1" [ label = "fdlibm", shape = egg ];
+    "node2" [ label = "miniz", shape = egg ];
+    "node3" [ label = "mithnah", shape = egg ];
+    "node4" [ label = "mithnah_appstate", shape = egg ];
+    "node5" [ label = "mithnah_common", shape = egg ];
+    "node6" [ label = "mithnah_config", shape = egg ];
+    "node7" [ label = "mithnah_content", shape = egg ];
+    "node8" [ label = "mithnah_core", shape = egg ];
+    "node9" [ label = "mithnah_diagnostics", shape = egg ];
+    "node10" [ label = "mithnah_errors", shape = egg ];
+    "node11" [ label = "mithnah_events", shape = egg ];
+    "node12" [ label = "mithnah_geo", shape = egg ];
+    "node13" [ label = "mithnah_hijri", shape = egg ];
+    "node14" [ label = "mithnah_legacy_import", shape = egg ];
+    "node15" [ label = "mithnah_log", shape = egg ];
+    "node16" [ label = "mithnah_prayer", shape = egg ];
+    "node17" [ label = "mithnah_security", shape = egg ];
+    "node18" [ label = "mithnah_session", shape = egg ];
+    "node19" [ label = "mithnah_slideshow", shape = egg ];
+    "node20" [ label = "mithnah_storage", shape = egg ];
+    "node21" [ label = "mithnah_time", shape = egg ];
+    "node22" [ label = "mithnah_tracker", shape = egg ];
+    "node23" [ label = "mithnah_update", shape = egg ];
+    "node24" [ label = "monocypher", shape = egg ];
+    "node25" [ label = "test_update_package", shape = egg ];
+    "node3" -> "node8" [ style = dashed ] // mithnah -> mithnah_core
+    "node4" -> "node0" [ style = dashed ] // mithnah_appstate -> Qt5::Core
+    "node4" -> "node5" [ style = dashed ] // mithnah_appstate -> mithnah_common
+    "node4" -> "node19" [ style = dashed ] // mithnah_appstate -> mithnah_slideshow
+    "node4" -> "node22" [ style = dashed ] // mithnah_appstate -> mithnah_tracker
+    "node6" -> "node0" [ style = dashed ] // mithnah_config -> Qt5::Core
+    "node6" -> "node5" [ style = dashed ] // mithnah_config -> mithnah_common
+    "node6" -> "node13" [ style = dashed ] // mithnah_config -> mithnah_hijri
+    "node6" -> "node16" [ style = dashed ] // mithnah_config -> mithnah_prayer
+    "node6" -> "node20" [ style = dashed ] // mithnah_config -> mithnah_storage
+    "node6" -> "node21" [ style = dashed ] // mithnah_config -> mithnah_time
+    "node7" -> "node0" [ style = dashed ] // mithnah_content -> Qt5::Core
+    "node7" -> "node2" [ style = dashed ] // mithnah_content -> miniz
+    "node7" -> "node5" [ style = dashed ] // mithnah_content -> mithnah_common
+    "node7" -> "node20" [ style = dashed ] // mithnah_content -> mithnah_storage
+    "node8" -> "node0" [ style = dashed ] // mithnah_core -> Qt5::Core
+    "node8" -> "node1" [ style = dashed ] // mithnah_core -> fdlibm
+    "node8" -> "node2" [ style = dashed ] // mithnah_core -> miniz
+    "node8" -> "node4" [ style = dashed ] // mithnah_core -> mithnah_appstate
+    "node8" -> "node5" [ style = dashed ] // mithnah_core -> mithnah_common
+    "node8" -> "node6" [ style = dashed ] // mithnah_core -> mithnah_config
+    "node8" -> "node7" [ style = dashed ] // mithnah_core -> mithnah_content
+    "node8" -> "node9" [ style = dashed ] // mithnah_core -> mithnah_diagnostics
+    "node8" -> "node10" [ style = dashed ] // mithnah_core -> mithnah_errors
+    "node8" -> "node11" [ style = dashed ] // mithnah_core -> mithnah_events
+    "node8" -> "node12" [ style = dashed ] // mithnah_core -> mithnah_geo
+    "node8" -> "node13" [ style = dashed ] // mithnah_core -> mithnah_hijri
+    "node8" -> "node14" [ style = dashed ] // mithnah_core -> mithnah_legacy_import
+    "node8" -> "node15" [ style = dashed ] // mithnah_core -> mithnah_log
+    "node8" -> "node16" [ style = dashed ] // mithnah_core -> mithnah_prayer
+    "node8" -> "node17" [ style = dashed ] // mithnah_core -> mithnah_security
+    "node8" -> "node18" [ style = dashed ] // mithnah_core -> mithnah_session
+    "node8" -> "node19" [ style = dashed ] // mithnah_core -> mithnah_slideshow
+    "node8" -> "node20" [ style = dashed ] // mithnah_core -> mithnah_storage
+    "node8" -> "node21" [ style = dashed ] // mithnah_core -> mithnah_time
+    "node8" -> "node22" [ style = dashed ] // mithnah_core -> mithnah_tracker
+    "node8" -> "node23" [ style = dashed ] // mithnah_core -> mithnah_update
+    "node8" -> "node24" [ style = dashed ] // mithnah_core -> monocypher
+    "node9" -> "node0" [ style = dashed ] // mithnah_diagnostics -> Qt5::Core
+    "node9" -> "node5" [ style = dashed ] // mithnah_diagnostics -> mithnah_common
+    "node9" -> "node15" [ style = dashed ] // mithnah_diagnostics -> mithnah_log
+    "node10" -> "node0" [ style = dashed ] // mithnah_errors -> Qt5::Core
+    "node10" -> "node5" [ style = dashed ] // mithnah_errors -> mithnah_common
+    "node11" -> "node0" [ style = dashed ] // mithnah_events -> Qt5::Core
+    "node11" -> "node5" [ style = dashed ] // mithnah_events -> mithnah_common
+    "node12" -> "node0" [ style = dashed ] // mithnah_geo -> Qt5::Core
+    "node12" -> "node5" [ style = dashed ] // mithnah_geo -> mithnah_common
+    "node12" -> "node6" [ style = dashed ] // mithnah_geo -> mithnah_config
+    "node12" -> "node14" [ style = dashed ] // mithnah_geo -> mithnah_legacy_import
+    "node13" -> "node0" [ style = dashed ] // mithnah_hijri -> Qt5::Core
+    "node13" -> "node5" [ style = dashed ] // mithnah_hijri -> mithnah_common
+    "node14" -> "node0" [ style = dashed ] // mithnah_legacy_import -> Qt5::Core
+    "node14" -> "node5" [ style = dashed ] // mithnah_legacy_import -> mithnah_common
+    "node14" -> "node6" [ style = dashed ] // mithnah_legacy_import -> mithnah_config
+    "node14" -> "node13" [ style = dashed ] // mithnah_legacy_import -> mithnah_hijri
+    "node14" -> "node16" [ style = dashed ] // mithnah_legacy_import -> mithnah_prayer
+    "node14" -> "node20" [ style = dashed ] // mithnah_legacy_import -> mithnah_storage
+    "node15" -> "node0" [ style = dashed ] // mithnah_log -> Qt5::Core
+    "node15" -> "node5" [ style = dashed ] // mithnah_log -> mithnah_common
+    "node16" -> "node0" [ style = dashed ] // mithnah_prayer -> Qt5::Core
+    "node16" -> "node1" [ style = dashed ] // mithnah_prayer -> fdlibm
+    "node16" -> "node5" [ style = dashed ] // mithnah_prayer -> mithnah_common
+    "node17" -> "node0" [ style = dashed ] // mithnah_security -> Qt5::Core
+    "node17" -> "node5" [ style = dashed ] // mithnah_security -> mithnah_common
+    "node17" -> "node20" [ style = dashed ] // mithnah_security -> mithnah_storage
+    "node18" -> "node0" [ style = dashed ] // mithnah_session -> Qt5::Core
+    "node18" -> "node5" [ style = dashed ] // mithnah_session -> mithnah_common
+    "node18" -> "node20" [ style = dashed ] // mithnah_session -> mithnah_storage
+    "node19" -> "node0" [ style = dashed ] // mithnah_slideshow -> Qt5::Core
+    "node19" -> "node5" [ style = dashed ] // mithnah_slideshow -> mithnah_common
+    "node19" -> "node7" [ style = dashed ] // mithnah_slideshow -> mithnah_content
+    "node20" -> "node0" [ style = dashed ] // mithnah_storage -> Qt5::Core
+    "node20" -> "node5" [ style = dashed ] // mithnah_storage -> mithnah_common
+    "node21" -> "node0" [ style = dashed ] // mithnah_time -> Qt5::Core
+    "node21" -> "node5" [ style = dashed ] // mithnah_time -> mithnah_common
+    "node21" -> "node20" [ style = dashed ] // mithnah_time -> mithnah_storage
+    "node22" -> "node0" [ style = dashed ] // mithnah_tracker -> Qt5::Core
+    "node22" -> "node5" [ style = dashed ] // mithnah_tracker -> mithnah_common
+    "node22" -> "node16" [ style = dashed ] // mithnah_tracker -> mithnah_prayer
+    "node23" -> "node0" [ style = dashed ] // mithnah_update -> Qt5::Core
+    "node23" -> "node2" [ style = dashed ] // mithnah_update -> miniz
+    "node23" -> "node5" [ style = dashed ] // mithnah_update -> mithnah_common
+    "node23" -> "node8" [ style = dashed ] // mithnah_update -> mithnah_core
+    "node23" -> "node16" [ style = dashed ] // mithnah_update -> mithnah_prayer
+    "node23" -> "node20" [ style = dashed ] // mithnah_update -> mithnah_storage
+    "node23" -> "node24" [ style = dashed ] // mithnah_update -> monocypher
+    "node25" -> "node8" [ style = dashed ] // test_update_package -> mithnah_core
+}

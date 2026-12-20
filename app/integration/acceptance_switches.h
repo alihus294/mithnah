@@ -37,11 +37,13 @@ bool takeSwitches(QStringList& args, Switches* out, QString* error);
 /// Puts them into the options. False with `error` when the key file cannot be read or the feed folder does not exist.
 bool applySwitches(const Switches& s, IntegrationOptions& integration, shell::RuntimeOptions& runtime, QString* error);
 
-/// `base` running `speed` times faster from the first read on (UTC and the wall fields; the OS offset is the base's).
+/// `base` running `speed` times faster from the first read on (UTC and the wall fields; the OS offset and the monotonic time are the base's, as
+/// every other timer of the app keeps real time).
 class ScaledClock final : public common::Clock {
 public:
     ScaledClock(const common::Clock& base, double speed);
     common::ClockReading read() const override;
+    std::int64_t monotonicMs() const override { return base_.monotonicMs(); }
 
 private:
     const common::Clock& base_;

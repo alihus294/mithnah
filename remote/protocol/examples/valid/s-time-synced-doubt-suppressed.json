@@ -1,0 +1,14 @@
+{
+  "description": "The wall's time is in doubt and a proposal was declined a minute ago: a phone time within 2 minutes is suppressed like any other, so suppressed with a small offset is valid (ruling 544).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": 30000,
+      "outcome": "suppressed"
+    }
+  }
+}

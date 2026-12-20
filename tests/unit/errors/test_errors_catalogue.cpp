@@ -352,6 +352,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"time.no_pending_proposal", 2001},
         {"time.proposal_mismatch", 2002},
         {"time.proposal_expired", 2003},
+        {"time.clock_before_build", 2004},
         {"zone.bad_name", 2010},
         {"zone.not_found", 2011},
         {"zone.read_failed", 2012},
@@ -508,6 +509,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"update.hash_mismatch", 9114},
         {"update.io", 9115},
         {"update.cancelled", 9116},
+        {"update.not_confirmed", 9117},
         {"update.bad_feed", 9121},
         {"update.no_package", 9122},
         {"update.url_refused", 9123},
@@ -545,6 +547,39 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
             QVERIFY2(!e.hint.contains(QStringLiteral(".bak")), e.code.c_str());
             QVERIFY2(!e.hint.contains(QStringLiteral("الافتراضية تلقائياً")), e.code.c_str());
         }
+    }
+
+    /// Rulings 631, 651: the wrong-PIN hint names no one (the toast's line does), and no hint names the installer as «من ثبّت التطبيق»
+    /// (glossary G04 retires it; the toast's line says «اتصل بمن ثبّت الجهاز.»).
+    /// Rulings 753, 761-762: the entries that ask nothing of the person, and report what ends by itself or is already over, are exactly these nine,
+    /// listed on purpose (a tenth is added here and in messages_ar.cpp, not by resemblance). pin_locked and pin_wrong are not in the list.
+    void theEntriesThatNeedNoActionAreExactlyTheListedNine() {
+        QStringList got;
+        for (const errors::Entry& e : errors::allEntries()) {
+            QCOMPARE(errors::describe(e.code).needsNoAction, e.needsNoAction);
+            if (e.needsNoAction) got << QString::fromStdString(e.code);
+        }
+        got.sort();
+        const QStringList want{QStringLiteral("security.pin_check_busy"), QStringLiteral("update.bad_feed"), QStringLiteral("update.bad_version"),
+                               QStringLiteral("update.cancelled"), QStringLiteral("update.download_mismatch"), QStringLiteral("update.http_status"),
+                               QStringLiteral("update.no_package"), QStringLiteral("update.not_newer"), QStringLiteral("update.url_refused")};
+        QCOMPARE(got, want);
+        // the property is not read back from the words: every hint that says «لا تحتاج إلى فعل شيء» carries it (a check on the catalogue's content,
+        // not a rule the code uses; the property also covers entries whose hint words it differently)
+        for (const errors::Entry& e : errors::allEntries())
+            if (e.hint.contains(QStringLiteral("لا تحتاج إلى فعل شيء"))) QVERIFY2(e.needsNoAction, e.code.c_str());
+        // ruling 779: "nothing to do" and "call" do not stand in one message. On 7b0c751: update.bad_version says «أو اتصل بالدعم».
+        for (const errors::Entry& e : errors::allEntries()) {
+            if (!e.needsNoAction) continue;
+            for (const QString& call : {QStringLiteral("الدعم"), QStringLiteral("اتصل"), QStringLiteral("تواصل")}) QVERIFY2(!e.hint.contains(call), e.code.c_str());
+        }
+        QVERIFY(!errors::describe("security.pin_wrong").needsNoAction);
+        QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
+    }
+
+    void noHintNamesTheInstaller() {
+        QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
+        for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("من ثبّت")), e.code.c_str());
     }
 };
 

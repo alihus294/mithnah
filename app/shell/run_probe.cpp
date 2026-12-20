@@ -1,10 +1,10 @@
 #include "shell/run_probe.h"
 
 #include <QApplication>
-#include <QDateTime>
 #include <QGuiApplication>
 #include <QTimer>
 
+#include "common/clock.h"
 #include "mithnah/version.h"
 
 namespace mithnah::shell {
@@ -66,13 +66,13 @@ void RunProbe::onFirstPaint() {
 }
 
 void RunProbe::scheduleTick() {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = common::systemClock().nowUtc().ms;
     expected_ = (now / 1000 + 1) * 1000;
     QTimer::singleShot(static_cast<int>(expected_ - now), Qt::PreciseTimer, this, [this] { onTick(); });
 }
 
 void RunProbe::onTick() {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = common::systemClock().nowUtc().ms;
     const qint64 late = now - expected_;
     maxLate_ = qMax(maxLate_, late);
     ++seq_;

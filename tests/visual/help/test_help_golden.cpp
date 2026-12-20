@@ -43,6 +43,38 @@ private slots:
         SHOT(h, "help-bottom");
     }
 
+    /// Rulings 559, 754: with NO support contact written the callout is two lines, «اتصل بمن ثبّت الجهاز.» and under it, muted, where to write one.
+    /// The smallest window at the largest text size is the test of fit (the two lines must end inside the card and the page).
+    void noContact_data() {
+        QTest::addColumn<QString>("size");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("normal") << QStringLiteral("normal") << QStringLiteral("help-none-1280x720-bottom");
+        QTest::newRow("x-large") << QStringLiteral("x-large") << QStringLiteral("help-none-x-large-1280x720-bottom");
+    }
+    void noContact() {
+        QFETCH(QString, size);
+        QFETCH(QString, name);
+        SettingsFixture f;
+        f.start({{"help", &mithnah::app::registerFeature_help}, {"settings", &mithnah::app::registerFeature_settings}});
+        f.win().resize(1280, 720);
+        // the size goes in with the config: a save applies the config's own text size, so one set on the theme before it would be lost
+        QVERIFY(f.cfg().update([&size](config::Config& c) {
+                    c.textSize = size;
+                    c.mosqueName = QStringLiteral("مسجد الإمام علي");
+                    c.imamName = QStringLiteral("الشيخ أحمد");
+                    c.supportContact.clear();
+                }).ok());
+        QCOMPARE(f.rt->host().theme.textSize(), size);
+        auto* h = qobject_cast<HelpOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kHelp)));
+        QVERIFY(h);
+        QCoreApplication::processEvents();
+        h->onAction(QStringLiteral("last"));
+        QCoreApplication::processEvents();
+        h->repaint();
+        const QString why = testutil::compareGolden(h->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);   // SHOT takes a literal name only
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+    }
+
     void fullPage_data() {
         QTest::addColumn<int>("width");
         QTest::addColumn<int>("height");

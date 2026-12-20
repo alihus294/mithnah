@@ -10,7 +10,11 @@
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
 //                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
 //                              each time the reason changes (rulings 231c, 432, 433)
+//   the last update            (D8) the first start of a newer version, and a rollback, leave one notice in the ledger for a day of running time
+//                              (notice()); the settings name a version that failed here
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
+//   unset clock                (rulings 567, 641) neither of the two goes by itself while QuietInputs::clock holds; "install now" and «نعم» to a
+//                              stick do
 //
 // Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
 // only decides. The worker is cancelled and waited for in the destructor.
@@ -26,6 +30,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "integration/update_ledger.h"
 #include "log/logger.h"
@@ -55,10 +61,15 @@ struct UpdateDeps {
     storage::DurableFiles* files = nullptr;
     storage::FileOps* ops = nullptr;
     log::Logger* logger = nullptr;
-    const common::Clock* osClock = nullptr;   ///< the raw PC clock (armStagedUpdate compares with it)
+    const common::Clock* osClock = nullptr;   ///< the raw PC clock, for armStagedUpdate's marker only (the launcher compares with it)
     std::function<std::int64_t()> uptimeMs;    ///< time since Windows started (launcher::LauncherClient::uptimeMs)
     std::function<std::int64_t()> monotonicMs; ///< time since this app started; null: a QElapsedTimer
     std::function<bool()> autoEnabled;         ///< config update.auto
+    common::UtcMs buildTime{0};                ///< this app's own build: a staging stamp before it cannot be true (ruling 626)
+    /// The time of quietNow (the wall's, correction included), but nothing while it is in Doubt or Unset (ruling 655). It stamps a staging for the 48 h
+    /// grace, which is judged by quietNow and only while this has a value too (rulings 626, 642): never `osClock`, which can be years from it.
+    /// Null: no stamp and no grace, only the night window.
+    std::function<std::optional<common::UtcMs>()> graceNow;
     /// The wall's time and prayer instants now (trigger and stagedAt are filled in here). Nothing: no time source, nothing is armed.
     std::function<std::optional<update::QuietInputs>()> quietNow;
     const update::ActivityView* activity = nullptr;
@@ -66,14 +77,31 @@ struct UpdateDeps {
     /// What holds the screen when mayExit() says no (an overlay's id, "slideshow", "consent_prompt"); empty when nothing does (no launcher,
     /// beside another wall). Only for the log line of ruling 432; null: no such line.
     std::function<QString()> screenHolder;
+    /// For the settings' line about a requested update (UpdateStatus::Wait): can an update be installed here at all (a launcher, not beside
+    /// another wall), and are the settings, their own dialogs included, the only thing mayExit() says no for. Null: no such line.
+    std::function<bool()> installsHere;
+    std::function<bool()> onlySettingsHold;
     std::function<void(int)> exit;            ///< MainWindow::quitNow
     /// Runs `work` off the UI thread; null: one worker thread of this object. Tests run it inline.
     std::function<void(std::function<void()> work)> runAsync;
 };
 
+/// How one stageFromUsb() ended (ruling 611): the staging's own answer, which status() cannot give (an older prepared update, or a stopped
+/// version, hides it there).
+struct UsbStagingEnd {
+    bool busy = false;    ///< not a fault: the controller was doing something else and did nothing; ask again when it is free
+    std::string code;     ///< why it was refused; empty: prepared (or busy)
+    QString asked;        ///< the version the person confirmed
+    QString prepared;     ///< the version now prepared, from the signed manifest; empty when refused or busy
+};
+
 /// Ruling 231b: `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
 /// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
 bool insidePrayerWindow(const update::QuietInputs& in);
+
+/// The one rule of rulings 700, 750 and 751: a request to install is valid for the hold that was on the screen when it was made (`told`), and for no
+/// worse one. No hold at all is better than any; each of the two holds is something else that he was not told.
+constexpr bool requestStands(update::ClockHold told, update::ClockHold now) { return now == update::ClockHold::None || now == told; }
 
 class UpdateController final : public settings::UpdateBackend {
     Q_OBJECT
@@ -81,6 +109,7 @@ public:
     static constexpr int kTickMs = 60 * 1000;
     static constexpr std::int64_t kCheckEveryMs = 24LL * 3600 * 1000;
     static constexpr std::int64_t kWeeklyRestartMs = 7LL * 24 * 3600 * 1000;
+    static constexpr std::int64_t kNoticeSaveMs = 3600LL * 1000;   ///< how often the notice's remaining time is saved: a restart repeats at most that
     static constexpr int kExitUpdate = 75;
     static constexpr int kExitRestart = 76;
 
@@ -91,14 +120,22 @@ public:
     void start();
     /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
     void tick();
+    /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716), and a check that is due is made
+    /// now and not at the next minute (rulings 729, 731).
+    void autoEnabledChanged();
+    /// The wall's time, or how far it is trusted, may have changed: the settings' line follows at once (ruling 750), and a
+    /// request that was made under another hold ends (ruling 751). Nothing is armed here.
+    void timeChanged();
 
     // settings::UpdateBackend
     settings::UpdateStatus status() const override { return status_; }
     void checkNow() override;
     void installNow() override;
 
-    /// A USB package the operator confirmed: verify and stage it, lifting the back-off; armed at the next quiet moment as an operator request.
-    void stageFromUsb(const QString& mupPath);
+    /// A USB package the operator confirmed as `confirmedVersion`: verify and stage it, lifting the back-off; armed at the next quiet moment as
+    /// an operator request. A good package of another version is refused (errors::kNotConfirmed) and changes nothing (ruling 617).
+    /// Ends in exactly one usbStagingEnded(); "busy" is said inside this call. `toldUnder`: the clock as the question gave it (ruling 700).
+    void stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder = update::ClockHold::None);
 
     const UpdateLedger& ledger() const { return ledger_; }
     /// An update was armed (exit 75) or the weekly restart began (exit 76): nothing may change any more in this run.
@@ -110,13 +147,24 @@ public:
     /// Ruling 231b: the wall's time now is inside a prayer window (insidePrayerWindow); an update confirmed now waits until after the prayer.
     /// False without a time source.
     bool insidePrayerWindowNow() const;
+    /// QuietInputs::clock now; None without a time source.
+    update::ClockHold clockHold() const;
+
+    /// What the wall says about the last update now (D8). Nothing while it could not be saved: it would come back at every start.
+    UpdateNotice notice() const { return noticeSaved_ ? ledger_.notice : UpdateNotice::None; }
+
+signals:
+    void noticeChanged();
+    /// After the status and the ledger are up to date, and before the look online that a wrong base asks for.
+    void usbStagingEnded(const UsbStagingEnd& end);
 
 private:
     /// What the worker found; handled on the UI thread.
     struct Outcome {
-        enum class Kind { UpToDate, Staged, WrongBase, BadPackage, Failed } kind = Kind::Failed;
+        enum class Kind { UpToDate, Staged, WrongBase, BadPackage, NotConfirmed, Failed } kind = Kind::Failed;
         QString version;
         std::string code;
+        std::optional<QString> confirmed;   ///< from USB: the version the person confirmed. Never written to the ledger.
         // for the log line of a feed check (support and the acceptance steps read it): what the feed offered and what was done
         bool fromFeed = false;
         QString offered;        ///< the feed's version; empty when the feed was not read
@@ -125,11 +173,22 @@ private:
     };
     void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);
-    void stageFile(const QString& mupPath, const QString& version, bool byOperator);
-    Outcome stageWorker(const QString& mupPath, const QString& version) const;
+    void checkIfDue();
+    void stageFile(const QString& mupPath, const QString& version, bool byOperator, const std::optional<QString>& confirmed = std::nullopt);
+    Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
+    /// The operator asked for the installation, and the screen told him of this hold.
+    void takeArm(update::ClockHold told);
+    /// Ends a request that does not stand any more (requestStands); the settings then say why, and the operator asks again.
+    void dropOutlivedArm();
+    settings::UpdateStatus::Wait waitNow() const;
+    /// Puts waitNow() into the status; changed() when it is another one.
+    void refreshWait();
+    /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
+    bool stampCanBeTrue(common::UtcMs now) const;
     void restartIfDue();
+    void countNotice();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
     void readStaged();
@@ -143,15 +202,22 @@ private:
     UpdateLedger ledger_;
     settings::UpdateStatus status_;
     std::optional<QString> stagedVersion_;
+    settings::UpdateStatus::Phase phaseBefore_ = settings::UpdateStatus::Phase::Idle;   ///< what stageFile wrote "checking" over: a refusal that
+    std::string codeBefore_;                                                            ///< changes nothing puts both back (ruling 617)
     QTimer tick_;
     QElapsedTimer started_;
     std::int64_t lastCheckMs_ = -1;
     bool busy_ = false;
     bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
+    update::ClockHold armToldUnder_ = update::ClockHold::None;   ///< ... and this is the hold he was told of
+    update::ClockHold yesToldUnder_ = update::ClockHold::None;   ///< stageFromUsb's, until its outcome
     bool started__ = false;
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
+    bool noticeSaved_ = true;
+    std::int64_t noticeCountedMs_ = 0;   ///< uptime() up to which the notice's minutes are counted
+    update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
     bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
     std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night

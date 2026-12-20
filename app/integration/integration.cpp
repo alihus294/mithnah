@@ -10,6 +10,8 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include <algorithm>
+
 #include "integration/content_check.h"
 #include "integration/firewall_step.h"
 #include "integration/install_info.h"
@@ -101,9 +103,10 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
-    time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
+    time_ = std::make_unique<TimeHub>(host.files, host.osClock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
-    host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
+    makeTimeSource(host.config.config().zone);
+    host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
@@ -125,10 +128,24 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
         // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
         // makes a source of its own.
-        wallClock_ = std::make_unique<WallClock>(host.clock, [this] { return timeSource(); });
-        todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
+        todaysDua_ = std::make_unique<library::TodayDuaSource>(host.clock, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
-        library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
+        library->setTodayProvider([this, h]() -> std::optional<events::DeckRef> {
+            if (!todaysDua_ || h->timeTrust() == time::TimeTrust::Unset) return std::nullopt;   // no date, no dua of the day (ruling 682)
+            return todaysDua_->pick();
+        });
+    }
+
+    if (auto* hub = window->findChild<settings::SettingsHub*>()) {
+        // the settings correct the Hijri month the wall shows, which turns at the wall's maghrib (COH-R3)
+        hub->services.maghribOn = [this, h](const common::CivilDate& date) -> std::optional<common::UtcMs> {
+            if (!controller_) return std::nullopt;
+            const auto day = wall::prayerDayFor(h->config.config(), controller_->data(), date).day;
+            return day ? std::optional<common::UtcMs>(day->maghrib) : std::nullopt;
+        };
+        hub->services.timeConfirmed = [this] {
+            if (controller_) controller_->tick();
+        };
     }
 
     connect(guard_, &ConfigGuard::noticeChanged, window, [this](bool on) {
@@ -156,6 +173,22 @@ QWidget* Integration::buildWall(QWidget* parent) {
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
     }
     return wall;
+}
+
+// At the start, and again from the wall when the settings change while there is none (the settings named a zone without rules): the phone server could
+// not start without it, so it starts now.
+time::TimeSource* Integration::makeTimeSource(const QString& zone) {
+    shell::FeatureHost* h = host_;
+    if (!h || !time_) return nullptr;
+    if (h->timeSource()) return h->timeSource();
+    h->setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), zone));
+    if (h->timeSource() && painted_) {
+        QTimer::singleShot(0, &h->window, [this, h] {
+            const auto* library = library::LibraryService::find(&h->window);
+            if (library && library->isLoaded() && !quitting_) startPhone(*h);   // not loaded yet: startPhone follows the loading by itself
+        });
+    }
+    return h->timeSource();
 }
 
 void Integration::startPhone(shell::FeatureHost& host) {
@@ -324,8 +357,18 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.uptimeMs = u.uptimeMs ? u.uptimeMs : [] { return launcher::LauncherClient::uptimeMs(); };
     d.monotonicMs = u.monotonicMs;
     d.runAsync = u.runAsync;
+    d.ops = u.ops;
     d.autoEnabled = [h] { return h->config.config().updateAuto; };
     d.activity = activity_.get();
+    d.buildTime = host.buildTime();
+    d.graceNow = [this]() -> std::optional<common::UtcMs> {
+        time::TimeSource* source = timeSource();
+        if (!source) return std::nullopt;
+        const time::TimeReading now = source->read();
+        const time::TimeTrust trust = time::trustOf(now.warnings);
+        if (trust == time::TimeTrust::Doubt || trust == time::TimeTrust::Unset) return std::nullopt;   // the zone warning alone counts (ruling 655)
+        return now.utc;
+    };
     d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {
         time::TimeSource* source = timeSource();
         if (!source) return std::nullopt;
@@ -333,6 +376,12 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         update::QuietInputs in;
         in.now = now.utc;
         in.localNow = now.wall;
+        if (time::trustOf(now.warnings) == time::TimeTrust::Unset) {
+            // and no prayer times: those of a wrong date would only hold a person's own request back (R9, ruling 567)
+            in.clock = update::ClockHold::Unset;
+            return in;
+        }
+        if (now.lostAtRestart) in.clock = update::ClockHold::LostAtRestart;   // after Unset, which is what must be mended first (rulings 567, 724)
         // the wall's own prayer times (ruling 125): yesterday's isha to tomorrow's fajr all count
         if (controller_) {
             for (int day = -1; day <= 1; ++day) {
@@ -357,11 +406,29 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         if (h->state.slideshow().active()) return QStringLiteral("slideshow");
         return QString();
     };
+    d.installsHere = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall; };
+    d.onlySettingsHold = [this, h] {
+        if (asking_ || askingFirewall_ || h->state.slideshow().active()) return false;
+        const QString settings = QString::fromLatin1(shell::ids::kSettings);
+        const QStringList open = h->overlays().openIds();
+        return open.contains(settings) && std::all_of(open.begin(), open.end(), [&](const QString& id) {
+                   return id == settings || id.startsWith(settings + QLatin1Char('.'));   // "settings.confirm" and the like: the settings' own dialogs
+               });
+    };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
     updates_->start();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
+    connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
+        if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
+    });
+    // The wall reads the time source: at every change of its clock or of its warnings, and at once when a phone's time is confirmed (PhoneTime).
+    if (controller_)
+        connect(controller_, &wall::WallController::changed, updates_.get(), [this](unsigned groups) {
+            if (updates_ && (groups & (wall::kGroupClock | wall::kGroupMasthead))) updates_->timeChanged();
+        });
+    connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
 }
@@ -450,12 +517,20 @@ void Integration::askAboutUsb(UsbFindings found) {
     }
     const QString package = found.package, version = found.version;
     if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
+        // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
+        const auto body = [h] { return strings::usbResetBody(h->secrets.pinState() != security::PinState::Unavailable); };
+        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }, nullptr};
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
-        const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version] { stageUsb(package, version); }};
+        const auto told = std::make_shared<update::ClockHold>(update::ClockHold::None);   // ruling 700: «نعم» answers the text that was shown
+        const auto body = [this, told] {
+            if (!updates_) return strings::usbUpdateBody();
+            *told = updates_->clockHold();
+            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
+        };
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
+                               [told] { return *told == update::ClockHold::Unset; }};
     }
     askNext();
 }
@@ -504,45 +579,52 @@ void Integration::rememberUsbMarks(const QByteArrayList& marks) {
     if (!s.ok()) host_->logger.warning(QStringLiteral("update"), QStringLiteral("usb refusal not remembered: %1").arg(QString::fromStdString(s.error().code)));
 }
 
-void Integration::stageUsb(const QString& package, const QString& version) {
+void Integration::stageUsb(const UsbPackage& package) {
     if (!updates_) return;
-    if (updateBusy(updates_->status().phase)) {   // busy: it would drop the request without a word
-        usbWaiting_ = UsbPackage{package, version};
-        return;
-    }
-    usbStaging_ = UsbPackage{package, version};
-    updates_->stageFromUsb(package);
+    usbStaging_ = package;   // first: the answer "busy" comes inside the call
+    updates_->stageFromUsb(package.path, package.version, package.toldUnder);
 }
 
+/// A «نعم» that waited for the update path: carried out when that is free.
 void Integration::onUpdateChanged() {
+    if (!host_ || !updates_ || !usbWaiting_ || updateBusy(updates_->status().phase)) return;
+    QTimer::singleShot(0, this, [this] {
+        if (!usbWaiting_) return;
+        const UsbPackage p = *usbWaiting_;
+        usbWaiting_.reset();
+        stageUsb(p);
+    });
+}
+
+void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     shell::FeatureHost* h = host_;
-    if (!h || !updates_) return;
-    const settings::UpdateStatus now = updates_->status();
-    if (updateBusy(now.phase)) return;
-    if (usbWaiting_) {
-        QTimer::singleShot(0, this, [this] {
-            if (!usbWaiting_) return;
-            const UsbPackage p = *usbWaiting_;
-            usbWaiting_.reset();
-            stageUsb(p.path, p.version);
-        });
+    if (!h) return;
+    if (end.busy) {   // not a fault, and no message: the «نعم» is kept, with its version
+        usbWaiting_ = usbStaging_;
+        usbStaging_.reset();
+        return;
     }
-    if (!usbStaging_) return;
-    const UsbPackage asked = *usbStaging_;
+    const update::ClockHold told = usbStaging_ ? usbStaging_->toldUnder : update::ClockHold::None;
     usbStaging_.reset();
-    const bool ready = now.phase == settings::UpdateStatus::Phase::Ready;
-    if (!ready || now.version != asked.version) {
-        // Ready with another version: an older staged update is still there, and this one failed for a reason the status does not carry
-        std::string code = ready ? std::string() : now.errorCode;
-        if (code.empty()) code = QFileInfo::exists(asked.path) ? update::errors::kIo : update::errors::kOpenFailed;
-        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(code)));
-        showUpdateRefusal(code);
+    if (!end.code.empty()) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(end.code)));
+        showUpdateRefusal(end.code);
         return;
     }
     shell::ToastSpec t;
     t.key = QStringLiteral("usb-update");
     t.title = strings::usbStagedTitle();
-    t.hint = strings::usbStagedHint();
+    // R9: under an unset clock it goes at the next minute, but only where an update can be installed and nothing holds the screen: no question that is
+    // open or comes next, no firewall prompt, no other screen (the question that was just answered may still be closing)
+    const QStringList open = h->overlays().openIds();
+    const bool free = launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && questions_.isEmpty() && !askingFirewall_ &&
+                      !h->state.slideshow().active() && !h->state.tracker().isOpen() &&
+                      std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
+    const update::ClockHold now = updates_ ? updates_->clockHold() : update::ClockHold::None;
+    const bool unset = now == update::ClockHold::Unset;
+    strings::UsbStaged then = unset && free ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet;
+    if (!requestStands(told, now)) then = unset ? strings::UsbStaged::ClockLost : strings::UsbStaged::TimeNotKept;   // the «نعم» has been dropped
+    t.hint = strings::usbStagedHint(then);
     t.durationMs = 15000;
     h->toasts().post(t);
 }
@@ -580,7 +662,9 @@ void Integration::askNext() {
         QTimer::singleShot(0, this, [this] { askNext(); });
         return;
     }
-    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body ? q.body() : QString(), &h->window);
+    const QString body = q.body ? q.body() : QString();
+    const UsbPrompt::Focus opensOn = q.opensOnNo && q.opensOnNo() ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes;
+    auto* prompt = new UsbPrompt(&h->theme, q.title, body, opensOn, &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;

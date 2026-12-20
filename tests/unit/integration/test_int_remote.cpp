@@ -24,10 +24,12 @@
 #include "phone_client.h"
 #include "prayer/prayer_service.h"
 #include "remote/server/address_watch.h"
+#include "settings/click_guard.h"
 #include "settings/hub.h"
 #include "settings/settings_model.h"
 #include "remote/server/protocol.h"
 #include "wall/wall_data.h"
+#include "wall/wall_strings.h"
 #include "settings/settings_overlay.h"
 #include "shell/toast_host.h"
 #include "shell/overlay_manager.h"
@@ -56,6 +58,16 @@ QString pair(App& a, Phone& phone, const QString& name = QStringLiteral("جوا�
     if (!phone.connected()) return QStringLiteral("not connected");
     return phone.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", backend->state().code}, {"deviceName", name}}, reply);
 }
+
+/// The click guard of the cards that confirm a time (settings/click_guard.h) on a clock the test moves: the guard itself is never shortened or switched off, the
+/// test lets the time pass. Restores the real clock when it goes out of scope.
+struct GuardClock {
+    std::int64_t now = 0;
+    GuardClock() { settings::guard::setClock([this] { return now; }); }
+    ~GuardClock() { settings::guard::setClock({}); }
+    GuardClock(const GuardClock&) = delete;
+    GuardClock& operator=(const GuardClock&) = delete;
+};
 
 /// A key at the wall, where the focus is.
 void press(App& a, Qt::Key key) { QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &a.win(), key); }
@@ -305,7 +317,7 @@ private slots:
         a.clock.setOsOffsetSeconds(7200);
         // back before a time this PC has already shown AND a zone mismatch: the wrong date wins, on the wall and the phone (ruling 104)
         a.wall().tick();
-        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDate);
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
         QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
     }
 
@@ -397,6 +409,51 @@ private slots:
         QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 0);
     }
 
+    /// COH-R3: after maghrib on the last day of a Hijri month the settings and the phone correct the same month, the one the wall shows, and also
+    /// when Windows' own date is days off and a confirmed correction puts it right.
+    void theSettingsCorrectTheHijriMonthThePhoneSees() {
+        for (const bool corrected : {false, true}) {
+            QTemporaryDir data;
+            seedConfig(data.path());
+            App a(full_.path(), data.path());
+            QVERIFY(phoneOf(a));
+            const auto hijriNow = [&] { return dashboardNow(a).value(QStringLiteral("hijri")).toObject(); };
+            a.clock.setUtc(common::UtcMs{kNow + 8 * 3600000});   // 20:00
+            int days = 0;
+            while (!(hijriNow().value(QStringLiteral("day")).toInt() == 1 && hijriNow().value(QStringLiteral("nightOf")).toBool()) && days < 40) {
+                a.clock.advanceMs(24 * 3600000);
+                ++days;
+            }
+            QVERIFY(days < 40);
+            const QJsonObject seen = hijriNow();
+            if (corrected) {   // Windows falls three days behind; the phone's time is confirmed at the wall
+                const common::UtcMs right = a.clock.nowUtc();
+                a.clock.setUtc(common::plusMs(right, -3LL * 24 * 3600000));
+                time::TimeSource* source = a.integration->timeSource();
+                QVERIFY(source->confirmProposal(source->proposeFromPhone(right).id).ok());
+                QCOMPARE(hijriNow(), seen);
+            }
+            settings::ModelEnv env;
+            env.config = &a.rt->config();
+            env.secrets = &a.rt->secrets();
+            env.clock = &a.rt->host().clock;
+            env.osClock = &a.clock;
+            env.hub = a.win().findChild<settings::SettingsHub*>();
+            env.dataDir = data.path();
+            env.timeSource = [&a] { return a.integration->timeSource(); };
+            settings::SettingsModel model(env);
+            model.unlock();   // past the PIN gate (no PIN is set)
+            QVERIFY(model.setChoice(QStringLiteral("hijriCorrection"), QStringLiteral("later")).ok());
+            const auto saved = a.rt->config().config().hijriCorrection;
+            QVERIFY(saved.has_value());
+            QCOMPARE(saved->year, seen.value(QStringLiteral("year")).toInt());
+            QCOMPARE(saved->month, seen.value(QStringLiteral("month")).toInt());
+            QCOMPARE(model.currentChoice(QStringLiteral("hijriCorrection")), QStringLiteral("later"));
+            QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 1);   // the phone sees it as this month's
+            QCOMPARE(hijriNow().value(QStringLiteral("day")).toInt(), 2);
+        }
+    }
+
     /// Ruling 117: on the day an active correction shows the neighbouring month, the phone is told why in a fixed text, and the wall's own
     /// settings still change the correction.
     void theMonthEdgeTellsThePhoneWhyAndTheWallCanStillChangeIt() {
@@ -436,7 +493,8 @@ private slots:
         settings::ModelEnv env;
         env.config = &a.rt->config();
         env.secrets = &a.rt->secrets();
-        env.clock = &a.clock;
+        env.clock = &a.rt->host().clock;
+        env.osClock = &a.clock;
         env.hub = a.win().findChild<settings::SettingsHub*>();
         env.dataDir = data.path();
         settings::SettingsModel model(env);
@@ -464,6 +522,102 @@ private slots:
                               unsigned(T::kTimeWarningCorrectionUnconfirmed | T::kTimeWarningBeforeLastSeen), unsigned(T::kTimeWarningCorrectionUnconfirmed)}) {
             QCOMPARE(warning(bits), QStringLiteral("clock_behind"));
             QCOMPARE(warning(bits | T::kTimeWarningOsOffsetDisagrees), QStringLiteral("clock_behind"));   // the zone never hides a wrong date
+        }
+    }
+
+    /// Ruling 624: while the clock is not set the phone gets no prayer times, as the wall shows none. In Doubt, and with another zone, it keeps them.
+    void thePhoneGetsNoPrayerTimesWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const auto prayer = [&] { return dashboardNow(a).value(QStringLiteral("prayer")).toObject(); };
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{kNow - 3 * 86400000LL});   // before a time already shown: Doubt
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{1230768000000LL});         // 2009: Unset
+        a.wall().tick();
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::ClockUnset);
+        const QJsonObject unset = prayer();
+        QCOMPARE(unset.value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
+        QVERIFY(!unset.contains(QStringLiteral("times")));
+        QVERIFY(unset.value(QStringLiteral("next")).isNull());
+        QVERIFY2(schemaProblems(dashboardNow(a)).isEmpty(), qPrintable(schemaProblems(dashboardNow(a)).join(' ')));
+        // ruling 681: no occasion from that date either, today's or a coming one. First a day of 2009 that has both.
+        DashboardInputs in;
+        in.config = &a.rt->config().config();
+        in.data = &a.wall().data();
+        in.calendar = a.wall().context().calendar;
+        in.zone = &a.integration->timeSource()->zone();
+        const auto list = [](const QJsonObject& d, const char* key) { return d.value(QLatin1String(key)).toArray(); };
+        bool both = false;
+        for (int day = 0; day < 370 && !both; ++day) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + day * 86400000LL});
+            in.now = a.integration->timeSource()->read();
+            QVERIFY(time::trustOf(in.now.warnings) == time::TimeTrust::Unset);
+            time::TimeReading trusted = in.now;
+            trusted.warnings = 0;
+            DashboardInputs t = in;
+            t.now = trusted;
+            const QJsonObject sure = phoneDashboard(t);
+            both = !list(sure, "eventsToday").isEmpty() && !list(sure, "upcoming").isEmpty();
+        }
+        QVERIFY(both);
+        const QJsonObject d = dashboardNow(a);
+        QVERIFY(d.value(QStringLiteral("eventsToday")).isArray() && list(d, "eventsToday").isEmpty());
+        QVERIFY(d.value(QStringLiteral("upcoming")).isArray() && list(d, "upcoming").isEmpty());
+        QVERIFY(d.value(QStringLiteral("hijri")).isObject());   // the schema requires it; the page hides it
+        QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
+        in.now.warnings = time::kTimeWarningBeforeLastSeen;     // Doubt keeps both
+        QVERIFY(!list(phoneDashboard(in), "eventsToday").isEmpty() && !list(phoneDashboard(in), "upcoming").isEmpty());
+    }
+
+    /// «نعم» in the settings' time tab shows on the wall at once, as a phone's confirmed time does: not at the next minute.
+    void yesInTheSettingsReachesTheWallAtOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("time.json")), "ruined");   // Doubt
+        App a(full_.path(), data.path());
+        QCOMPARE(a.wall().state().countdown, wall::strings::timeUnconfirmed());
+        settings::ModelEnv env;
+        env.config = &a.rt->config();
+        env.secrets = &a.rt->secrets();
+        env.clock = &a.rt->host().clock;
+        env.osClock = &a.clock;
+        env.hub = settingsHub(a);
+        env.dataDir = data.path();
+        env.timeSource = [&a] { return a.integration->timeSource(); };
+        settings::SettingsModel model(env);
+        model.unlock();   // past the PIN gate (no PIN is set)
+        QVERIFY(model.acknowledgeClock().ok());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);   // no tick of the test's own
+        QVERIFY(a.wall().state().countdown != wall::strings::timeUnconfirmed());
+    }
+
+    /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the
+    /// wire cuts text, the empty string when none is set; the cases are remote/protocol/vectors.json, which the page and the mock read too.
+    void theDashboardCarriesTheSupportContact() {
+        const QJsonArray cases = QJsonDocument::fromJson(readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"))).object()
+                                     .value(QStringLiteral("supportContact")).toObject().value(QStringLiteral("dashboard")).toArray();
+        QVERIFY(cases.size() >= 4);
+        const wall::WallData noData;
+        for (const QJsonValue& value : cases) {
+            const QJsonObject v = value.toObject();
+            const auto text = [](const QJsonValue& x) {
+                if (x.isString()) return x.toString();
+                QString out;
+                for (const QJsonValue& part : x.toObject().value(QStringLiteral("parts")).toArray()) out += part.toArray().at(0).toString().repeated(part.toArray().at(1).toInt());
+                return out;
+            };
+            config::Config c = config::defaultConfig();
+            c.supportContact = v.contains(QStringLiteral("parts")) ? text(QJsonObject{{"parts", v.value(QStringLiteral("parts"))}}) : v.value(QStringLiteral("config")).toString();
+            DashboardInputs in;
+            in.config = &c;
+            in.data = &noData;
+            const QJsonObject d = phoneDashboard(in);
+            QVERIFY2(d.contains(QStringLiteral("supportContact")), qPrintable(v.value(QStringLiteral("name")).toString()));
+            QCOMPARE(d.value(QStringLiteral("supportContact")).toString(), text(v.value(QStringLiteral("dashboard"))));
         }
     }
 
@@ -751,6 +905,7 @@ private slots:
     // --- part 3: the phone's time -------------------------------------------------------------------------------------------------------
 
     void aConfirmedTimeIsOnDiskAndOnTheWallAtOnce() {
+        GuardClock guardClock;   // the panel counts its click guard on this clock (installed before the question opens)
         QTemporaryDir data;
         seedConfig(data.path());
         App a(full_.path(), data.path());
@@ -767,13 +922,21 @@ private slots:
         QCOMPARE(info->offsetMs, std::int64_t(25 * 60000));
         QCOMPARE(info->currentWall.hour, 12);
         QCOMPARE(info->proposedWall.minute, 25);
+        QVERIFY2(!info->ackOnly, "a phone 25 minutes apart proposes a correction: it does not merely agree");
+        QVERIFY2(info->expiresInMs > 0 && info->expiresInMs <= 60000, "the panel counts the seconds left down from what the server says (D15)");
         QVERIFY(a.win().overlays()->top());   // the question is on the wall
         QCOMPARE(a.wall().state().clockTime, before);
         QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));
         const int pushes = phone.received(QStringLiteral("state.dashboard"));
 
         press(a, Qt::Key_Tab);      // a person at the wall moves onto «نعم» (ruling 166: the panel opens on «لا»)
-        press(a, Qt::Key_Return);
+        press(a, Qt::Key_Return);   // inside the first second the question is not answered: it stays pending and nothing is written (the click guard)
+        QVERIFY(backend->current());
+        QVERIFY(a.win().overlays()->top());
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));
+        QCOMPARE(a.wall().state().clockTime, before);
+        guardClock.now += settings::kClickGuardMs;
+        press(a, Qt::Key_Return);   // the same key a second later answers
         QVERIFY(!backend->current());
         QVERIFY(a.wall().state().clockTime != before);   // no waiting for the next minute
         {   // what a power cut would leave behind
@@ -784,6 +947,33 @@ private slots:
         }
         QTRY_VERIFY(phone.received(QStringLiteral("state.dashboard")) > pushes);
         QCOMPARE(static_cast<qint64>(phone.dashboard().value(QStringLiteral("serverTimeUtcMs")).toDouble()), right);
+    }
+
+    /// Ruling 621: neither the open settings nor a phone's session is measured by the wall's clock.
+    /// A pin: it passed before the change too, and keeps it from being lost.
+    void aConfirmedTimeClosesNobodysSession() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("1234"), QString()).granted());
+        auto* settings = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(settings);
+        settings->submitGatePin(QStringLiteral("1234"));
+        QTRY_VERIFY(settings->gateStatus().open());
+        time::TimeSource* source = a.integration->timeSource();
+        for (const std::int64_t off : {26 * 3600000LL, -26 * 3600000LL}) {
+            QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{kNow + off}).id).ok());
+            a.wall().tick();
+            QTest::qWait(50);
+            QVERIFY(settings->gateStatus().open());
+            QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSettings)));
+            QVERIFY(!phone.closed);
+            QCOMPARE(phone.ask(QStringLiteral("state.get")), QStringLiteral("state.snapshot"));   // still the same authenticated session
+        }
+        QCOMPARE(phone.schemaErrors, QStringList());
     }
 
     void aDeclinedTimeChangesNothing() {
@@ -985,6 +1175,42 @@ private slots:
         }
         // some day of the year has an event or begins or ends Ramadan: its dua belongs to the evening before, too
         QVERIFY2(turned > 0, "the card never changes at maghrib");
+    }
+
+    /// Ruling 682: without a time there is no dua of the day; with a time in doubt there still is.
+    void thereIsNoDuaOfTheDayWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        auto* library = library::LibraryService::find(&a.win());
+        library::TodayDuaSource byTheDate(a.clock, a.rt->config(), library->paths());   // knows the date only, not whether it is trusted
+        std::optional<events::DeckRef> dua;
+        std::int64_t day = kNow;
+        for (int i = 0; i < 370 && !dua; ++i) {
+            day = kNow + i * 86400000LL;
+            a.clock.setUtc(common::UtcMs{day});
+            a.wall().tick();
+            if (library->todaysDua()) dua = byTheDate.pick();
+        }
+        QVERIFY(dua);
+        a.clock.setUtc(common::UtcMs{day + 3 * 86400000LL});
+        a.wall().tick();   // a later time was shown
+        a.clock.setUtc(common::UtcMs{day});
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockDoubt);
+        QVERIFY(library->todaysDua().has_value());
+        bool found = false;   // a day of 2009 that has the same dua
+        for (int i = 0; i < 370 && !found; ++i) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + i * 86400000LL});
+            const auto r = byTheDate.pick();
+            found = r && r->kind == dua->kind && r->id == dua->id;
+        }
+        QVERIFY(found);
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockUnset);
+        QVERIFY(!library->todaysDua().has_value());
     }
 
     // --- part 8: a crash leaves its line ------------------------------------------------------------------------------------------------------

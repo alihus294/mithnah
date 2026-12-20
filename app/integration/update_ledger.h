@@ -12,6 +12,9 @@
 // The counts are about ONE version: a result or a bad download of another version starts them again; a confirmed version clears them. The
 // operator's "check now" and a USB package clear the stops (they are someone at the wall choosing to try again).
 //
+// And what the wall and the settings say about the last update (D8, ruling 569): the version that last ran here, the version that failed here, and
+// one notice, which a newer event replaces. These keys change words only: nothing is staged, armed or refused by them.
+//
 // Pure data and pure functions: the controller (update_controller.h) loads, changes and saves it.
 #pragma once
 
@@ -21,11 +24,21 @@
 #include <cstdint>
 #include <optional>
 
+#include "mithnah/version.h"
 #include "update/staging.h"
 
 namespace mithnah::integration {
 
 constexpr int kMaxBadDownloads = 3;
+/// How long the wall shows the notice: a day of wall-on time, so that everyone who comes to pray in a day can see it.
+constexpr int kNoticeMinutes = 24 * 60;
+
+/// The notice of the last update; D8.
+enum class UpdateNotice {
+    None,
+    Updated,      ///< a newer version runs than before
+    RolledBack,   ///< a new version failed its trial, and the one before it runs again
+};
 
 struct UpdateLedger {
     QString version;            ///< the version the counts and fullOnly are about; empty: none
@@ -34,14 +47,21 @@ struct UpdateLedger {
     int badDownloads = 0;
     bool fullOnly = false;      ///< take the full package of `version`, not its delta (base-mismatch)
     std::int64_t lastArmNight = -1;   ///< see nightOf(); -1: never
-    std::int64_t stagedAtMs = -1;     ///< UTC of the staging of the update now waiting (for the 48 h grace); -1: unknown
+    /// When the update now waiting was staged, by the wall's time (for the 48 h grace); -1: unknown, only the night window then (ruling 626).
+    /// 1.0.2 and older wrote Windows' own clock here: the controller ignores a value that cannot be true.
+    std::int64_t stagedAtMs = -1;
+    QString lastVersion;        ///< the version that last reached UpdateController::start(); empty: not known (1.0.2 and older do not write it)
+    QString failedVersion;      ///< the version that was rolled back here, until that one or a newer one runs; empty: none
+    UpdateNotice notice = UpdateNotice::None;
+    int noticeMinutes = 0;      ///< how long the notice still shows, in minutes of the app running
 
     bool stopArming() const { return buildsCut >= update::kMaxInterruptedBuilds; }
     bool stopStaging() const { return discards >= update::kMaxDiscards || badDownloads >= kMaxBadDownloads; }
     bool needsAttention() const { return stopArming() || stopStaging(); }
     bool operator==(const UpdateLedger& o) const {
         return version == o.version && buildsCut == o.buildsCut && discards == o.discards && badDownloads == o.badDownloads && fullOnly == o.fullOnly &&
-               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs;
+               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && lastVersion == o.lastVersion && failedVersion == o.failedVersion &&
+               notice == o.notice && noticeMinutes == o.noticeMinutes;
     }
 };
 
@@ -56,8 +76,14 @@ enum class ResultAction {
     NeedsAttention,  ///< one of the series reached 3: stop by itself, the settings panel says "needs attention"
 };
 
-/// Applies one last-result.txt to the ledger.
-ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result);
+/// Applies one last-result.txt to the ledger. `installed` runs now: that it, or an older version, was rolled back is old news and changes nothing.
+ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result, const Version& installed);
+/// `installed` runs now. `known`: there was a ledger; without one this is a first install, and nothing is announced. A newer version than the last
+/// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)
+/// is not. It does not wait for the launcher's "confirmed", which is mostly written after the app has looked for it.
+void noteRunning(UpdateLedger& ledger, const Version& installed, bool known);
+/// The app ran for `minutes` more. True when the notice has ended by that.
+bool noticeRan(UpdateLedger& ledger, int minutes);
 /// A downloaded or USB package of `version` failed its own signed manifest (it was deleted). True when that makes it stop.
 bool countBadDownload(UpdateLedger& ledger, const QString& version);
 /// The operator asked again (check now, install now) or put in a USB package: the stops of the current version are lifted.

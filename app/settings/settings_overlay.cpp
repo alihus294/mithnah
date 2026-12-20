@@ -1,6 +1,7 @@
 #include "settings/settings_overlay.h"
 
 #include <QDir>
+#include <QHash>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -12,6 +13,7 @@
 #include <limits>
 
 #include "errors/catalogue.h"
+#include "settings/click_guard.h"
 #include "settings/file_chooser.h"
 #include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
@@ -21,12 +23,12 @@ namespace mithnah::settings {
 namespace {
 
 constexpr int kStepFlushMs = 400;
-// The time tab's clock: the boxes the date (34) and the time (88) are drawn in, as tight as their glyphs allow (digits and the date carry no
-// stacked marks), so that the question, the yes button and the steps to fix the Windows clock all fit under it at 1280x720.
-constexpr int kClockDateBox = 54;
-constexpr int kClockTimeBox = 120;
-constexpr int kClockDateBoxCompact = 44;   // with a warning the clock is smaller: the question, both buttons and both steps must fit at 1280x720
-constexpr int kClockTimeBoxCompact = 72;
+// The time tab's clock: the box of the date (34) and of the time (58 or 88) is not a number: it is the INK of everything that line can show at the size it is drawn
+// in (the digits, the colon, «ص» and «م»; the weekdays, the months and the digits of a date), measured from the font round the baseline (kit::inkSpan), so what hangs
+// below the baseline is never under the next line and nothing above it is a spare box (ruling 749).
+constexpr double kClockDateSize = 34;
+constexpr double kClockCaptionSize = 28;
+constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 
 Str tabLabel(Tab t) {
     switch (t) {
@@ -39,16 +41,90 @@ Str tabLabel(Tab t) {
     return Str::TabBasics;
 }
 
+int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28); }
+
+/// The design size the time of a Clock row is drawn in (compact: a warning is on the screen).
+double clockTimeSize(bool compact) { return compact ? 58 : 88; }
+QString arabicIndicDigits() {
+    QString digits;
+    for (int i = 0; i < 10; ++i) digits += QChar(0x0660 + i);
+    return digits;
+}
+/// Everything the time line can show: the clock's digits (always Arabic-Indic: clockTimeText runs every time through toArabicIndic, so Latin digits never reach this
+/// line), the colon and the two letters after the time. A FIXED union: the row's height never follows the minute that is shown.
+kit::InkSpan clockTimeSpan(const kit::Look& look, bool compact) {
+    static QHash<int, kit::InkSpan> cache;   // by pixel size: the samples are fixed (the strings are constants of the build)
+    const int px = look.textPx(clockTimeSize(compact));
+    if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
+    // The smallest set with the union of every time the line can show: no glyph of a clock changes its height with its neighbours (a test measures many whole times
+    // and compares: theBoxOfTheTimeAndDateLinesIs...). Four strings: it is measured once per size, on an old PC, when the tab first lays out.
+    const QStringList samples{arabicIndicDigits(), QStringLiteral(":"), str(Str::TimeAm), str(Str::TimePm)};
+    return cache.insert(px, kit::inkSpan(look, clockTimeSize(compact), samples)).value();
+}
+/// Everything the date line can show: the seven weekdays, the twelve months, the digits of the day and the year.
+kit::InkSpan clockDateSpan(const kit::Look& look) {
+    static QHash<int, kit::InkSpan> cache;
+    const int px = look.textPx(kClockDateSize);
+    if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
+    // The smallest set with the union of every date: the ten digits, the seven weekdays, the twelve months (the test measures every weekday with every month and compares)
+    QStringList samples{arabicIndicDigits()};
+    for (int d = 0; d < 7; ++d) samples << weekdayName(d);
+    for (int m = 1; m <= 12; ++m) samples << monthName(m);
+    return cache.insert(px, kit::inkSpan(look, kClockDateSize, samples)).value();
+}
+int clockGapOf(const kit::Look& look) { return look.px(8); }
+int clockCaptionHeight(const Row& row, const kit::Look& look) { return row.hint.isEmpty() ? 0 : labelCaptionHeight(look); }
+int clockDateHeight(const Row& row, const kit::Look& look) { return row.label.isEmpty() ? 0 : clockDateSpan(look).height(); }   // two times side by side: no date line
+int clockTimeHeight(const Row& row, const kit::Look& look) { return clockTimeSpan(look, row.compact).height(); }
+/// The height of a Clock row: its lines, with the gap above the caption, above the time and under it.
+int clockHeight(const Row& row, const kit::Look& look) {
+    return clockCaptionHeight(row, look) + clockDateHeight(row, look) + clockTimeHeight(row, look) + 3 * clockGapOf(look);
+}
+struct ClockGeom {
+    QRect caption, date, time;
+};
+/// The boxes of the lines inside the Clock row's rectangle `r` (in whatever coordinates `r` is). The one place both the painter and the accessors take them from.
+ClockGeom clockGeom(const Row& row, const QRect& r, const kit::Look& look) {
+    const int gap = clockGapOf(look);
+    ClockGeom g;
+    int y = r.top() + gap;
+    if (const int h = clockCaptionHeight(row, look)) {
+        g.caption = QRect(r.left(), y, r.width(), h);
+        y += h;
+    }
+    if (const int h = clockDateHeight(row, look)) {
+        g.date = QRect(r.left(), y, r.width(), h);
+        y += h;
+    }
+    y += gap;
+    g.time = QRect(r.left(), y, r.width(), clockTimeHeight(row, look));
+    return g;
+}
+/// One line of a Clock row, drawn: the painter calls this for each of the three, and the accessors of the tests call it on an empty image (one path for both).
+void paintClockPart(QPainter* p, const Row& row, ClockPart part, const QRect& r, const kit::Look& look) {
+    const ClockGeom g = clockGeom(row, r, look);
+    switch (part) {
+        case ClockPart::Caption:   // which time it is («وقت الشاشة» / «وقت ويندوز») when two show side by side
+            if (!row.hint.isEmpty()) kit::drawLine(p, g.caption, row.hint, kit::style(look, kClockCaptionSize, look.pal.accent, Qt::AlignHCenter));
+            break;
+        case ClockPart::Date:
+            if (!row.label.isEmpty()) kit::drawInkLine(p, g.date, row.label, kit::style(look, kClockDateSize, look.pal.textSecondary, Qt::AlignHCenter), clockDateSpan(look));
+            break;
+        case ClockPart::Time:
+            kit::drawInkLine(p, g.time, row.value, kit::style(look, clockTimeSize(row.compact), look.pal.accentBright, Qt::AlignHCenter), clockTimeSpan(look, row.compact));
+            break;
+    }
+}
+
 bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
 
-// What «نعم» says when the clock still carries a warning after it (M-G5 Phase 0): the date older than this build first, then the zone.
-QString stillText(unsigned warnings) {
+}  // namespace
+
+QString timeStillText(unsigned warnings) {
     if (warnings & time::kTimeWarningBeforeBuild) return str(Str::TimeStillOld);
     if (warnings & time::kTimeWarningOsOffsetDisagrees) return str(Str::TimeStillZone);
     return str(Str::TimeStillWarn);
 }
-
-}  // namespace
 
 const shell::KeyMap& SettingsOverlay::helpKeys() {
     static const shell::KeyMap map = [] {
@@ -72,7 +148,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
       host_(host),
       hub_(hub),
       gate_(&host.secrets),
-      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
+      model_(ModelEnv{&host.config, &host.secrets, &host.clock, &host.osClock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
       panel_(new PinEntryPanel(&host.theme, this)) {
     keys_ = helpKeys();
 
@@ -94,7 +170,49 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     connect(hub_, &SettingsHub::updateBackendChanged, this, [this] { update(); });
     connect(hub_->update(), &UpdateBackend::changed, this, [this] { update(); });
 
+    // The time may have changed without a key at this screen: after a phone's proposal was applied or ended (the panel closing), and when the window
+    // is active again after Windows' own dialog. The tab reads again each time (the guard under the buttons also looks, but the screen should be right).
+    auto wireProposals = [this] { connect(hub_->timeProposals(), &TimeProposalBackend::changed, this, &SettingsOverlay::onProposalsChanged, Qt::UniqueConnection); };
+    wireProposals();
+    connect(hub_, &SettingsHub::timeProposalBackendChanged, this, wireProposals);
+    // on the application's window itself, not on window(): an overlay is built with no parent and reparented when it opens, so window() is this widget here
+    host_.window.installEventFilter(this);
+    // Every card that closes (the phone's time panel, the USB card, a PIN prompt ...) may have closed under a press whose second half now falls on the tab: the
+    // tab holds its buttons back whatever closed (review S1; one rule for every card, nobody has to know the tab is beneath).
+    connect(&host_.overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { startTimeGuard(); });
+    // A toast lies above everything, closes on one press and is no overlay (review T1: the stick's «update is ready», the guard's own refusal): its second press
+    // falls on the tab as well, so its dismissal holds the buttons back too.
+    connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { startTimeGuard(); });
+
     applyGate(gate_.probe());
+}
+
+void SettingsOverlay::startTimeGuard() {
+    timeChanged_ = true;
+    timeChangedAtMs_ = guard::nowMs();
+}
+
+// A proposal that came, was answered or ended: the panel that covered the tab may have closed under a press, and the next press of the same click (the second of a
+// double click) falls on the button beneath. The tab holds its buttons back every time, whether or not the reading changed (review R1, ruling 735).
+void SettingsOverlay::onProposalsChanged() {
+    startTimeGuard();
+    refreshClock();
+}
+
+int SettingsOverlay::timeScreenKey() const {
+    const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+    const bool sameDay = v && v->windowsWall && v->windowsWall->date == v->wall.date;
+    return model_.clockShape() * 100 + fitLevel() * 10 + (sameDay ? 1 : 0);
+}
+
+bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
+    // Every activation of the window holds the buttons back: a click or key that only wakes the window never answers a time question, whatever the re-read finds
+    // (ruling 735: the operator comes back from Windows' own dialog, behind which the minute reading may already have caught the new time)
+    if (event->type() == QEvent::WindowActivate && watched == &host_.window) {
+        startTimeGuard();
+        refreshClock();
+    }
+    return shell::Overlay::eventFilter(watched, event);
 }
 
 void SettingsOverlay::applyGate(const GateStatus& s) {
@@ -129,9 +247,162 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
 
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
 
-QVector<Row> SettingsOverlay::currentRows() const {
-    if (!open_) return {};
-    QVector<Row> rows = model_.rows(tab_);
+int SettingsOverlay::fitLevel() const {
+    if (!open_ || tab_ != Tab::Time) return 0;
+    const kit::Look look(&host_.theme, window()->size());
+    for (int level = 0; level <= 4; ++level) {
+        const QVector<Row> rows = model_.rows(Tab::Time, level);
+        if (essentialFits(rows, computeLayout(rows, look, level))) return level;
+    }
+    return 4;   // nothing more may yield: the rest is for the director (ruling 706 e)
+}
+
+int SettingsOverlay::fontPixels(double designPx) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return look.textPx(designPx);
+}
+
+int SettingsOverlay::clockTimeBoxHeight(bool compact) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return clockTimeSpan(look, compact).height();
+}
+
+int SettingsOverlay::clockDateBoxHeight() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return clockDateSpan(look).height();
+}
+
+namespace {
+/// An image of the row's size with `margin` rows of room all round (so that ink that leaves the row is still seen), and the part drawn on it by the painter's helper at
+/// the row's place in it. (Only the row's own pixels are scanned or compared: the tests call this many times per cell.)
+QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, const kit::Look& look, int margin) {
+    QImage img(rowRect.size() + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);   // as the tab's own painter sets it
+        paintClockPart(&p, row, part, QRect(QPoint(margin, margin), rowRect.size()), look);
+    }
+    return img;
+}
+
+/// The bounding box of the pixels of `img` that are not transparent, in the coordinates of the row (the image has `margin` rows of room round it); null for none.
+QRect inkBoundsOf(const QImage& img, int margin, const QPoint& rowTopLeft) {
+    int top = img.height(), bottom = -1, left = img.width(), right = -1;
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            if (qAlpha(line[x]) == 0) continue;
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+            left = std::min(left, x);
+            right = std::max(right, x);
+        }
+    }
+    if (bottom < 0) return QRect();
+    return QRect(QPoint(left - margin, top - margin), QPoint(right - margin, bottom - margin)).translated(rowTopLeft);
+}
+}  // namespace
+
+QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
+    QVector<RowReport> out;
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    for (const RowGeom& g : view.l.rows) {
+        const Row& r = view.rows[g.index];
+        RowReport rep;
+        rep.id = r.id;
+        rep.kind = r.kind;
+        rep.rect = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
+        if (r.kind == RowKind::Info && r.label.isEmpty()) {
+            const int textW = view.l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
+            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+        }
+        out.push_back(rep);
+    }
+    return out;
+}
+
+SettingsOverlay::ClockReport SettingsOverlay::clockReport(const QString& rowId) const {
+    ClockReport out;
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    for (const RowGeom& g : view.l.rows) {
+        const Row& row = view.rows[g.index];
+        if (row.id != rowId || row.kind != RowKind::Clock) continue;
+        out.row = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
+        const ClockGeom geom = clockGeom(row, out.row, look);
+        const int margin = kit::linePitch(look, clockTimeSize(row.compact));
+        const ClockPart parts[] = {ClockPart::Caption, ClockPart::Date, ClockPart::Time};
+        const QRect boxes[] = {geom.caption, geom.date, geom.time};
+        for (int i = 0; i < 3; ++i) {
+            out.box[i] = boxes[i];
+            if (boxes[i].isNull()) continue;
+            out.ink[i] = inkBoundsOf(clockPartOnImage(row, parts[i], out.row, look, margin), margin, out.row.topLeft());
+        }
+        out.timeAlone = clockPartOnImage(row, ClockPart::Time, out.row, look, 0);
+        break;
+    }
+    return out;
+}
+
+int SettingsOverlay::clockDigitsHeight(bool compact) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return kit::linePitch(look, clockTimeSize(compact));
+}
+
+void SettingsOverlay::endPhoneQuestion() {
+    TimeProposalBackend* backend = hub_->timeProposals();
+    const std::optional<TimeProposalInfo> cur = backend->current();
+    if (cur) backend->decline(cur->id);   // its `changed` closes the panel, and a key pressed next answers nothing
+}
+
+bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l) const {
+    const bool xl = host_.theme.textSize() == QLatin1String("x-large");
+    for (const RowGeom& g : l.rows) {
+        const int e = rows[g.index].essential;
+        if (e == 0 || (e == 2 && xl)) continue;
+        if (g.rect.bottom() >= l.viewport.height()) return false;
+    }
+    return true;
+}
+
+QString SettingsOverlay::labelFor(const Row& row, int buttonWidth, const kit::Look& look) const {
+    if (!row.third || row.shortLabel.isEmpty()) return row.label;
+    const kit::Look& lk = look;
+    const text::TextStyle st = kit::style(lk, 32, lk.pal.textPrimary, Qt::AlignHCenter);
+    // one line is what fits: a longer label would be cut at the button's edge
+    return kit::blockHeight(row.label, st, buttonWidth) <= kit::linePitch(lk, 32) ? row.label : row.shortLabel;
+}
+
+QString SettingsOverlay::hintFor(const Row& row, int width, const kit::Look& look) const {
+    if (row.shortLabel.isEmpty() || row.kind != RowKind::Info) return row.hint;
+    const text::TextStyle st = kit::style(look, 28, look.pal.textMuted, Qt::AlignRight);
+    return kit::blockHeight(row.hint, st, width) <= kit::linePitch(look, 28) ? row.hint : row.shortLabel;
+}
+
+bool SettingsOverlay::moreLiesBelow() const {
+    if (!open_) return false;
+    const kit::Look look(&host_.theme, window()->size());
+    return moreLiesBelow(currentView(look).l);   // the very condition paintEvent draws the scroll mark by
+}
+
+QVector<Row> SettingsOverlay::currentRows() const { return open_ ? rowsAt(fitLevel()) : QVector<Row>(); }
+
+SettingsOverlay::View SettingsOverlay::currentView(const kit::Look& look) const {
+    View v;
+    if (!open_) {
+        v.l = computeLayout(v.rows, look, 0);
+        return v;
+    }
+    const int level = fitLevel();   // once: fitLevel() lays the whole tab out up to five times
+    v.rows = rowsAt(level);
+    v.l = computeLayout(v.rows, look, level);
+    return v;
+}
+
+QVector<Row> SettingsOverlay::rowsAt(int level) const {
+    QVector<Row> rows = model_.rows(tab_, level);
     if (!pendingId_.isEmpty()) {
         for (Row& r : rows) {
             if (r.id == pendingId_ && r.kind == RowKind::Stepper) {
@@ -143,12 +414,23 @@ QVector<Row> SettingsOverlay::currentRows() const {
     return rows;
 }
 
+int SettingsOverlay::focusPlace(const QVector<Row>& rows) const {
+    int line = -1;
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows[i].id == focusId_) return i;
+        if (rows[i].id == QLatin1String("update.status") || rows[i].id == QLatin1String("update.wait")) line = i;
+    }
+    return focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install") ? line : -1;
+}
+
 void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
-    for (const Row& r : rows)
-        if (r.id == focusId_ && r.focusable()) return;
+    const int place = focusPlace(rows);
+    if (place >= 0 && (rows[place].focusable() || rows[place].id != focusId_)) return;
     focusId_.clear();
+    // a button that confirms a time is never what Enter does on a tab that has just opened (ruling 151): the focus starts on the first control that
+    // does not, and on none when there is only such a button (an arrow key then reaches it, a deliberate move)
     for (const Row& r : rows) {
-        if (r.focusable()) {
+        if (r.focusable() && !r.answersTime) {
             focusId_ = r.id;
             return;
         }
@@ -157,15 +439,24 @@ void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
 
 void SettingsOverlay::moveFocus(int delta) {
     const QVector<Row> rows = currentRows();
+    const int place = focusPlace(rows);
     QVector<int> idx;
     int cur = -1;
+    int lineAt = -1;   // the focus is on a line of text: how many controls stand before it
     for (int i = 0; i < rows.size(); ++i) {
+        if (i == place && !rows[i].focusable()) lineAt = idx.size();
         if (!rows[i].focusable()) continue;
-        if (rows[i].id == focusId_) cur = idx.size();
+        if (i == place) cur = idx.size();
         idx.push_back(i);
     }
     if (idx.isEmpty()) return;
-    const int wanted = cur < 0 ? 0 : cur + delta;
+    if (lineAt == idx.size() && delta > 0) {   // no control after it: the arrow only scrolls to the end
+        scroll_ = std::numeric_limits<int>::max() / 2;
+        update();
+        return;
+    }
+    if (lineAt >= 0) cur = delta > 0 ? lineAt - 1 : lineAt;
+    const int wanted = cur < 0 && lineAt < 0 ? 0 : cur + delta;
     const int next = std::clamp(wanted, 0, static_cast<int>(idx.size()) - 1);
     focusId_ = rows[idx[next]].id;
     // Past the last (first) control the arrow scrolls to the end (start) of the list: text that follows the last control, such as the steps
@@ -175,19 +466,50 @@ void SettingsOverlay::moveFocus(int delta) {
     update();
 }
 
+bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::nowMs() - timeChangedAtMs_ < kClickGuardMs; }
+
+bool SettingsOverlay::scrolledToAnswer() {
+    if (!open_) return false;
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    bool answers = false;
+    for (const Row& r : rows)
+        if (r.id == focusId_ && r.answersTime) answers = true;
+    if (!answers) return false;
+    const Layout& l = view.l;
+    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    const int before = scroll_;
+    ensureFocusVisible(l, rows);
+    if (scroll_ == before) return false;   // fully in view: the key answers
+    focusSeen_ = focusId_;
+    update();
+    return true;
+}
+
 void SettingsOverlay::focusRow(const QString& rowId) {
     focusId_ = rowId;
+    focusSeen_.clear();   // asked for by name: the list scrolls to it when painted
     update();
 }
 
 void SettingsOverlay::refreshClock() {
     clockTimer_.stop();
     if (!open_ || tab_ != Tab::Time) return;
-    const bool wasSuspect = model_.clockSuspect();
+    const int shape = model_.clockShape();
+    const int screenBefore = timeScreenKey();
     model_.refreshClock();
-    // a clock that turns suspect while the tab is open (the minute reading): the focus goes to «no», never stays on «yes» for an Enter that was meant
-    // for something else (ruling 151)
-    if (model_.clockSuspect() && !wasSuspect) focusId_.clear();
+    // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
+    // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
+    if (timeScreenKey() != screenBefore || model_.clockMovedAtLastRefresh()) {
+        // A tab that already had a reading and found it changed (the window active again after Windows' dialog, a proposal that ended, the minute reading)
+        // refuses the buttons that confirm a time for a moment: the click that woke the window must not land on a time nobody has read. The first reading
+        // of a tab and an ordinary running minute start nothing.
+        if (shape != -1) startTimeGuard();
+        focusId_.clear();
+        ensureFocus(currentRows());
+        focusSeen_ = focusId_;   // the screen under the operator's eyes does not jump to the control that has the focus now
+    }
     // the next reading is when the minute changes on the clock just read (never while painting; a hidden tab reads nothing)
     const int secs = model_.clockView() ? model_.clockView()->wall.second : 0;
     clockTimer_.start(std::max(1000, (60 - secs) * 1000 + 50));
@@ -203,6 +525,7 @@ void SettingsOverlay::setTab(Tab tab) {
     focusId_.clear();
     refreshClock();   // does nothing unless this is the time tab
     ensureFocus(currentRows());
+    focusSeen_ = focusId_;   // a tab opens at its top, on its default control, even when that control is below the view (ruling 691)
     update();
 }
 
@@ -221,7 +544,9 @@ bool SettingsOverlay::onAction(const QString& a) {
     else if (a == QLatin1String("down")) moveFocus(1);
     else if (a == QLatin1String("more")) adjustRow(focusId_, +1);
     else if (a == QLatin1String("less")) adjustRow(focusId_, -1);
-    else if (a == QLatin1String("activate")) activateRow(focusId_);
+    else if (a == QLatin1String("activate")) {
+        if (!scrolledToAnswer()) activateRow(focusId_);
+    }
     else if (a == QLatin1String("nextTab")) setTab(static_cast<Tab>(std::min(kTabCount - 1, static_cast<int>(tab_) + 1)));
     else if (a == QLatin1String("prevTab")) setTab(static_cast<Tab>(std::max(0, static_cast<int>(tab_) - 1)));
     else if (a == QLatin1String("first")) moveFocus(-1000);
@@ -309,6 +634,14 @@ void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
             at = i;
         }
     if (!row || !row->enabled) return;
+    if (row->third) {
+        // three buttons in one line, the first at the right: the arrow that points left (more) goes to the next one, the one that points right to the one before
+        int start = at;
+        while (start > 0 && rows[start - 1].third) --start;
+        const int target = (at - start) + (delta > 0 ? 1 : -1);
+        if (target >= 0 && target < 3 && start + target < rows.size() && rows[start + target].third) focusRow(rows[start + target].id);
+        return;
+    }
     if (row->half) {
         // two buttons side by side: the arrow towards the other one moves the focus there (the first is at the right, the second at the left)
         const bool isFirst = at + 1 < rows.size() && rows[at + 1].half;
@@ -373,7 +706,7 @@ void SettingsOverlay::chooseFor(const QString& rowId) {
     int sel = 0;
     for (int i = 0; i < ch.size(); ++i) {
         ListItem it;
-        it.label = ch[i].label;
+        it.label = rowId == QLatin1String("imamName") ? shownName(ch[i].label) : ch[i].label;   // the imam's name is typed text (ruling 629)
         items.push_back(it);
         if (ch[i].id == cur) sel = i;
     }
@@ -396,6 +729,14 @@ void SettingsOverlay::editText(const QString& rowId) {
     host_.overlays().open(d);
 }
 
+QString SettingsOverlay::shownValue(const Row& row) {
+    if (row.id == QLatin1String("supportContact")) return text::contactText(row.value);
+    if (row.kind == RowKind::Text || row.id == QLatin1String("imamName")) return text::keepPhoneNumbers(row.value);
+    return row.value;
+}
+
+QString SettingsOverlay::shownName(const QString& typed) { return text::keepPhoneNumbers(typed); }
+
 void SettingsOverlay::openImamList() {
     auto build = [this](ListDialog* d) {
         QVector<ListItem> items;
@@ -404,7 +745,7 @@ void SettingsOverlay::openImamList() {
         items.push_back(add);
         for (const QString& n : model_.imams()) {
             ListItem it;
-            it.label = n;
+            it.label = shownName(n);
             it.danger = false;
             items.push_back(it);
         }
@@ -424,7 +765,7 @@ void SettingsOverlay::openImamList() {
         }
         const QString name = model_.imams().value(i - 1);
         if (name.isEmpty()) return false;
-        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(name), str(Str::ImamRemoveYes), true, [this, d, build, name] {
+        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(shownName(name)), str(Str::ImamRemoveYes), true, [this, d, build, name] {
             report(model_.removeImam(name));
             if (d) build(d);
         });
@@ -472,6 +813,11 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     for (const Row& r : rows)
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
+    // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
+    if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
+        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
+        return;
+    }
     switch (row->kind) {
         case RowKind::Toggle: report(model_.toggle(rowId)); return;
         case RowKind::Choice: chooseFor(rowId); return;
@@ -526,19 +872,47 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
         update();
     } else if (rowId == QLatin1String("time.confirm")) {
-        const common::Status s = model_.acknowledgeClock();   // refreshes the clock (SettingsModel::acknowledgeClock)
-        if (!s.ok() || !model_.clockSuspect()) {
-            report(s, str(Str::TimeConfirmedToast));
-        } else {
-            postInfo(QStringLiteral("settings.info"), stillText(model_.clockView()->warnings));   // a warning stays: never «تم تأكيد»
-            update();
-        }
+        answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
+    } else if (rowId == QLatin1String("time.windows")) {
+        answerTime(model_.useWindowsTime());
+    } else if (rowId == QLatin1String("time.open")) {
+        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
+        if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
-        const UpdateStatus us = hub_->update()->status();
-        if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
-        else hub_->update()->checkNow();
+        hub_->update()->checkNow();
+        update();
+    } else if (rowId == QLatin1String("update.install")) {
+        hub_->update()->installNow();
         update();
     }
+}
+
+// What the operator is told after one of the time answers. The question stays up unless the call returned ok (a refused or failed call changed
+// nothing), and «تم تأكيد» is said only when the reading taken AFTER the call has no warning left (R-0).
+void SettingsOverlay::answerTime(const common::Status& s) {
+    update();
+    if (s.ok()) {
+        endPhoneQuestion();
+        const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+        if (!v || v->trust == time::TimeTrust::Trusted) {
+            report(s, str(Str::TimeConfirmedToast));
+        } else {
+            postInfo(QStringLiteral("settings.info"), timeStillText(v->warnings));   // a warning stays: never «تم تأكيد»
+        }
+        return;
+    }
+    const std::string& code = s.error().code;
+    if (code == codes::kClockMoved) {
+        // the model has read again: the focus leaves the button that was pressed, so that a second Enter, or a held key, cannot confirm a time
+        // nobody has read (the reviewer's B2)
+        focusId_.clear();
+        ensureFocus(currentRows());
+        // the model read again inside the call, so the screen now shows the new time: a second click at once would confirm a time nobody has read
+        startTimeGuard();
+        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
+    }
+    else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
+    else present(s.error());   // the store's own error: the question is still up
 }
 
 // ---- layout and painting ---------------------------------------------------------------------------------------------------------
@@ -549,43 +923,67 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     const int pad = look.px(8);
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
-        case RowKind::Clock: return look.px(row.compact ? kClockDateBoxCompact : kClockDateBox) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) + pad * 3;
+        case RowKind::Clock:
+            return clockHeight(row, look);
         case RowKind::Info:
-            if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
+            if (row.label.isEmpty()) {
+                // measured with the same inset the painter indents by (kRowInset), so a sentence that wraps is given the height it is painted with
+                const int textW = width - 2 * look.px(kRowInset);
+                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look), kit::style(look, 28, look.pal.textMuted), textW)) + pad;
+            }
             return labelP + pad * 2;
         default: break;
     }
     return labelP + pad * 2 + look.px(8);
 }
 
-SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows, const kit::Look& look) const {
+SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows, const kit::Look& look, int fit) const {
     Layout l;
+    if (fit < 0) fit = fitLevel();
+    const bool tight = fit >= 1;   // ruling 706 (a): the screen's subtitle and the spare spacing above the question yield first
     const int margin = look.px(theme::space::k5);
     const int titleP = kit::linePitch(look, 52);
     const int smallP = kit::linePitch(look, 28);
     const int btnH = kit::linePitch(look, 32) + look.px(16);
-    int y = margin / 2;
+    int y = tight ? margin / 4 : margin / 2;
     l.title = QRect(margin + look.px(260), y, width() - 2 * margin - look.px(260), titleP);
     l.close = QRect(margin, y + (titleP - btnH) / 2, look.px(240), btnH);
     y += titleP;
-    l.subtitle = QRect(l.title.left(), y, l.title.width(), smallP);
-    y += smallP + margin / 3;
+    if (tight) {
+        l.subtitle = QRect();
+        y += margin / 8;
+    } else {
+        l.subtitle = QRect(l.title.left(), y, l.title.width(), smallP);
+        y += smallP + margin / 3;
+    }
     const int tabH = kit::linePitch(look, 34) + look.px(14);
     const int tabW = (width() - 2 * margin) / kTabCount;
     for (int i = 0; i < kTabCount; ++i) l.tabs[i] = QRect(width() - margin - (i + 1) * tabW, y, tabW, tabH);  // first tab at the right
-    y += tabH + margin / 3;
+    y += tabH + (tight ? margin / 8 : margin / 3);
     const int footerH = smallP + look.px(8);
     l.footer = QRect(margin, height() - footerH - margin / 3, width() - 2 * margin, footerH);
     l.viewport = QRect(margin, y, width() - 2 * margin, std::max(0, l.footer.top() - y - margin / 3));
     int cy = 0;
-    const int gap = look.px(6);
+    const int gap = look.px(tight ? 3 : 6);
     bool inPair = false;
+    int thirdPos = 0;
     for (int i = 0; i < rows.size(); ++i) {
         RowGeom g;
         g.index = i;
         const int h = rowHeight(rows[i], l.viewport.width() - look.px(24), look);
         const int fullW = l.viewport.width() - look.px(24);
         g.rect = QRect(0, cy, fullW, h);
+        if (rows[i].third) {
+            // three buttons on one line: the first at the right, the next to its left (right to left, as the words read)
+            const int bw = (fullW - 2 * gap) / 3;
+            g.rect = QRect(fullW - (thirdPos + 1) * bw - thirdPos * gap, cy, bw, h);
+            l.rows.push_back(g);
+            if (++thirdPos == 3) {
+                thirdPos = 0;
+                cy += h + gap;
+            }
+            continue;
+        }
         if (rows[i].half) {
             // two buttons on one line (the model always gives them in pairs): the first at the right, as everywhere in this RTL layout
             const int bw = (fullW - gap) / 2;
@@ -618,8 +1016,9 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
 
 QRect SettingsOverlay::rowRect(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows)
         if (rows[g.index].id == rowId) return g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
     return QRect();
@@ -627,18 +1026,24 @@ QRect SettingsOverlay::rowRect(const QString& rowId) const {
 
 QRect SettingsOverlay::rowsViewport() const {
     const kit::Look look(&host_.theme, window()->size());
-    return computeLayout(currentRows(), look).viewport;
+    return currentView(look).l.viewport;
 }
 
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
 
+QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) const {
+    const int i = focusPlace(rows);
+    if (i < 0 || i >= l.rows.size()) return QRect();
+    QRect r = l.rows[i].rect;
+    if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
+    return r;
+}
+
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
-    for (int i = 0; i < rows.size(); ++i) {
-        if (rows[i].id != focusId_) continue;
-        const QRect r = l.rows[i].rect;
+    if (const QRect r = followedArea(l, rows); !r.isNull()) {
         if (r.top() < scroll_) scroll_ = r.top();
-        if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
+        if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
 }
@@ -648,13 +1053,30 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.fillRect(rect(), look.pal.bgBase);
     if (!open_) return;  // the PIN panel (a child widget) paints the rest
-    const QVector<Row> rows = currentRows();
+    const View view = currentView(look);   // the fit level once: it lays the tab out up to five times
+    const QVector<Row>& rows = view.rows;
     ensureFocus(rows);
-    Layout l = computeLayout(rows, look);
-    ensureFocusVisible(l, rows);
+    Layout l = view.l;
+    // The list scrolls to the focused control when the focus MOVES; a focus that was only given (a tab that has just opened on its default answer, a screen that
+    // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
+    // The one exception is the update panel (advanced tab): its status line and the line about what it waits for grow and shrink under a focus that stays on the
+    // button (or on the line that stands in the button's place), and the list follows them again when they, or the viewport's height, changed, so that they stay in
+    // view at every text size. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
+    // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
+    const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
+    const QRect area = onUpdate ? followedArea(l, rows) : QRect();
+    const bool updateMoved = onUpdate && (area != followedArea_ || l.viewport.height() != followedViewportHeight_);
+    followedArea_ = area;
+    followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
+    if (focusId_ != focusSeen_ || updateMoved) {
+        ensureFocusVisible(l, rows);
+        focusSeen_ = focusId_;
+    } else {
+        scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    }
 
     kit::drawLine(&p, l.title, str(Str::Title), kit::style(look, 52, look.pal.textPrimary, Qt::AlignRight));
-    kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
+    if (!l.subtitle.isEmpty()) kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
     kit::drawButton(&p, look, l.close, str(Str::Close), kit::ButtonKind::Normal, false, true, 32);
     for (int i = 0; i < kTabCount; ++i) {
         const bool sel = static_cast<int>(tab_) == i;
@@ -668,7 +1090,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 
     p.save();
     p.setClipRect(l.viewport);
-    const int pad = look.px(14);
+    const int pad = look.px(kRowInset);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
@@ -684,14 +1106,12 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         }
         if (row.kind == RowKind::Clock) {
             // the date and the time of this PC, large enough to read from a few steps away
-            const int dateH = look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);
-            kit::drawLine(&p, QRect(r.left(), r.top() + pad, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
-            kit::drawLine(&p, QRect(r.left(), r.top() + pad * 2 + dateH, r.width(), r.height() - dateH - pad * 3), row.value, kit::style(look, row.compact ? 58 : 88, look.pal.accentBright, Qt::AlignHCenter));
+            for (const ClockPart part : {ClockPart::Caption, ClockPart::Date, ClockPart::Time}) paintClockPart(&p, row, part, r, look);
             continue;
         }
         if (row.kind == RowKind::Info) {
             if (row.label.isEmpty()) {
-                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
+                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), hintFor(row, r.width() - 2 * pad, look), kit::style(look, 28, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
             } else {
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, look.pal.textSecondary, Qt::AlignRight));
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignLeft));
@@ -705,7 +1125,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (twoLine(row)) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
-            const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
+            const QString shown = shownValue(row);
+            const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
             kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,
                           kit::style(look, 32, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft));
@@ -724,8 +1145,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, 36);
             const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
             kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
-        } else if (row.half) {  // one of two buttons on a line: its word in the middle
-            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, labelColor, Qt::AlignHCenter));
+        } else if (row.half || row.third) {  // one of two (three) buttons on a line: its word in the middle
+            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), labelFor(row, r.width() - 2 * pad, look), kit::style(look, 32, labelColor, Qt::AlignHCenter));
         } else {  // Action
             kit::drawLine(&p, QRect(r.left() + pad + (row.value.isEmpty() ? 0 : r.width() / 3), r.top(), r.width() - 2 * pad - (row.value.isEmpty() ? 0 : r.width() / 3), r.height()),
                           row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
@@ -736,7 +1157,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     }
     p.restore();
     // a thin scroll indicator at the left edge of the viewport
-    if (l.contentHeight > l.viewport.height()) {
+    if (moreLiesBelow(l)) {
         const double frac = double(l.viewport.height()) / l.contentHeight;
         const int bh = std::max(look.px(40), int(l.viewport.height() * frac));
         const int by = l.viewport.top() + int((l.viewport.height() - bh) * (double(scroll_) / std::max(1, l.contentHeight - l.viewport.height())));
@@ -754,8 +1175,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
     if (!open_) return;
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     if (l.close.contains(e->pos())) {
         emit closeRequested();
         return;
@@ -792,7 +1214,7 @@ void SettingsOverlay::wheelEvent(QWheelEvent* e) {
     if (!open_) return;
     scroll_ -= e->angleDelta().y() / 2;
     const kit::Look look(&host_.theme, window()->size());
-    const Layout l = computeLayout(currentRows(), look);
+    const Layout l = currentView(look).l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     update();
     e->accept();

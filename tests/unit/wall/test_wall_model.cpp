@@ -8,6 +8,7 @@
 #include "time/time_source.h"
 #include "wall/wall_format.h"
 #include "wall/wall_model.h"
+#include "wall/wall_strings.h"
 #include "wall_test_support.h"
 
 using namespace mithnah;
@@ -160,32 +161,98 @@ private slots:
         fresh.locationSource = QStringLiteral("city");
         c = computeWall(contextFor(fresh), momentAt(baghdadUtc(2027, 3, 15, 10, 0)));
         QVERIFY(!c.state.defaultLocation);
-        const WallContext ctx = contextFor(najafConfig());
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningOsOffsetDisagrees)).state.timeWarning, TimeWarning::ZoneOffset);
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild)).state.timeWarning, TimeWarning::ClockDate);
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeLastSeen)).state.timeWarning, TimeWarning::ClockDate);
-        // both at once: the clock question wins (ruling 104)
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningOsOffsetDisagrees | time::kTimeWarningBeforeBuild)).state.timeWarning,
-                 TimeWarning::ClockDate);
     }
 
-    /// Ruling 104: THE order of the time warnings (wall::timeWarningFor, which the phone page's clockWarning calls too). The correction that
-    /// was lost (raised together with BeforeLastSeen), the date older than a shown one and the date older than the build all come before
-    /// the zone mismatch, in every combination.
-    void theClockQuestionComesBeforeTheZoneWarning() {
+    /// Rulings 104, 549 and 624: all sixteen combinations of the bits, against a table written out here, and a bit nobody knows yet.
+    void everyCombinationOfTheTimeBitsHasItsWarning() {
         namespace T = mithnah::time;
-        QCOMPARE(timeWarningFor(T::kTimeWarningNone), TimeWarning::None);
-        QCOMPARE(timeWarningFor(T::kTimeWarningOsOffsetDisagrees), TimeWarning::ZoneOffset);
-        const unsigned clockBits[] = {T::kTimeWarningBeforeBuild, T::kTimeWarningBeforeLastSeen, T::kTimeWarningCorrectionUnconfirmed,
-                                      T::kTimeWarningBeforeLastSeen | T::kTimeWarningCorrectionUnconfirmed, T::kTimeWarningBeforeBuild | T::kTimeWarningBeforeLastSeen};
-        for (const unsigned bits : clockBits) {
-            QCOMPARE(timeWarningFor(bits), TimeWarning::ClockDate);
-            QCOMPARE(timeWarningFor(bits | T::kTimeWarningOsOffsetDisagrees), TimeWarning::ClockDate);   // the zone warning never hides it
-        }
-        // and the wall shows what the function says
+        constexpr TimeWarning N = TimeWarning::None, Z = TimeWarning::ZoneOffset, D = TimeWarning::ClockDoubt, U = TimeWarning::ClockUnset;
+        // the index is the bits: 1 the zone, 2 before the build, 4 before the last time seen, 8 a correction that was lost
+        const TimeWarning table[16] = {N, Z, U, U, D, D, U, U, D, D, U, U, D, D, U, U};
+        QCOMPARE(unsigned(T::kTimeWarningOsOffsetDisagrees), 1u);
+        QCOMPARE(unsigned(T::kTimeWarningBeforeBuild), 2u);
+        QCOMPARE(unsigned(T::kTimeWarningBeforeLastSeen), 4u);
+        QCOMPARE(unsigned(T::kTimeWarningCorrectionUnconfirmed), 8u);
         const WallContext ctx = contextFor(najafConfig());
-        const unsigned both = T::kTimeWarningOsOffsetDisagrees | T::kTimeWarningBeforeLastSeen | T::kTimeWarningCorrectionUnconfirmed;
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), both)).state.timeWarning, TimeWarning::ClockDate);
+        for (unsigned bits = 0; bits < 16; ++bits) {
+            QVERIFY2(timeWarningFor(bits) == table[bits], qPrintable(QString::number(bits)));
+            QVERIFY2(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), bits)).state.timeWarning == table[bits], qPrintable(QString::number(bits)));
+        }
+        QVERIFY(timeWarningFor(1u << 4) == D);
+        QVERIFY(timeWarningFor((1u << 4) | T::kTimeWarningBeforeBuild) == U);
+    }
+
+    /// Phase 2: while the time is not confirmed the wall counts nothing down to it and points at no cell; the times stay.
+    void anUnconfirmedTimeHasNoCountdownAndNoNextCell() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -(7 * 60000 + 9500));
+        const WallComputation sure = computeWall(ctx, momentAt(at));
+        QVERIFY(sure.nextChangeMs <= 1000);   // the last minutes are counted in seconds
+        for (const unsigned bits : {unsigned(time::kTimeWarningOsOffsetDisagrees), unsigned(time::kTimeWarningBeforeLastSeen),
+                                    unsigned(time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed)}) {
+            const WallComputation c = computeWall(ctx, momentAt(at, bits));
+            QCOMPARE(c.state.countdown, strings::timeUnconfirmed());
+            for (const PrayerCell& cell : c.state.cells) QVERIFY2(!cell.next, qPrintable(cell.key));
+            QCOMPARE(c.state.cells.size(), sure.state.cells.size());
+            for (int i = 0; i < c.state.cells.size(); ++i) QCOMPARE(c.state.cells[i].time, sure.state.cells[i].time);
+            QVERIFY(c.state.prayers == PrayerAvailability::Available);
+            QVERIFY(c.state.hasNext);
+            QCOMPARE(c.state.nextName, sure.state.nextName);
+            QCOMPARE(c.state.nextTime, sure.state.nextTime);
+            QCOMPARE(c.state.clockTime, sure.state.clockTime);
+            QCOMPARE(c.state.hijri, sure.state.hijri);
+            QVERIFY(c.nextChangeMs > 1000);   // and nothing wakes every second for a countdown that is not there
+        }
+    }
+
+    /// Phase 2, ruling 624: a clock before the build is certainly wrong, so nothing that comes from it is on the wall.
+    void anUnsetClockShowsNoTimesNoDatesAndNoOccasion() {
+        config::Config cfg = najafConfig();
+        const common::UtcMs ashura = baghdadUtc(2027, 1, 3, 10, 0);   // a day of mourning (the golden scene "shahadah")
+        QVERIFY(computeWall(contextFor(cfg), momentAt(ashura)).state.autoOccasion == theme::Occasion::Shahadah);
+        const WallComputation c = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeBuild));
+        const WallState& s = c.state;
+        QVERIFY(s.prayers == PrayerAvailability::ClockUnset);
+        QCOMPARE(prayersMissingText(s.prayers), strings::clockUnsetSentence());
+        QVERIFY(s.cells.isEmpty());
+        QVERIFY(!s.hasNext && s.nextName.isEmpty() && s.nextTime.isEmpty() && s.countdown.isEmpty());
+        QCOMPARE(s.clockTime, strings::noTime());
+        QVERIFY(s.clockSuffix.isEmpty());
+        QVERIFY(s.hijri.isEmpty() && s.gregorian.isEmpty());
+        QVERIFY(!s.hasEvent && s.event.title.isEmpty());
+        QVERIFY(s.autoOccasion == theme::Occasion::Normal);
+        QVERIFY(s.occasion == theme::Occasion::Normal);
+        QCOMPARE(s.mosqueName, cfg.mosqueName);
+        QVERIFY(c.nextChangeMs >= 1 && c.nextChangeMs <= common::kMsPerMinute);   // it still looks every minute, so a clock set right shows at once
+        // ruling 682: and the tracker gets no times to choose a prayer from; with a time in doubt it does
+        QVERIFY(c.schedule.timeUnset);
+        QVERIFY(!c.schedule.yesterdayIsha && !c.schedule.fajr && !c.schedule.dhuhr && !c.schedule.asr && !c.schedule.maghrib && !c.schedule.isha);
+        QVERIFY(!c.schedule.todayIsFriday);
+        QVERIFY(!c.maghribToday);   // nor is there a maghrib for the dua of the day or the Hijri day to turn at
+        const WallComputation doubt = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeLastSeen));
+        QVERIFY(!doubt.schedule.timeUnset && doubt.schedule.dhuhr && doubt.schedule.yesterdayIsha && doubt.maghribToday);
+        cfg.occasionOverride = QStringLiteral("eid");   // the operator's own choice is not a guess from the date
+        const WallState chosen = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeBuild)).state;
+        QVERIFY(chosen.occasion == theme::Occasion::Eid);
+        QVERIFY(chosen.autoOccasion == theme::Occasion::Normal);
+    }
+
+    /// Ruling 624: a broken install stays a broken install while the clock is not set; the health guard looks for NoData alone.
+    void noDataWinsOverAnUnsetClock() {
+        config::Config cfg = najafConfig();
+        cfg.method = QStringLiteral("Auto");
+        WallData broken = data();
+        broken.regions.reset();
+        WallContext ctx = contextFor(cfg);
+        ctx.data = &broken;
+        const WallState s = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild)).state;
+        QVERIFY(s.prayers == PrayerAvailability::NoData);
+        QCOMPARE(s.clockTime, strings::noTime());
+        // a place without prayer times is a matter of the date, which nobody knows
+        cfg = najafConfig();
+        cfg.location.lat = 78.2;
+        cfg.location.lng = 15.6;
+        QVERIFY(computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 6, 21, 12, 0), time::kTimeWarningBeforeBuild)).state.prayers == PrayerAvailability::ClockUnset);
     }
 
     /// Ruling 105: no time source is a state of its own, whatever the time bits say.
@@ -194,7 +261,10 @@ private slots:
         Moment m = momentAt(baghdadUtc(2027, 3, 15, 10, 0));
         QCOMPARE(computeWall(ctx, m).state.timeWarning, TimeWarning::None);
         m.noTimeSource = true;
-        QCOMPARE(computeWall(ctx, m).state.timeWarning, TimeWarning::NoTimeSource);
+        const WallState s = computeWall(ctx, m).state;
+        QCOMPARE(s.timeWarning, TimeWarning::NoTimeSource);
+        QVERIFY(s.countdown != strings::timeUnconfirmed());   // Phase 2 leaves it as it was
+        QCOMPARE(s.clockTime, QStringLiteral("١٠:٠٠"));
     }
 
     void polarLatitudeShowsTheFriendlyStateNotAFault() {
@@ -248,6 +318,30 @@ private slots:
         QVERIFY(s.bannerEnabled);
         QCOMPARE(s.announcement, QStringLiteral("اجتماع بعد الصلاة"));
         QCOMPARE(s.announcementHideSeconds, 30);
+    }
+
+    /// Ruling 629: the typed texts of the wall (the mosque name, the place name, the banner) keep the typed order of a telephone number, and a text
+    /// without one reaches the state byte for byte. Deleting any of the three calls in wall_model.cpp turns this red.
+    void typedTextsKeepTheOrderOfATelephoneNumber() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        config::Config cfg = najafConfig();
+        cfg.features.announcementBanner = true;
+        cfg.mosqueName = typed;
+        cfg.location.name = typed;
+        cfg.announcementText = typed;
+        const WallState s = computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QCOMPARE(s.mosqueName, kept);
+        QCOMPARE(s.locationName, kept);
+        QCOMPARE(s.announcement, kept);
+        // a list and a date are not numbers to keep: unchanged
+        cfg.mosqueName = QStringLiteral("الأيام 10 20 30");
+        cfg.location.name = QStringLiteral("2026-12-20");
+        cfg.announcementText = QStringLiteral("من 5 - 6");
+        const WallState t = computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QCOMPARE(t.mosqueName, cfg.mosqueName);
+        QCOMPARE(t.locationName, cfg.location.name);
+        QCOMPARE(t.announcement, cfg.announcementText);
     }
 
     /// The timer's promise: nothing shown differs at any instant before nextChangeMs, and something does at it.

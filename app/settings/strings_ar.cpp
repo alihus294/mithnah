@@ -1,6 +1,9 @@
 #include "settings/strings_ar.h"
 
+#include <algorithm>
+
 #include "text/arabic_digits.h"
+#include "wall/wall_strings.h"
 
 namespace mithnah::settings {
 
@@ -159,11 +162,19 @@ const Entry kTable[] = {
     {Str::UpdIdle, "لم يُفحص بعد"},
     {Str::UpdChecking, "جاري الفحص"},
     {Str::UpdUpToDate, "التطبيق محدّث"},
+    {Str::UpdFailedHere, "لم ينجح الإصدار %1 على هذا الجهاز. التطبيق يعمل كما هو. انتظر التحديث القادم."},
     {Str::UpdDownloading, "جاري تحميل التحديث %1٪"},
     {Str::UpdReady, "التحديث %1 جاهز، ويُثبَّت في وقت هادئ"},
+    {Str::UpdReadyAsked, "التحديث %1 جاهز"},   // the line below says when (ruling 757)
+    {Str::UpdReadyHeld, "التحديث %1 جاهز، لكنه لا يُثبَّت وحده"},
+    {Str::UpdHeldUnset, "وقت الجهاز غير مضبوط. اضبطه من «الوقت»، أو اضغط الزر أدناه في غير وقت الصلاة."},
+    {Str::UpdHeldLost, "الوقت المعروض الآن لا يبقى بعد إعادة التشغيل. صحّح التاريخ والوقت في ويندوز، أو اضغط الزر أدناه ثم اضبط الوقت من جديد."},
+    {Str::UpdHeldAutoOff, "«%1» %2. اضغط الزر أدناه لتثبيته."},   // the switch's own label and the word it shows
     {Str::UpdFailed, "تعذّر فحص التحديث"},
     {Str::UpdCheckNow, "افحص الآن"},
     {Str::UpdInstallNow, "تثبيت التحديث الآن"},
+    {Str::UpdWaitSettings, "أغلق الإعدادات ليبدأ التثبيت خلال دقيقة. تتوقف الشاشة نحو دقيقة."},
+    {Str::UpdWaitPrayer, "يُثبَّت التحديث بعد الصلاة. أغلق الإعدادات."},
     {Str::On, "مفعّل"},
     {Str::Off, "معطّل"},
     {Str::SettingsKeysHint, "اضغطوا %1 لعرض الأزرار المتاحة في هذه الشاشة"},
@@ -204,25 +215,57 @@ const Entry kTable[] = {
     {Str::TimeApply, "نعم، اضبط الوقت"},
     {Str::TimeDecline, "لا، اترك الوقت"},
     {Str::TimeApplied, "تم ضبط الوقت"},
+    {Str::TimeDiffBehind, "وقت الشاشة متأخر عن الجوال بمقدار %1"},
+    {Str::TimeDiffAhead, "وقت الشاشة متقدم عن الجوال بمقدار %1"},
+    {Str::TimeLeft, "تنتهي المهلة بعد %1"},
+    {Str::TimeLeftNow, "تنتهي المهلة الآن"},
+    {Str::TimeAckTitle, "تأكيد وقت الشاشة"},
+    {Str::TimeAckText, "صاحب الجوال «%1» يقول إن وقت الشاشة صحيح. أتوافق؟"},
+    {Str::TimeAckApply, "نعم، الوقت صحيح"},
+    {Str::TimeAckApplied, "تم تأكيد الوقت"},
+    {Str::TimeAckExpired, "تغيّر الوقت أو انتهت المهلة قبل أن توافق. أرسل الوقت من الجوال مرة أخرى بعد %1."},
 
     {Str::TimeTabHeader, "تاريخ هذا الجهاز ووقته"},
     {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟ إن لم يكونا صحيحين فاضغط السهم للأسفل لتقرأ طريقة تصحيحهما."},
     {Str::TimeYes, "نعم، صحيحان"},
     {Str::TimeConfirmedToast, "تم تأكيد التاريخ والوقت"},
     {Str::TimeFixHeader, "إن كانا خاطئين"},
-    {Str::TimeFixSteps, "اضغط زر ويندوز في لوحة المفاتيح، ثم اكتب «التاريخ والوقت» واضغط زر الإدخال (Enter)، وصحّح التاريخ والوقت، ثم ارجع إلى هذه الشاشة واضغط «نعم، صحيحان»."},
-    {Str::TimeWarnOld, "تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة"},
+    {Str::TimeWarnOld, "تاريخ الجهاز قديم أو غير صحيح. أوقات الصلاة تظهر بعد ضبط وقت الجهاز."},
     {Str::TimeWarnZone, "المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات"},
     {Str::TimeNoSource, "ساعة التطبيق غير متاحة الآن"},
     {Str::TimeAm, "ص"},
     {Str::TimePm, "م"},
     {Str::TimeNo, "لا، غير صحيحين"},
-    {Str::TimeQuestionSuspect, "هل التاريخ والوقت أعلاه صحيحان؟"},
-    {Str::TimeFixStep1, "١. اضغط زر ويندوز في لوحة المفاتيح، واكتب «التاريخ والوقت»، واضغط زر الإدخال (Enter)، ثم صحّح الوقت."},
-    {Str::TimeFixStep2, "٢. ارجع إلى هذه الشاشة، واضغط «نعم، صحيحان»."},
+    {Str::TimeQuestionSuspect, "هل التاريخ والوقت أعلاه صحيحان؟ قارنهما بوقت جوال."},
     {Str::TimeStillOld, "هذا التاريخ أقدم من إصدار التطبيق فلا يمكن أن يكون صحيحاً. صحّحه أولاً"},
     {Str::TimeStillZone, "المنطقة الزمنية في ويندوز ما زالت تختلف عن منطقة المسجد"},
     {Str::TimeStillWarn, "ما زال هناك تنبيه عن الوقت. اقرأ السطر أعلاه"},
+    {Str::TimeWarnDoubt, "الوقت غير مؤكد، وأوقات الصلاة قد تكون خاطئة"},
+    {Str::TimeZoneChanged, "أصبحت المنطقة الزمنية في ويندوز كمنطقة المسجد، فتغيّر الوقت."},
+    {Str::TimeBeforeChange, "كان الوقت قبل التغيير %1 وهو الآن %2. إن كان الوقت السابق صحيحاً فصحّح الوقت في ويندوز."},
+    {Str::TimeWhich, "أيّ الوقتين صحيح؟"},
+    {Str::TimeCapWall, "وقت الشاشة"},
+    {Str::TimeCapWindows, "وقت ويندوز"},
+    {Str::TimeKeepWall, "وقت الشاشة صحيح"},
+    {Str::TimeTakeWindows, "وقت ويندوز صحيح"},
+    {Str::TimeNeither, "كلاهما خاطئ"},
+    // the same answers without their last word, for the one-row form where the long ones do not fit (ruling 706 b); the question above is «أيّ الوقتين صحيح؟»
+    {Str::TimeKeepWallShort, "وقت الشاشة"},
+    {Str::TimeTakeWindowsShort, "وقت ويندوز"},
+    // the zone warning in its one-line name, while a time question is open (ruling 706 c); its step stays below the view
+    {Str::TimeWarnZoneShort, "المنطقة الزمنية في ويندوز مختلفة"},
+    {Str::TimeWarnZoneShorter, "المنطقة الزمنية مختلفة"},   // only where the line above does not fit on one line (measured when painted, as the short answers are)
+    // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
+    {Str::TimeTenMinutes, "عشر دقائق"},
+    {Str::TimeMoved, "تغيّرت الشاشة قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر."},   // wherever the guard refuses a press (ruling 734): one sentence
+    {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الهاتف»، ثم وافق على الاقتراح هنا."},
+    {Str::TimeStepZone, "لتصحيح المنطقة الزمنية: افتح ضبط التاريخ والوقت، ثم غيّر المنطقة الزمنية إلى منطقة المسجد."},
+    {Str::TimeOpen, "افتح ضبط التاريخ والوقت في ويندوز"},
+    {Str::TimeOpenNote, "إن لم تفتح النافذة فاضغط زر ويندوز في لوحة المفاتيح، واكتب «التاريخ والوقت»، واضغط زر الإدخال (Enter). وقد يطلب ويندوز «نعم» أو كلمة سر المدير."},
+    {Str::TimeOpenFailed, "تعذّر فتح ضبط التاريخ والوقت. افتحه كما هو مكتوب تحت الزر."},
+    {Str::TimeThenYes, "بعد التصحيح ارجع إلى هنا واضغط «نعم، صحيحان»."},
+    {Str::TimeThenChoose, "بعد التصحيح ارجع إلى هنا واختر الوقت الصحيح."},
+    {Str::TimeBattery, "قد تكون بطارية ساعة الجهاز فارغة. اطلب من فنّي تغييرها."},
     {Str::CalcHeader, "تفاصيل الحساب"},
     {Str::FajrAngle, "زاوية الفجر الفلكي"},
 
@@ -256,8 +299,52 @@ QString weekdayName(int weekday0) {
 }
 
 QString monthName(int month1) {
-    static const char* const k[12] = {"كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"};
-    return QString::fromUtf8(k[month1 < 1 ? 0 : month1 > 12 ? 11 : month1 - 1]);
+    // ONE list of month names on the wall (D16, G40): the Gulf names the wall's own date line says (يناير ... ديسمبر), not a second list here.
+    return wall::strings::gregorianMonthName(month1 < 1 ? 1 : month1 > 12 ? 12 : month1);
+}
+
+namespace {
+// One, two, 3 to 10, 11 and over (Arabic counting: one is the noun itself, two the dual, 3 to 10 the plural, 11 and over the singular in the accusative).
+// The dual is the GENITIVE one (ساعتين, not ساعتان): every sentence that counts a length of time puts it after «بمقدار» or «بعد».
+struct UnitForms {
+    const char* one;
+    const char* two;
+    const char* few;
+    const char* many;
+};
+constexpr UnitForms kUnits[4] = {
+    {"يوم", "يومين", "أيام", "يوماً"},
+    {"ساعة", "ساعتين", "ساعات", "ساعة"},
+    {"دقيقة", "دقيقتين", "دقائق", "دقيقة"},
+    {"ثانية", "ثانيتين", "ثوانٍ", "ثانية"},
+};
+}  // namespace
+
+QString countedUnit(Unit unit, std::int64_t n) {
+    const UnitForms& f = kUnits[static_cast<int>(unit)];
+    if (n == 1) return QString::fromUtf8(f.one);
+    if (n == 2) return QString::fromUtf8(f.two);
+    // from 100 on the last two digits decide: 100, 101, 102 take the plain noun («١٠٠ يوم»), 103 to 110 the plural («١٠٣ أيام»), 111 to 199 the accusative
+    const std::int64_t r = n % 100;
+    const char* noun = r <= 2 ? f.one : r <= 10 ? f.few : f.many;
+    return mithnah::text::arabicIndicNumber(n) + QLatin1Char(' ') + QString::fromUtf8(noun);
+}
+
+QString durationText(std::int64_t ms) {
+    // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و١٠ دقائق», «ساعتان», «يومان و٣ ساعات»
+    const std::int64_t totalMin = (std::max<std::int64_t>(0, ms) + 30000) / 60000;
+    const std::int64_t d = totalMin / 1440, h = (totalMin % 1440) / 60, m = totalMin % 60;
+    QStringList parts;
+    if (d > 0) {
+        parts << countedUnit(Unit::Day, d);
+        if (h > 0) parts << countedUnit(Unit::Hour, h);
+    } else if (h > 0) {
+        parts << countedUnit(Unit::Hour, h);
+        if (m > 0) parts << countedUnit(Unit::Minute, m);
+    } else {
+        parts << countedUnit(Unit::Minute, std::max<std::int64_t>(1, m));
+    }
+    return parts.join(QStringLiteral(" و"));
 }
 
 QString str(Str id) {
@@ -277,6 +364,7 @@ QStringList allStrings() {
         s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
         out << s;
     }
+    for (const UnitForms& f : kUnits) out << QString::fromUtf8(f.one) << QString::fromUtf8(f.two) << QString::fromUtf8(f.few) << QString::fromUtf8(f.many);
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << monthName(m);
     return out;

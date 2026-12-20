@@ -28,6 +28,12 @@ carry no query string (the server answers a query string with 400). Size: 87,740
   Blank always sends an explicit `on`. Navigation does not carry `ifRev` (a double tap must not produce a conflict).
 - Text is shown with `textContent` only. Free text is cleaned of the code points WallText refuses (bidi marks, zero-width, controls) and trimmed
   before sending; the wall stays the judge of the rest.
+- The announcement is counted and clipped in UTF-16 units (`core.js` `utf16Length`, `clipUtf16`), as the wall's config counts it, not in code points
+  (ruling 442, X1; protocol README 2.1; the cases are in `remote/protocol/vectors.json`).
+- Where an error message says to call support (`core.js` `SUPPORT_CODES`: today `internal`), `errorText` adds a second line with the contact the wall holds
+  (`dashboard.supportContact`; the wall's wording, digits in Eastern Arabic inside an LTR isolate), or says that none is written yet (UX-C11, ruling 442;
+  protocol README 4.2). The settings tab shows the same contact in its «الدعم» row. The error toast keeps `white-space: pre-line` for the two lines.
+- The point (0, 0) is not sent (`core.js` `isProposablePoint`); the schema refuses it too (ruling 442, X2).
 - A pin pasted from the phone's map app (ruling 192): the settings card's paste box reads it with `core.js` `parseCoordinateText` (plain numbers in
   Latin or Arabic digits, hemisphere letters, degrees-minutes-seconds, `geo:` links, map links that carry the point, full plus codes) and fills the two
   coordinate boxes for the person to check before `location.setCoords`. A short link needs the internet and a short plus code lacks its town: both are refused

@@ -4,6 +4,9 @@
 #include "fonts/font_set.h"
 #include "golden_compare.h"
 #include "settings/dialogs.h"
+#include "settings/strings_ar.h"
+#include "settings/time_confirm.h"
+#include "settings/time_port.h"
 #include "time/time_source.h"
 #include "time/zone.h"
 #include "settings_fixture.h"
@@ -17,6 +20,50 @@ void settle(SettingsFixture& f) {
     QCoreApplication::processEvents();
     f.win().repaint();
 }
+
+// A reading that does not move: what the time tab shows is a pure function of it, so the picture is the same on every run. (The real TimeSource
+// gives neither ZoneChanged nor wallBeforeChange yet, and a doubt with two different times needs a correction in force.)
+class ScenePort final : public TimePort {
+public:
+    explicit ScenePort(time::TimeReading r) : reading(std::move(r)) {}
+    time::TimeReading read() override { return reading; }
+    common::Status acknowledgeClock() override { return common::Status(); }
+    common::Status useWindowsTime() override { return common::Status(); }
+    time::TimeReading reading;
+};
+
+common::CivilDateTime at(int day, int hour, int minute) { return common::CivilDateTime{{2025, 10, day}, hour, minute, 0}; }
+
+time::TimeReading reading(const common::CivilDateTime& wall, unsigned warnings, time::TimeQuestion q, std::optional<common::CivilDateTime> windows = std::nullopt,
+                          std::optional<common::CivilDateTime> before = std::nullopt) {
+    time::TimeReading r;
+    r.wall = wall;
+    r.warnings = warnings;
+    r.question = q;
+    r.windowsWall = windows;
+    r.wallBeforeChange = before;
+    return r;
+}
+
+constexpr unsigned kDoubt = time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed;
+
+class ScenePanelBackend final : public TimeProposalBackend {
+public:
+    std::optional<TimeProposalInfo> current() const override { return info; }
+    common::Status confirm(std::uint64_t) override { return common::Status(); }
+    void decline(std::uint64_t) override {}
+    std::optional<TimeProposalInfo> info;
+};
+
+QString sizeTag(const QSize& size) { return size == QSize(1280, 720) ? QString() : QStringLiteral("-%1x%2").arg(size.width()).arg(size.height()); }
+/// An update panel in a given state.
+class HeldUpdate : public UpdateBackend {
+public:
+    UpdateStatus status() const override { return st; }
+    UpdateStatus st;
+    void checkNow() override {}
+    void installNow() override {}
+};
 }  // namespace
 
 class TestSettingsGolden : public QObject {
@@ -55,6 +102,67 @@ private slots:
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
+    }
+
+    // Rulings 629, 630: the rows that draw typed text, with a telephone number in it, in the typed order. One picture per ROW, cropped to the row:
+    // compareGolden allows 1 pixel in 1000 of the whole picture (921 at 1280x720), and a reversed number at the rows' size is only some hundreds
+    // of pixels, so a full-screen picture could stay green with settings_overlay.cpp's call reverted. The crop shrinks the allowance to about 90
+    // pixels, and the test asserts it stays below 200. Every branch of SettingsOverlay::shownValue has a row: Text (mosque name, announcement,
+    // place name), the imam's Choice row, and the support contact (digits in the wall's script). The lists and the removal question are held by
+    // a unit test (theImamListsAndTheRemovalQuestionShowTheKeptForm).
+    void typedTextRowsWithANumber() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
+                    c.imamList = QStringList{QStringLiteral("الشيخ 055 123 4567")};
+                    c.imamName = QStringLiteral("الشيخ 055 123 4567");
+                    c.supportContact = QStringLiteral("أبو أحمد 055 123 4567");
+                    c.features.announcementBanner = true;
+                    c.announcementText = QStringLiteral("اتصلوا 055 123 4567");
+                    c.location.name = QStringLiteral("حي 055 123 4567");
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        settle(f);
+        // scrolls `id` into view (the paint does that for the focused row), then moves the focus to another row that is wholly in view, so no focus
+        // ring is on the row under test; returns the picture of the row alone
+        auto rowPicture = [&](const QString& id, QImage* out) {
+            s->focusRow(id);
+            settle(f);
+            const QRect view = s->rowsViewport();
+            for (const Row& r : s->currentRows())
+                if (r.id != id && r.focusable() && view.contains(s->rowRect(r.id))) {
+                    s->focusRow(r.id);
+                    break;
+                }
+            settle(f);
+            const QRect rr = s->rowRect(id);
+            QVERIFY2(!rr.isNull() && view.contains(rr), qPrintable(id + QStringLiteral(": the row is not wholly in view")));
+            *out = s->grab().toImage().copy(rr);
+            QVERIFY2(qint64(out->width()) * out->height() / 1000 < 200, qPrintable(id + QStringLiteral(": the allowance of the crop is too wide to see a reversed number")));
+        };
+        const QString dir = QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR);
+        struct Shot {
+            Tab tab;
+            QString id;
+            QString name;
+        };
+        const QVector<Shot> shots = {
+            {Tab::Basics, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
+            {Tab::Basics, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
+            {Tab::Basics, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
+            {Tab::Location, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
+            {Tab::Advanced, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
+        };
+        for (const Shot& shot : shots) {
+            s->setTab(shot.tab);
+            QImage img;
+            rowPicture(shot.id, &img);
+            QVERIFY(!img.isNull());
+            const QString why = testutil::compareGolden(img, dir, shot.name);
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
     }
 
     // Ruling 85: the PC's date and time large, the question, one yes button, the steps to fix the Windows clock; and the same with the
@@ -111,6 +219,160 @@ private slots:
             settle(f);
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-warning-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
+    // M-G5 Phase 3 (ruling 640): what a person asked about the time sees, at the three sizes of the wall PCs: the two-times question, the zone changed
+    // with the time before it, a warning about the zone alone, and the doubt about one time (settings-time-warning, above) with its line.
+    // Windows' own date and time button is in every one of them that has a way to mend the time.
+    void timeScenes() {
+        struct Scene { const char* name; time::TimeReading reading; };
+        const QVector<Scene> scenes = {
+            {"settings-time-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::Confirm, at(9, 12, 40))},
+            {"settings-time-two-days", reading(at(9, 23, 50), kDoubt, time::TimeQuestion::Confirm, at(10, 0, 30))},
+            // the zone warning alone shows the same tab whatever Windows' time says (ruling 690: no button; the tab has no Windows line there either), so there is one scene of it, not one per
+            // Windows time (test_settings_ui: aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays)
+            {"settings-time-zone", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None)},
+            {"settings-time-zonechanged", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, std::nullopt, at(9, 9, 0))},
+            {"settings-time-zonechanged-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40), at(9, 9, 0))},
+            // rulings 675-677: no line about the time before the change (after a restart, or when Windows' UTC moved): the same question without it
+            {"settings-time-zonechanged-nobefore", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged)},
+            {"settings-time-zonechanged-two-nobefore", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40))},
+            {"settings-time-correction-in-force", reading(at(9, 12, 0), 0, time::TimeQuestion::None, at(9, 11, 0))},
+        };
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const Scene& sc : scenes) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                ScenePort port(sc.reading);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                s->model()->setTimePort(&port);
+                s->setTab(Tab::Time);
+                s->refreshClock();
+                settle(f);
+                const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
+    }
+
+    // A date before the build is Unset: no yes, no no; the clock, the danger line, the battery hint, the phone step, the launcher and its note (real source).
+    void timeTabUnset() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+            QVERIFY(zone.ok());
+            common::CivilDateTime build;
+            build.date = common::CivilDate{2026, 1, 1};   // the fixture's clock is in October 2025
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->setTab(Tab::Time);
+            settle(f);
+            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-unset") + sizeTag(size));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
+    // The panel of a phone's proposal: a correction with the difference and the seconds left, and the question of a phone that only agrees.
+    void timeConfirmPanels() {
+        struct Scene { const char* name; bool ackOnly; std::int64_t offsetMs; };
+        const QVector<Scene> scenes = {{"time-confirm-panel", false, 190 * 60000LL}, {"time-confirm-panel-ahead", false, -125 * 60000LL}, {"time-confirm-ack", true, 40000}};
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            QImage behindPicture;   // the first scene's picture: «الشاشة متأخرة»; the second must not be the same picture
+            for (const Scene& sc : scenes) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                ScenePanelBackend backend;
+                f.hub->setTimeProposalBackend(&backend);
+                TimeProposalInfo info;
+                info.id = 4;
+                info.deviceName = QStringLiteral("جوال الإمام");
+                info.ackOnly = sc.ackOnly;
+                info.offsetMs = sc.offsetMs;
+                info.expiresInMs = 45000;
+                info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+                // the proposed time is the wall's plus the offset (the panel counts its difference from the two times): a negative offset is a phone BEHIND the wall,
+                // «الشاشة متقدمة». (Every scene stays inside the day.)
+                const std::int64_t proposedSeconds = (info.currentWall.hour * 3600 + info.currentWall.minute * 60 + info.currentWall.second) + sc.offsetMs / 1000;
+                QVERIFY(proposedSeconds >= 0 && proposedSeconds < 86400);
+                info.proposedWall = common::CivilDateTime{info.currentWall.date, static_cast<int>(proposedSeconds / 3600), static_cast<int>(proposedSeconds / 60 % 60),
+                                                          static_cast<int>(proposedSeconds % 60)};
+                backend.info = info;
+                emit backend.changed();
+                auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                QVERIFY(p);
+                settle(f);
+                if (!sc.ackOnly) {   // the line says which way: ahead or behind, with the distance the offset names
+                    const std::int64_t away = sc.offsetMs < 0 ? -sc.offsetMs : sc.offsetMs;
+                    QCOMPARE(p->texts().difference, str(sc.offsetMs < 0 ? Str::TimeDiffAhead : Str::TimeDiffBehind).arg(durationText(away)));
+                }
+                const QImage picture = p->grab().toImage();
+                if (sc.offsetMs > 0 && !sc.ackOnly) behindPicture = picture;
+                else if (sc.offsetMs < 0) QVERIFY2(picture != behindPicture, "the «ahead» panel is the same picture as the «behind» one");
+                const QString why = testutil::compareGolden(picture, QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
+        }
+    }
+
+    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
+    /// automatic updates off. D12: asked for, the
+    /// line in the button's place. D8: the version that failed here.
+    void theUpdatePanel_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("phase");
+        QTest::addColumn<int>("wait");
+        QTest::addColumn<QString>("failed");
+        QTest::addColumn<QString>("focus");   // the list scrolls to it
+        using P = UpdateStatus::Phase;
+        using W = UpdateStatus::Wait;
+        QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
+                                     << QStringLiteral("update.install");
+        QTest::newRow("lost at restart") << QStringLiteral("settings-update-clock-lost") << int(P::Ready) << int(W::ClockLostAtRestart) << QString()
+                                         << QStringLiteral("update.install");   // at 1280x720 only (ruling 760): theUpdateLinesFitAtEveryTextSize has the rest
+        QTest::newRow("automatic updates off") << QStringLiteral("settings-update-auto-off") << int(P::Ready) << int(W::AutoOff) << QString()
+                                               << QStringLiteral("update.install");
+        QTest::newRow("waits for the settings") << QStringLiteral("settings-update-waiting") << int(P::Ready) << int(W::CloseSettings) << QString()
+                                               << QStringLiteral("update.install");   // just pressed: its place is the line now
+        QTest::newRow("failed here") << QStringLiteral("settings-update-failed-version") << int(P::UpToDate) << int(W::None) << QStringLiteral("1.0.4")
+                                     << QStringLiteral("update.action");
+    }
+    void theUpdatePanel() {
+        QFETCH(QString, name);
+        QFETCH(int, phase);
+        QFETCH(int, wait);
+        QFETCH(QString, failed);
+        QFETCH(QString, focus);
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            if (wait == int(UpdateStatus::Wait::ClockLostAtRestart) && size.width() != 1280) continue;
+            SettingsFixture f;
+            f.startSettings();
+            if (wait == int(UpdateStatus::Wait::AutoOff)) QVERIFY(f.cfg().update([](config::Config& c) { c.updateAuto = false; }).ok());   // the switch above it
+            HeldUpdate held;
+            held.st.phase = UpdateStatus::Phase(phase);
+            held.st.wait = UpdateStatus::Wait(wait);
+            held.st.currentVersion = QStringLiteral("1.0.3");
+            held.st.version = QStringLiteral("1.0.4");
+            held.st.failedVersion = failed;
+            f.hub->setUpdateBackend(&held);
+            f.win().resize(size);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->setTab(Tab::Advanced);
+            s->focusRow(focus);
+            settle(f);
+            QCOMPARE(s->size(), size);
+            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR),
+                                                        QStringLiteral("%1-%2x%3").arg(name).arg(size.width()).arg(size.height()));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+            f.hub->setUpdateBackend(nullptr);   // before `held` goes
         }
     }
 

@@ -29,6 +29,10 @@ struct Entry {
     int supportNumber;    ///< 4 digits, see the allocation above
     QString title;        ///< Arabic: what happened
     QString hint;         ///< Arabic: what to do
+    /// The message asks nothing of the person, and what it reports ends by itself or is already over (rulings 753, 761-762): a property decided
+    /// here, one entry at a time, never read back from the words of the hint. The toast leaves out its "whom to call" line for these when no
+    /// support contact is written. Waiting is not asking (pin_check_busy); a lock that needs a deliberate retry is (pin_locked).
+    bool needsNoAction = false;
 };
 
 struct ErrorInfo {
@@ -36,6 +40,7 @@ struct ErrorInfo {
     QString hint;
     int supportNumber = 9000;
     bool known = false;   ///< false: the generic message of support number 9000 (the log line has the real code)
+    bool needsNoAction = false;   ///< see Entry::needsNoAction
 };
 
 /// Message for a code. An unknown code gets the generic entry; this never fails.

@@ -130,6 +130,35 @@ QString codeOf(const QJsonObject& reply) {
 }
 QJsonObject payloadOf(const QJsonObject& reply) { return reply.value(QStringLiteral("payload")).toObject(); }
 
+/// The log lines of the remote server's category while a test runs (message handler; restored by the destructor).
+class LogCapture {
+public:
+    LogCapture() { previous_ = qInstallMessageHandler(&LogCapture::handler); lines().clear(); }
+    ~LogCapture() { qInstallMessageHandler(previous_); }
+    static QStringList& lines() { static QStringList l; return l; }
+    int count(const QString& needle) const { int n = 0; for (const QString& l : lines()) n += l.contains(needle) ? 1 : 0; return n; }
+
+private:
+    static void handler(QtMsgType, const QMessageLogContext&, const QString& message) { lines() << message; }
+    QtMessageHandler previous_ = nullptr;
+};
+
+/// remote/protocol/vectors.json: the example data the page, the mock and this server are all held to (ruling 404).
+QJsonObject protocolVectors() {
+    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
+    if (!f.open(QIODevice::ReadOnly)) qFatal("cannot read remote/protocol/vectors.json");
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+/// A vector's `parts` ([[text, repeat], ...]) as the text it stands for.
+QString expandParts(const QJsonArray& parts) {
+    QString out;
+    for (const QJsonValue& part : parts) {
+        const QJsonArray pair = part.toArray();
+        for (int i = 0; i < pair.at(1).toInt(); ++i) out += pair.at(0).toString();
+    }
+    return out;
+}
+
 /// The real disk, with a switch that makes every rename onto `target` fail as a lock or a full disk would.
 class GatedFileOps final : public storage::FileOps {
 public:
@@ -249,6 +278,14 @@ Paired pair(Wall& w, const QString& name = QStringLiteral("هاتف")) {
     p.token = payloadOf(r).value(QStringLiteral("deviceToken")).toString();
     p.phone->waitFor(QStringLiteral("state.snapshot"));
     return p;
+}
+/// One auth.pair with this QR token on its own connection: the reply. A refused phone is closed before this returns; a paired one leaves.
+QJsonObject pairWithToken(Wall& w, const QString& token) {
+    Phone p(w.url());
+    if (!p.connected()) return QJsonObject();
+    const QJsonObject r = p.ask(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", token}, {"deviceName", "هاتف"}});
+    if (codeOf(r) != QLatin1String("auth.paired")) p.waitClosed();
+    return r;
 }
 std::unique_ptr<Phone> resume(Wall& w, const QString& token, QJsonObject* reply = nullptr) {
     auto p = std::make_unique<Phone>(w.url());
@@ -373,6 +410,61 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// UX-C3 and UX-C4 (ruling 539): the refusals of the pairing path say what is true. A closed pairing screen has no code to scan; a wrong code
+    /// is refused while the screen is open. The texts are remote/protocol/vectors.json (pairingMessages), the same the mock and the page specs read.
+    void pairingRefusalsSayWhatIsTrue() {
+        const QJsonObject want = protocolVectors().value(QStringLiteral("pairingMessages")).toObject();
+        const auto text = [&](const char* key) { return want.value(QLatin1String(key)).toObject().value(QStringLiteral("messageAr")).toString(); };
+        QCOMPARE(messageAr(ErrorReason::PairingClosed), text("closed"));
+        QCOMPARE(messageAr(ErrorReason::WrongCode), text("wrongCode"));
+        QCOMPARE(QString::fromLatin1(reasonName(ErrorReason::PairingClosed)), want.value(QStringLiteral("closed")).toObject().value(QStringLiteral("reason")).toString());
+        QCOMPARE(QString::fromLatin1(reasonName(ErrorReason::WrongCode)), want.value(QStringLiteral("wrongCode")).toObject().value(QStringLiteral("reason")).toString());
+
+        Wall w(noIpLimit());
+        const auto pairWith = [&](const QJsonObject& payload) {
+            Phone p(w.url());
+            if (!p.connected()) return QJsonObject();
+            const QJsonObject r = p.ask(QStringLiteral("auth.pair"), payload);
+            p.waitClosed();
+            return payloadOf(r);
+        };
+        const QJsonObject byCode{{"method", "code"}, {"code", "123456"}, {"deviceName", "x"}};
+        const QJsonObject byQr{{"method", "qr"}, {"pairToken", QString(43, QLatin1Char('A'))}, {"deviceName", "x"}};
+
+        // never opened, and closed again after being open: no code is shown, so the text says how to open the screen and never "scan the one now shown"
+        for (int round = 0; round < 2; ++round) {
+            for (const QJsonObject& payload : {byCode, byQr}) {
+                const QJsonObject e = pairWith(payload);
+                QCOMPARE(e.value(QStringLiteral("code")).toString(), QStringLiteral("pair_expired"));
+                QCOMPARE(e.value(QStringLiteral("reason")).toString(), QStringLiteral("pairing_closed"));
+                QCOMPARE(e.value(QStringLiteral("messageAr")).toString(), text("closed"));
+                QVERIFY(!e.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("الظاهر الآن")));
+            }
+            if (round == 0) { QVERIFY(w->server().openPairing()); w->server().closePairing(); }
+        }
+
+        // open: a wrong code says so, and that the code changes; the screen is NOT said to be closed
+        QVERIFY(w->server().openPairing());
+        const QString shown = w->server().pairing().code;
+        const QJsonObject wrong = pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        QCOMPARE(wrong.value(QStringLiteral("code")).toString(), QStringLiteral("auth_failed"));
+        QCOMPARE(wrong.value(QStringLiteral("reason")).toString(), QStringLiteral("wrong_code"));
+        QCOMPARE(wrong.value(QStringLiteral("messageAr")).toString(), text("wrongCode"));
+        QCOMPARE(wrong.value(QStringLiteral("attemptsLeft")).toInt(-1), 4);
+        QVERIFY(!wrong.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("افتح شاشة")));
+        // a wrong token while open keeps the code's own text (a code IS shown), with no reason
+        const QJsonObject token = pairWith(byQr);
+        QCOMPARE(token.value(QStringLiteral("code")).toString(), QStringLiteral("pair_expired"));
+        QVERIFY(!token.contains(QStringLiteral("reason")));
+        QCOMPARE(token.value(QStringLiteral("messageAr")).toString(), messageAr(ErrorCode::PairExpired));
+        // the lock after five wrong tries keeps its own text too, and a resume with an unknown token keeps «افتح شاشة…» (the phone is no longer paired)
+        for (int i = 0; i < 3; ++i) (void)pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        const QJsonObject locked = pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        QCOMPARE(locked.value(QStringLiteral("code")).toString(), QStringLiteral("pair_code_locked"));
+        QVERIFY(!locked.contains(QStringLiteral("reason")));
+        OK_OUTGOING(w);
+    }
+
     void pairByCode() {
         Wall w(noIpLimit());
         QVERIFY(w->server().openPairing());
@@ -404,6 +496,127 @@ private slots:
         QVERIFY(!pair(w).token.isEmpty());
         w->advance(60000);
         QCOMPARE(codeOf(attempt(w->server().pairing().code)), QStringLiteral("auth.paired"));
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726 (README 3.2, "The previous QR token") through the server: a phone that scanned before a timed rotation pairs after it, once, and that pairing
+    /// ends the token shown on the wall too. Dead tokens count toward the 5 failures per address as any wrong token does.
+    void aScannedTokenPairsAfterOneTimedRotation() {
+        Wall w;
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));
+        QCOMPARE(w->secrets().devices().size(), 1);
+        QVERIFY(w->server().pairing().token != shown);
+        for (const QString& dead : {scanned, shown, scanned, shown, scanned}) {
+            const QJsonObject r = pairWithToken(w, dead);
+            QCOMPARE(codeOf(r), QStringLiteral("pair_expired"));
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("reason")));   // the screen is open
+        }
+        {   // five failures: even the right one waits. The frame is not parsed then, so the refusal names no request and ask() cannot find it.
+            Phone blocked(w.url());
+            QVERIFY(blocked.connected());
+            (void)blocked.send(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", w->server().pairing().token}, {"deviceName", "هاتف"}});
+            QVERIFY(blocked.waitClosed());
+            QCOMPARE(blocked.inbox.size(), 1);
+            QCOMPARE(codeOf(blocked.inbox.first()), QStringLiteral("rate_limited"));
+        }
+        QCOMPARE(w->secrets().devices().size(), 1);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726: what ends the previous token, through the server: the second timed rotation, a pairing with the token shown, a pairing with the six digits,
+    /// and the closing of the screen.
+    void whatEndsThePreviousToken() {
+        Wall w(noIpLimit());
+        const auto scanThenRotate = [&] {
+            (void)w->server().openPairing();
+            const QString scanned = w->server().pairing().token;
+            w->advance(120000);
+            return scanned;
+        };
+        QString scanned = scanThenRotate();
+        w->advance(120000);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        QCOMPARE(codeOf(pairWithToken(w, w->server().pairing().token)), QStringLiteral("auth.paired"));
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        {
+            Phone p(w.url());
+            QVERIFY(p.connected());
+            QCOMPARE(codeOf(p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", w->server().pairing().code}, {"deviceName", "هاتف"}})), QStringLiteral("auth.paired"));
+        }
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        w->server().closePairing();
+        const QJsonObject closed = pairWithToken(w, scanned);
+        QCOMPARE(codeOf(closed), QStringLiteral("pair_expired"));
+        QCOMPARE(payloadOf(closed).value(QStringLiteral("reason")).toString(), QStringLiteral("pairing_closed"));
+        QVERIFY(w->server().openPairing());
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+        QCOMPARE(w->secrets().devices().size(), 2);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726: an attempt that consumes nothing leaves the previous token as it was. The wall is full of phones at work, then one becomes idle.
+    void serverFullLeavesThePreviousTokenValid() {
+        Wall w;
+        std::vector<Paired> d;
+        for (int i = 0; i < 4; ++i) d.push_back(pair(w, QStringLiteral("هاتف %1").arg(i + 1)));
+        std::vector<std::unique_ptr<Phone>> second;
+        for (const Paired& p : d) second.push_back(resume(w, p.token));
+        QCOMPARE(w->server().stats().authOk, quint64(8));
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        for (int i = 0; i < 4; ++i) {   // nobody is idle
+            QVERIFY(!d.at(static_cast<size_t>(i)).phone->ask(QStringLiteral("state.get")).isEmpty());
+            QVERIFY(!second.at(static_cast<size_t>(i))->ask(QStringLiteral("state.get")).isEmpty());
+        }
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("server_full"));
+        QCOMPARE(w->server().pairing().token, shown);
+        QCOMPARE(w->secrets().devices().size(), 4);
+        w->advance(61000);              // all are idle now; the token is about 3 minutes old
+        QCOMPARE(w->server().pairing().token, shown);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));
+        QCOMPARE(w->secrets().devices().size(), 5);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726 with the server's review: a pairing with the PREVIOUS token that fails because the store is locked answers `busy` (the phone did nothing wrong), consumes nothing, does not count
+    /// as a failure, and leaves the previous token as it was: the same phone, with the same previous token, pairs once the store works again.
+    void busyWithThePreviousTokenLeavesItValid() {
+        GatedFileOps disk;
+        Wall w(RemoteLimits(), &disk);
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);                                   // the scanned one is now the previous token
+        disk.target = QStringLiteral("/secrets.json");
+        disk.failWith = storage::kErrTransient;                      // the store fails (once: it is switched off before the next try)
+        const auto failuresBefore = w->server().stats().authFailures;
+        const QJsonObject busy = pairWithToken(w, scanned);
+        QCOMPARE(codeOf(busy), QStringLiteral("busy"));
+        QCOMPARE(w->server().stats().authFailures, failuresBefore);   // not the phone's failure
+        QVERIFY(payloadOf(busy).value(QStringLiteral("retryAfterSec")).toInt() >= 1);
+        QCOMPARE(w->secrets().devices().size(), 0);                   // nothing was created
+        QCOMPARE(w->server().pairing().token, shown);                // the token shown was not touched
+        disk.failWith = nullptr;
+        w->advance(10000);                                           // past the store's own wait
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));   // the same previous token, now accepted
+        QCOMPARE(w->secrets().devices().size(), 1);
+        QVERIFY(w->server().pairing().token != shown);               // and that pairing ended the screen's token too, as ever
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));   // once only
         OK_OUTGOING(w);
     }
 
@@ -643,6 +856,69 @@ private slots:
         QCOMPARE(payloadOf(coords).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));   // README 4.4: the wall asks first
         QVERIFY(w->server().confirmLocationProposal(w->server().locationProposal()->id).value());
         QCOMPARE(w->config().config().zone, QStringLiteral("Asia/Tehran"));
+        OK_OUTGOING(w);
+    }
+
+    /// X1 (ruling 442): the wall stores an announcement of at most 240 UTF-16 units (QString::size, as the config counts), while the schema counts
+    /// code points. The shared vectors say which texts are acked and which are refused with the field; the numbers in them are checked here
+    /// with Qt's own counting, so the file cannot drift from the device's way of counting.
+    void announcementLengthFollowsTheSharedVectors() {
+        Wall w;
+        const Paired p = pair(w);
+        const QJsonObject section = protocolVectors().value(QStringLiteral("announcement")).toObject();
+        const QJsonArray vectors = section.value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 8);
+        const int limit = section.value(QStringLiteral("maxUtf16Units")).toInt();
+        QCOMPARE(limit, 240);
+        for (const QJsonValue& value : vectors) {
+            const QJsonObject v = value.toObject();
+            const QString name = v.value(QStringLiteral("name")).toString();
+            const QString text = expandParts(v.value(QStringLiteral("parts")).toArray());
+            QVERIFY2(text.size() == v.value(QStringLiteral("utf16Units")).toInt(), qPrintable(name));
+            QVERIFY2(text.toUcs4().size() == v.value(QStringLiteral("codePoints")).toInt(), qPrintable(name));
+            w->advance(10000);   // settings' bucket (7.2) and the bad-message window (S12) refill on the wall's clock
+            const QJsonObject reply = p.phone->ask(QStringLiteral("announcement.set"), {{"text", text}, {"enabled", true}});
+            const QString expected = v.value(QStringLiteral("reply")).toString();
+            QVERIFY2(codeOf(reply) == expected, qPrintable(name + QStringLiteral(": ") + codeOf(reply)));
+            if (expected == QLatin1String("ack")) {
+                QCOMPARE(w->config().config().announcementText, text);
+                QVERIFY2(w->config().config().announcementText.size() <= limit, qPrintable(name));
+            } else {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("field")).toString(), QStringLiteral("text"));
+            }
+        }
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// X2 (ruling 442): the point (0, 0) is never kept by the wall (core/config validLatLng). A phone that proposes it is refused at once with a
+    /// validation code and the field, nothing is shown to the operator, and no `location.decided` follows; before this the proposal was acked
+    /// `wall_confirm`, and the operator's «نعم» ended as `failed` with code `internal`. Every other point, as the shared vectors say, is asked.
+    void theNullIslandPointIsRefusedWherePhoneProposesIt() {
+        Wall w;
+        const Paired p = pair(w);
+        const QJsonArray vectors = protocolVectors().value(QStringLiteral("coordinates")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 5);
+        for (const QJsonValue& value : vectors) {
+            const QJsonObject v = value.toObject();
+            const QString name = v.value(QStringLiteral("name")).toString();
+            w->advance(10000);   // settings' bucket (7.2) refills on the wall's clock
+            const std::optional<LocationProposalView> before = w->server().locationProposal();
+            const QJsonObject reply = p.phone->ask(QStringLiteral("location.setCoords"),
+                                                   {{"lat", v.value(QStringLiteral("lat")).toDouble()}, {"lng", v.value(QStringLiteral("lng")).toDouble()}, {"source", "manual"}, {"confirmFar", true}});
+            const QString expected = v.value(QStringLiteral("reply")).toString();
+            QVERIFY2(codeOf(reply) == expected, qPrintable(name + QStringLiteral(": ") + codeOf(reply)));
+            const std::optional<LocationProposalView> after = w->server().locationProposal();
+            if (expected == QLatin1String("ack")) {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+                QVERIFY2(after.has_value(), qPrintable(name));
+            } else {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("field")).toString(), v.value(QStringLiteral("field")).toString());
+                QCOMPARE(after.has_value(), before.has_value());   // nothing new is asked at the wall
+                if (before) QCOMPARE(after->id, before->id);
+            }
+        }
+        QVERIFY(p.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);
     }
 
@@ -1000,11 +1276,397 @@ private slots:
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
         QVERIFY(!w->server().timeProposal());
         w->advance(600000);
-        // Sixty seconds without a key press count as a decline.
+        // More than sixty seconds without a key press count as a decline (valid through 60 s inclusive, ruling 564: the exact boundary has its own test).
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
-        w->advance(60000);
+        w->advance(60001);
         QVERIFY(!w->server().timeProposal());
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 554: the life of a phone's time question is core/time's number, taken from there. A shipped build cannot differ (the default is
+    /// initialised from it); this fails the day somebody writes the number again, or hands the server another one in the options.
+    void theLifeOfATimeQuestionIsCoreTimesNumber() {
+        QCOMPARE(qint64(RemoteLimits().timeConfirmMs), mithnah::time::TimeSource::kProposalLifetimeMs);
+        QCOMPARE(qint64(RemoteOptions().limits.timeConfirmMs), mithnah::time::TimeSource::kProposalLifetimeMs);
+    }
+
+    /// Ruling 554: every timer of a time proposal runs on the monotonic clock, never on the OS clock, which is what a proposal corrects. With a proposal
+    /// pending Windows' clock is set a day forward and a day back: the wall's question and core/time's agree (they share one clock), the question is
+    /// neither ended nor prolonged, and a confirmation inside the minute gives the phone's time wherever the OS clock went.
+    void settingTheOsClockNeitherEndsNorProlongsATimeProposal() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto sync = [&](qint64 offset) {
+            w->advance(10000);
+            return p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}});
+        };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const qint64 day = 86400000;
+        for (const qint64 jump : {day, -day}) {
+            QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+            QVERIFY(w->server().timeProposal());
+            QVERIFY(w->timeSource().hasPendingProposal());
+            const qint64 shown = w->server().timeProposal()->proposedUtc.ms;
+            const qint64 left = w->server().timeProposal()->expiresInMs;
+
+            w->advanceOsClock(jump);                                         // somebody sets Windows' clock; no time passes
+            QVERIFY(w->server().timeProposal());                              // not ended ...
+            QVERIFY(w->timeSource().hasPendingProposal());                    // ... and both sides still agree
+            QVERIFY(qAbs(w->server().timeProposal()->proposedUtc.ms - shown) < 3000);       // the time the panel shows did not jump with the OS clock
+            QVERIFY(w->server().timeProposal()->expiresInMs > left - 3000);   // not prolonged, not shortened
+
+            w->advance(30000);                                               // half a minute passes (both clocks)
+            QVERIFY(w->server().timeProposal() && w->timeSource().hasPendingProposal());
+            QVERIFY(w->server().timeProposal()->expiresInMs < left - 29000 && w->server().timeProposal()->expiresInMs > 0);
+
+            // inside the minute a confirmation gives the phone's time, plus the time that passed
+            const qint64 phoneNow = w->server().timeProposal()->proposedUtc.ms;
+            QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+            QVERIFY(qAbs(w->timeSource().read().utc.ms - phoneNow) < 5000);
+            QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+        }
+
+        // After the minute both end together, whichever way the OS clock was set meanwhile.
+        for (const qint64 jump : {day, -day}) {
+            QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+            w->advanceOsClock(jump);
+            w->advance(61000);
+            QVERIFY(!w->server().timeProposal());
+            QVERIFY(!w->timeSource().hasPendingProposal());
+            w->advance(600000);   // out of the quiet window the expiry started
+        }
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 564: valid through 60 s inclusive. The server expires a proposal when its age is more than 60 000 ms, as core/time does: at exactly 60 000
+    /// a confirmation still gives the phone's time; one millisecond later the question is gone on both sides. The monotonic clock is held still so the
+    /// test lands on the millisecond.
+    void aTimeProposalIsValidThroughSixtySecondsInclusive() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto propose = [&] {
+            w->advance(10000);
+            w->freezeMonotonic();   // now the question's age is exactly what advance() adds
+            const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+            return outcome(r);
+        };
+
+        // exactly 60 000 ms: still valid, on the server and in core/time, and confirming gives the phone's time
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        w->advance(59999);
+        QVERIFY(w->server().timeProposal() && w->timeSource().hasPendingProposal());
+        w->advance(1);
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        const qint64 phoneNow = w->server().timeProposal()->proposedUtc.ms;
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - phoneNow) < 3000);
+        QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+
+        // 60 001 ms: gone on both sides, and a confirmation is refused
+        w->thawMonotonic();
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        const quint64 id = w->server().timeProposal()->id;
+        w->advance(60001);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        QVERIFY(!w->server().confirmTimeProposal(id).ok());
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
+    /// The slot of the proposal's one-shot timer (73ad4b1, N4 of the Phase 1 review). A timer that fires early (Qt rounds a coarse interval) must not expire the question:
+    /// it re-arms for what is left. Past the minute (age > 60 000 ms) it does expire it, on both sides, with no tick() to help.
+    void theProposalTimerAsksTheAgeBeforeItExpires() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto propose = [&] {
+            w->advance(10000);
+            w->freezeMonotonic();   // the question's age is exactly what advance() adds
+            const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+            return payloadOf(r).value(QStringLiteral("outcome")).toString();
+        };
+        QCOMPARE(propose(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0);   // armed by the proposal
+
+        // fired at age 30 000: nothing expires, both sides still hold the question, and the timer is running again for the rest (about 30 s)
+        w->advance(30000);
+        w->server().onTimeProposalTimer();
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 25000 && w->server().timeProposalTimerRemainingMs() <= 30001);
+
+        // fired at exactly 60 000: still inside the inclusive minute
+        w->advance(30000);
+        w->server().onTimeProposalTimer();
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->timeSource().hasPendingProposal());
+        QVERIFY(w->server().timeProposalTimerRemainingMs() >= 0);   // asked again a millisecond later (a slow runner may read 0; an inactive timer reads -1)
+
+        // past the minute: the slot itself expires it (no tick() in between), on both sides
+        w->thawMonotonic();
+        QTest::qSleep(20);   // real time passes, and no event loop runs: the re-armed timer has not fired, nothing else expired the question
+        QVERIFY(w->server().timeProposal());
+        w->server().onTimeProposalTimer();
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 564 (ii): an ackOnly question (the phone agreed with a time in Doubt) whose shown time has moved 2 minutes or more from the phone's
+    /// answers time.proposal_expired when confirmed, and nothing is changed: Windows' clock was set between the question and the key press.
+    void anAckOnlyQuestionWhoseShownTimeMovedIsExpiredNotConfirmed() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        w->advance(10000);
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));   // the wall's time is in Doubt
+        const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 60000)}});
+        QCOMPARE(payloadOf(r).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal()->ackOnly);
+        const quint64 id = w->server().timeProposal()->id;
+        w->advanceOsClock(10 * 60000);                                    // Windows is set ten minutes forward: the time shown is no longer the phone's
+        LogCapture log;
+        const common::Status st = w->server().confirmTimeProposal(id);
+        QVERIFY(!st.ok());
+        QCOMPARE(QString::fromStdString(st.error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(!w->server().timeProposal());                              // the question ended
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 0);
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        OK_OUTGOING(w);
+    }
+
+    /// Review note N4 of step 1: a pending proposal is replaced as a whole. An ackOnly question replaced by an ordinary one (from the same phone, or from another
+    /// phone) leaves nothing of the ackOnly behind: the new one is not ackOnly, belongs to its own phone, and confirming it moves the clock and is logged
+    /// `time.confirmed`, never `time.acknowledged`.
+    void aReplacedAckOnlyQuestionLeavesNoStaleAckOnly() {
+        Wall w;
+        const Paired a = pair(w, QStringLiteral("هاتف أ"));
+        const Paired b = pair(w, QStringLiteral("هاتف ب"));
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto ask = [&](const Paired& phone, qint64 offset) {
+            w->advance(10000);   // one time.sync per ten seconds, per device
+            return outcome(phone.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}}));
+        };
+        const auto putInDoubt = [&] { w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000)); };
+        for (const bool otherPhone : {false, true}) {
+            putInDoubt();
+            QCOMPARE(ask(a, 60000), QStringLiteral("wall_confirm"));          // a phone that agrees with a time in Doubt: ackOnly
+            QVERIFY(w->server().timeProposal()->ackOnly);
+            const quint64 firstId = w->server().timeProposal()->id;
+            QCOMPARE(ask(otherPhone ? b : a, 3600000), QStringLiteral("wall_confirm"));   // replaced by an ordinary one (an hour off)
+            const auto replaced = w->server().timeProposal();
+            QVERIFY(replaced);
+            QVERIFY(replaced->id != firstId);
+            QVERIFY(!replaced->ackOnly);
+            QCOMPARE(replaced->deviceName, otherPhone ? QStringLiteral("هاتف ب") : QStringLiteral("هاتف أ"));
+            QVERIFY(qAbs(replaced->offsetMs - 3600000) < 3000);
+            LogCapture log;
+            const qint64 before = w->timeSource().read().utc.ms;
+            QVERIFY(w->server().confirmTimeProposal(replaced->id).ok());
+            QVERIFY(qAbs(w->timeSource().read().utc.ms - before - 3600000) < 5000);   // the clock moved: an ordinary proposal, not an acknowledgement
+            QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 1);
+            QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 0);
+            QVERIFY(!w->server().timeProposal());
+        }
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 544 (README 4.3): under 2 minutes the reply is `ignored` unless the wall's time is in Doubt; then it asks at the wall, and the pending
+    /// proposal says it is ackOnly (ruling 545): confirming it moves no clock, and is logged as `time.acknowledged`, never `time.confirmed`.
+    /// A confirmation of a phone time that does move the clock is still `time.confirmed`. The proposal and the quiet windows follow core/time.
+    void aTimeInDoubtAsksEvenWhenThePhoneAgrees() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto sync = [&](qint64 offset) {
+            w->advance(10000);
+            return p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}});
+        };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        LogCapture log;
+
+        // Not in Doubt: a small difference is ignored, as before.
+        QCOMPARE(w->timeSource().read().warnings, unsigned(mithnah::time::kTimeWarningNone));
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("ignored"));
+        QVERIFY(!w->server().timeProposal());
+
+        // In Doubt (the clock is earlier than the last time the wall saw): the same phone time asks, and the proposal is ackOnly.
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));
+        QVERIFY((w->timeSource().read().warnings & mithnah::time::kTimeWarningBeforeLastSeen) != 0);
+        const QJsonObject asked = sync(60000);
+        QCOMPARE(outcome(asked), QStringLiteral("wall_confirm"));
+        QVERIFY(qAbs(payloadOf(asked).value(QStringLiteral("offsetMs")).toDouble() - 60000) < 3000);
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->server().timeProposal()->ackOnly);
+        const qint64 before = w->timeSource().read().utc.ms;
+        const qint64 correction = w->timeSource().read().correctionMs;
+        p.phone->inbox.clear();
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - before) < 3000);   // the clock did not move
+        QCOMPARE(w->timeSource().read().correctionMs, correction);
+        QCOMPARE(w->timeSource().read().warnings, unsigned(mithnah::time::kTimeWarningNone));   // the doubt ended
+        QVERIFY(!p.phone->waitFor(QStringLiteral("state.dashboard")).isEmpty());        // and the phones are told
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 1);
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("ignored"));                     // not in Doubt any more
+
+        // A phone time that does move the clock is a plain proposal, logged as before.
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+        QVERIFY(!w->server().timeProposal()->ackOnly);
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 1);
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 1);
+
+        // Declined while in Doubt: the quiet window is a minute, not ten (README 4.3).
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("wall_confirm"));
+        w->server().declineTimeProposal(w->server().timeProposal()->id);
+        QVERIFY(!w->server().timeProposal());
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("suppressed"));   // 10 s later: quiet, at a small offset too
+        w->advance(61000);
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("wall_confirm"));
+        OK_OUTGOING(w);   // every reply, small offsets included, fits the relaxed schema
+    }
+
+    /// Ruling 727: the operator confirmed the clock in the settings while a phone's question was pending, which drops it in core/time. The key press on
+    /// the question left on the wall is refused, and it ends the question at once instead of leaving it answerable for the rest of the minute.
+    void aQuestionAnsweredInTheSettingsEndsAtTheKeyPress() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        w->advance(10000);
+        const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+        QCOMPARE(payloadOf(r).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal());
+        const quint64 id = w->server().timeProposal()->id;
+        QVERIFY(w->timeSource().acknowledgeClock().ok());                  // the settings' "the time is right"
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        const qint64 correction = w->timeSource().read().correctionMs;
+        LogCapture log;
+        const common::Status st = w->server().confirmTimeProposal(id);
+        QVERIFY(!st.ok());
+        QCOMPARE(QString::fromStdString(st.error().code), QStringLiteral("time.no_pending_proposal"));
+        QVERIFY(!w->server().timeProposal());                              // ended, not left for up to 60 s
+        QCOMPARE(w->server().timeProposalTimerRemainingMs(), -1);
+        QCOMPARE(w->timeSource().read().correctionMs, correction);         // and nothing was applied
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 728: a later proposal takes the pending one's place and keeps its deadline. The second one, at 50 s, is shown with its own time and the 10 s
+    /// that are left; it can be confirmed inside them, lapses at 60 s from the first, and a key press after that is refused even when no timer has run yet.
+    /// The monotonic clock is held still, so every age is exact.
+    void aLaterTimeProposalKeepsTheFirstOnesDeadline() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        qint64 sent = 0;
+        const auto ask = [&](qint64 offset) {
+            sent = w->timeSource().read().utc.ms + offset;
+            return payloadOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(sent)}})).value(QStringLiteral("outcome")).toString();
+        };
+        const auto firstThenSecondAtFifty = [&] {
+            w->advance(10000);   // one time.sync per ten seconds
+            w->freezeMonotonic();
+            if (ask(3600000) != QStringLiteral("wall_confirm")) return false;
+            w->advance(50000);
+            return ask(7200000) == QStringLiteral("wall_confirm");
+        };
+
+        // taken over in place: the newer time, running from its own arrival, with what is left of the first one's minute
+        QVERIFY(firstThenSecondAtFifty());
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(qint64(w->server().timeProposal()->proposedUtc.ms), sent);
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(10000));
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0 && w->server().timeProposalTimerRemainingMs() <= 10001);
+        // confirmed at 55 s: the second phone time, plus the 5 s since it arrived
+        w->advance(5000);
+        QCOMPARE(qint64(w->server().timeProposal()->proposedUtc.ms), sent + 5000);
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - (sent + 5000)) < 3000);
+        QVERIFY(!w->server().timeProposal());
+
+        // not answered: valid through 60 s from the first, gone a millisecond later on both sides, and quiet after that
+        QVERIFY(firstThenSecondAtFifty());
+        w->advance(10000);
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        w->advance(1);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        w->advance(10000);
+        QCOMPARE(ask(3600000), QStringLiteral("suppressed"));
+        w->advance(600000);
+
+        // the key press comes after the minute and before the timer: refused, nothing applied, and the question is over on both sides
+        QVERIFY(firstThenSecondAtFifty());
+        w->advance(10000);
+        QVERIFY(w->server().timeProposal());
+        const quint64 id = w->server().timeProposal()->id;
+        const qint64 correction = w->timeSource().read().correctionMs;
+        w->thawMonotonic();
+        QTest::qSleep(20);   // real time passes, and no event loop runs: nothing has expired the question yet
+        QVERIFY(w->server().timeProposal());
+        const common::Status late = w->server().confirmTimeProposal(id);
+        QVERIFY(!late.ok());
+        QCOMPARE(QString::fromStdString(late.error().code), QStringLiteral("time.proposal_expired"));
+        QCOMPARE(w->timeSource().read().correctionMs, correction);
+        QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 728: a proposal every 30 s, from two phones taking turns, does not keep the question on the wall past the first one's minute.
+    void aProposalEveryThirtySecondsDoesNotHoldThePanel() {
+        Wall w;
+        const Paired a = pair(w, QStringLiteral("هاتف أ"));
+        const Paired b = pair(w, QStringLiteral("هاتف ب"));
+        const auto ask = [&](const Paired& phone) {
+            return payloadOf(phone.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}}))
+                .value(QStringLiteral("outcome")).toString();
+        };
+        w->advance(10000);
+        w->freezeMonotonic();
+        QCOMPARE(ask(a), QStringLiteral("wall_confirm"));
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(60000));
+        w->advance(30000);
+        QCOMPARE(ask(b), QStringLiteral("wall_confirm"));
+        QCOMPARE(w->server().timeProposal()->deviceName, QStringLiteral("هاتف ب"));
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(30000));
+        w->advance(30000);
+        QCOMPARE(ask(a), QStringLiteral("wall_confirm"));   // the last moment of the minute
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        w->advance(1);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        for (const Paired* phone : {&b, &a}) {
+            w->advance(30000);
+            QCOMPARE(ask(*phone), QStringLiteral("suppressed"));
+            QVERIFY(!w->server().timeProposal());
+        }
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
+    /// The other side of ruling 728: a question answered in the settings is over, so the next proposal is a first one and has its own minute.
+    void aProposalAfterAnAnswerInTheSettingsHasItsOwnMinute() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto ask = [&] {
+            return payloadOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}}))
+                .value(QStringLiteral("outcome")).toString();
+        };
+        w->advance(10000);
+        w->freezeMonotonic();
+        QCOMPARE(ask(), QStringLiteral("wall_confirm"));
+        w->advance(50000);
+        QVERIFY(w->timeSource().acknowledgeClock().ok());
+        QCOMPARE(ask(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(60000));
+        w->thawMonotonic();
         OK_OUTGOING(w);
     }
 

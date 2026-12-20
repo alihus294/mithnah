@@ -10,6 +10,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include "text/text_layout.h"
 #include "theme/theme_controller.h"
@@ -30,6 +31,20 @@ text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt
 /// Height of one line of a UI text of design size `designPx` (the policy pitch).
 int linePitch(const Look& look, double designPx);
 
+/// Where the ink of a set of texts lies around the BASELINE of their line: `above` rows above it, `below` rows below it, each rounded outwards to whole pixels plus
+/// kInkMargin row for antialiasing. The union over every text in `samples`, each drawn alone by the painter's own layout (text::rasterInk) at the pixel size of
+/// `designPx`, measured from the baseline Qt itself uses (never from a line top: the font carries two ascents, and which one a platform takes is its own business).
+/// Cached by size and samples. A box of height() rows holds everything the samples can show when drawInkLine puts the baseline `above` rows under its top.
+inline constexpr int kInkMargin = 1;
+struct InkSpan {
+    int above = 0;
+    int below = 0;
+    int height() const { return above + below; }
+};
+InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples);
+/// One line placed by its ink box: the baseline on the whole pixel rect.top() + span.above. For text with no stacked marks that has to sit in a box of exactly its own ink
+/// (the clock's time and date, ruling 749).
+void drawInkLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st, const InkSpan& span);
 /// One line in `rect`, centred vertically by the policy line box; longer text is cut after the first line.
 void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st);
 /// A block wrapped to `rect.width()` from rect.top(); returns the height used.

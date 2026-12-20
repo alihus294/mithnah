@@ -809,6 +809,26 @@ private slots:
         QVERIFY(f.cfg().config().onboardingCompleted);
         QCOMPARE(f.cfg().config().zone, config::defaultConfig().zone);  // no list: the zone is left alone
     }
+
+    /// Ruling 701: the Enter that answers "no" to the region question does not go on to choose a village and confirm it.
+    /// Before the change: the repeats, which land in the search field, do, and a place nobody chose is saved.
+    void aHeldEnterAnswersOneQuestion() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            OnboardingFixture f;
+            f.keepRegionQuestion = true;
+            f.startAll();
+            ChangeLog log(f.cfg());
+            LocationOverlay* o = f.firstRun();
+            QVERIFY(o);
+            f.key(Qt::Key_Left);    // onto «لا»
+            QCOMPARE(o->button(), 1);
+            f.hold(key);
+            QVERIFY(f.firstRun());
+            QCOMPARE(o->stage(), Stage::Search);
+            QVERIFY(log.changes.isEmpty());
+            QVERIFY(!f.cfg().config().onboardingCompleted);
+        }
+    }
 };
 
 QTEST_MAIN(TestOnboardingUi)

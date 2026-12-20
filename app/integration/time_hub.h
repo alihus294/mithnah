@@ -27,11 +27,11 @@ class TimeHub : public QObject {
 public:
     static constexpr int kSaveIntervalMs = 60 * 60 * 1000;
 
-    TimeHub(storage::DurableFiles& files, const common::Clock& clock, log::Logger& logger, const QString& dataDir, common::UtcMs buildTime,
+    TimeHub(storage::DurableFiles& files, const common::Clock& osClock, log::Logger& logger, const QString& dataDir, common::UtcMs buildTime,
             QObject* parent = nullptr);
 
     /// Reads time.json and makes the source for the mosque's zone; null when the zone rules cannot be loaded (the wall then shows Windows'
-    /// own clock and the app never reports healthy). Call once.
+    /// own clock and the app does not report healthy). Null may be asked again with another zone; after a source, do not.
     time::TimeSource* create(const QString& tzDir, const QString& zone);
     time::TimeSource* source() { return source_.get(); }
     time::FileTimeStore& store() { return store_; }
@@ -44,7 +44,9 @@ public:
 private:
     void loadStore();
 
-    const common::Clock& clock_;
+    bool storeAsked_ = false;   // the file is read once here; what could not be read is loadAgain_'s
+
+    const common::Clock& osClock_;
     log::Logger& logger_;
     QString dataDir_;
     common::UtcMs buildTime_;

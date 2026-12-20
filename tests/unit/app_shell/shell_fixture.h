@@ -29,7 +29,7 @@ struct ShellFixture {
     void start(std::vector<shell::FeatureEntry> features = {}, const std::function<void(const QString&)>& beforeStart = nullptr) {
         shell::RuntimeOptions o;
         o.dataDir = dir.path();
-        o.clock = &clock;
+        o.osClock = &clock;
         o.secrets.pinIterations = 100;
         o.features = std::move(features);
         if (beforeStart) beforeStart(dir.path());
@@ -54,6 +54,25 @@ struct ShellFixture {
         QApplication::sendEvent(target, &press);
         QKeyEvent release(QEvent::KeyRelease, k, Qt::NoModifier, text);
         QApplication::sendEvent(target, &release);
+    }
+    /// A key that is held down: one fresh press, `repeats` auto-repeated ones, and the release, each to whatever has the focus by then.
+    void hold(int k, int repeats = 5, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        sendKey(QEvent::KeyPress, k, false, m);
+        repeatKey(k, repeats, m);
+        sendKey(QEvent::KeyRelease, k, false, m);
+    }
+    /// The auto-repeat of a key that is still down: Windows sends presses; a release before each, as X11 does, must change nothing.
+    void repeatKey(int k, int repeats = 5, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        for (int i = 0; i < repeats; ++i) {
+            sendKey(QEvent::KeyRelease, k, true, m);
+            sendKey(QEvent::KeyPress, k, true, m);
+        }
+    }
+    void sendKey(QEvent::Type type, int k, bool autoRepeat, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : &win();
+        const QString text = k == Qt::Key_Space ? QStringLiteral(" ") : k == Qt::Key_Return || k == Qt::Key_Enter ? QStringLiteral("\r") : QString();
+        QKeyEvent e(type, k, m, text, autoRepeat);
+        QApplication::sendEvent(target, &e);
     }
     void typeAscii(const QString& digits) {
         for (const QChar c : digits) QTest::keyClick(win().windowHandle(), static_cast<Qt::Key>(Qt::Key_0 + (c.unicode() - '0')), Qt::NoModifier);

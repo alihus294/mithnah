@@ -1,0 +1,364 @@
+{
+  "schema": "mithnah-protocol-vectors/1",
+  "note": "Shared vectors of the remote protocol (ruling 404, lane P step 1 of 1.0.3). One set of example data, read by every side that applies the rule, so they cannot drift: the C++ validator and the real server (tests/integration/remote/test_remote_protocol.cpp, test_remote_server.cpp; tests/unit/integration/test_int_remote.cpp for the wall's dashboard), the ajv schema check (tools/protocol/validate.mjs), the phone page's core.js (tests/e2e/unit/core.test.mjs), the strict mock wall (tests/e2e/unit/mock-wall.test.mjs) and tools/ci/test/test_protocol_vectors.py. A section's rule is stated in its `rule`; `reply` is what the real server answers to the command (`ack`, or the error code), `schemaAccepts` what the schema alone says about the frame.",
+  "announcement": {
+    "rule": "X1 (ruling 442). announcement.set payload.text: the wall stores at most 240 UTF-16 units (core/config kMaxAnnouncement, QString::size, the same as JavaScript String.length). The schema's maxLength can only count code points, so it is an outer bound and a text of 240 code points may be refused by the wall: invalid_payload with field `text`. The phone page counts and clips in UTF-16 units, never splitting a surrogate pair (pageClipUnits is the unit length of the page's clip to 240). `parts` is a list of [text, repeat]; the text is the concatenation of the repeats.",
+    "maxUtf16Units": 240,
+    "vectors": [
+      {
+        "name": "240 BMP letters, at the limit",
+        "parts": [["ا", 240]],
+        "utf16Units": 240,
+        "codePoints": 240,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "241 BMP letters, one over (the schema refuses it too)",
+        "parts": [["ا", 241]],
+        "utf16Units": 241,
+        "codePoints": 241,
+        "pageClipUnits": 240,
+        "schemaAccepts": false,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a, 119 emoji, b: 240 UTF-16 units but 121 code points",
+        "parts": [["a", 1], ["👍", 119], ["b", 1]],
+        "utf16Units": 240,
+        "codePoints": 121,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "two letters and 119 emoji: exactly 240 units",
+        "parts": [["ب", 2], ["👍", 119]],
+        "utf16Units": 240,
+        "codePoints": 121,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "a and 120 emoji: 241 units, 121 code points; the schema accepts, the wall refuses",
+        "parts": [["a", 1], ["👍", 120]],
+        "utf16Units": 241,
+        "codePoints": 121,
+        "pageClipUnits": 239,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "two letters and 120 emoji: 242 units",
+        "parts": [["a", 2], ["👍", 120]],
+        "utf16Units": 242,
+        "codePoints": 122,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a and 239 emoji: 479 units, 240 code points (the old test row)",
+        "parts": [["a", 1], ["👍", 239]],
+        "utf16Units": 479,
+        "codePoints": 240,
+        "pageClipUnits": 239,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a and 240 emoji: 481 units, 241 code points (over the schema's bound too)",
+        "parts": [["a", 1], ["👍", 240]],
+        "utf16Units": 481,
+        "codePoints": 241,
+        "pageClipUnits": 239,
+        "schemaAccepts": false,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "empty text clears the announcement",
+        "parts": [],
+        "utf16Units": 0,
+        "codePoints": 0,
+        "pageClipUnits": 0,
+        "schemaAccepts": true,
+        "reply": "ack"
+      }
+    ]
+  },
+  "coordinates": {
+    "rule": "X2 (ruling 442). location.setCoords: the point (0, 0) is never a mosque (core/config validLatLng). A phone may not propose it: the schema refuses it (invalid_payload, field `lng`), so the wall never asks the operator about it and never ends in `internal`. The page does not send it. Any other point on either axis, however close, is accepted by the schema.",
+    "vectors": [
+      {
+        "name": "the null island point (0, 0)",
+        "lat": 0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "negative zero latitude and zero longitude",
+        "lat": -0.0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "zero latitude, real longitude",
+        "lat": 0,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "real latitude, zero longitude",
+        "lat": 26.5196,
+        "lng": 0,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "a point near (0, 0)",
+        "lat": 0.0001,
+        "lng": 0.0001,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "the mosque's own region",
+        "lat": 26.5196,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      }
+    ]
+  },
+  "supportContact": {
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. How the contact is drawn is the telephone-number rule of rulings 629, 630 and 653: no outer isolate, a telephone number wrapped in U+202D .. U+202C, the rows in tests/data/phone_number_vectors.json (`contact`), which the page's unit test reads; the `lines` rows here keep only the cases of the line itself (the prefix, none, blank, not known) and two numbers whose line is the prefix and that file's output.",
+    "codesThatPointToSupport": [
+      "internal"
+    ],
+    "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
+    "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "preAuth": "The server never sends `internal` before authentication, so this is a guard, not a real case: should a future path answer auth.pair or auth.resume with a message that says to call support, the page adds only noneLine, which is true and promises no contact (ruling 558, P2; nothing before authentication carries the contact). The `lines` row with a null contact is that guard.",
+    "dashboard": [
+      {
+        "name": "no contact registered",
+        "config": "",
+        "dashboard": ""
+      },
+      {
+        "name": "a number",
+        "config": "0555123456",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "surrounding spaces are not sent",
+        "config": "  0555123456 ",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "a name and a number",
+        "config": "Office 0555123456",
+        "dashboard": "Office 0555123456"
+      },
+      {
+        "name": "200 letters, the config's bound",
+        "parts": [["م", 200]],
+        "dashboard": {
+          "parts": [["م", 200]]
+        }
+      }
+    ],
+    "lines": [
+      {
+        "name": "no contact registered",
+        "contact": "",
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "a number",
+        "contact": "0555123456",
+        "line": "للمساعدة اتصل بالدعم: ٠٥٥٥١٢٣٤٥٦"
+      },
+      {
+        "name": "a spaced number (the groups stay in order)",
+        "contact": "055 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"
+      },
+      {
+        "name": "an Arabic name, then a spaced number",
+        "contact": "أبو أحمد ٠٥٥ ١٢٣ ٤٥٦٧",
+        "line": "للمساعدة اتصل بالدعم: أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"
+      },
+      {
+        "name": "whitespace only (the page is defensive; the wall trims it away)",
+        "contact": "   ",
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "not known yet (no dashboard: before pairing is done)",
+        "contact": null,
+        "line": "اتصل بمن ثبّت جهاز الشاشة."
+      }
+    ]
+  },
+  "errorToast": {
+    "rule": "UX-C12 (ruling 539, following UX-D2, ruling 371): an error stays long enough to read, or until it is tapped. The wall's rule (app/shell/error_presenter.h: kReadBaseMs, kReadPerWordMs, kReadMinMs, kReadMaxMs) is the phone's too: base + perWord x words, held between min and max; words are the text's white-space separated words. The page counts the whole message it shows (a support line included). Read by core.js (core.test.mjs) and by the C++ ErrorPresenter test, so the two cannot drift.",
+    "baseMs": 6000,
+    "perWordMs": 800,
+    "minMs": 15000,
+    "maxMs": 60000,
+    "rows": [
+      {
+        "words": 0,
+        "ms": 15000
+      },
+      {
+        "words": 1,
+        "ms": 15000
+      },
+      {
+        "words": 11,
+        "ms": 15000
+      },
+      {
+        "words": 12,
+        "ms": 15600
+      },
+      {
+        "words": 20,
+        "ms": 22000
+      },
+      {
+        "words": 29,
+        "ms": 29200
+      },
+      {
+        "words": 67,
+        "ms": 59600
+      },
+      {
+        "words": 68,
+        "ms": 60000
+      },
+      {
+        "words": 100,
+        "ms": 60000
+      }
+    ]
+  },
+  "pairingMessages": {
+    "rule": "UX-C3 and UX-C4 (ruling 539). One code said two things: pair_expired answered both 'the pairing screen is closed' (no code or picture is shown, so 'scan the one now shown' was untrue) and 'this token or code ran out' (something is shown); auth_failed answered a mistyped or rotated code with 'open the pairing screen' although it is open. A reason (README section 6) names the case and carries its own text; every other case keeps the code's own text. Read by the C++ server test, the mock and the page specs, so the three say the same. No digits, no technical words, the phone page's singular address form, the glossary's words for pairing, phone, code and picture.",
+    "closed": {
+      "code": "pair_expired",
+      "reason": "pairing_closed",
+      "messageAr": "شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد."
+    },
+    "wrongCode": {
+      "code": "auth_failed",
+      "reason": "wrong_code",
+      "messageAr": "الرمز غير صحيح. اكتب الرمز الظاهر الآن على الشاشة؛ فرمز جديد يظهر كل دقيقتين."
+    }
+  },
+  "prayerUnavailable": {
+    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). Under Unset the wall sends eventsToday and upcoming empty (only then: the far-north mosque in Doubt sends them as sent), and the page, on the pair alone and never on the arrays (ruling 695): shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
+    "unset": "أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.",
+    "rows": [
+      {
+        "name": "times present",
+        "status": "ok",
+        "clockWarning": "none",
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "times present, the clock warning is about something else",
+        "status": "ok",
+        "clockWarning": "clock_behind",
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "unavailable and the wall's time is not known (or Doubt without computable times)",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "notice": "unset",
+        "eventsToday": "empty",
+        "upcoming": "empty",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled",
+        "cause": "unset"
+      },
+      {
+        "name": "unavailable, no clock warning (no prayer data)",
+        "status": "unavailable",
+        "clockWarning": "none",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "unavailable, the zone differs (not the time itself)",
+        "status": "unavailable",
+        "clockWarning": "tz_mismatch",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "KNOWN OVERLAP (ruling 695): a far-north mosque in Doubt sends the same pair as an Unset wall but its events arrive as sent; its Hijri date may be right and is hidden all the same",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "notice": "unset",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled",
+        "cause": "doubt"
+      }
+    ]
+  },
+  "clockDoubt": {
+    "rule": "Rulings 696, 697, 709. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, 'tz_mismatch' keeps its own zone sentence. Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
+    "uncertain": "الوقت غير مؤكد",
+    "banner": "وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.",
+    "rows": [
+      {
+        "name": "no warning: today's behaviour",
+        "clockWarning": "none",
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "hidden"
+      },
+      {
+        "name": "the wall's time is in doubt (behind, unknown, or far north in Doubt)",
+        "clockWarning": "clock_behind",
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "doubt"
+      },
+      {
+        "name": "only the zone differs: the instants are off by the zone's difference on a plain wall, so the page does not count down either (ruling 709)",
+        "clockWarning": "tz_mismatch",
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "zone"
+      }
+    ]
+  }
+}

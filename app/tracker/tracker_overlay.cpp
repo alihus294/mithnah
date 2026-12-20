@@ -142,13 +142,17 @@ int TrackerOverlay::dotsFilled() const {
 
 QString TrackerOverlay::currentImam() const { return d_.config->config().imamName; }
 
-bool TrackerOverlay::isFriday() const { return d_.clock && common::weekday(d_.clock->osWallFields().date) == 5; }
+/// Friday on the wall, or the wall has no date (ruling 682): then noon and Friday are both offered and the person chooses.
+bool TrackerOverlay::mayBeFriday() const {
+    if (d_.timeTrust && d_.timeTrust() == time::TimeTrust::Unset) return true;
+    return d_.clock && common::weekday(d_.clock->osWallFields().date) == 5;
+}
 
 QVector<Prayer> TrackerOverlay::shownPresets() const {
     QVector<Prayer> out;
     const auto cur = d_.state->tracker().snapshot().prayer;
     for (Prayer p : kPresetOrder) {
-        if (p == Prayer::Jumuah && !isFriday() && cur != Prayer::Jumuah) continue;
+        if (p == Prayer::Jumuah && !mayBeFriday() && cur != Prayer::Jumuah) continue;
         out.append(p);
     }
     return out;

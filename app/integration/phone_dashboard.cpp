@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "config/day.h"
 #include "events/events.h"
 #include "hijri/calendar_id.h"
 #include "hijri/maghrib_pivot.h"
@@ -65,6 +66,8 @@ QJsonObject prayerJson(const Day& day) {
     QJsonObject out{{QStringLiteral("status"), QStringLiteral("unavailable")},
                     {QStringLiteral("date"), QStringLiteral("%1-").arg(std::clamp(d.y, 0, 9999), 4, 10, QLatin1Char('0')) + two(d.m) + QLatin1Char('-') + two(d.d)},
                     {QStringLiteral("next"), QJsonValue(QJsonValue::Null)}};
+    // the clock is not set: the wall shows no times, so the page gets none (ruling 624)
+    if (time::trustOf(in.now.warnings) == time::TimeTrust::Unset) return out;
     // The schema wants all seven times or none; the midnight is missing only next to a day without prayer times (far north).
     if (!day.today || !day.today->midnight) return out;
     const prayer::PrayerDay& p = *day.today;
@@ -77,7 +80,7 @@ QJsonObject prayerJson(const Day& day) {
     }
     out.insert(QStringLiteral("status"), QStringLiteral("ok"));
     out.insert(QStringLiteral("times"), times);
-    const auto next = prayer::nextPrayer(wall::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
+    const auto next = prayer::nextPrayer(config::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
     if (next.ok() && next.value().next && inRange(next.value().next->at)) {
         QJsonObject n = timeJson(*in.zone, next.value().next->at);
         n.insert(QStringLiteral("name"), QLatin1String(nameOf(next.value().next->name)));
@@ -102,11 +105,10 @@ QString calendarName(const config::Config& c) {
 }
 
 std::optional<remote::HijriMonth> monthOf(const Day& day) {
-    const auto base = hijri::HijriCalendar::create(calendarOf(*day.in.config));
-    if (!base.ok()) return std::nullopt;
-    const auto h = base.value().toHijri(day.pivot.civil);
-    if (!h.ok()) return std::nullopt;
-    return remote::HijriMonth{h.value().y, h.value().m};
+    const auto h = config::baseHijriDay(*day.in.config, day.in.now.wall.date, day.in.now.utc,
+                                        day.today ? std::optional<common::UtcMs>(day.today->maghrib) : std::nullopt);
+    if (!h) return std::nullopt;
+    return remote::HijriMonth{h->y, h->m};
 }
 
 QJsonObject hijriJson(const Day& day) {
@@ -153,7 +155,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
     const Day day(in);
 
     QJsonArray today, upcoming;
-    if (in.calendar && in.data->events) {
+    // ruling 681: no occasion is worked out from a date that is certainly wrong (the page hides the Hijri day, which the schema requires)
+    if (time::trustOf(in.now.warnings) != time::TimeTrust::Unset && in.calendar && in.data->events) {
         if (const auto r = events::eventsOn(*in.data->events, *in.calendar, day.pivot.civil); r.ok()) {
             for (const events::Event& e : r.value()) {
                 QJsonObject o;
@@ -174,7 +177,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
     // the wall's order of the time warnings (ruling 104): a wrong date or a lost correction before a zone mismatch
     const char* warning = "none";
     switch (wall::timeWarningFor(in.now.warnings)) {
-        case wall::TimeWarning::ClockDate: warning = "clock_behind"; break;
+        case wall::TimeWarning::ClockDoubt:
+        case wall::TimeWarning::ClockUnset: warning = "clock_behind"; break;
         case wall::TimeWarning::ZoneOffset: warning = "tz_mismatch"; break;
         case wall::TimeWarning::None:
         case wall::TimeWarning::NoTimeSource: break;   // never returned for time bits
@@ -195,7 +199,9 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
                                                  {QStringLiteral("lng"), c.location.lng},
                                                  {QStringLiteral("cityId"), in.cityId ? QJsonValue(*in.cityId) : QJsonValue(QJsonValue::Null)}}},
         {QStringLiteral("method"), QJsonObject{{QStringLiteral("id"), c.method}, {QStringLiteral("nameAr"), remote::wireText(settings::methodNameAr(c.method), 80)}}},
-        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}}};
+        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}},
+        // Who to call, as the wall's settings hold it (UX-C11): the phone shows it where a message says to call support. Empty: none registered.
+        {QStringLiteral("supportContact"), remote::wireText(c.supportContact.trimmed(), 200)}};
 }
 
 std::optional<remote::HijriMonth> correctionMonth(const DashboardInputs& in) { return monthOf(Day(in)); }

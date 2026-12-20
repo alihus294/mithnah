@@ -31,9 +31,21 @@ struct UpdateStatus {
         Ready,        ///< `version` is staged; installs at a quiet moment or on request
         Failed,       ///< `errorCode` is an update.* code (the panel shows its catalogue text)
     };
+    /// Ready: what it still waits for, as far as the person at the settings can tell or change it. Before he asks for it only the two clock
+    /// values and AutoOff, which keep the button; once he has asked, only the other two, which take its place.
+    enum class Wait {
+        None,           ///< nothing holds it, or what holds it is none of these: the general line stays
+        ClockUnset,         ///< it does not install by itself: the wall's time is not set (R9, ruling 641)
+        ClockLostAtRestart, ///< it does not install by itself: the restart would lose the time shown (ruling 567)
+        AutoOff,            ///< it does not install by itself: automatic updates are switched off (ruling 716); the clock's reasons come first
+        CloseSettings,  ///< only the settings are open: installed within a minute after they are closed
+        AfterPrayer,    ///< a prayer window or the prayer tracker
+    };
     Phase phase = Phase::Disabled;
+    Wait wait = Wait::None;
     QString currentVersion;
     QString version;        ///< the new version (Downloading, Ready)
+    QString failedVersion;  ///< a version that was rolled back here, until a newer one runs; empty: none
     int percent = 0;        ///< 0..100
     std::string errorCode;
 };
@@ -56,7 +68,12 @@ struct TimeProposalInfo {
     QString deviceName;
     common::CivilDateTime proposedWall;  ///< the phone's time in the mosque's zone
     common::CivilDateTime currentWall;   ///< what the wall shows now
-    std::int64_t offsetMs = 0;           ///< phone minus wall
+    std::int64_t offsetMs = 0;           ///< phone minus wall, when it arrived
+    /// The phone agrees with the time shown (it is in Doubt, ruling 545): confirming moves no clock, it says that the time shown is right. The
+    /// panel asks that, and not «set the phone's time».
+    bool ackOnly = false;
+    /// What is left of the proposal's life when `current()` was called (60 s from arrival, README 4.3); the panel counts it down and re-reads it.
+    std::int64_t expiresInMs = 0;
 };
 
 class TimeProposalBackend : public QObject {
@@ -95,6 +112,13 @@ struct SettingsServices {
     std::function<QStringList()> fileRoots;
     /// Phones with an open connection right now (RemoteServer::connectedDevices()); empty without a server.
     std::function<QSet<QString>()> connectedDevices;
+    /// Opens Windows' date and time dialog (control.exe timedate.cpl) above the wall; false when it could not be started. Null where the app has no
+    /// such dialog. The settings never start a process themselves: the feature wires the real one, tests count the calls.
+    std::function<bool()> openWindowsTime;
+    /// The maghrib of a civil date as the wall shows it (wall::prayerDayFor), for the Hijri month a correction belongs to; none without a wall.
+    std::function<std::optional<common::UtcMs>(const common::CivilDate&)> maghribOn;
+    /// The time was confirmed here: the wall shows it now, not at its next minute. None without a wall.
+    std::function<void()> timeConfirmed;
 };
 
 }  // namespace mithnah::settings

@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 
+#include "config/day.h"
 #include "wall/prayer_instants.h"
 #include "wall/wall_format.h"
 #include "wall/wall_model.h"
@@ -101,7 +102,7 @@ private slots:
                                  d.maghrib.ms < d.isha.ms, qPrintable(tag));
                     QVERIFY2(d.maghrib.ms < d.midnight->ms, qPrintable(tag));
                     // the request is the one nextPrayer needs: it gives the wall's next prayer
-                    const auto next = prayer::nextPrayer(prayerRequestFor(cfg, date), utc, *data().regions);
+                    const auto next = prayer::nextPrayer(config::prayerRequestFor(cfg, date), utc, *data().regions);
                     QVERIFY(next.ok() && next.value().next.has_value());
                     QCOMPARE(next.value().next->at.ms, c.state.nextAtMs);
                 }

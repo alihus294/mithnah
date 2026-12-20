@@ -61,6 +61,8 @@ struct IntegrationOptions {
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
+    /// The question is not shown, so its text is never read: an update's «نعم» counts as given under a usable clock, and while the clock is unset that
+    /// request is dropped (ruling 700). An acceptance step there presses "install now" instead.
     bool answerUsbQuestionsYes = false;
     /// The update path (update_controller.h). Empty fields: the real ones (the install folder above applicationDirPath(), the compiled-in
     /// feed and keys, WinINet on Windows, the PC clock, GetTickCount64, a worker thread).
@@ -75,6 +77,7 @@ struct IntegrationOptions {
         std::function<std::int64_t()> uptimeMs;
         std::function<std::int64_t()> monotonicMs;
         std::function<void(std::function<void()>)> runAsync;
+        storage::FileOps* ops = nullptr;     ///< what a package is staged through; null: the platform's
     } update;
 };
 
@@ -106,6 +109,7 @@ private:
     QWidget* buildWall(QWidget* parent);
     void afterFirstPaint(shell::FeatureHost& host);
     void startPhone(shell::FeatureHost& host);
+    time::TimeSource* makeTimeSource(const QString& zone);
     void startUpdates(shell::FeatureHost& host);
     void watchFirewall(shell::FeatureHost& host);
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
@@ -124,8 +128,10 @@ private:
     void showUpdateRefusal(const std::string& code);
     QByteArrayList usbMarks() const;
     void rememberUsbMarks(const QByteArrayList& marks);
-    void stageUsb(const QString& package, const QString& version);
+    struct UsbPackage { QString path, version; update::ClockHold toldUnder = update::ClockHold::None; };   ///< toldUnder: what the question said
+    void stageUsb(const UsbPackage& package);
     void onUpdateChanged();
+    void onUsbStagingEnded(const UsbStagingEnd& end);
     void resetPinFromUsb();
     void askNext();
     void writePairingCode();
@@ -138,18 +144,17 @@ private:
     std::unique_ptr<TimeHub> time_;
     std::function<QWidget*(QWidget*)> wallFactory_;   // the wall feature's own
     std::unique_ptr<LauncherLink> launcher_;
-    std::unique_ptr<WallClock> wallClock_;
     std::unique_ptr<library::TodayDuaSource> todaysDua_;
     std::unique_ptr<PhoneRemote> phone_;              // over the runtime's stores: reset by onShutdown, before they go
     std::unique_ptr<UpdateController> updates_;       // the same
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
     /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
-    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; };
+    /// `opensOnNo` is read right after it, so the text and the focus are of one reading of the clock (ruling 763); none: it opens on «نعم».
+    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
-    struct UsbPackage { QString path, version; };
-    std::optional<UsbPackage> usbStaging_;   ///< a USB package is being staged: say how it ended
+    std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
     QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)
     struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; QString root; };

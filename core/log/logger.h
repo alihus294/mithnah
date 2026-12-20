@@ -10,7 +10,7 @@
 //   - the message is passed through redact() first (PINs, tokens, pairing codes, #p= fragments, hashes never reach the disk), then CR, LF
 //     and every other control character are escaped (a message cannot forge a second line), then the line is capped (maxLineBytes).
 // Logging never fails the caller: no exception, no return value to check, no log line about a logging failure, no console output. If
-// the file cannot be opened or rotated, lines are counted in droppedLines() and a reopen is tried again later (every 5 s of Clock time).
+// the file cannot be opened or rotated, lines are counted in droppedLines() and a reopen is tried again later (every 5 s of real time).
 // Thread-safe (workers log too): one mutex around the file; a call does one write and no waiting on anything else.
 // The caller must not put Arabic user text, PINs or tokens in messages (CONVENTIONS 5); redaction is the safety net, not the policy.
 #pragma once
@@ -41,8 +41,8 @@ struct LoggerOptions {
 
 class Logger {
 public:
-    /// `clock` must outlive the logger.
-    Logger(const common::Clock& clock, LoggerOptions options);
+    /// `osClock`, the raw clock of this PC, must outlive the logger.
+    Logger(const common::Clock& osClock, LoggerOptions options);
     ~Logger();
     Logger(const Logger&) = delete;
     Logger& operator=(const Logger&) = delete;
@@ -72,13 +72,13 @@ private:
     bool rotateLocked();
     void writeLineLocked(const QByteArray& line);
 
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     LoggerOptions options_;
     mutable QMutex mutex_;
     QFile file_;
     std::int64_t size_ = 0;
     std::int64_t dropped_ = 0;
-    std::int64_t lastOpenAttemptMs_ = -1;
+    std::int64_t lastOpenAttemptMs_ = -1;  ///< Clock::monotonicMs()
     Level minLevel_;
 };
 

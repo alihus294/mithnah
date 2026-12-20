@@ -119,8 +119,8 @@ private slots:
         QTRY_COMPARE(s.guard.retryTimerMs(), -1);
     }
 
-    // CR-1b point 7: the store counts its waits on the wall clock, so a clock set forward makes every wait look over. A timer armed once per
-    // wait still waits; a poll would ask at once and give the mosque's own settings up too early.
+    // CR-1b point 7, ruling 621 (B7): the store counts its waits in real time, so a clock set forward does not make a wait look over and give
+    // the mosque's own settings up too early.
     void aClockSetForwardDoesNotShortenTheWait() {
         MemoryFileOps fs;
         saveConfig(fs);

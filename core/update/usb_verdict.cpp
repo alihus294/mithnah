@@ -27,6 +27,7 @@ constexpr Row kRows[] = {
     {errors::kPackageMismatch, G::Damaged, false},
     {errors::kBadManifest, G::Damaged, true},
     {errors::kHashMismatch, G::Damaged, true},
+    {errors::kNotConfirmed, G::Damaged, false},   // never from a scan, which has no confirmed version; every code needs a row
     {errors::kWrongBase, G::WrongBase, true},
     {errors::kUnsigned, G::Untrusted, true},
     {errors::kNoTrustedKey, G::Untrusted, true},

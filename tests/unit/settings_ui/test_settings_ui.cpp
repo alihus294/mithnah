@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFontMetricsF>
+#include <QRegularExpression>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,6 +14,11 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 #include "config/diff.h"
 #include "legacy_import/city_index.h"
@@ -33,8 +40,15 @@
 #include "settings/pin_gate.h"
 #include "settings/restore_marker.h"
 #include "settings/time_confirm.h"
+#include "settings/time_port.h"
 #include "settings_fixture.h"
+#include "time_tab_support.h"
+#include "settings/kit.h"
+#include "text/arabic_digits.h"
+#include "text/ink.h"
 #include "text/text_layout.h"
+#include "text/text_style.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::settings;
@@ -61,9 +75,15 @@ public:
     std::optional<TimeProposalInfo> current() const override { return info; }
     common::Status confirm(std::uint64_t id) override {
         confirmed = static_cast<int>(id);
-        return confirmResult;
+        const common::Status r = confirmResult;
+        if (changedOnAnswer) set(std::nullopt);   // the real backend says `changed` when a proposal ends
+        return r;
     }
-    void decline(std::uint64_t id) override { declined = static_cast<int>(id); }
+    void decline(std::uint64_t id) override {
+        declined = static_cast<int>(id);
+        if (changedOnAnswer) set(std::nullopt);
+    }
+    bool changedOnAnswer = false;
     void set(std::optional<TimeProposalInfo> i) {
         info = i;
         emit changed();
@@ -119,6 +139,20 @@ common::UtcMs utcAt(int y, int m, int d, int hh, int mi) {
     f.minute = mi;
     return common::utcMsFromUtcFields(f);
 }
+
+
+/// A card over the whole window that closes on its first press, as the USB card's «لا» does (the overlay manager's closed(id) is what the tab listens to).
+class ClosingCard : public shell::Overlay {
+public:
+    ClosingCard() : shell::Overlay(QStringLiteral("test.card"), shell::level::kCritical - 1, nullptr) {}
+    bool isModal() const override { return true; }
+
+protected:
+    void paintEvent(QPaintEvent*) override {}
+    void mousePressEvent(QMouseEvent*) override { emit closeRequested(); }
+};
+
+
 
 /// Every byte of every file under `dir` (the data folder), to look for something that must be nowhere.
 QByteArray everythingUnder(const QString& dir) {
@@ -1054,14 +1088,343 @@ private slots:
         QVERIFY(rowOf(QStringLiteral("update.status")));
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
-        QVERIFY(rowOf(QStringLiteral("update.action")));
-        s->activateRow(QStringLiteral("update.action"));
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        s->activateRow(QStringLiteral("update.install"));
         QCOMPARE(fake.installs, 1);
+        // D12: asked for, what it waits for stands where the button was, and goes with the wait. Before: the button stays and nothing is said.
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::CloseSettings, UpdateStatus::Wait::AfterPrayer}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
+            // ruling 757: the line says when, so the heading does not. On b9141d2: "ready, and installs at a quiet time" above another answer.
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, QStringLiteral("التحديث %1 جاهز").arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2: no full stop
+        }
+        // R9, ruling 716: the clock, or the switch above, keeps it from going by itself: both lines say so, above a button that still
+        // works. Before: "installs in a quiet moment".
+        const QString autoOff = QStringLiteral("«%1» %2. اضغط الزر أدناه لتثبيته.").arg(str(Str::UpdAuto), str(Str::Off));
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart, UpdateStatus::Wait::AutoOff}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            const Row* status = rowOf(QStringLiteral("update.status"));   // findRow keeps one row: read each before the next
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, wait == UpdateStatus::Wait::AutoOff ? autoOff : str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2 only the switch's line has it
+            const Row* button = rowOf(QStringLiteral("update.install"));
+            QVERIFY(button && button->enabled);
+            QCOMPARE(button->label, str(Str::UpdInstallNow));
+        }
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        QVERIFY(!rowOf(QStringLiteral("update.wait")));
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdReady).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));   // guard: nothing below says when
+        // D8: while a version that failed here is the last word, neither "up to date" nor "not checked yet". Before: those two.
+        fake.st.failedVersion = QStringLiteral("9.9.9");
+        for (const UpdateStatus::Phase phase : {UpdateStatus::Phase::Idle, UpdateStatus::Phase::UpToDate}) {
+            fake.set(phase);
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdFailedHere).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            QVERIFY(rowOf(QStringLiteral("update.action")));
+        }
+        fake.st.failedVersion.clear();
+        fake.set(UpdateStatus::Phase::UpToDate);
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdUpToDate));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
+        QVERIFY(!rowOf(QStringLiteral("update.install")));
+    }
+
+    /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
+    /// on the screen, an Enter pressed again does nothing, and the arrows go on from there. When the button is back it has the focus.
+    /// On 97e348e: the focus and the list jump to the first row of the tab.
+    void theFocusStaysWhereTheInstallButtonWas() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
+        s->focusRow(button);
+        s->grab();   // the list scrolls to the focus as it is painted
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        QVERIFY(f.cfg().config().updateAuto);
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);   // ruling 699: the control before it is the switch of the automatic update
+        QCOMPARE(fake.installs, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);   // nothing to press after it
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        fake.set(UpdateStatus::Phase::Checking);   // the same place while a check runs
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.status"))));
+        f.key(Qt::Key_Up);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.auto"));   // the control before it
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), button);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 2);
+    }
+    /// "Check now" finds an update, and "install now" comes: an Enter pressed again, or held, was not meant for that one. Under an unset clock it
+    /// would install at once, at any hour of the real day. The arrow down and Enter do.
+    /// On b7ee9a6: the second Enter installs.
+    void anEnterForCheckNowNeverInstalls_data() {
+        QTest::addColumn<int>("wait");
+        QTest::newRow("an unset clock") << int(UpdateStatus::Wait::ClockUnset);
+        QTest::newRow("a time that a restart loses") << int(UpdateStatus::Wait::ClockLostAtRestart);
+        QTest::newRow("a good clock") << int(UpdateStatus::Wait::None);
+    }
+    void anEnterForCheckNowNeverInstalls() {
+        QFETCH(int, wait);
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.action"));
+        s->grab();
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        f.key(Qt::Key_Return);
+        fake.st.wait = UpdateStatus::Wait(wait);
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        const QRect button = s->rowRect(QStringLiteral("update.install"));
+        QVERIFY(!button.isEmpty() && s->rowsViewport().contains(button));   // seen, though not focused
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);
+        QCOMPARE(fake.checks, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+    }
+    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
+    void theUpdateLinesFitAtEveryTextSize() {
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
+            fake.st.version = QStringLiteral("10.20.30");
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                QCoreApplication::processEvents();
+                QCOMPARE(s->size(), size);
+                s->setTab(Tab::Advanced);
+                using W = UpdateStatus::Wait;
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
+                    s->focusRow(QStringLiteral("update.install"));
+                    fake.st.wait = W::None;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    fake.st.wait = wait;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    const QString what = QStringLiteral("%1 %2 wait %3").arg(textSize).arg(size.width()).arg(int(wait));
+                    for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+                        const QRect r = s->rowRect(id);
+                        QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
+                    }
+                    const QRect button = s->rowRect(QStringLiteral("update.install"));
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
+                }
+                // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
+                fake.st.wait = W::None;
+                fake.st.failedVersion = QStringLiteral("10.20.30");
+                s->focusRow(QStringLiteral("update.action"));
+                fake.set(UpdateStatus::Phase::UpToDate);
+                s->grab();
+                for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.action")}) {
+                    const QRect r = s->rowRect(id);
+                    QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(QStringLiteral("%1 %2 failed %3").arg(textSize).arg(size.width()).arg(id)));
+                }
+                fake.st.failedVersion.clear();
+                f.ov().closeTop();
+                QTRY_COMPARE(f.ov().count(), 0);
+            }
+        }
+    }
+
+    /// With the focus on the update's button the wheel can still scroll it out of view: a paint that finds the lines as they were leaves the list where the wheel put
+    /// it (press «check now», wheel up to the devices: the list does not jump back). When the lines then grow, the list follows them into view.
+    void theWheelScrollsTheUpdateButtonAwayAndOnlyChangedLinesBringItBack() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.install"));
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
+        const int wheeled = s->scrollOffset();
+        QCOMPARE(wheeled, 0);
+        s->grab();
+        QCOMPARE(s->scrollOffset(), wheeled);   // the paint did not pull it back
+        s->grab();
+        QCOMPARE(s->scrollOffset(), wheeled);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        // the update now waits for something: its line takes the button's place and the list follows it
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+            const QRect r = s->rowRect(id);
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(id));
+        }
+    }
+
+    /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
+    void theFailedVersionKeepsItsOrder() {
+        const QString version = QStringLiteral("10.20.34");
+        const QString line = str(Str::UpdFailedHere).arg(text::ltrIsolate(version));
+        const int at = line.indexOf(version);
+        QVERIFY(at > 0);
+        QTextLayout layout(line, text::makeFont(text::uiStyle(40)));
+        QTextOption option;
+        option.setTextDirection(Qt::RightToLeft);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine drawn = layout.createLine();
+        drawn.setLineWidth(4000);
+        layout.endLayout();
+        QCOMPARE(drawn.textLength(), line.size());   // all on one line
+        for (int i = 1; i < version.size(); ++i) QVERIFY2(drawn.cursorToX(at + i) > drawn.cursorToX(at + i - 1), qPrintable(QString::number(i)));
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
+
+    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
+    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
+    /// and the digits of each group run left to right, as laid out by the product's own text layout.
+    void theWallStampKeepsTheDateLeftOfTheTime() {
+        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٠٩:٣٠\u202c\u2069"));
+        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
+        QVERIFY2(why2.isEmpty(), qPrintable(why2));
+    }
+
+    /// Rulings 629, 630: what shownValue() and shownName() return. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the
+    /// typed order of a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is
+    /// unchanged. This tests the two functions only, NOT that the row paint, the two lists and the removal question call them: those call sites
+    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the cropped row goldens settings-row-*-number (the paint).
+    void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        for (const QString& id : {QStringLiteral("mosqueName"), QStringLiteral("announcementText"), QStringLiteral("location.name")}) {
+            Row r;
+            r.id = id;
+            r.kind = RowKind::Text;
+            r.value = typed;
+            QCOMPARE(SettingsOverlay::shownValue(r), kept);
+            const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(r), {QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567")});
+            QVERIFY2(why.isEmpty(), qPrintable(id + QStringLiteral(": ") + why));
+        }
+        Row imam;   // the imam is picked from a list: a Choice row, and its list shows the same name
+        imam.id = QStringLiteral("imamName");
+        imam.kind = RowKind::Choice;
+        imam.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(imam), kept);
+        QCOMPARE(SettingsOverlay::shownName(typed), kept);
+        Row contact;
+        contact.id = QStringLiteral("supportContact");
+        contact.kind = RowKind::Text;
+        contact.value = QStringLiteral("أبو أحمد 055 123 4567");
+        QCOMPARE(SettingsOverlay::shownValue(contact), QStringLiteral("أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"));
+        const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(contact), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        Row other;
+        other.id = QStringLiteral("method");
+        other.kind = RowKind::Choice;
+        other.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(other), typed);   // not typed text: unchanged
+    }
+
+    /// Review round 2: the call sites of shownName(), opened through the overlay. The imam row's choice list, the imam list and the removal
+    /// question show the kept form of a telephone number in the name (config text never holds the controls, so the kept form can only come from
+    /// the helper); the removal still removes the name as typed. Red if any of the three calls is reverted.
+    void theImamListsAndTheRemovalQuestionShowTheKeptForm() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("الشيخ 055 123 4567");
+        const QString kept = QStringLiteral("الشيخ \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([&](config::Config& c) {
+                    c.imamList = QStringList{typed};
+                    c.imamName = typed;
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->activateRow(QStringLiteral("imamName"));   // the choice list of the imam row: «بلا إمام», then the names
+        auto* choice = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(choice);
+        QCOMPARE(choice->items().size(), 2);
+        QCOMPARE(choice->items().at(1).label, kept);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<ListDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("imam.list"));   // the imam list: «إضافة», then the names
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        QCOMPARE(list->items().size(), 2);
+        QCOMPARE(list->items().at(1).label, kept);
+        list->choose(1);   // the removal question for that name
+        auto* question = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(question && question != list);
+        QVERIFY2(question->footer().contains(kept), qPrintable(question->footer()));
+        QVERIFY2(!question->footer().contains(typed), qPrintable(question->footer()));
+        question->choose(1);   // «نعم»: the name as typed is the one removed
+        QVERIFY(f.cfg().config().imamList.isEmpty());
+    }
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {
         SettingsFixture f;
@@ -1144,6 +1507,563 @@ private slots:
         fake.set(std::nullopt);  // answered on another path or expired
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
         QCOMPARE(fake.declined, 3);  // no decline for a proposal that is already gone
+    }
+
+    // ---- M-G5 Phase 3, C: the panel of a phone's proposal (D15) and the question of a phone that only agrees (R-b, ruling 545) -------------------------
+
+    // Red before: the panel had no difference line (the texts struct and the strings did not exist).
+    void thePanelSaysHowFarTheWallIsFromThePhoneInBothDirections() {
+        struct Case { std::int64_t offsetMs; Str which; QString length; };
+        const QVector<Case> cases = {
+            {190 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٣ ساعات و١٠ دقائق")},    // the phone is ahead: the wall is behind
+            {-125 * 60000LL, Str::TimeDiffAhead, QStringLiteral("ساعتين و٥ دقائق")},        // the phone is behind: the wall is ahead (the dual after «بمقدار» is genitive)
+            {5 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٥ دقائق")},
+            {120 * 60000LL, Str::TimeDiffBehind, QStringLiteral("ساعتين")},
+            {(26 * 60 + 5) * 60000LL, Str::TimeDiffBehind, QStringLiteral("يوم وساعتين")},
+            {24 * 60 * 60000LL, Str::TimeDiffBehind, QStringLiteral("يوم")},                  // exactly a day apart
+            {-24 * 60 * 60000LL, Str::TimeDiffAhead, QStringLiteral("يوم")},
+        };
+        for (const Case& c : cases) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            TimeProposalInfo info;
+            info.id = 5;
+            info.expiresInMs = 60000;
+            // the line comes from the two times the panel shows (the phone's minus the wall's), not from the offset at arrival: a stale offset says nothing
+            const common::CivilDateTime current{{2025, 10, 9}, 12, 0, 0};
+            info.currentWall = current;
+            info.proposedWall = common::utcFieldsFromUtcMs(common::plusMs(common::utcMsFromUtcFields(current), c.offsetMs));
+            info.offsetMs = 12345;   // deliberately wrong
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            QCOMPARE(p->texts().difference, str(c.which).arg(c.length));
+        }
+    }
+
+    void thePanelWithNoDifferenceSaysNothingAboutOne() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 60000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p->texts().difference.isEmpty());
+    }
+
+    void theDifferenceFollowsTheTimesTheyRunOnWhileThePanelIsOpen() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 60000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 10, 0};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QCOMPARE(p->texts().difference, str(Str::TimeDiffBehind).arg(QStringLiteral("١٠ دقائق")));
+        fake.info->currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 8, 0};   // Windows was set meanwhile: the real distance is two minutes now
+        p->refresh();
+        QCOMPARE(p->texts().difference, str(Str::TimeDiffBehind).arg(QStringLiteral("دقيقتين")));
+        fake.info->currentWall = fake.info->proposedWall;
+        p->refresh();
+        QVERIFY(p->texts().difference.isEmpty());
+    }
+
+    // N6: the two times are read a few milliseconds apart, so near a half minute the difference jumped between two lengths from one second to the next.
+    void theDifferenceLineStaysStillAgainstAOneSecondJitterAndFollowsARealMove() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 60000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 10, 29};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        const QString shown = p->texts().difference;
+        QCOMPARE(shown, str(Str::TimeDiffBehind).arg(QStringLiteral("١٠ دقائق")));
+        for (const int second : {30, 31, 29, 30}) {   // each one second on the other side of the half minute
+            fake.info->proposedWall.second = second;
+            p->refresh();
+            QCOMPARE(p->texts().difference, shown);
+        }
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 20, 0};   // a real move
+        p->refresh();
+        QCOMPARE(p->texts().difference, str(Str::TimeDiffBehind).arg(QStringLiteral("٢٠ دقيقة")));
+    }
+
+    void aLengthOfTimeIsSaidInArabicCounting() {
+        // after «بمقدار» and «بعد» the dual is genitive; from 100 on the last two digits choose the noun
+        QCOMPARE(countedUnit(Unit::Day, 2), QStringLiteral("يومين"));
+        QCOMPARE(countedUnit(Unit::Hour, 2), QStringLiteral("ساعتين"));
+        QCOMPARE(countedUnit(Unit::Second, 2), QStringLiteral("ثانيتين"));
+        QCOMPARE(countedUnit(Unit::Day, 100), QStringLiteral("١٠٠ يوم"));
+        QCOMPARE(countedUnit(Unit::Day, 101), QStringLiteral("١٠١ يوم"));
+        QCOMPARE(countedUnit(Unit::Day, 102), QStringLiteral("١٠٢ يوم"));
+        QCOMPARE(countedUnit(Unit::Day, 103), QStringLiteral("١٠٣ أيام"));
+        QCOMPARE(countedUnit(Unit::Day, 110), QStringLiteral("١١٠ أيام"));
+        QCOMPARE(countedUnit(Unit::Day, 111), QStringLiteral("١١١ يوماً"));
+        QCOMPARE(countedUnit(Unit::Day, 200), QStringLiteral("٢٠٠ يوم"));
+        QCOMPARE(countedUnit(Unit::Day, 20), QStringLiteral("٢٠ يوماً"));
+        QCOMPARE(countedUnit(Unit::Minute, 1), QStringLiteral("دقيقة"));
+        QCOMPARE(countedUnit(Unit::Minute, 2), QStringLiteral("دقيقتين"));
+        QCOMPARE(countedUnit(Unit::Minute, 3), QStringLiteral("٣ دقائق"));
+        QCOMPARE(countedUnit(Unit::Minute, 10), QStringLiteral("١٠ دقائق"));
+        QCOMPARE(countedUnit(Unit::Minute, 11), QStringLiteral("١١ دقيقة"));
+        QCOMPARE(countedUnit(Unit::Second, 45), QStringLiteral("٤٥ ثانية"));
+        QCOMPARE(countedUnit(Unit::Second, 7), QStringLiteral("٧ ثوانٍ"));
+        QCOMPARE(countedUnit(Unit::Day, 3), QStringLiteral("٣ أيام"));
+        QCOMPARE(durationText(60 * 60000LL), QStringLiteral("ساعة"));
+        QCOMPARE(durationText(61 * 60000LL), QStringLiteral("ساعة ودقيقة"));
+        QCOMPARE(durationText(30000), QStringLiteral("دقيقة"));          // never "0 minutes"
+        QCOMPARE(durationText(3 * 1440 * 60000LL + 59 * 60000LL), QStringLiteral("٣ أيام"));   // days drop the minutes
+    }
+
+    // Red before: the panel read the proposal once, when the backend said `changed`: the seconds could not count down and the times stood still (F10).
+    void thePanelCountsTheSecondsLeftDownFromWhatTheBackendSays() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.offsetMs = 300000;
+        info.expiresInMs = 45000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 5, 0};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٤٥ ثانية")));
+        const QString nowBefore = p->texts().now, proposedBefore = p->texts().proposed;
+        fake.info->expiresInMs = 44100;                                                       // 44.1 s left: the 45th second is still running
+        fake.info->currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 1};
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 5, 1};
+        p->refresh();                                                                         // what the one-second timer calls
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٤٥ ثانية")));
+        QCOMPARE(p->texts().now, nowBefore);                                                  // the same minute: the stamp has no seconds
+        fake.info->expiresInMs = 2000;
+        fake.info->currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 1, 0};
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 6, 0};
+        p->refresh();
+        QCOMPARE(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("ثانيتين")));
+        QVERIFY2(p->texts().now != nowBefore && p->texts().proposed != proposedBefore, "the times run on while the panel is open");
+        fake.info->expiresInMs = 0;
+        p->refresh();
+        QCOMPARE(p->texts().left, str(Str::TimeLeftNow));
+    }
+
+    void thePanelTicksOnItsOwnOnceASecondWhileItIsOpen() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 45000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        fake.info->expiresInMs = 30000;                      // the backend moved on; nobody signalled `changed`
+        QTRY_COMPARE_WITH_TIMEOUT(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٣٠ ثانية")), 3000);
+    }
+
+    void aTickThatFindsTheProposalGoneClosesThePanelWithoutDeclining() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 1000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        fake.info.reset();   // it expired on the server: no signal reached the panel
+        p->refresh();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QCOMPARE(fake.declined, 0);
+    }
+
+    // Red before: TimeProposalInfo had no ackOnly, so the panel could not tell a phone that agrees from one that proposes: it asked «ضبط الوقت».
+    void aPhoneThatOnlyAgreesIsAskedAboutAsAQuestionAndProposesNoTime() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 8;
+        info.deviceName = QStringLiteral("هاتف");
+        info.ackOnly = true;
+        info.offsetMs = 40000;       // 40 seconds apart: under the 2 minutes the core treats as agreement
+        info.expiresInMs = 50000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 40};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QVERIFY(p->ackOnly());
+        const TimeConfirmPanel::Texts t = p->texts();
+        QCOMPARE(t.title, str(Str::TimeAckTitle));
+        QCOMPARE(t.body, str(Str::TimeAckText).arg(QStringLiteral("هاتف")));
+        QVERIFY2(t.proposed.isEmpty() && t.difference.isEmpty(), "nothing is proposed to set, so no second time and no difference");
+        QVERIFY(!t.now.isEmpty() && !t.left.isEmpty());
+        QVERIFY(!t.body.contains(str(Str::TimeProposed)) && t.title != str(Str::TimeTitle));
+        QVERIFY2(!p->applyFocused(), "it opens on «لا» all the same (ruling 166)");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 8);
+    }
+
+    void theAckOnlyPanelsSentenceIsInTheGlossarysWords() {
+        const QString body = str(Str::TimeAckText) + str(Str::TimeAckTitle) + str(Str::TimeAckApply) + str(Str::TimeAckApplied) + str(Str::TimeAckExpired);
+        for (const QString& retired : {QStringLiteral("اعتماد"), QStringLiteral("يعتمد"), QStringLiteral("أتعتمد"), QStringLiteral("اعتمد")})
+            QVERIFY2(!body.contains(retired), qPrintable(retired));   // G16
+        QVERIFY(str(Str::TimeAckText).endsWith(QLatin1Char('?')) || str(Str::TimeAckText).endsWith(QChar(0x061F)));
+    }
+
+    void anAcknowledgedProposalSaysTheTimeIsConfirmed() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 8;
+        info.ackOnly = true;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeAckApplied));
+    }
+
+    // Ruling 692: after a lapsed question the sentence states the wait core really applies, from its constants: 1 minute when the time was not trusted at the
+    // decline, 10 minutes when it was. A question that is only asked under a doubt reaches the sentence in both states (Windows may have been set meanwhile).
+    void aLapsedAckQuestionSaysTheWaitCoreAppliesInEachState() {
+        struct Case { const char* name; bool doubt; std::int64_t waitMs; QString words; };
+        const QVector<Case> cases = {
+            {"not trusted", true, time::TimeSource::kDeclineQuietUntrustedMs, QStringLiteral("دقيقة")},
+            {"trusted", false, time::TimeSource::kDeclineQuietMs, QStringLiteral("عشر دقائق")},
+        };
+        for (const Case& c : cases) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            if (c.doubt) store.setLastSeen(common::plusMs(f.clock.read().utc, 3 * common::kMsPerHour));   // the clock is behind what was last seen: a doubt
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            QCOMPARE(time::trustOf(ts.read().warnings) == time::TimeTrust::Trusted, !c.doubt);
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            fake.confirmResult = common::Status::failure("time.proposal_expired", "the time shown has changed since the phone agreed with it");
+            TimeProposalInfo info;
+            info.id = 8;
+            info.ackOnly = true;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            f.key(Qt::Key_Left);
+            f.key(Qt::Key_Return);
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY2(t, c.name);
+            QCOMPARE(t->title, str(Str::TimeAckExpired).arg(c.words));
+            QVERIFY2(t->title.endsWith(QStringLiteral("بعد ") + c.words + QLatin1Char('.')), c.name);
+            QVERIFY2(!t->title.contains(QStringLiteral("اقتراح تصحيح")), "2003 names a correction that was never proposed");
+            QCOMPARE(c.waitMs, c.doubt ? std::int64_t(60000) : std::int64_t(600000));   // the constants are what they were when this sentence was written
+        }
+    }
+
+    // I3: a second proposal replaces the first on the server; the panel takes it over (on «لا») and stays open, so the new proposal is seen.
+    void aSecondProposalIsTakenOverByTheOpenPanelOnTheSafeAnswer() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.deviceName = QStringLiteral("أول");
+        info.expiresInMs = 50000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.key(Qt::Key_Left);
+        QVERIFY(p->applyFocused());
+        info.id = 4;
+        info.deviceName = QStringLiteral("ثانٍ");
+        fake.set(info);
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the panel stays for the new proposal");
+        QCOMPARE(qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)))->proposalId(), std::uint64_t(4));
+        QVERIFY(p->texts().body.contains(QStringLiteral("ثانٍ")));
+        QVERIFY2(!p->applyFocused(), "back on «لا» for the new question");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 4);
+    }
+
+    // The click guard (the app's rule, as in the USB and place cards): «نعم» is ignored for a second from the opening and from each replacement, mouse and keys
+    // alike; after a replacement «لا» is ignored too, so an answer meant for the old proposal never lands on the new one unseen. Esc always works.
+    // The panel's guard runs on the fixture's clock (`guardNowMs`), moved by hand here, never by sleeping.
+    void anAnswerAtOnceAfterTheOpeningIsNotAnAnswer() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += TimeConfirmPanel::kClickGuardMs - 1;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.confirmed, 0);
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "ignored, not closed");
+        f.guardNowMs += 1;   // the guard has passed
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QCOMPARE(fake.confirmed, 3);
+    }
+
+    void aClickOnNoRightAfterTheOpeningStillDeclines() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+    }
+
+    void aReplacementStartsTheGuardAgainForYesAndNoAndTheOldAnswerIsNotGivenToTheNewProposal() {
+        for (const bool mouse : {true, false}) {
+            SettingsFixture f;
+            f.guardRuns = true;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            TimeProposalInfo info;
+            info.id = 3;
+            info.deviceName = QStringLiteral("أول");
+            info.expiresInMs = 50000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            f.guardNowMs += 5000;   // long past the opening guard: the old proposal could be answered now
+            info.id = 4;
+            info.deviceName = QStringLiteral("ثانٍ");
+            fake.set(info);          // the new one comes in
+            f.guardNowMs += 400;     // an answer meant for the old one lands now
+            // «نعم»
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.confirmed, 0);
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the panel stays with the new time");
+            QCOMPARE(p->proposalId(), std::uint64_t(4));
+            QVERIFY(p->texts().body.contains(QStringLiteral("ثانٍ")));
+            // «لا» (on the keys the move above put the focus on «نعم»: move back)
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.declined, 0);
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the old «لا» does not decline the new proposal unseen");
+            // after the guard the NEW proposal is what is answered
+            f.guardNowMs += TimeConfirmPanel::kClickGuardMs;
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.confirmed, 4);
+        }
+    }
+
+    void escapeWorksInsideTheGuardAndDeclinesTheNewProposal() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        info.id = 4;
+        fake.set(info);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QCOMPARE(fake.declined, 4);
+    }
+
+    // I4: a failed save leaves the proposal pending: the panel stays; an expired, replaced or missing proposal closes it (597).
+    void aFailedSaveKeepsThePanelOpenButAGoneProposalClosesIt() {
+        struct Case { const char* code; bool stays; };
+        for (const Case& c : {Case{"store.write_failed", true}, Case{"time.proposal_expired", false}, Case{"time.proposal_mismatch", false}, Case{"time.no_pending_proposal", false}}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            fake.confirmResult = common::Status::failure(c.code, "x");
+            TimeProposalInfo info;
+            info.id = 6;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            f.key(Qt::Key_Left);
+            f.key(Qt::Key_Return);
+            QCOMPARE(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), c.stays);
+            if (c.stays) {
+                QVERIFY2(!p->applyFocused(), "after the failure the panel is on «لا» again");
+                QVERIFY(f.win().toasts()->current());   // the store's error is shown
+                fake.confirmResult = common::Status();
+                f.key(Qt::Key_Left);
+                f.key(Qt::Key_Return);                  // and it can be tried again
+                QCOMPARE(fake.confirmed, 6);
+                QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            }
+        }
+    }
+
+    // I6: the time tab reads again when a phone's proposal ends (the time may have moved) and when the window is active again (Windows' dialog).
+    void theTimeTabReadsAgainWhenAProposalEndsAndWhenTheWindowIsActiveAgain() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->wall.hour, 12);
+        port.reading = readingOf(wallAt(14, 0), 0, time::TimeQuestion::None);
+        TimeProposalInfo info;
+        info.id = 2;
+        info.expiresInMs = 50000;
+        fake.set(info);               // a proposal comes: the panel opens
+        fake.set(std::nullopt);       // and ends
+        QCOMPARE(s->model()->clockView()->wall.hour, 14);
+        port.reading = readingOf(wallAt(16, 0), 0, time::TimeQuestion::None);
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QCOMPARE(s->model()->clockView()->wall.hour, 16);
+    }
+
+    // 2003 as it is for a proposal that does propose a correction: the catalogue's own words, untouched (pinned by test_errors_catalogue.cpp).
+    void aLapsedCorrectionProposalKeepsTheCataloguesWords() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        fake.confirmResult = common::Status::failure("time.proposal_expired", "proposal too old to apply");
+        TimeProposalInfo info;
+        info.id = 8;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->key, QStringLiteral("time.proposal_expired"));
+        QVERIFY2(t->title.contains(QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت")), qPrintable(t->title));   // (a support line may come first, ruling 559)
+        QVERIFY(t->title != str(Str::TimeAckExpired));
+    }
+
+    // R-0 for the panel (ruling 551): «done» only when the reading after the answer has no warning, otherwise what is still wrong.
+    void aPhonesCorrectionIsNeverSaidDoneWhileTheZoneWarningStays() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setOsOffsetSeconds(0);   // Windows +0 against the mosque's +3: the zone warning stays whatever the phone said
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        QVERIFY(ts.read().warnings & time::kTimeWarningOsOffsetDisagrees);
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 8;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::TimeStillZone));
+        QVERIFY(t->title != str(Str::TimeApplied));
+    }
+
+    void theCardOfTheProposalPanelFitsTheWindowAtEveryTextSize() {
+        struct Case { const char* name; bool ackOnly; QString device; std::int64_t offsetMs; };
+        const QVector<Case> cases = {
+            {"correction", false, QStringLiteral("هاتف"), 11400000},
+            {"correction, a long name", false, QStringLiteral("جوال أبو محمد الكبير في المسجد الجامع بالمدينة القديمة"), -(26 * 60 + 5) * 60000LL},
+            {"agreement", true, QStringLiteral("هاتف"), 40000},
+        };
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"})
+                for (const Case& c : cases) {
+                    const QString where = QStringLiteral("%1x%2, text %3, %4").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize), QString::fromLatin1(c.name));
+                    SettingsFixture f;
+                    f.startSettings();
+                    f.win().resize(size);
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    FakeTime fake;
+                    f.hub->setTimeProposalBackend(&fake);
+                    TimeProposalInfo info;
+                    info.id = 3;
+                    info.deviceName = c.device;
+                    info.ackOnly = c.ackOnly;
+                    info.offsetMs = c.offsetMs;
+                    info.expiresInMs = 60000;
+                    info.currentWall = common::CivilDateTime{{2025, 12, 31}, 23, 59, 0};
+                    info.proposedWall = common::CivilDateTime{{2026, 1, 1}, 2, 9, 0};
+                    fake.set(info);
+                    auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    QVERIFY2(p, qPrintable(where));
+                    p->resize(f.win().size());
+                    p->grab();
+                    const QRect card = p->cardRect();
+                    QVERIFY2(QRect(QPoint(0, 0), p->size()).contains(card), qPrintable(where + QStringLiteral(": the card is cut off by the window")));
+                    // the title is what yields when the card is too tall, and only at the sizes where it is
+                    if (p->drawnWithoutTitle()) QVERIFY2(QLatin1String(textSize) == QLatin1String("x-large") || size.height() < 720, qPrintable(where + QStringLiteral(": the title was dropped at a size that fits it")));
+                }
+    }
+
+    // ---- M-G5 Phase 3, D: one list of month names (D16) -----------------------------------------------------------------------------------------
+
+    // Red before: settings' monthName() was the Levantine list (كانون الثاني ... كانون الأول), the wall's own date line the Gulf one (يناير ... ديسمبر).
+    void theSettingsDateUsesTheWallsGulfMonthNames() {
+        for (int m = 1; m <= 12; ++m) QCOMPARE(monthName(m), wall::strings::gregorianMonthName(m));
+        QCOMPARE(monthName(12), QStringLiteral("ديسمبر"));
+        QCOMPARE(monthName(1), QStringLiteral("يناير"));
+        const QStringList levantine = {QStringLiteral("كانون"), QStringLiteral("شباط"), QStringLiteral("آذار"), QStringLiteral("نيسان"), QStringLiteral("أيار"),
+                                       QStringLiteral("حزيران"), QStringLiteral("تموز"), QStringLiteral("آب"), QStringLiteral("أيلول"), QStringLiteral("تشرين")};
+        for (const QString& t : allStrings())
+            for (const QString& word : levantine) QVERIFY2(!t.contains(word), qPrintable(t));
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        const QString date = s->model()->clockDateText(common::CivilDateTime{{2026, 12, 12}, 9, 30, 0});
+        QVERIFY2(date.contains(QStringLiteral("ديسمبر")) && !date.contains(QStringLiteral("كانون")), qPrintable(date));
     }
 
     // ---- file chooser ------------------------------------------------------------------------------------------------------------------
@@ -1487,13 +2407,53 @@ private slots:
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
     }
 
+    /// Ruling 622: the stamp is the PC's, the line is the wall's: the same visit, counted back from the time the wall shows, in the mosque's zone.
+    void theLastContactOfAPhoneIsCountedFromTheWallsNow() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setUtc(utcAt(2010, 1, 1, 21, 30));   // a dead battery; half past midnight of 2 January in the mosque
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id.startsWith(QLatin1String("device:"))) return r.value;
+            return QStringLiteral("no row");
+        };
+        QCOMPARE(value(), QString());   // not set: no day to name
+        f.clock.advanceMs(24 * 3600000LL);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(utcAt(2026, 12, 12, 21, 30)).id).ok());
+        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(m.formatWall(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0}, false)));   // a day before the wall's 13th
+    }
+
+    /// The zone's offset is the one of the clock the model is given: never of the machine the app runs on.
+    void theZoneRowUsesTheGivenClock() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Europe/London"); }).ok());
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id == QLatin1String("loc.zone")) return r.value;
+            return QString();
+        };
+        f.clock.setUtc(utcAt(2026, 7, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(3600));
+        f.clock.setUtc(utcAt(2026, 12, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(0));
+    }
+
     // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
 
     void timeTabHasTheNameTheWallWarningGives() {
         QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
         QCOMPARE(kTabCount, 5);
         QCOMPARE(static_cast<int>(Tab::Time), 3);   // between the location and the advanced tab
-        QVERIFY(wall::strings::clockDateWarning().contains(str(Str::TabTime)));
+        for (const QString& s : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) QVERIFY(s.contains(str(Str::TabTime)));
     }
 
     void timeTabShowsThePcClockAndOneYesButton() {
@@ -1518,9 +2478,12 @@ private slots:
         QVERIFY2(clock->label.contains(QStringLiteral("٢٠٢٥")) && clock->value.contains(QStringLiteral("٥٣")), qPrintable(clock->label + clock->value));
         QCOMPARE(yes->label, str(Str::TimeYes));
         QCOMPARE(questions, 1);
-        int buttons = 0;
-        for (const Row& r : rows) buttons += r.kind == RowKind::Action ? 1 : 0;
-        QCOMPARE(buttons, 1);
+        // two buttons, both wanted: the answer, and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
+        // Phase 3 B; the typed steps stay under it for a PC where the dialog does not open). Named by id, not counted.
+        QStringList buttons;
+        for (const Row& r : rows)
+            if (r.kind == RowKind::Action) buttons << r.id;
+        QCOMPARE(buttons, (QStringList{QStringLiteral("time.confirm"), QStringLiteral("time.open")}));
         QVERIFY(!clock->focusable());
     }
 
@@ -1567,40 +2530,1112 @@ private slots:
     }
 
     // M-G5 Phase 0: «نعم» never says «تم تأكيد التاريخ والوقت» while the warning is still there after it; it says what is still wrong.
+    // Only a question can be answered «نعم» now (ruling 602): a zone warning alone and a date before the build offer no «نعم» at all (the two
+    // tests below). What is left is a doubt that has a zone warning beside it: «نعم» ends the doubt and the zone warning stays.
     void timeTabYesNeverSaysConfirmedWhileTheWarningStays() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setOsOffsetSeconds(0);   // Windows says +0 while the mosque's zone (Asia/Baghdad) says +3: the zone disagrees
+        time::MemoryTimeStore store;
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});   // and a time already shown lies ahead: a doubt too
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);
+        QVERIFY(s->model()->clockView()->warnings & time::kTimeWarningOsOffsetDisagrees);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Left);   // the deliberate move to «نعم»
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Return);
+        QVERIFY2(s->model()->clockView()->warnings & time::kTimeWarningOsOffsetDisagrees, "the zone warning is still there after «نعم»");
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::TimeStillZone));
+    }
+
+    // Ruling 690: a zone warning with nothing in question offers no «وقت ويندوز صحيح» even when Windows' time is hours off, and no key reaches it.
+    void aZoneWarningAloneOffersNoWindowsTimeAndNoKeyReachesIt() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, wallAt(15, 0));   // Windows three hours off
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QVERIFY(!rowNamed(rows, "time.windows") && !rowNamed(rows, "time.windowsline") && !rowNamed(rows, "time.windowsclock") && !rowNamed(rows, "time.confirm"));
+        QVERIFY(rowNamed(rows, "time.zone") && rowNamed(rows, "time.open"));
+        for (int i = 0; i < 6; ++i) {
+            f.key(Qt::Key_Down);
+            f.key(Qt::Key_Return);
+            f.key(Qt::Key_Space);
+        }
+        s->activateRow(QStringLiteral("time.windows"));   // not a row of this screen
+        QCOMPARE(port.windows, 0);
+        QCOMPARE(port.acks, 0);
+    }
+
+    // Beside ruling 690 (no button «وقت ويندوز صحيح» there): with the zone warning alone the tab shows no line and no clock of Windows' time either, so it is the
+    // same rows with the same texts whether Windows says 15:00, 12:40, another day, or nothing (the golden of it is one scene for that reason). A tab that began to show
+    // Windows' time there would differ between the readings and fail here.
+    void aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays() {
+        const auto tab = [](const std::optional<common::CivilDateTime>& windows) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, windows);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            QStringList lines;
+            for (const Row& r : s->currentRows()) lines << r.id + QLatin1Char('|') + r.label + QLatin1Char('|') + r.value + QLatin1Char('|') + r.hint;
+            return lines;
+        };
+        const QStringList without = tab(std::nullopt);
+        QVERIFY(without.size() > 3);
+        QVERIFY2(!without.join(QLatin1Char('\n')).contains(QStringLiteral("time.windows")), "the zone-only tab has no Windows row");
+        QCOMPARE(tab(wallAt(15, 0)), without);   // three hours off
+        QCOMPARE(tab(wallAt(12, 40)), without);   // minutes off
+        QCOMPARE(tab(common::CivilDateTime{{2025, 10, 10}, 0, 30, 0}), without);   // on the next day
+    }
+
+    // The wall shows an answer at once: «نعم» and «وقت ويندوز صحيح» both tell the wall to tick (hub services timeConfirmed), and a refused answer does not.
+    void theWallTicksAfterEveryAnswerThatWasAccepted() {
+        SettingsFixture f;
+        f.startSettings();
+        int ticks = 0;
+        f.hub->services.timeConfirmed = [&ticks] { ++ticks; };
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVERIFY(s->model()->acknowledgeClock().ok());
+        QCOMPARE(ticks, 1);
+        QCOMPARE(port.acks, 1);
+        QVERIFY(s->model()->useWindowsTime().ok());
+        QCOMPARE(ticks, 2);
+        QCOMPARE(port.windows, 1);
+        port.result = common::Status::failure("store.write_failed", "disk full");
+        QVERIFY(!s->model()->acknowledgeClock().ok());
+        QVERIFY(!s->model()->useWindowsTime().ok());
+        QCOMPARE(ticks, 2);   // a refusal changed nothing: nothing to show
+        // the early refusals: the time under the button is not the time that was read (each answer finds the reading an hour on; the first call reads it again, so the
+        // second needs another hour). The port is not asked, and the wall is not told.
+        port.result = common::Status();
+        const int acks = port.acks, windows = port.windows;
+        port.reading = readingOf(wallAt(13, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        QVERIFY(!s->model()->acknowledgeClock().ok());
+        port.reading = readingOf(wallAt(14, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        QVERIFY(!s->model()->useWindowsTime().ok());
+        QCOMPARE(port.acks, acks);
+        QCOMPARE(port.windows, windows);
+        QCOMPARE(ticks, 2);
+    }
+
+    // ... and the button stays under Unset when Windows' own time is after the build (the wall's time is certainly wrong, Windows' can be taken).
+    void anUnsetTimeWithWindowsAfterTheBuildStillOffersWindowsTime() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, wallAt(15, 0));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVERIFY(rowNamed(s->currentRows(), "time.windows"));
+        QVERIFY(!rowNamed(s->currentRows(), "time.confirm"));
+    }
+
+    // Under Unset the wall shows no prayer times, so the tab does not say that they may be wrong: it says when they come back, in the wall's own sentence (ruling 787).
+    void anUnsetTimeSaysWhenThePrayerTimesComeBackAndNeverThatTheyMayBeWrong() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, wallAt(15, 0));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        const Row* warn = rowNamed(rows, "time.warn");
+        QVERIFY(warn);
+        QCOMPARE(warn->hint, str(Str::TimeWarnOld));
+        QVERIFY2(warn->hint.contains(wall::strings::clockUnsetSentence()), qPrintable(warn->hint));
+        for (const Row& r : rows) QVERIFY2(!r.label.contains(QStringLiteral("قد تكون خاطئة")) && !r.hint.contains(QStringLiteral("قد تكون خاطئة")), qPrintable(r.id));
+    }
+
+    void aDateBeforeTheBuildOffersNoYesAndCoreRefusesIt() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);   // the fixture's clock is 2025-10-09: older than the build
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::BeforeBuild);
+        QVERIFY(s->model()->clockView()->warnings & time::kTimeWarningBeforeBuild);
+        for (const Row& r : s->currentRows()) {
+            QVERIFY2(r.id != QLatin1String("time.confirm") && r.id != QLatin1String("time.no") && r.id != QLatin1String("time.windows"), qPrintable(r.id));
+            QVERIFY2(r.id != QLatin1String("time.question"), "nothing is asked: the date is certainly wrong");
+        }
+        QCOMPARE(s->model()->acknowledgeClock().error().code, std::string(codes::kClockBeforeBuild));
+        s->activateRow(QStringLiteral("time.confirm"));   // there is no such row: nothing happens, nothing breaks
+        f.key(Qt::Key_Return);
+        f.key(Qt::Key_Space);
+        QVERIFY(!f.win().toasts()->isShowing());
+        QVERIFY(!store.lastSeen());
+    }
+
+    void aZoneWarningAloneIsNotAQuestionAndOffersNoYes() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setOsOffsetSeconds(0);   // Windows +0, the mosque +3
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Zone);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        bool zoneLine = false;
+        for (const Row& r : s->currentRows()) {
+            zoneLine = zoneLine || r.id == QLatin1String("time.zone");
+            QVERIFY2(r.id != QLatin1String("time.confirm") && r.id != QLatin1String("time.no") && r.id != QLatin1String("time.question"), qPrintable(r.id));
+        }
+        QVERIFY(zoneLine);
+    }
+
+    // ---- ruling 602, 598, 599: the question shows what differs, and never leads into confirming a wrong time -----------------------------------
+
+    void whenTheWallAndWindowsDifferTheQuestionShowsBothTimesWithAButtonEach() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        const common::UtcMs now = f.clock.read().utc;
+        const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(now, 10 * common::kMsPerMinute));   // a phone, 10 minutes ahead
+        QVERIFY(p.outcome == time::ProposalOutcome::NeedsConfirmation);
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        store.setLastSeen(common::UtcMs{now.ms + 3 * 3600LL * 1000});   // and a time already shown that lies ahead: Doubt, with a correction in force
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const SettingsModel::ClockView& v = *s->model()->clockView();
+        QCOMPARE(v.question, time::TimeQuestion::Confirm);
+        QVERIFY2(v.windowsWall.has_value(), "the wall and Windows differ by 10 minutes");
+        const QVector<Row> rows = s->currentRows();
+        const Row* wall = rowNamed(rows, "time.clock");
+        const Row* win = rowNamed(rows, "time.windowsclock");
+        QVERIFY(wall && win && rowNamed(rows, "time.confirm") && rowNamed(rows, "time.windows") && rowNamed(rows, "time.no"));
+        QCOMPARE(wall->hint, str(Str::TimeCapWall));
+        QCOMPARE(win->hint, str(Str::TimeCapWindows));
+        QVERIFY2(wall->value != win->value, "two different times are shown");
+        QCOMPARE(win->value, s->model()->clockTimeText(*v.windowsWall));
+        QCOMPARE(rowNamed(rows, "time.confirm")->label, str(Str::TimeKeepWall));
+        QCOMPARE(rowNamed(rows, "time.windows")->label, str(Str::TimeTakeWindows));
+        QCOMPARE(rowNamed(rows, "time.question")->hint, str(Str::TimeWhich));
+        // each button under its own time: the wall's at the right, Windows' at the left, one line each
+        s->grab();
+        QCOMPARE(s->rowRect(QStringLiteral("time.clock")).top(), s->rowRect(QStringLiteral("time.windowsclock")).top());
+        QVERIFY(s->rowRect(QStringLiteral("time.clock")).left() > s->rowRect(QStringLiteral("time.windowsclock")).left());
+        // (in the one-row form of ruling 706 b the three answers share a line and no longer stand under their times: that form is tested on its own; this
+        // window is large enough for the two-row form, and if that ever stops being so this line says it)
+        QVERIFY(s->fitLevel() < 2);
+        QCOMPARE(s->rowRect(QStringLiteral("time.confirm")).left(), s->rowRect(QStringLiteral("time.clock")).left());
+        QCOMPARE(s->rowRect(QStringLiteral("time.windows")).left(), s->rowRect(QStringLiteral("time.windowsclock")).left());
+        // the tab opens on «neither»; Enter and Space confirm nothing
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        const std::int64_t correction = store.correctionMs();
+        f.key(Qt::Key_Return);
+        f.key(Qt::Key_Space);
+        QCOMPARE(store.correctionMs(), correction);
+        QVERIFY(store.lastSeen()->ms > now.ms);
+        // Windows' time is chosen with a deliberate move: the correction goes, the wall shows what Windows showed, and the question is gone
+        const common::CivilDateTime windowsShown = *v.windowsWall;
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        QVERIFY(!s->model()->clockView()->windowsWall.has_value());
+        QVERIFY(s->model()->clockView()->wall.minute == windowsShown.minute && s->model()->clockView()->wall.hour == windowsShown.hour);
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeConfirmedToast));
+    }
+
+    void theWallsTimeIsKeptWithItsOwnButton() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        const common::UtcMs now = f.clock.read().utc;
+        const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(now, -10 * common::kMsPerMinute));
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        const std::int64_t correction = store.correctionMs();
+        QVERIFY(correction != 0);
+        store.setLastSeen(common::UtcMs{now.ms + 3 * 3600LL * 1000});
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);
+        s->activateRow(QStringLiteral("time.confirm"));
+        QCOMPARE(store.correctionMs(), correction);   // the correction stays: this is the time the operator chose
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        QVERIFY2(s->model()->clockView()->windowsWall.has_value(), "the button for Windows' time is still there: a time under a correction");
+    }
+
+    void aCorrectionInForceOffersWindowsTimeWithNoQuestionUp() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(f.clock.read().utc, 7 * common::kMsPerMinute));
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+        QVERIFY(s->model()->clockView()->windowsWall.has_value());
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));   // not on a button that confirms
+        f.key(Qt::Key_Return);
+        QVERIFY(store.correctionMs() != 0);
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+        QVERIFY(!s->model()->clockView()->windowsWall.has_value());
+    }
+
+    void aSingleTimeAsksWithoutAWindowsButtonAndSaysToCompareWithAPhone() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QVERIFY(!rowNamed(rows, "time.windows") && !rowNamed(rows, "time.windowsclock"));
+        QVERIFY(rowNamed(rows, "time.question")->hint.contains(QStringLiteral("جوال")));
+        QVERIFY(rowNamed(rows, "time.confirm") && rowNamed(rows, "time.no"));
+    }
+
+    void aFailedWriteLeavesTheQuestionUpAndShowsTheStoresOwnError() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            const common::UtcMs now = f.clock.read().utc;
+            const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(now, 10 * common::kMsPerMinute));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            store.setLastSeen(common::UtcMs{now.ms + 3 * 3600LL * 1000});
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            QVERIFY(s->model()->clockView()->windowsWall.has_value());
+            store.failWrites = true;
+            const std::int64_t correction = store.correctionMs();
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);
+            QCOMPARE(store.correctionMs(), correction);
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY2(t, answer);
+            QCOMPARE(t->key, QStringLiteral("store.write_failed"));
+            QVERIFY2(t->title != str(Str::TimeConfirmedToast), answer);
+            QVERIFY(rowNamed(s->currentRows(), "time.no"));   // the question is still on the screen
+        }
+    }
+
+    // core/time/README.md, "Rules for the screen" (b06fea1): a call that fails has confirmed nothing, and the tab reads AGAIN, because somebody who has just
+    // set Windows' clock has ended a time that held for this run, so the wall may show another time than before the call.
+    void aMovedTimeUnderTheButtonsRefusesTheAnswerAndTheScreenShowsTheFreshReading() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.result = common::Status::failure("store.write_failed", "disk full");
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const int readsBefore = port.reads;
+            // a time that held for this run ended while the operator was in Windows' dialog: the next reading is another time, and the answer is refused
+            port.reading = readingOf(wallAt(13, 10), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(port.acks + port.windows, 0);   // the guard saw that the time under the button had moved: nothing was sent
+            QVERIFY(port.reads > readsBefore);
+            QCOMPARE(s->model()->clockView()->wall, wallAt(13, 10));   // and the screen shows what was read
+        }
+    }
+
+    void aFailedCallIsFollowedByAFreshReading() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.result = common::Status::failure("store.write_failed", "disk full");
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const int readsBefore = port.reads;
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(port.acks + port.windows, 1);               // the call was made and refused
+            QVERIFY2(port.reads >= readsBefore + 2, "one reading for the guard before the call and one after it");
+            QVERIFY(rowNamed(s->currentRows(), "time.no"));       // the question is still up
+        }
+    }
+
+    // Rulings 675-677: after a restart, and when Windows' UTC moved meanwhile, core gives no wallBeforeChange; the question still reads and fits
+    // without the line «كان الوقت قبل التغيير ...», in both forms (one time, two times) and at every text size.
+    void theZoneChangedQuestionReadsAndFitsWithoutTheLineOfTheTimeBefore_data() {
+        QTest::addColumn<bool>("withWindows");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const bool withWindows : {false, true})
+            for (const char* text : {"normal", "large", "x-large"})
+                QTest::newRow(qPrintable(QStringLiteral("windows time %1, text %2").arg(withWindows).arg(QString::fromLatin1(text)))) << withWindows << QByteArray(text);
+    }
+    void theZoneChangedQuestionReadsAndFitsWithoutTheLineOfTheTimeBefore() {
+        QFETCH(bool, withWindows);
+        QFETCH(QByteArray, textSizeName);
+        const char* textSize = textSizeName.constData();
+        {
+                const QString where = QStringLiteral("windows time %1, text %2").arg(withWindows).arg(QString::fromLatin1(textSize));
+                SettingsFixture f;
+                f.startSettings();
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                FakePort port;
+                port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallIf(withWindows, 12, 40));
+                SettingsOverlay* s = f.openSettings();
+                s->model()->setTimePort(&port);
+                s->setTab(Tab::Time);
+                s->grab();
+                const QVector<Row> rows = s->currentRows();
+                QVERIFY2(!rowNamed(rows, "time.before"), qPrintable(where));
+                QVERIFY2(rowNamed(rows, "time.zonechanged") && rowNamed(rows, "time.no"), qPrintable(where));
+                QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+                const QRect view = s->rowsViewport();
+                for (const char* id : {"time.zonechanged", "time.no", "time.confirm"})
+                    QVERIFY2(view.contains(s->rowRect(QString::fromLatin1(id))), qPrintable(fitReport(s, where) + QStringLiteral(" -- not in view: ") + QString::fromLatin1(id)));
+                // no sentence of the tab says that nothing more will be asked after an answer (a question may follow at the next start, ruling 657)
+                for (const Row& r : rows)
+                    for (const QString& t : {r.label, r.hint, r.value})
+                        QVERIFY2(!t.contains(QStringLiteral("لن يُسأل")) && !t.contains(QStringLiteral("لن تُسأل")) && !t.contains(QStringLiteral("لا يُسأل")), qPrintable(t));
+            }
+    }
+
+    void aZoneChangeShowsTheTimeBeforeItAsTextWithNoButtonToTakeItBack() {
+        for (const bool withWindows : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallIf(withWindows, 12, 40),
+                                     wallAt(9, 0));
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const QVector<Row> rows = s->currentRows();
+            const Row* before = rowNamed(rows, "time.before");
+            QVERIFY(before && rowNamed(rows, "time.zonechanged"));
+            QCOMPARE(before->hint, str(Str::TimeBeforeChange).arg(s->model()->formatWall(wallAt(9, 0)), s->model()->formatWall(wallAt(12, 0))));
+            QCOMPARE(rowNamed(rows, "time.windows") != nullptr, withWindows);
+            for (const Row& r : rows) QVERIFY2(r.kind != RowKind::Action || r.id != QLatin1String("time.before"), "the old time has no button");
+            QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        }
+        // less than 2 minutes from the wall: no line about it
+        SettingsFixture g;
+        g.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged);
+        SettingsOverlay* s = g.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVERIFY(!rowNamed(s->currentRows(), "time.before"));
+        QVERIFY(rowNamed(s->currentRows(), "time.zonechanged"));
+    }
+
+    // ---- the re-read that the window being active again causes (review N1) and a focus that is out of view (N2) ----------------------------------
+
+    // The click that wakes the window reads the clock again; it must not then land on a button and confirm a time nobody has read.
+    void aClickThatWakesTheWindowAfterWindowsWasSetAnswersNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))));
+        port.reading = readingOf(wallAt(3, 0), kDoubtBits, time::TimeQuestion::Confirm);   // wrong 03:00 set in Windows' dialog
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);                                  // the click activates the window: the tab reads 03:00
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());   // and the same click reaches the button
+        QCOMPARE(port.acks, 0);
+        QVERIFY(f.win().toasts()->current());
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+        f.guardNowMs += kClickGuardMs - 1;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.key(Qt::Key_Return);   // the keys are held back the same way
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += 1;       // the guard has passed: the time on the tab is the time that was read
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    void anOrdinaryRunningMinuteStartsNoGuard() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        port.reading = readingOf(wallAt(12, 1), kDoubtBits, time::TimeQuestion::Confirm);
+        s->refreshClock();   // the minute reading (the window is not activated: an activation always holds the buttons back, ruling 735)
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // R1: a double click on the panel's «لا» (or a panel that expires under a press of «نعم») must not land its second press on the tab's own «وقت الشاشة صحيح»
+    // beneath it. The proposals' `changed` holds the buttons back every time, though neither the time nor the shape changed.
+    void aDoubleClickOnThePanelsButtonConfirmsNothingOnTheTabBeneath_data() {
+        QTest::addColumn<bool>("expiry");
+        QTest::newRow("a double click on «لا»") << false;
+        QTest::newRow("the panel expires under a press of «نعم»") << true;
+    }
+    void aDoubleClickOnThePanelsButtonConfirmsNothingOnTheTabBeneath() {
+        QFETCH(bool, expiry);
+        // the case only exists where the panel's button lies over the tab's «وقت الشاشة صحيح»: the sizes below are tried in turn, the first where they overlap
+        // runs it, and a run where none does fails instead of skipping the case for ever
+        bool ran = false;
+        for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480)}) {
+            SettingsFixture f;
+            f.guardRuns = true;
+            f.startSettings();
+            f.win().resize(size);
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            FakeTime fake;
+            fake.changedOnAnswer = true;
+            if (expiry) fake.confirmResult = common::Status::failure("time.proposal_expired", "the time shown has changed");
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            TimeProposalInfo info;
+            info.id = 9;
+            info.ackOnly = true;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            // «لا» is right of the middle and lies over «وقت الشاشة صحيح» (the first half button); «نعم» is left of it and lies over «وقت ويندوز صحيح»
+            const QString under = expiry ? QStringLiteral("time.windows") : QStringLiteral("time.confirm");
+            const QRect hit = (expiry ? p->applyButtonRect() : p->declineButtonRect()).intersected(s->rowRect(under));
+            if (hit.isEmpty()) continue;
+            ran = true;
+            f.guardNowMs += 5000;   // well past the opening: the panel answers
+            QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
+            QCOMPARE(port.acks + port.windows, 0);
+            f.guardNowMs += kClickGuardMs;
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(under).center());
+            QCOMPARE(expiry ? port.windows : port.acks, 1);
+            break;
+        }
+        QVERIFY2(ran, "at no tried window size does the panel's button lie over a button of the tab: the case cannot be built");
+    }
+
+    // S1: any card that closes on its first press leaves the second press of the double click to the tab beneath (the USB card's «لا» is one). The overlay manager's
+    // closed(id) holds the tab's buttons back for every card at once.
+    void aCardThatClosesOnTheFirstPressLeavesNothingToTheSecondOnTheTab() {
+        // the card covers the window, so any point is "over" the tab's button: both answers of the two-times tab are tried
+        for (const char* id : {"time.windows", "time.confirm"}) {
+            SettingsFixture f;
+            f.guardRuns = true;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            const QRect spot = s->rowRect(QString::fromLatin1(id));
+            QVERIFY(!spot.isEmpty());
+            auto* card = new ClosingCard;
+            f.ov().open(card);
+            f.guardNowMs += 5000;   // the tab's own guard has long run out
+            QTest::mouseClick(card, Qt::LeftButton, Qt::NoModifier, spot.center());   // closes the card
+            QVERIFY(!f.ov().isOpen(QStringLiteral("test.card")));
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, spot.center());     // the second press of the double click falls on the tab
+            QCOMPARE(port.acks + port.windows, 0);
+            f.guardNowMs += kClickGuardMs;
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, spot.center());
+            QCOMPARE(port.acks + port.windows, 1);
+        }
+    }
+
+    // T1: a toast lies above the tab, closes on one press and is no overlay (the stick's «update is ready», the guard's own refusal): the tab holds its buttons back
+    // on the toast's dismissal as well. The case is chosen by measuring where the toast lies over one of the tab's answers; none overlapping is a failure.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab_data() {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("«وقت ويندوز صحيح»") << QStringLiteral("time.windows");
+        QTest::newRow("«وقت الشاشة صحيح»") << QStringLiteral("time.confirm");
+    }
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab() {
+        QFETCH(QString, id);
+        bool ran = false;   // one per row: each answer is pressed
+        for (const char* textSize : {"x-large", "large", "normal"}) {
+            for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
+                {
+                    if (ran) break;
+                    SettingsFixture f;
+                    f.guardRuns = true;
+                    f.startSettings();
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    f.win().resize(size);
+                    FakePort port;
+                    port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+                    SettingsOverlay* s = f.openSettings();
+                    s->model()->setTimePort(&port);
+                    s->setTab(Tab::Time);
+                    s->grab();
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("test.toast");
+                    t.title = QStringLiteral("تحديث جاهز للتثبيت من العصا");
+                    t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
+                    t.durationMs = 0;
+                    f.win().toasts()->post(t);
+                    const QRect hit = f.win().toasts()->geometry().intersected(s->rowRect(id)).intersected(s->rowsViewport());
+                    if (hit.isEmpty()) continue;
+                    ran = true;
+                    f.guardNowMs += 5000;   // the tab's own guard has long run out
+                    QTest::mouseClick(f.win().toasts(), Qt::LeftButton, Qt::NoModifier, f.win().toasts()->mapFromParent(hit.center()));   // dismisses the toast
+                    QVERIFY(!f.win().toasts()->current());
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
+                    QCOMPARE(port.acks + port.windows, 0);
+                    f.guardNowMs += kClickGuardMs;
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(port.acks + port.windows, 1);
+                }
+            }
+        }
+        QVERIFY2(ran, qPrintable(QStringLiteral("at no tried size and text size does the toast lie over ") + id + QStringLiteral(": the case cannot be built")));
+    }
+
+    // T1 on the phone's panel: a toast that lies over one of its buttons and closes on the press holds both answers back, «لا» as well.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnThePhonesPanel_data() {
+        QTest::addColumn<bool>("decline");
+        QTest::newRow("«نعم»") << false;
+        QTest::newRow("«لا»") << true;
+    }
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnThePhonesPanel() {
+        QFETCH(bool, decline);
+        bool ran = false;   // one per row: each button is pressed
+        for (const char* textSize : {"x-large", "large", "normal"}) {
+            for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
+                {
+                    if (ran) break;
+                    SettingsFixture f;
+                    f.guardRuns = true;
+                    f.startSettings();
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    f.win().resize(size);
+                    FakeTime fake;
+                    f.hub->setTimeProposalBackend(&fake);
+                    TimeProposalInfo info;
+                    info.id = 31;
+                    info.expiresInMs = 500000;
+                    fake.set(info);
+                    auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    QVERIFY(p);
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("test.toast");
+                    t.title = QStringLiteral("تحديث جاهز للتثبيت من العصا");
+                    t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
+                    t.durationMs = 0;
+                    f.win().toasts()->post(t);
+                    const QRect button = decline ? p->declineButtonRect() : p->applyButtonRect();
+                    const QRect hit = f.win().toasts()->geometry().intersected(button);
+                    if (hit.isEmpty()) continue;
+                    ran = true;
+                    f.guardNowMs += 5000;   // the panel's own guard has long run out
+                    QTest::mouseClick(f.win().toasts(), Qt::LeftButton, Qt::NoModifier, f.win().toasts()->mapFromParent(hit.center()));   // dismisses the toast
+                    QVERIFY(!f.win().toasts()->current());
+                    QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(fake.confirmed, 0);
+                    QCOMPARE(fake.declined, 0);
+                    QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    f.guardNowMs += kClickGuardMs;
+                    QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(decline ? fake.declined : fake.confirmed, 31);
+                }
+            }
+        }
+        QVERIFY2(ran, decline ? "at no tried size and text size does the toast lie over «لا» of the panel: the case cannot be built"
+                              : "at no tried size and text size does the toast lie over «نعم» of the panel: the case cannot be built");
+    }
+
+    // S3 (ruling 735 on the phone's own panel): the panel stood behind Windows' dialog past its guard; the first click back wakes the window and answers nothing.
+    void theFirstClickBackOnThePhonesPanelAnswersNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 21;
+        info.expiresInMs = 500000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += 40000;   // far past the guard of the opening
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 0);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QCOMPARE(fake.confirmed, 21);
+    }
+
+    void theFirstClickBackOnThePhonesPanelNeverDeclinesEither() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 22;
+        info.expiresInMs = 500000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += 40000;
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.declined, 0);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.declined, 22);
+    }
+
+    // Ruling 747: a phone asks, the operator answers the time in the settings: the phone's panel goes and the next key answers nothing.
+    void answeringTheTimeInTheSettingsTakesThePhonesPanelAway() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            FakeTime fake;
+            fake.changedOnAnswer = true;   // as the real backend: declining the question says `changed`
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            TimeProposalInfo info;
+            info.id = 12;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            s->activateRow(QString::fromLatin1(answer));    // answered in the settings
+            QCOMPARE(port.acks + port.windows, 1);
+            QCOMPARE(fake.declined, 12);
+            QVERIFY2(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the phone's panel is gone");
+            f.key(Qt::Key_Return);
+            f.key(Qt::Key_Space);
+            QCOMPARE(fake.confirmed, 0);                      // the keys after it answered nothing of the phone's
+            QCOMPARE(fake.declined, 12);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        }
+    }
+
+    // R4 and ruling 735: a trusted time with one «نعم» is held back after a window activation too, though its button is not an answersTime row.
+    void aClickThatWakesTheWindowOnATrustedTimeConfirmsNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))));
+        f.guardNowMs += 30000;
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // Ruling 735, the case it was written for: the clock is set in Windows' dialog, the minute reading behind the dialog already reads it, and the first click back
+    // (long after the guard of that reading has run out) only wakes the window.
+    void theFirstClickBackFromWindowsDialogNeverAnswersEvenWhenTheWallHadAlreadyReadTheNewTime() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        port.reading = readingOf(wallAt(3, 0), kDoubtBits, time::TimeQuestion::Confirm);   // set in the dialog
+        s->refreshClock();                                                                // the minute reading behind the dialog
+        f.guardNowMs += 40000;                                                            // the operator reads the dialog; the guard of that reading is long over
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);                                 // the click back wakes the window ...
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());   // ... and is the same click
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // R5: a time that passes midnight takes the date line away (and may change the form that fits) with no change of shape; the buttons move, so they are held back.
+    void aDateLineThatGoesWhenOneTimePassesMidnightHoldsTheButtonsBack() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        const common::CivilDateTime late{{2025, 10, 9}, 23, 59, 0};
+        port.reading = readingOf(late, kDoubtBits, time::TimeQuestion::Confirm, late);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QVERIFY(rowNamed(s->currentRows(), "time.date"));
+        port.reading = readingOf(common::CivilDateTime{{2025, 10, 10}, 0, 0, 0}, kDoubtBits, time::TimeQuestion::Confirm, late);   // the wall's minute turned; Windows' has not yet
+        s->refreshClock();
+        QVERIFY2(!rowNamed(s->currentRows(), "time.date"), "the two times are on different days now: each carries its date");
+        s->grab();
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // A screen that changes shape under an open tab (the minute reading brings a question, a proposal ends) holds the buttons back the same way.
+    void aScreenThatChangesShapeHoldsTheButtonsBackForAMoment() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        s->refreshClock();
+        s->grab();
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // The re-read inside the call (the model finds the clock moved when the button is pressed) shows the new time on the screen; a second click at once, such as
+    // the second of a double-click, must not confirm it.
+    void aSecondClickRightAfterARefusedAnswerConfirmsNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        port.reading = readingOf(wallAt(3, 0), kDoubtBits, time::TimeQuestion::Confirm);   // set in Windows' dialog, no window activation seen
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // N2: the zone warning appearing under an open Doubt moves the buttons (a step and a line come in above them): the focus goes back to the safe answer.
+    void aZoneWarningThatAppearsDuringADoubtTakesTheFocusOffTheConfirmingButton() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm);
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QVERIFY(s->focusedRowId() != QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 0);
+    }
+
+    // N2: Enter on a confirming button that is not fully in view (the wheel moved the list) scrolls to it and answers nothing; the next one answers.
+    void enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        s->grab();
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // the list is scrolled away from the focused button
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))), "the window is too short for the button: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 0);
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))));
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 1);
+    }
+
+    // Ruling 691: when the default answer sits below the view (a window too short for the screen), the tab still opens at its top, with the question in
+    // view: the list scrolls to a control when the focus MOVES, not when it is first given.
+    void aTabThatOpensOnAControlBelowTheViewStaysAtItsTop() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        QCOMPARE(s->scrollOffset(), 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.question")).topLeft()));
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), "the window is too short for the third answer: this is the case under test");
+        f.key(Qt::Key_Up);   // a move of the focus brings the control it lands on into view
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.windows"))));
+    }
+
+    // Ruling 686: on the two-times screen the date is visible once at every size when the days are equal, and with each time when they differ.
+    void theTwoTimesScreenShowsTheDateOnceWhenTheDaysAreEqual() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVector<Row> rows = s->currentRows();
+        const QString date = s->model()->clockDateText(wallAt(12, 0));
+        int shown = 0;
+        for (const Row& r : rows)
+            for (const QString& t : {r.label, r.hint, r.value}) shown += (t == date);
+        QCOMPARE(shown, 1);
+        QCOMPARE(rowNamed(rows, "time.date")->hint, date);
+        QStringList order;
+        for (const Row& r : rows) order << r.id;
+        QVERIFY(order.indexOf(QStringLiteral("time.question")) < order.indexOf(QStringLiteral("time.date")));
+        QVERIFY(order.indexOf(QStringLiteral("time.date")) < order.indexOf(QStringLiteral("time.clock")));
+        QVERIFY(rowNamed(rows, "time.clock")->label.isEmpty() && rowNamed(rows, "time.windowsclock")->label.isEmpty());
+        // two days: each time has its own date and there is no separate line
+        port.reading = readingOf(wallAt(23, 50), kDoubtBits, time::TimeQuestion::Confirm, common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
+        s->refreshClock();
+        rows = s->currentRows();
+        QVERIFY(!rowNamed(rows, "time.date"));
+        QVERIFY(!rowNamed(rows, "time.clock")->label.isEmpty() && !rowNamed(rows, "time.windowsclock")->label.isEmpty());
+        QVERIFY(rowNamed(rows, "time.clock")->label != rowNamed(rows, "time.windowsclock")->label);
+    }
+
+    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
+    // quotes no Windows button.
+    void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
+        // the label is read from the phone page itself, not typed here a second time: when the page's button is renamed this test says so
+        QFile page(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/web/index.html"));
+        QVERIFY2(page.open(QIODevice::ReadOnly), "remote/web/index.html is not readable from the test");
+        const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("<button id=\"time-sync\"[^>]*>([^<]+)</button>")).match(QString::fromUtf8(page.readAll()));
+        QVERIFY2(m.hasMatch(), "the phone page has no button with id time-sync");
+        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«") + m.captured(1).trimmed() + QStringLiteral("»")));
+        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("صفحة الجوال")) && !str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
+        QVERIFY(!str(Str::TimeStepZone).contains(QStringLiteral("«")));
+        QVERIFY(str(Str::TimeOpenFailed).endsWith(QLatin1Char('.')));
+    }
+
+    // Ruling 151 for every state: Enter, Enter and Space on a tab that has just opened confirm nothing, whichever screen the reading gives.
+    void noStateOpensOnAButtonThatConfirmsATime() {
         struct Case {
             const char* name;
-            int osOffsetSeconds;            // Windows' offset; the mosque's zone is Asia/Baghdad (+3)
-            common::UtcMs buildTime;
-            unsigned warning;               // the bit that stays after «نعم»
-            Str expected;
+            unsigned warnings;
+            time::TimeQuestion question;
+            bool windows;
         };
         const Case cases[] = {
-            // (a) Windows says +0 while the zone says +3: the zone disagrees, and «نعم» cannot change that
-            {"zone", 0, utcAt(2025, 1, 1, 0, 0), time::kTimeWarningOsOffsetDisagrees, Str::TimeStillZone},
-            // (b) the PC's date is older than this build (the fixture's clock is 2025-10-09): no «نعم» can make it right
-            {"beforeBuild", 10800, utcAt(2026, 1, 1, 0, 0), time::kTimeWarningBeforeBuild, Str::TimeStillOld},
+            {"doubt-one", kDoubtBits, time::TimeQuestion::Confirm, false},
+            {"doubt-two", kDoubtBits, time::TimeQuestion::Confirm, true},
+            {"zonechanged-one", kDoubtBits, time::TimeQuestion::ZoneChanged, false},
+            {"zonechanged-two", kDoubtBits, time::TimeQuestion::ZoneChanged, true},
+            {"unset-one", time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, false},
+            {"unset-two", time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, true},
+            {"zone-one", time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, false},
+            {"zone-two", time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, true},
+            {"trusted-two", 0, time::TimeQuestion::None, true},
         };
         for (const Case& c : cases) {
             SettingsFixture f;
             f.startSettings();
-            f.clock.setOsOffsetSeconds(c.osOffsetSeconds);
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), c.warnings, c.question, wallIf(c.windows, 12, 40));
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const QString focused = s->focusedRowId();
+            QVERIFY2(focused != QLatin1String("time.confirm") && focused != QLatin1String("time.windows"), c.name);
+            f.key(Qt::Key_Return);
+            f.key(Qt::Key_Enter);
+            f.key(Qt::Key_Space);
+            QVERIFY2(port.acks == 0 && port.windows == 0, c.name);
+        }
+    }
+
+    void aScreenThatChangesUnderAnOpenTabTakesTheFocusOffTheButtonsThatConfirm() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);   // a good clock: «نعم» is the one button, as it has always been
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(12, 1), 0, time::TimeQuestion::None, wallAt(12, 30));   // the minute reading: one time becomes two
+        s->refreshClock();
+        QVERIFY(rowNamed(s->currentRows(), "time.windows"));
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks + port.windows, 0);
+        port.reading = readingOf(wallAt(12, 2), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 31));   // a question comes up over the same two times
+        s->refreshClock();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Space);
+        QCOMPARE(port.acks + port.windows, 0);
+    }
+
+    void anAnswerIsRefusedWhenTheTimeUnderTheButtonsMovedSinceItWasRead() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        port.reading = readingOf(wallAt(12, 1), kDoubtBits, time::TimeQuestion::Confirm, wallAt(13, 10));   // Windows' clock was set in the dialog meanwhile
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(port.windows, 0);
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+        QCOMPARE(s->model()->clockView()->windowsWall->hour, 13);   // the screen reads again, and the operator chooses again
+        s->activateRow(QStringLiteral("time.confirm"));
+        QCOMPARE(port.acks, 1);
+    }
+
+    // The reviewer's B1. In core the wall is Windows plus the correction, so setting Windows' clock moves BOTH times by the same amount and the gap
+    // between them stays: a guard that looked only at the gap confirmed a time that was never read. Real TimeSource, a correction in force.
+    void anAnswerIsRefusedWhenWindowsWasSetAndBothTimesMovedTogether() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
             time::MemoryTimeStore store;
-            time::TimeSource ts(f.clock, baghdad(), c.buildTime, store);
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
             f.rt->host().setTimeSource(&ts);
+            const common::UtcMs now = f.clock.read().utc;
+            const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(now, 10 * common::kMsPerMinute));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            store.setLastSeen(common::UtcMs{now.ms + 6 * 3600LL * 1000});   // a doubt: the question is up, and the correction makes the two times differ
             SettingsOverlay* s = f.openSettings();
             s->setTab(Tab::Time);
-            QVERIFY2(s->model()->clockSuspect(), c.name);
-            QVERIFY2(s->model()->clockView()->warnings & c.warning, c.name);
-            QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
-            f.key(Qt::Key_Left);                                       // the deliberate move to «نعم»
-            QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
-            f.key(Qt::Key_Return);
-            QVERIFY2(s->model()->clockView()->warnings & c.warning, c.name);   // the warning is still there after «نعم»
+            QVERIFY(s->model()->clockView()->windowsWall.has_value());
+            QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);
+            // somebody sets Windows' clock an hour forward in its dialog: wall and Windows both move, the gap does not
+            f.clock.setUtc(common::plusMs(now, 60 * common::kMsPerMinute));
+            const std::int64_t lastSeen = store.lastSeen()->ms;
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+            QVERIFY2(store.lastSeen()->ms >= lastSeen, "nothing was confirmed");
+            QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);   // the question is still up, on the time as it is now
+        }
+    }
+
+    // The reviewer's B2: after a refused answer the focus leaves the button, so a second Enter or a held key confirms nothing.
+    void aSecondEnterAfterARefusedAnswerConfirmsNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(13, 10), kDoubtBits, time::TimeQuestion::Confirm, wallAt(13, 50));   // the clock was set meanwhile
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks + port.windows, 0);
+        QVERIFY2(s->focusedRowId() != QStringLiteral("time.confirm") && s->focusedRowId() != QStringLiteral("time.windows"), "the focus left the button");
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks + port.windows, 0);   // the second Enter acted on the safe button
+    }
+
+    void aClockSetUnderAnOpenTabTakesTheFocusOffTheButtonsThatConfirmEvenWithTheSameScreen() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(15, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(15, 40));   // same shape, another time
+        s->refreshClock();
+        QVERIFY(s->focusedRowId() != QStringLiteral("time.confirm"));
+        // the minute that merely passed leaves the focus where the operator put it
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(15, 1), kDoubtBits, time::TimeQuestion::Confirm, wallAt(15, 41));
+        s->refreshClock();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+    }
+
+    void theConfirmedToastIsSaidOnlyWhenTheReadingAfterTheAnswerHasNoWarning() {
+        for (const bool stillWarned : {true, false}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.afterAnswer = readingOf(wallAt(12, 40), stillWarned ? time::kTimeWarningOsOffsetDisagrees : 0u, time::TimeQuestion::None);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->activateRow(QStringLiteral("time.windows"));
+            QCOMPARE(port.windows, 1);
             const shell::ToastSpec* t = f.win().toasts()->current();
-            QVERIFY2(t, c.name);
-            QVERIFY2(t->title != str(Str::TimeConfirmedToast), qPrintable(QString::fromLatin1(c.name) + QLatin1String(": ") + t->title));
-            QCOMPARE(t->title, str(c.expected));
+            QVERIFY(t);
+            QCOMPARE(t->title, stillWarned ? str(Str::TimeStillZone) : str(Str::TimeConfirmedToast));
         }
     }
 
@@ -1657,8 +3692,18 @@ private slots:
     }
 
     void everyKeyNameInTheTimeTextsIsInTheFormOfRuling154() {   // «زر الإدخال (Enter)», never a bare Latin key name
-        for (Str k : {Str::TimeFixSteps, Str::TimeFixStep1})
+        for (Str k : {Str::TimeOpenNote})
             QVERIFY2(str(k).contains(QStringLiteral("زر الإدخال (Enter)")) && !str(k).contains(QStringLiteral(" Enter")), qPrintable(str(k)));
+    }
+
+    // M-G5 Phase 3: the typed steps of the old tab are gone as steps (TimeFixSteps, TimeFixStep1, TimeFixStep2 no longer exist: this file would not
+    // compile); what is left of them is the fallback under the launcher button (ruling 379), once.
+    void theTypedWindowsSearchStepsSurviveOnlyAsTheFallbackUnderTheLauncher() {
+        int typed = 0;
+        for (const QString& t : allStrings())
+            if (t.contains(QStringLiteral("اكتب «التاريخ والوقت»"))) ++typed;
+        QCOMPARE(typed, 1);
+        QVERIFY(str(Str::TimeOpenNote).contains(QStringLiteral("اكتب «التاريخ والوقت»")));
     }
 
     void theSuspectTimeTabIsDrawnInTheBundledFontOnly() {   // ruling 206: no system font, whatever the row says
@@ -1672,7 +3717,7 @@ private slots:
         s->model()->showClockFix();
         QVector<Row> rows = s->model()->rows(Tab::Time);
         QVERIFY(!rows.isEmpty());
-        for (Str k : {Str::TimeFixSteps, Str::TimeFixHeader, Str::TimeQuestion, Str::TimeYes, Str::TimeNo}) rows.push_back(Row{QStringLiteral("x"), RowKind::Info, str(k), QString(), QString()});
+        for (Str k : {Str::TimeOpenNote, Str::TimeStepPhone, Str::TimeStepZone, Str::TimeBattery, Str::TimeThenYes, Str::TimeFixHeader, Str::TimeQuestion, Str::TimeYes, Str::TimeNo, Str::TimeWhich, Str::TimeKeepWall, Str::TimeTakeWindows, Str::TimeNeither, Str::TimeBeforeChange, Str::TimeZoneChanged}) rows.push_back(Row{QStringLiteral("x"), RowKind::Info, str(k), QString(), QString()});
         for (const Row& r : rows)
             for (const QString& t : {r.label, r.value, r.hint})
                 for (int px : {28, 32, 40}) {
@@ -1683,36 +3728,106 @@ private slots:
                 }
     }
 
-    void aSuspectClockShowsBothButtonsAndTheFirstStepWithoutScrolling() {
-        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+    // 706: what yields is chosen in rows, level by level, and only where it applies: the one-row form only for two times, the one-line zone name only while a
+    // time question is open (a zone warning alone keeps its sentence).
+    void theLevelsOfTheTimeTabChangeOnlyTheRowsTheyAreMeantFor() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        port.reading = fitReading(FitVariant::ZoneWarning, true, true);
+        s->setTab(Tab::Time);
+        for (const int level : {0, 1}) {
+            const QVector<Row> rows = s->model()->rows(Tab::Time, level);
+            QVERIFY(!rowNamed(rows, "time.no")->third && rowNamed(rows, "time.confirm")->half);
+            QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));
+        }
+        QVector<Row> rows = s->model()->rows(Tab::Time, 2);
+        for (const char* id : {"time.confirm", "time.windows", "time.no"}) QVERIFY2(rowNamed(rows, id)->third && !rowNamed(rows, id)->half, id);
+        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));   // (c) is not applied yet
+        rows = s->model()->rows(Tab::Time, 3);
+        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZoneShort));
+        QCOMPARE(rowNamed(rows, "time.zone")->shortLabel, str(Str::TimeWarnZoneShorter));   // taken only where the first does not fit one line
+        QVERIFY(str(Str::TimeWarnZoneShort).contains(QStringLiteral("في ويندوز")) && !str(Str::TimeWarnZoneShorter).contains(QStringLiteral("ويندوز")));
+        QVERIFY(rowNamed(rows, "time.fix"));   // its step is still on the tab (below the answers)
+        // (c2), ruling 736: the line of the time before a zone change moves below the answers; it stays on the tab
+        port.reading = fitReading(FitVariant::ZoneChangedWithBefore, true, true);
+        s->model()->refreshClock();
+        auto indexOf = [](const QVector<Row>& rs, const char* id) {
+            for (int i = 0; i < rs.size(); ++i)
+                if (rs[i].id == QLatin1String(id)) return i;
+            return -1;
+        };
+        QVector<Row> before3 = s->model()->rows(Tab::Time, 3), before4 = s->model()->rows(Tab::Time, 4);
+        QVERIFY(indexOf(before3, "time.before") >= 0 && indexOf(before3, "time.before") < indexOf(before3, "time.question"));
+        QVERIFY(indexOf(before4, "time.before") > indexOf(before4, "time.no"));
+        QCOMPARE(rowNamed(before4, "time.before")->hint, rowNamed(before3, "time.before")->hint);
+        port.reading = fitReading(FitVariant::ZoneWarning, true, true);
+        s->model()->refreshClock();
+        // a zone warning with no question open keeps the sentence at every level, and one time has no one-row form
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
+        s->model()->refreshClock();
+        QCOMPARE(rowNamed(s->model()->rows(Tab::Time, 3), "time.zone")->hint, str(Str::TimeWarnZone));
+        port.reading = fitReading(FitVariant::Plain, false, true);
+        s->model()->refreshClock();
+        rows = s->model()->rows(Tab::Time, 3);
+        QVERIFY(!rowNamed(rows, "time.no")->third && rowNamed(rows, "time.no")->half);
+        // what lies in view by ruling 691 is marked, and the first step only counts at normal and large text
+        QCOMPARE(rowNamed(rows, "time.question")->essential, 1);
+        QCOMPARE(rowNamed(rows, "time.fix")->essential, 2);
+    }
+
+    // 706 b: the one-row form keeps the default focus on «كلاهما خاطئ» and the arrow keys follow the row, right to left; the labels are the long ones where
+    // they fit and the short ones (the same answer without its last word) where they do not.
+    void theThreeAnswersInOneRowFollowTheArrowKeysRightToLeftAndUseTheLabelThatFits() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1280, 240);   // low enough that the screen has to yield through (b) whatever the layout of the day
+        f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+        FakePort port;
+        port.reading = fitReading(FitVariant::ZoneWarning, true, true);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QVERIFY2(s->fitLevel() >= 2, qPrintable(fitReport(s, QStringLiteral("the one-row form was expected"))));
+        const QVector<Row> rows = s->currentRows();
+        for (const char* id : {"time.confirm", "time.windows", "time.no"}) QVERIFY(rowNamed(rows, id)->third);
+        QCOMPARE(rowNamed(rows, "time.confirm")->shortLabel, str(Str::TimeKeepWallShort));
+        QCOMPARE(rowNamed(rows, "time.windows")->shortLabel, str(Str::TimeTakeWindowsShort));
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Right);   // right = towards the start of the row (the first answer, at the right)
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.windows"));
+        f.key(Qt::Key_Right);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Left);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.windows"));
+        f.key(Qt::Key_Left);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        QVERIFY(str(Str::TimeKeepWall).startsWith(str(Str::TimeKeepWallShort)));   // the short label is the long one without its last word
+        QVERIFY(str(Str::TimeTakeWindows).startsWith(str(Str::TimeTakeWindowsShort)));
+    }
+
+    // R9: each of the three buttons of the one-row form answers to a click on itself and only on itself.
+    void eachButtonOfTheOneRowFormAnswersToAClickOnItself() {
+        for (const char* clicked : {"time.confirm", "time.windows", "time.no"}) {
             SettingsFixture f;
             f.startSettings();
-            f.win().resize(size);
-            time::MemoryTimeStore store;
-            store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
-            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
-            f.rt->host().setTimeSource(&ts);
+            f.win().resize(1280, 240);
+            f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+            FakePort port;
+            port.reading = fitReading(FitVariant::Plain, true, true);
             SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
-            s->grab();
-            QCOMPARE(s->scrollOffset(), 0);
-            const QRect view = s->rowsViewport();
-            const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
-            QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
-            QVERIFY2(!s->rowRect(QStringLiteral("time.fix2")).isEmpty(), "the second step exists from the start: nothing is hidden behind a button");
-            QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix2")).topLeft()),
-                     qPrintable(QStringLiteral("%1x%2: step 2 does not even start on screen before any scrolling").arg(size.width()).arg(size.height())));
-            QCOMPARE(no.top(), yes.top());                 // one line
-            QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
-            QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
-            for (const QRect& r : {no, yes, step})
-                QVERIFY2(view.contains(r), qPrintable(QStringLiteral("%1x%2: a row is cut off").arg(size.width()).arg(size.height())));
-            // «no» scrolls the last step into view when it did not fit; the buttons stay reachable
-            s->activateRow(QStringLiteral("time.no"));
-            s->grab();
-            const QRect step2 = s->rowRect(QStringLiteral("time.fix2")), view2 = s->rowsViewport();
-            QVERIFY2(view2.contains(step2), qPrintable(QStringLiteral("%1x%2: the second step is not visible after «no»").arg(size.width()).arg(size.height())));
-            QVERIFY2(view2.contains(s->rowRect(QStringLiteral("time.no"))), "the focused «no» button stays in view");
+            QVERIFY2(s->fitLevel() >= 2, qPrintable(fitReport(s, QStringLiteral("the one-row form was expected"))));
+            s->focusRow(QString::fromLatin1(clicked));
+            s->grab();   // scrolled to it: the whole button is in view
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QString::fromLatin1(clicked)).center());
+            QCOMPARE(port.acks, QByteArray(clicked) == "time.confirm" ? 1 : 0);
+            QCOMPARE(port.windows, QByteArray(clicked) == "time.windows" ? 1 : 0);
+            if (QByteArray(clicked) == "time.no") QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));   // nothing is confirmed; the steps are shown
         }
     }
 
@@ -1767,32 +3882,211 @@ private slots:
         s->setTab(Tab::Time);
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);   // the clock, the question and the yes button are all in view when the tab opens
-        f.key(Qt::Key_Down);               // the yes button is the only control: past it the list scrolls to the steps
+        f.key(Qt::Key_Down);               // the launcher button is the next control; past the last one the list scrolls to the note under it
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
+        f.key(Qt::Key_Down);
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0, "the steps to fix the Windows clock are reached with the arrow keys");
+        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the steps are reached with the arrow keys");
+        f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);
     }
 
-    void timeTabHasTheStepsToFixTheWindowsClockInPlainWords() {
+    // Ruling 602 (639): the one place a tab opens on «نعم، صحيحان» is a TRUSTED time with NOTHING in question and one time only, as it always has. Every
+    // other state is in noStateOpensOnAButtonThatConfirmsATime(); a second «نعم» that opened focused would fail there.
+    void onlyATrustedTabWithNothingInQuestionMayOpenOnYes() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        QVERIFY(!s->model()->clockView()->windowsWall.has_value());
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+    }
+
+    void timeTabHasTheWayToFixTheWindowsClockAsAButtonAndTheTypedStepsBeneathIt() {
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
-        bool steps = false;
-        for (const Row& r : s->currentRows())
-            if (r.id == QLatin1String("time.fix")) steps = r.hint == str(Str::TimeFixSteps) && !r.hint.isEmpty();
-        QVERIFY(steps);
-        // the steps are below the fold when the warning shows: the question next to the yes button says where they are (the down arrow)
+        // no clock at all: the tab says so and shows nothing to confirm
+        QVERIFY(rowNamed(s->currentRows(), "time.none"));
+        QVERIFY(!rowNamed(s->currentRows(), "time.confirm"));
         time::MemoryTimeStore store;
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
         s->refreshClock();
-        bool pointer = false;
-        for (const Row& r : s->currentRows())
-            if (r.id == QLatin1String("time.question")) pointer = r.hint.contains(QStringLiteral("السهم للأسفل"));
-        QVERIFY(pointer);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
+        QCOMPARE(rowNamed(rows, "time.open")->label, str(Str::TimeOpen));
+        QCOMPARE(rowNamed(rows, "time.open")->kind, RowKind::Action);
+        QCOMPARE(rowNamed(rows, "time.fix2")->hint, str(Str::TimeOpenNote));
+        int iFix = -1, iOpen = -1, iNote = -1;
+        for (int i = 0; i < rows.size(); ++i) {
+            if (rows[i].id == QLatin1String("time.fix")) iFix = i;
+            if (rows[i].id == QLatin1String("time.open")) iOpen = i;
+            if (rows[i].id == QLatin1String("time.fix2")) iNote = i;
+        }
+        QVERIFY2(iFix < iOpen && iOpen < iNote, "the note with the typed steps is under the button");
+        // the question's pointer to the steps below
+        QVERIFY(rowNamed(rows, "time.question")->hint.contains(QStringLiteral("السهم للأسفل")));
+    }
+
+    // ---- M-G5 Phase 3, B: the rows by state, and the launcher behind its seam ------------------------------------------------------------------
+
+    void aDateBeforeTheBuildShowsTheBatteryHintThePhoneStepAndTheLauncherAndCallsTheSeamOnce() {
+        SettingsFixture f;
+        f.startSettings();
+        int launches = 0;
+        f.hub->services.openWindowsTime = [&launches] {
+            ++launches;
+            return true;
+        };
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.battery")->hint, str(Str::TimeBattery));
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
+        QVERIFY(rowNamed(rows, "time.open") && rowNamed(rows, "time.fix2"));
+        QVERIFY(!rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.no") && !rowNamed(rows, "time.fix3"));
+        QCOMPARE(launches, 0);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
+        s->activateRow(QStringLiteral("time.open"));
+        QCOMPARE(launches, 1);
+        QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
+    }
+
+    void aZoneWarningAloneShowsTheZoneStepAndTheLauncherAndNothingToCorrectTheTime() {
+        SettingsFixture f;
+        f.startSettings();
+        int launches = 0;
+        f.hub->services.openWindowsTime = [&launches] {
+            ++launches;
+            return true;
+        };
+        f.clock.setOsOffsetSeconds(0);
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepZone));
+        QVERIFY(rowNamed(rows, "time.zone") && rowNamed(rows, "time.open"));
+        QVERIFY(!rowNamed(rows, "time.battery") && !rowNamed(rows, "time.fix3") && !rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.windows"));
+        for (const Row& r : rows) QVERIFY2(r.hint != str(Str::TimeStepPhone), "a zone warning is not mended from a phone");
+        f.key(Qt::Key_Return);   // the tab opens on the launcher: the one control, and the one thing there is to do
+        QCOMPARE(launches, 1);
+    }
+
+    void aDoubtShowsThePhoneStepTheLauncherTheNoteAndThenTheReturnToYesInThatOrder() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QStringList order;
+        for (const Row& r : rows) order << r.id;
+        const int iNo = order.indexOf(QStringLiteral("time.no")), iYes = order.indexOf(QStringLiteral("time.confirm"));
+        const int iFix = order.indexOf(QStringLiteral("time.fix")), iOpen = order.indexOf(QStringLiteral("time.open"));
+        const int iNote = order.indexOf(QStringLiteral("time.fix2")), iThen = order.indexOf(QStringLiteral("time.fix3"));
+        QVERIFY(iNo >= 0 && iYes == iNo + 1 && iFix > iYes && iOpen > iFix && iNote > iOpen && iThen > iNote);
+        QCOMPARE(rowNamed(rows, "time.fix3")->hint, str(Str::TimeThenYes));
+        QCOMPARE(rowNamed(rows, "time.warn")->hint, str(Str::TimeWarnDoubt));
+    }
+
+    // Ruling 693: a Doubt with a zone warning shows both steps, the zone step first, and ONE launcher for both.
+    void aDoubtWithAZoneWarningShowsBothStepsTheZoneFirstAndOneLauncher() {
+        for (const bool two : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm, wallIf(two, 12, 40));
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const QVector<Row> rows = s->currentRows();
+            QStringList order;
+            int launchers = 0;
+            for (const Row& r : rows) {
+                order << r.id;
+                if (r.id == QLatin1String("time.open")) ++launchers;
+            }
+            QCOMPARE(launchers, 1);
+            QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepZone));
+            QCOMPARE(rowNamed(rows, "time.fixphone")->hint, str(Str::TimeStepPhone));
+            QVERIFY(order.indexOf(QStringLiteral("time.fix")) < order.indexOf(QStringLiteral("time.fixphone")));
+            QVERIFY(order.indexOf(QStringLiteral("time.fixphone")) < order.indexOf(QStringLiteral("time.open")));
+            QVERIFY(order.indexOf(QStringLiteral("time.open")) < order.indexOf(QStringLiteral("time.fix2")));
+        }
+    }
+
+    void theTwoTimesQuestionEndsWithTheReturnToTheChoice() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(rowNamed(s->currentRows(), "time.fix3")->hint, str(Str::TimeThenChoose));
+    }
+
+    void theLauncherThatCannotStartSaysSoAndTheTypedStepsStayUnderTheButton() {
+        for (const bool noSeam : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            if (noSeam) f.hub->services.openWindowsTime = nullptr;
+            else f.hub->services.openWindowsTime = [] { return false; };
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            s->activateRow(QStringLiteral("time.open"));
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY(t);
+            QCOMPARE(t->title, str(Str::TimeOpenFailed));
+            QVERIFY(rowNamed(s->currentRows(), "time.fix2"));
+        }
+    }
+
+    void theRealLauncherIsWiredByTheFeature() {
+        // (the base start: the fixture's own start() installs a stub; nothing is activated here, so nothing is started)
+        SettingsFixture f;
+        f.ShellFixture::start({{"settings", &mithnah::app::registerFeature_settings}});
+        auto* hub = f.win().findChild<SettingsHub*>();
+        QVERIFY(hub);
+        QVERIFY2(static_cast<bool>(hub->services.openWindowsTime), "registerFeature_settings wires control.exe timedate.cpl");
+    }
+
+    // 638: while Windows' own time is before the build, useWindowsTime() refuses (2004), so its button is not offered: windowsWall is absent then.
+    void windowsTimeIsNotOfferedWhileWindowsIsBeforeTheBuild() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);   // the fixture's clock is 2025-10-09: Windows is before the build
+        f.rt->host().setTimeSource(&ts);
+        const time::TimeProposal p = ts.proposeFromPhone(utcAt(2026, 2, 1, 12, 0));   // a phone's time after the build, confirmed at the wall
+        QVERIFY(p.outcome == time::ProposalOutcome::NeedsConfirmation);
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QVERIFY2(!s->model()->clockView()->windowsWall.has_value(), "no Windows time to take: it is before the build");
+        QVERIFY(!rowNamed(s->currentRows(), "time.windows") && !rowNamed(s->currentRows(), "time.windowsclock"));
+        QCOMPARE(s->model()->useWindowsTime().error().code, std::string(codes::kClockBeforeBuild));
     }
 
     // ---- diagnostics: the second copy that cannot be kept ------------------------------------------------------------------------------------
@@ -2343,6 +4637,113 @@ private slots:
         QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("(F3)")), "names the key that opens the settings");
         QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("سيزول")), "says when the warning goes away");
         QCOMPARE(restoreMarkerPath(QStringLiteral("/d")), QStringLiteral("/d/restore-incomplete.marker"));
+    }
+
+    // ---- ruling 701: an auto-repeated Enter or Space never activates anything ----
+
+    /// A switch goes over once; a row that opens a question or a list opens it, and the same held key does not answer there.
+    /// Before the change: six times, so the switch is back where it was, and the dialog is answered, closed and opened again.
+    void aHeldKeyActivatesASettingsRowOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            QVERIFY(f.cfg().config().updateAuto);
+            f.hold(key);
+            QVERIFY(!f.cfg().config().updateAuto);
+            s->setTab(Tab::Basics);
+            s->focusRow(QStringLiteral("textSize"));
+            ChangeLog log(f.cfg());
+            f.hold(key);
+            QVERIFY(qobject_cast<ListDialog*>(f.ov().top()));
+            QVERIFY(log.changes.isEmpty());
+            f.hold(key);   // a fresh press chooses, once, and does not open the list again
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        }
+    }
+    /// The Enter that opens a text dialog does not save it, and the Enter that saves it does not open it again from the row underneath.
+    /// Before the change: both.
+    void aHeldEnterSavesATextDialogOnce() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->focusRow(QStringLiteral("mosqueName"));
+        ChangeLog log(f.cfg());
+        f.hold(Qt::Key_Return);
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QVERIFY(log.changes.isEmpty());
+        d->edit()->setText(QStringLiteral("مسجد الهدى"));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الهدى"));
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// The Enter that gives the PIN does nothing in the settings it opens.
+    /// Before the change: it opens the focused row.
+    void aHeldEnterOnThePinPadOpensTheSettingsAndNoMore() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.key(Qt::Key_F3);
+        auto* s = qobject_cast<SettingsOverlay*>(f.ov().find(QStringLiteral("settings")));
+        QVERIFY(s && s->isLocked());
+        f.typeAscii(QStringLiteral("2468"));
+        f.sendKey(QEvent::KeyPress, Qt::Key_Return, false);
+        f.repeatKey(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
+        s->focusRow(QStringLiteral("mosqueName"));
+        f.repeatKey(Qt::Key_Return);
+        f.sendKey(QEvent::KeyRelease, Qt::Key_Return, false);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// "Check now" held while the check ends: one check, and nothing is installed. Before the change: the repeats install it.
+    void aHeldEnterOnCheckNowNeverInstalls() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            fake.st.version = QStringLiteral("9.9.9");
+            fake.set(UpdateStatus::Phase::Idle);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.action"));
+            f.sendKey(QEvent::KeyPress, key, false);
+            f.repeatKey(key);
+            QCOMPARE(fake.checks, 1);
+            fake.set(UpdateStatus::Phase::Ready);
+            f.repeatKey(key);
+            f.sendKey(QEvent::KeyRelease, key, false);
+            QCOMPARE(fake.checks, 1);
+            QCOMPARE(fake.installs, 0);
+        }
+    }
+    /// The time question is answered once, and the switch underneath it does not move. Before the change: the repeats turn it over.
+    void aHeldKeyAnswersTheTimeQuestionOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            TimeProposalInfo info;
+            info.id = 7;
+            fake.set(info);
+            QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            f.repeatKey(key);   // a key held from before the question came answers nothing
+            QCOMPARE(fake.declined, 0);
+            f.key(Qt::Key_Left);
+            f.hold(key);
+            QCOMPARE(fake.confirmed, 7);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+            QVERIFY(f.cfg().config().updateAuto);
+        }
     }
 };
 

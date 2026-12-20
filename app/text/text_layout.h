@@ -25,6 +25,7 @@
 #include <QTextLayout>
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "text/line_box.h"
@@ -70,6 +71,10 @@ public:
     /// Width of the line's shaped text.
     double lineWidth(int line) const;
     QString lineText(int line) const;
+    /// Where character `index` of lineText(line) stands on the line: {left, right} in block coordinates, from the layout's own cursor
+    /// positions (QTextLine::cursorToX), so it follows the bidi order the layout really made. Tests use it to read the visual order of
+    /// digit groups; nothing on the wall depends on it.
+    std::pair<double, double> charSpan(int line, int index) const;
     GlyphStats stats(int line) const;
     GlyphStats stats() const;
 

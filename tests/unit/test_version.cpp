@@ -26,6 +26,7 @@ private slots:
         QTest::newRow("plain") << "1.2.3" << 1 << 2 << 3;
         QTest::newRow("zeros") << "0.0.0" << 0 << 0 << 0;
         QTest::newRow("multi-digit") << "10.200.3000" << 10 << 200 << 3000;
+        QTest::newRow("nine digits, the longest part") << "999999999.999999999.999999999" << 999999999 << 999999999 << 999999999;
         QTest::newRow("leading-zero-allowed") << "01.02.03" << 1 << 2 << 3;
     }
     void parseAccepts() {
@@ -38,10 +39,13 @@ private slots:
         QCOMPARE(v, (Version{major, minor, patch}));
     }
 
+    // The ten-digit rows are a guard: the answer was "no" before as well, but only after the tenth digit had been added, which overflows
+    // Windows' 32-bit `long`. Nothing but a sanitizer build with a 32-bit `long` sees that.
     void parseRejects_data() {
         QTest::addColumn<QString>("text");
         for (const char* bad : {"", "1", "1.2", "1.2.", "1..3", ".1.2", "1.2.3.4", "1.2.3 ", " 1.2.3", "a.b.c", "1.2.x", "-1.2.3", "+1.2.3",
-                                "1.2.3-beta", "1,2,3", "1.2.3\n", "1234567890.0.0"})
+                                "1.2.3-beta", "1,2,3", "1.2.3\n", "1234567890.0.0", "9999999999.0.0", "0.9999999999.0", "0.0.9999999999",
+                                "99999999999999999999999999.0.0"})
             QTest::newRow(bad[0] ? bad : "empty") << QString::fromLatin1(bad);
     }
     void parseRejects() {

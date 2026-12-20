@@ -2,6 +2,7 @@
 // a child of the window (see hub.h) so the Phase 7 wiring can find and fill it.
 #include <QDir>
 #include <QPointer>
+#include <QProcess>
 
 #include "mithnah/version.h"
 #include "settings/feature.h"
@@ -10,14 +11,50 @@
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
 #include "text/arabic_digits.h"
+#include "time/time_source.h"
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace mithnah::app {
+
+namespace {
+#ifdef Q_OS_WIN
+// control.exe by its full path in the system folder (as systemDir() in integration/firewall_step.cpp does), never by a name that a PATH or the working
+// folder could answer: the button runs with the wall's rights.
+QString controlExePath() {
+    wchar_t buf[MAX_PATH + 1] = {};
+    const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
+    if (n == 0 || n > MAX_PATH) return QString();
+    return QDir::toNativeSeparators(QString::fromWCharArray(buf, static_cast<int>(n)) + QStringLiteral("/control.exe"));
+}
+#endif
+
+/// How long after a lapsed question the phone's next question is not shown (core decides: 10 minutes after a decline at a trusted time, 1 minute
+/// when the time was not trusted, README 4.3, TimeSource::kDeclineQuietMs / kDeclineQuietUntrustedMs). Said in words, from the constants.
+QString quietWaitText(std::int64_t ms) {
+    const std::int64_t minutes = ms / common::kMsPerMinute;
+    if (minutes == 10) return mithnah::settings::str(mithnah::settings::Str::TimeTenMinutes);   // the one count that has a word here (in the strings file)
+    return mithnah::settings::countedUnit(mithnah::settings::Unit::Minute, minutes);
+}
+}  // namespace
 
 void registerFeature_settings(shell::FeatureHost& host) {
     using namespace mithnah::settings;
     auto* hub = new SettingsHub(&host.window);
     hub->services.appVersion = QString::fromLatin1(mithnah::versionString());
     hub->services.appRevision = QString::fromLatin1(mithnah::gitRevision());
+    // The way to Windows' own date and time dialog (M-G5 Phase 3). control.exe is found through the system folder, and the dialog asks for the
+    // administrator itself when the time is set; elsewhere (the Linux test builds) there is no such dialog.
+    hub->services.openWindowsTime = [] {
+#ifdef Q_OS_WIN
+        const QString control = controlExePath();
+        return !control.isEmpty() && QProcess::startDetached(control, QStringList{QStringLiteral("timedate.cpl")});
+#else
+        return false;
+#endif
+    };
 
     shell::FeatureHost* h = &host;
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSettings), [h, hub](QWidget* parent) -> shell::Overlay* {
@@ -28,19 +65,31 @@ void registerFeature_settings(shell::FeatureHost& host) {
 
     // Time proposals: open the panel when a phone proposes (and close it when the proposal is gone, the panel does that itself).
     host.overlays().registerFactory(QString::fromLatin1(dialog_ids::kTimeConfirm), [h, hub](QWidget* parent) -> shell::Overlay* {
-        auto* panel = new TimeConfirmPanel(hub->timeProposals(), &h->theme, [](const common::CivilDateTime& t) {
-            auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
-            return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1/%2/%3 %4:%5").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute))));
-        }, parent);
-        panel->onApplied = [h](const common::Status& s) {
+        auto* panel = new TimeConfirmPanel(hub->timeProposals(), &h->theme, [](const common::CivilDateTime& t) { return wallStamp(t); }, parent);
+        panel->onApplied = [h, panel](const common::Status& s) {
+            const bool ackOnly = panel->ackOnly();
             if (!s.ok()) {
+                // An ackOnly question that lapsed proposed no correction: the catalogue's «انتهت صلاحية اقتراح تصحيح الوقت» (2003) would name one that
+                // never existed, so it says what happened to the question instead. Every other error is the catalogue's.
+                if (ackOnly && s.error().code == "time.proposal_expired") {
+                    // the sentence says the wait core really applies: it declined the question at the reading it has now (trusted: 10 minutes, else 1)
+                    const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("time.proposal_expired");
+                    t.title = str(Str::TimeAckExpired).arg(quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs));
+                    t.durationMs = 8000;
+                    h->toasts().post(t);
+                    return;
+                }
                 h->errors().show(s.error(), h->config.config().supportContact);
                 return;
             }
+            // R-0: «done» only when the reading after the answer has no warning; otherwise what is still wrong (nothing is said done that is not)
             shell::ToastSpec t;
             t.key = QStringLiteral("time.applied");
-            t.title = str(Str::TimeApplied);
             t.durationMs = 5000;
+            const time::TimeReading after = h->timeSource() ? h->timeSource()->read() : time::TimeReading{};
+            t.title = (!h->timeSource() || after.warnings == 0) ? str(ackOnly ? Str::TimeAckApplied : Str::TimeApplied) : timeStillText(after.warnings);
             h->toasts().post(t);
         };
         return panel;

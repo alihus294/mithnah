@@ -48,14 +48,107 @@
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
+  /** Fills `el` with a drawn contact text (ruling 739): a telephone number the rule found is its own tel: link with plain digits, the rest stays text. DOM calls only, never innerHTML. */
+  function fillContact(el, text) {
+    var parts = C.contactSegments(text);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].number) {
+        var a = document.createElement('a');
+        a.href = parts[i].tel;
+        a.textContent = parts[i].number;
+        if (/\s/.test(parts[i].number)) a.className = 'num';   // a number with spaces: one unit on its line (A1), see fitNumbers
+        el.appendChild(a);
+      } else el.appendChild(document.createTextNode(parts[i].text));
+    }
+  }
+  /**
+   * A1: a telephone number never breaks across lines while it fits one. CSS gives a number written with spaces `white-space: nowrap` (it moves to the next line whole); a number that is
+   * longer than the line it stands on may break (class `long`, back to normal wrapping with the break inside a word allowed), instead of running past the border. It stays an inline
+   * link, not an inline-block: WebKit would not select the text of an atomic box by a drag. Measured, so it runs once the text is in a visible panel (tab switch, toast, resize).
+   */
+  function fitNumbers() {
+    var nums = document.querySelectorAll('a.num');
+    for (var i = 0; i < nums.length; i++) {
+      var a = nums[i], host = a.parentElement;
+      a.classList.remove('long');
+      if (!host || !host.clientWidth) continue;   // in a hidden panel: not measurable yet
+      var cs = window.getComputedStyle(a);   // the 4 px of side padding are taken back by the negative margin: the number itself is the box minus them
+      var own = a.getBoundingClientRect().width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (own > host.clientWidth + 1) a.classList.add('long');
+    }
+  }
+  window.addEventListener('resize', fitNumbers);
+  /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
+  function fillLines(el, text, blocks) {
+    var lines = String(text).split('\n');
+    if (lines.length === 1 && !blocks) { el.textContent = text; return; }
+    el.textContent = '';
+    for (var i = 0; i < lines.length; i++) {
+      var d = document.createElement('div');
+      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted support-none';
+      else if (C.isContactLine(lines[i])) d.className = 'support';
+      else if (C.isSupportLine(lines[i])) d.className = 'support-none';
+      if (d.className === 'support') fillContact(d, lines[i]); else d.textContent = lines[i];
+      el.appendChild(d);
+    }
+  }
   function toast(text, isErr) {
     var t = $('toast');
     toastHeld = false;
-    t.textContent = text;
+    fillLines(t, text, isErr);
+    if (isErr) {
+      // UX-C12: an error stays as long as its words take to read (the wall's rule, UX-D2), or until it is tapped; it says so
+      var how = document.createElement('div');
+      how.className = 'muted';
+      // the copy clause only where a contact line is really there: the «call whoever installed the screen» lines carry no number to copy, and a tap on them hides the message (F8b)
+      how.textContent = C.messageHint(text);   // ruling 770: by case; «linked» is decided by the function that makes the link
+      t.appendChild(how);
+    }
     t.className = 'toast show' + (isErr ? ' err' : '');
+    fitNumbers();
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
+    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
   }
+  /** The reading time is over. An error whose text somebody is holding selected (to copy the support number) stays up, and is asked again in 5 s (ruling 596). */
+  function endToast(isErr) {
+    var t = $('toast');
+    var sel = window.getSelection && window.getSelection();
+    if (isErr && sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) {
+      toastTimer = setTimeout(function () { endToast(isErr); }, 5000);
+      return;
+    }
+    t.className = 'toast' + (isErr ? ' err' : '');
+  }
+  // A copy of the support text yields plain digits with no direction mark (ruling 739); the drawn text stays as it is.
+  document.addEventListener('copy', function (ev) {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !ev.clipboardData) return;
+    // whenever the selection touches the contact, not only when it starts in it (N7): a selection from the message line into the contact line carries direction marks too
+    var touches = false, els = document.querySelectorAll('.support, #set-support');
+    for (var k = 0; k < sel.rangeCount && !touches; k++) {
+      for (var m = 0; m < els.length; m++) { try { if (sel.getRangeAt(k).intersectsNode(els[m])) { touches = true; break; } } catch (e) { /* ignore */ } }
+    }
+    if (!touches) return;
+    ev.clipboardData.setData('text/plain', C.plainForCopy(sel.toString()));
+    ev.preventDefault();
+  });
+  // Whether the selection was empty when the press began (pointerdown, with touchstart and mousedown for engines without pointer events): the click that follows is judged by it.
+  var pressBeganCollapsed = true;
+  function notePress() { var s = window.getSelection && window.getSelection(); pressBeganCollapsed = !s || s.isCollapsed; }
+  ['pointerdown', 'touchstart', 'mousedown'].forEach(function (n) { $('toast').addEventListener(n, notePress, true); });
+  $('toast').addEventListener('click', function (e) {
+    var t = $('toast');
+    if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
+    // Ruling 770 (narrowing 596 from the contact line to the number): a tap on the linked number calls and does not also hide the message; a tap anywhere else, the name included, hides it.
+    // Selection (rulings 770, 776; R1 of the page review): a click that ENDS a selection made inside the message, a drag over the name, does not hide it; the person is copying. That is a
+    // click whose press began with no selection and which leaves one inside the message. A press that began with a selection standing (a word long-pressed by accident, a phone that keeps
+    // the selection until after the click) is a tap, and hides the message.
+    if (e.target && e.target.closest && e.target.closest('a')) return;
+    var sel = window.getSelection && window.getSelection();
+    if (pressBeganCollapsed && sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) return;
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    t.className = 'toast err';
+  });
   /** A neutral toast with no timeout, until releaseToast() or any other toast replaces it. */
   function holdToast(text) {
     toast(text, false);
@@ -68,22 +161,33 @@
     $('toast').className = 'toast';
   }
 
+  var applyNavHeight = function () {};   // set by keepRoomForTheTabBar
   function showScreen(name) {
     currentScreen = name;
     $('screen-pair').hidden = name !== 'pair';
     $('screen-app').hidden = name !== 'app';
+    if (name === 'app') applyNavHeight();   // the bar has a height only now (F10)
   }
 
+  var noNetworkShown = false;   // the «no network» banner is up while the socket may still be alive (F5): the next answer from the wall takes it down
   function setConn(text, bad, showBtn) {
+    noNetworkShown = false;
     var c = $('conn');
     c.textContent = text;
     c.className = 'conn' + (bad ? ' bad' : '');
     $('btn-reconnect').hidden = !showBtn;
   }
 
+  // Scroll a message into view only when it is not wholly visible with a little room (a status that touches the bottom edge, or by a fraction of a pixel under it, is not seen).
+  function bringIntoView(el) {
+    if (!el || !el.scrollIntoView) return;
+    var r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight - 16) el.scrollIntoView({ block: 'center' });
+  }
+
   function pairStatus(text, isErr) {
     var s = $('pair-status');
-    s.textContent = text;
+    fillLines(s, text);
     s.className = 'status' + (isErr ? ' err' : '');
   }
 
@@ -101,23 +205,47 @@
     });
   }
 
-  // Two-tap confirm for destructive actions: the first tap arms the button, the second acts.
+  // What the armed state says, for a screen reader: the label changing in place is not announced, a status element is (F4 of the page review). One element for every two-tap button.
+  // The note is shared by every two-tap button and the city result, so it has an owner: a disarm clears it only while it still holds its own sentence (N2): arming B while A is armed, or A's
+  // timer, must not wipe B's sentence for a screen reader.
+  var armNoteOwner = null;
+  function announceArmed(text, owner) {
+    var n = $('arm-note');
+    if (!n) return;
+    if (text) { n.textContent = text; armNoteOwner = owner; }
+    else if (armNoteOwner === owner) { n.textContent = ''; armNoteOwner = null; }
+  }
+  // After arming, the armed sentence must be in view: at a large font it can sit under the fold of the tab (F4).
+  function showArmed(el) { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
+
+  // Two-tap confirm for destructive actions: the first tap arms the button, the second acts. A second tap sooner than C.TWO_TAP_MIN_GAP_MS after arming is ignored (a double tap must not
+  // act before the sentence is read; ruling 737) and the button stays armed.
   function onTwoTap(id, armedLabel, fn) {
     var el = $(id);
     var label = el.textContent;
     var timer = null;
+    var armedAt = 0;
     function disarm() {
       if (timer) { clearTimeout(timer); timer = null; }
+      if (el.classList.contains('armed')) announceArmed('', el);
       el.classList.remove('armed');
       el.textContent = label;
     }
     el.addEventListener('click', function () {
-      if (el.classList.contains('armed')) { disarm(); fn(el); return; }
+      if (el.classList.contains('armed')) {
+        if (Date.now() - armedAt < C.TWO_TAP_MIN_GAP_MS) return;
+        disarm(); fn(el); return;
+      }
       el.classList.add('armed');
       el.textContent = armedLabel;
-      timer = setTimeout(disarm, 4000);
+      armedAt = Date.now();
+      announceArmed(armedLabel, el);
+      showArmed(el);
+      timer = setTimeout(disarm, C.TWO_TAP_MS);
     });
     el.addEventListener('blur', disarm);
+    // a tap elsewhere disarms too: a button taps do not always focus (Safari), so blur alone is not enough
+    document.addEventListener('click', function (ev) { if (el.classList.contains('armed') && ev.target !== el && !el.contains(ev.target)) disarm(); });
   }
 
   var pairBlockTimer = null;   // set while the wall asked this phone to wait
@@ -175,9 +303,9 @@
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
   }
 
-  function scheduleReconnect(ms) {
+  function scheduleReconnect(ms, busyWall) {
     clearTimers();
-    setConn('انقطع الاتصال، جاري إعادة المحاولة…', true, false);
+    setConn(busyWall ? C.CONN_BUSY : C.CONN_LOST, true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
     reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
   }
 
@@ -196,7 +324,7 @@
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
       if (!pairBlockTimer) $('pair-submit').disabled = false;
-      if (!authReplyErr) pairStatus('تعذّر الاتصال بالشاشة. تأكد أنك على شبكة المسجد ثم حاول مرة أخرى.', true);
+      if (!authReplyErr) pairStatus('تعذّر الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي ثم حاول مرة أخرى.', true);
       return;
     }
 
@@ -210,12 +338,14 @@
           ? 'تم فصل هذا الهاتف. اربطه من جديد عند الحاجة.'
           : (code === 4403
             ? 'أُلغي ربط هذا الهاتف من الشاشة. اربطه من جديد.'
-            : 'انتهت صلاحية الربط. اربط الهاتف من جديد.'));
+            : C.PAIR_UNKNOWN_PHONE));   // UX-C21: true after an eviction, a removal or a reset; a pairing never expires by time
       } else {
         // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
         manualStop = true;
-        var wait = (authReplyErr && authReplyErr.retryAfterSec) ? ' بعد ' + C.formatRetry(authReplyErr.retryAfterSec) : '';
-        setConn('تعذّر الدخول، حاول' + wait + '.', true, true);
+        // UX-C8: always a whole sentence that says what to do (it used to end at «حاول»)
+        setConn((authReplyErr && authReplyErr.retryAfterSec)
+          ? 'تعذّر الدخول. حاول مرة أخرى بعد ' + C.formatRetry(authReplyErr.retryAfterSec) + '.'
+          : 'تعذّر الدخول. اضغط «إعادة الاتصال» للمحاولة مرة أخرى.', true, true);
       }
       return;
     }
@@ -230,7 +360,7 @@
       var sec = (authReplyErr && authReplyErr.retryAfterSec) || lastRetryAfter || 10;
       lastRetryAfter = sec;
       attempt++;
-      scheduleReconnect(Math.max(sec * 1000, C.backoffDelay(attempt - 1)));
+      scheduleReconnect(Math.max(sec * 1000, C.backoffDelay(attempt - 1)), true);
       return;
     }
     attempt++;
@@ -272,6 +402,11 @@
     var p = m.payload;
     var t = p.messageAr || 'حدث خطأ';
     if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (' + C.formatRetry(p.retryAfterSec) + ')';
+    // UX-C11: a message that says "call support" also says whom (the contact the wall's settings hold, from the dashboard)
+    if (C.pointsToSupport(p.code)) {
+      var who = C.supportLine(data.dashboard ? data.dashboard.supportContact : undefined);
+      if (who) t += '\n' + who;
+    }
     return t;
   }
 
@@ -296,6 +431,7 @@
     var p = m.payload;
     switch (m.type) {
       case 'auth.paired':
+        qrToken = null;
         lsSet(LS_TOKEN, p.deviceToken);
         lsSet(LS_NAME, p.deviceName);
         data.deviceName = p.deviceName;
@@ -368,6 +504,8 @@
       if (rec.cb) rec.cb(m);
     }
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    // The wall answered, so the network is back: the «no network» banner (set by the browser's offline event) must not outlive the proof, when the socket survived the outage (F5).
+    if (noNetworkShown && authed) setConn('متصل', false, false);
     // library data may be stale after a reconnect with a new epoch
     if (!lib.loaded && currentTab === 'lib') loadLib(true);
   }
@@ -386,17 +524,32 @@
     sock = null;
     authed = false;
     cancelCityRun();
+    // An earlier refusal's back-off countdown ends with the screen it was counting on (L2 of the page review): a new QR is a new secret and a new attempt, and if the wall still
+    // wants a wait it says so at the next tap, with its own countdown. Left running it wrote «يمكنك المحاولة الآن» over the fresh screen.
+    if (pairBlockTimer) { clearInterval(pairBlockTimer); pairBlockTimer = null; }
     $('pair-submit').disabled = false;
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
-    if (message) pairStatus(message, true); else pairStatus('', false);
+    qrToken = null;
+    setQrMode(false);
+    $('pair-name').value = C.typedDeviceName(lsGet(LS_NAME));
+    if (message) {
+      pairStatus(message, true);
+      // the message that sends the person here (removed, cut off) must not sit under the fold at a large font
+      bringIntoView($('pair-status'));
+    } else pairStatus('', false);
   }
 
   function onPairError(p) {
     var t = p.messageAr || 'تعذّر الربط';
+    // Before pairing is done there is no dashboard, so no contact: a message that says to call support gets only the card's line (ruling 558, P2)
+    if (C.pointsToSupport(p.code)) t += '\n' + C.supportLine(undefined);
     if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
       t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
     }
+    if (p.code === 'pair_expired') { qrToken = null; setQrMode(false); }   // the QR is spent or the screen closed: the code field returns, to type the code instead
     pairStatus(t, true);
+    // At a large font the status sits under the fold: the operator taps «ربط» and sees nothing happen. Bring the refusal into view once (not on the
+    // per-second countdown below, which must not fight the reader's scrolling).
+    bringIntoView($('pair-status'));
     if (p.retryAfterSec) {
       var left = p.retryAfterSec;
       $('pair-submit').disabled = true;
@@ -414,30 +567,57 @@
     }
   }
 
+  // The name the person typed, or '' (ruling 738): there is no fallback to an invented name, because a phone called «هاتف ٤٢٧» fails the operator exactly when he must remove one.
   function pairName() {
     var n = C.sanitizeWallText($('pair-name').value);
-    if (!n || !C.hasLetterOrDigit(n)) n = C.defaultDeviceName();
-    n = C.clipCodePoints(n, 40);
-    lsSet(LS_NAME, n);
-    return n;
+    if (!n || !C.hasLetterOrDigit(n)) return '';
+    return C.clipCodePoints(n, 40);
+  }
+  // An empty name is refused here: nothing is sent, so nothing counts toward the wall's pairing limit.
+  function refuseEmptyName() {
+    pairStatus(C.PAIR_NAME_REQUIRED, true);
+    bringIntoView($('pair-status'));
+    try { $('pair-name').focus(); } catch (e) { /* ignore */ }
+  }
+
+  // UX-C15: the QR route used to pair at once with a random name («هاتف ٤٢٧») that the person at the wall could not match to this phone. It now stops on the pairing
+  // screen with the name field shown (the code field is not needed, the QR holds it) and pairs when the person taps «ربط». The token waits in memory only.
+  var qrToken = null;
+  var PAIR_HELP = $('pair-help').textContent;
+  var PAIR_HELP_QR = 'اكتب اسماً يعرفه القائم على الشاشة، ثم اضغط الزر أدناه.';
+  function setQrMode(on) {
+    $('pair-code').hidden = on;
+    $('pair-code-label').hidden = on;
+    $('pair-help').textContent = on ? PAIR_HELP_QR : PAIR_HELP;
   }
 
   function startQrPairing(token) {
-    showScreen('pair');
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
-    $('pair-submit').disabled = true;
-    pairStatus('جاري ربط الهاتف…', false);
-    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });
+    showPair();            // also ends any session and any wait of this page, as the QR used to by opening its socket
+    qrToken = token;
+    setQrMode(true);
   }
 
   $('pair-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     if ($('pair-submit').disabled) return;
+    if (qrToken) {
+      var qrName = pairName();
+      if (!qrName) { refuseEmptyName(); return; }
+      lsSet(LS_NAME, qrName);
+      var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
+      $('pair-submit').disabled = true;
+      pairStatus('جاري ربط الهاتف…', false);
+      openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: qrName } });
+      return;
+    }
     var code = C.cleanCode($('pair-code').value);
     if (code.length !== 6) { pairStatus('اكتب الرمز المكوّن من ستة أرقام الظاهر على الشاشة.', true); return; }
+    var codeName = pairName();
+    if (!codeName) { refuseEmptyName(); return; }
+    lsSet(LS_NAME, codeName);
     $('pair-submit').disabled = true;
     pairStatus('جاري ربط الهاتف…', false);
-    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: pairName() } });
+    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: codeName } });
   });
 
   // ---------------------------------------------------------------- tabs
@@ -452,7 +632,27 @@
     }
     if (name === 'lib' && !lib.loaded) loadLib(true);
     window.scrollTo(0, 0);
+    fitNumbers();
   }
+  // The tab bar's height changes with the text size and with a second row of tabs (UX-C7): the page keeps exactly that much room under its content
+  (function keepRoomForTheTabBar() {
+    var nav = document.querySelector('.nav');
+    if (!nav) return;
+    // Through the stylesheet's own rules (CSSOM), never a style attribute: the page allows no inline style (page.spec, CSP).
+    var sheet = null;
+    for (var si = 0; si < document.styleSheets.length && !sheet; si++) if (/app\.css/.test(document.styleSheets[si].href || '')) sheet = document.styleSheets[si];
+    if (!sheet) return;
+    var rule = sheet.cssRules[sheet.insertRule(':root { --nav-h: 76px; }', sheet.cssRules.length)];
+    // A hidden tab bar (the pairing screen) measures 0: that is no height to keep, so the default stays until the bar shows (F10 of the page review); showScreen asks again then.
+    var apply = function () {
+      var h = Math.ceil(nav.getBoundingClientRect().height);
+      if (h > 0) rule.style.setProperty('--nav-h', h + 'px');
+    };
+    applyNavHeight = apply;
+    apply();
+    if (window.ResizeObserver) new ResizeObserver(apply).observe(nav);
+    window.addEventListener('resize', apply);
+  })();
   var navBtns = document.querySelectorAll('[data-tab]');
   for (var ni = 0; ni < navBtns.length; ni++) {
     navBtns[ni].addEventListener('click', function (ev) { switchTab(ev.currentTarget.getAttribute('data-tab')); });
@@ -488,12 +688,13 @@
     var next = pr.next;
     $('next-name').textContent = next ? PRAYER_AR[next.name] : '—';
     $('next-time').textContent = next ? C.formatLocal(next.local, d.clockFormat) : '—';
-    if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'مواقيت الصلاة غير متاحة';
+    if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'أوقات الصلاة غير متاحة';   // ruling 710 (G46)
     tickCountdown();
+    var doubt = C.timeUncertain(d);   // ruling 696: no ticking countdown and no highlight while the wall's time is in doubt
 
     var warn = $('warn');
     if (d.clockWarning === 'tz_mismatch') { warn.hidden = false; warn.textContent = 'المنطقة الزمنية لحاسوب الشاشة تختلف عن موقع المسجد. اضغط للمراجعة.'; }
-    else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = 'ساعة حاسوب الشاشة متأخرة. اضغط لاقتراح وقت هذا الهاتف.'; }
+    else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = C.CLOCK_DOUBT_BANNER; }   // ruling 697
     else warn.hidden = true;
 
     var ev = $('events-today-list');
@@ -508,19 +709,20 @@
     }
 
     $('hijri-date').textContent = hijriText(d.hijri);
+    $('hijri-card').hidden = C.clockUnknown(d);   // rulings 624, 681: no date computed from a time the wall does not know
 
     var list = $('prayer-list');
     clear(list);
     if (pr.status === 'ok' && pr.times) {
       for (var k = 0; k < LIST_PRAYERS.length; k++) {
         var name = LIST_PRAYERS[k];
-        var row = mk('div', 'p' + (next && next.name === name ? ' next' : ''));
+        var row = mk('div', 'p' + (!doubt && next && next.name === name ? ' next' : ''));
         row.appendChild(mk('span', null, PRAYER_AR[name]));
         row.appendChild(mk('span', null, C.formatLocal(pr.times[name].local, d.clockFormat)));
         list.appendChild(row);
       }
     } else {
-      list.appendChild(mk('div', 'muted', 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.'));
+      list.appendChild(mk('div', 'muted', C.prayerNotice(pr, d.clockWarning) || C.PRAYER_UNAVAILABLE));
     }
 
     var up = $('upcoming-list');
@@ -530,7 +732,7 @@
       var u = d.upcoming[j];
       var l2 = mk('li');
       l2.appendChild(mk('div', null, u.titleAr));
-      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غدًا' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يومًا')));
+      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غداً' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يوماً')));
       up.appendChild(l2);
     }
   }
@@ -538,7 +740,7 @@
   function tickCountdown() {
     var d = data.dashboard;
     if (!d || !d.prayer.next) return;
-    $('next-countdown').textContent = C.formatCountdown(d.prayer.next.utcMs - wallNow());
+    $('next-countdown').textContent = C.timeUncertain(d) ? C.TIME_UNCERTAIN : C.formatCountdown(d.prayer.next.utcMs - wallNow());
   }
   setInterval(tickCountdown, 1000);
 
@@ -688,7 +890,8 @@
   var annDirty = false;
 
   function updateAnnCount() {
-    $('ann-count').textContent = C.toArabicDigits(C.codePointLength($('ann-text').value)) + ' / ' + C.toArabicDigits(240);
+    // UTF-16 units, as the wall counts them (ruling 442, X1): an emoji is two, so 240 of them would be refused
+    $('ann-count').textContent = C.toArabicDigits(C.utf16Length($('ann-text').value)) + ' / ' + C.toArabicDigits(C.ANNOUNCEMENT_MAX_UNITS);
   }
 
   function renderSettings() {
@@ -699,32 +902,40 @@
     $('set-method').textContent = d.method.nameAr;
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
+    // a contact that is blank once drawn (only spaces or marks) is no contact: the same words as none (F14)
+    var sup = $('set-support');
+    sup.textContent = '';
+    var supText = d.supportContact ? C.supportContactText(d.supportContact) : '';
+    if (supText) fillContact(sup, supText); else sup.textContent = 'لم يُكتب بعد';
+    fitNumbers();
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;
-      $('ann-enabled').checked = d.announcement.enabled;
+      // UX-C1: a wall with no text has nothing to hide, so the box offers to show the next one (ticked); with a text it shows the wall's own choice
+      $('ann-enabled').checked = d.announcement.text ? d.announcement.enabled : true;
       updateAnnCount();
     }
-    var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500;
+    var unknownClock = C.clockUnknown(d);
+    var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500 && !unknownClock;
     var hb = document.querySelectorAll('[data-hijri]');
     for (var i = 0; i < hb.length; i++) {
       hb[i].disabled = !ok;
       hb[i].setAttribute('aria-pressed', Number(hb[i].getAttribute('data-hijri')) === d.hijri.correction ? 'true' : 'false');
     }
-    $('hj-help').textContent = ok ? 'لهذا الشهر فقط، ثم يعود تلقائيًا.' : 'التصحيح غير متاح لهذه السنة.';
+    $('hj-help').textContent = unknownClock ? C.HIJRI_UNSET_HELP : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائياً.' : 'التصحيح غير متاح لهذه السنة.');
   }
 
   $('ann-text').addEventListener('input', function () {
     annDirty = true;
     var t = $('ann-text');
-    if (C.codePointLength(t.value) > 240) t.value = C.clipCodePoints(t.value, 240);
+    if (C.utf16Length(t.value) > C.ANNOUNCEMENT_MAX_UNITS) t.value = C.clipUtf16(t.value, C.ANNOUNCEMENT_MAX_UNITS);
     updateAnnCount();
   });
   $('ann-enabled').addEventListener('change', function () { annDirty = true; });
 
   onTap('ann-save', function () {
     var text = C.sanitizeWallText($('ann-text').value);
-    if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصًا يحتوي على حرف أو رقم', true); return; }
+    if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصاً يحتوي على حرف أو رقم', true); return; }
     var enabled = text ? $('ann-enabled').checked : false;
     return cmd('announcement.set', { text: text, enabled: enabled }, 'تم حفظ نص الإعلان', function (m) {
       if (m.type !== 'error') annDirty = false;
@@ -732,7 +943,7 @@
   });
   onTwoTap('ann-clear', 'اضغط مرة أخرى للمسح', function () {
     cmd('announcement.set', { text: '', enabled: false }, 'تم مسح الإعلان', function (m) {
-      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = false; }
+      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
     });
   });
 
@@ -905,13 +1116,46 @@
   }
   onTap('city-search', searchCities, true);
   $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
+  // UX-C2 (ruling 295): one tap on a search result used to change the mosque's location at once, so a slip of the thumb while scrolling the list moved the prayer times of the whole
+  // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
+  var armedCity = null;
+  var armedCityTimer = null;
+  var armedCityAt = 0;
+  function disarmCity() {
+    if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
+    if (armedCity) {
+      announceArmed('', 'city');
+      armedCity.classList.remove('armed');
+      var q = armedCity.querySelector('.item__ask');
+      if (q) armedCity.removeChild(q);
+    }
+    armedCity = null;
+  }
   $('city-list').addEventListener('click', function (ev) {
     var b = ev.target;
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-city-id'))) b = b.parentNode;
     if (!b || b === this) return;
+    if (b.getAttribute('aria-busy') === 'true') return;   // its own request is still waiting: a tap does nothing, it does not arm
+    if (armedCity !== b) {
+      disarmCity();
+      armedCity = b;
+      b.classList.add('armed');
+      // names the place with its second line (the region and country) when there is one: two cities can carry one name (F4)
+      var s = b.querySelector('.item__s');
+      var ask = 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent + (s && s.textContent ? '، ' + s.textContent : '');
+      b.appendChild(mk('div', 'item__ask', ask));
+      armedCityAt = Date.now();
+      announceArmed(ask, 'city');
+      showArmed(b);
+      armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
+      return;
+    }
+    if (Date.now() - armedCityAt < C.TWO_TAP_MIN_GAP_MS) return;   // too soon after arming (ruling 737): ignored, still armed
+    disarmCity();
     hideFar();
     sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);
   });
+  document.addEventListener('click', function (ev) { if (armedCity && !$('city-list').contains(ev.target)) disarmCity(); });
 
   function parseCoord(s) {
     var t = C.toAsciiDigits(s).replace(/[٫،]/g, '.').replace(/\s+/g, '').replace('−', '-');
@@ -922,7 +1166,7 @@
   // and the wall asks before it keeps them (a name near the point). Parsed offline by core.js, the same rules as the wall's parser.
   var GEO_MESSAGES = {
     'geo.empty': 'الصق الموقع أولاً',
-    'geo.too_long': 'النص طويل جدًا. انسخ الموقع فقط',
+    'geo.too_long': 'النص طويل جداً. انسخ الموقع فقط',
     'geo.short_link': 'هذا رابط مختصر يحتاج إلى الإنترنت. افتحه في الخرائط وانسخ الإحداثيات أو الرابط الكامل',
     'geo.short_plus_code': 'هذا رمز قصير غير كامل. انسخ الرمز الكامل أو الإحداثيات',
     'geo.no_coordinates': 'لم أجد إحداثيات في هذا النص',
@@ -942,6 +1186,7 @@
     var lng = parseCoord($('coord-lng').value);
     if (!isFinite(lat) || lat < -90 || lat > 90) { toast('خط العرض يجب أن يكون بين -٩٠ و ٩٠', true); return; }
     if (!isFinite(lng) || lng < -180 || lng > 180) { toast('خط الطول يجب أن يكون بين -١٨٠ و ١٨٠', true); return; }
+    if (!C.isProposablePoint(lat, lng)) { toast('خط العرض وخط الطول لا يكونان صفراً معاً. اكتب موقع المسجد', true); return; }
     var p = { lat: lat, lng: lng, source: 'manual' };
     var nm = C.sanitizeWallText($('coord-name').value);
     if (nm && C.hasLetterOrDigit(nm)) p.nameAr = C.clipCodePoints(nm, 60);
@@ -955,7 +1200,7 @@
       var o = m.payload.outcome;
       if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
       else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها اعتماده.', false);
-      else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقًا.', false);
+      else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
     });
   });
@@ -989,7 +1234,11 @@
     if (sock && authed) probe(); else reconnectSoon();
   });
   window.addEventListener('online', function () { if (sock && authed) probe(); else reconnectSoon(); });
-  window.addEventListener('offline', function () { if (currentScreen === 'app') setConn('لا توجد شبكة', true, false); });
+  window.addEventListener('offline', function () {
+    if (currentScreen !== 'app') return;
+    setConn('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة.', true, false);
+    noNetworkShown = true;
+  });
 
   // ---------------------------------------------------------------- start
   /** Reads the pairing fragment and removes it from the address bar and history entry at once. */
@@ -1003,7 +1252,7 @@
 
   function start() {
     var token = takeFragment();
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    $('pair-name').value = C.typedDeviceName(lsGet(LS_NAME));
     updateAnnCount();
     renderControls();
     if (token) { startQrPairing(token); return; }

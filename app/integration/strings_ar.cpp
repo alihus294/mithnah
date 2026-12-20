@@ -11,6 +11,7 @@ QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات ا
 
 QString usbYes() { return QStringLiteral("نعم"); }
 QString usbNo() { return QStringLiteral("لا"); }
+QString usbArrowThen(const QString& arrow, const QString& key) { return QStringLiteral("%1 ثم %2").arg(arrow, key); }
 QString usbClosesBy(int minutes) {
     QString span;
     if (minutes == 1) span = QStringLiteral("دقيقة واحدة");
@@ -20,25 +21,36 @@ QString usbClosesBy(int minutes) {
     return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
 }
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
-QString usbUpdateBody(bool insidePrayerWindow) {
+QString usbUpdateBody(bool insidePrayerWindow, update::ClockHold clock) {
+    if (clock == update::ClockHold::Unset)
+        return QStringLiteral("وقت الجهاز غير مضبوط، فلا يعرف التطبيق وقت الصلاة. إن كانت الصلاة قريبة فاضغط «لا». وإن ضغطت «نعم» يُثبَّت التحديث الآن، وتتوقف الشاشة نحو دقيقة.");
+    if (clock == update::ClockHold::LostAtRestart) return usbUpdateBody(insidePrayerWindow) + QStringLiteral(" بعد التثبيت اضبط الوقت من جديد.");
     // ruling 434: what happens and when, true from 10 minutes before the adhan to 30 after it
     if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ويُثبَّت بعد الصلاة. تبقى الشاشة تعمل كالمعتاد إلى ذلك الحين، ثم تتوقف نحو دقيقة أثناء التثبيت.");
     return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
 }
 QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }
-QString usbResetBody() { return QStringLiteral("على الفلاش ملف إعادة تعيين الرقم السري. سيُلغى الرقم السري وتبقى الجوالات المقترنة."); }
+QString usbResetBody(bool storeUsable) {
+    if (storeUsable) return QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
+    return QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+}
 QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
 QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رقم سري، ويمكن تعيين رقم سري جديد منها. أخرج الفلاش."); }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
-QString usbStagedHint() { return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن."); }
+QString usbStagedHint(UsbStaged then) {
+    if (then == UsbStaged::ClockLost) return QStringLiteral("وقت الجهاز غير مضبوط، فلن يُثبَّت التحديث وحده. افتح الإعدادات لتثبيته. يمكن إخراج الفلاش الآن.");
+    if (then == UsbStaged::TimeNotKept) return QStringLiteral("الوقت المعروض الآن لا يبقى بعد إعادة التشغيل، فلن يُثبَّت التحديث وحده. افتح الإعدادات لتثبيته. يمكن إخراج الفلاش الآن.");
+    if (then == UsbStaged::AtOnce) return QStringLiteral("تتوقف الشاشة خلال دقيقة للتثبيت. يمكن إخراج الفلاش الآن.");
+    return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن.");
+}
 
 QString phoneLocationName() { return QStringLiteral("موقع من الجوال"); }
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
-            usbUpdateBody(true),
-            usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
+    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
+            usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(UsbStaged::AtOnce), usbStagedHint(UsbStaged::ClockLost), usbStagedHint(UsbStaged::TimeNotKept),
+            usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 
 }  // namespace mithnah::integration::strings

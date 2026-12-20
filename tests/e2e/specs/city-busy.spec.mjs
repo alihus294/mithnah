@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, tab, requireMock } from '../harness/fixtures.mjs';
 
 // Ruling 473 (plan 3 of 1.0.2): the wall reads its city list in the background and, until it is ready, answers the three city commands with
 // `busy` + retryAfterSec (and no reason). The page asks again by itself, only for that answer, after the wall's own wait.
@@ -93,7 +93,7 @@ test('another city command during the wait replaces it: the search is not retrie
   wall.mock.cityBusy = { left: 99, retryAfterSec: 2 };
   await search(page, 'القطيف');
   await expect(waiting(page)).toBeVisible();
-  await page.locator('#city-list .item').first().click();   // location.setCity for the Dammam row
+  await chooseCity(page.locator('#city-list .item').first());   // location.setCity for the Dammam row
   await expect.poll(() => count(wall, 'location.setCity')).toBe(1);
   wall.mock.cityBusy.left = 0;                              // the list is ready
   await expect.poll(() => count(wall, 'location.setCity'), { timeout: 8_000 }).toBe(2);   // the retry of the city command
@@ -225,13 +225,14 @@ test('a tap on the same city row during the wait does nothing', async ({ page, w
   const row = page.locator('#city-list .item').first();
   await expect(row).toBeVisible();
   wall.mock.cityBusy = { left: 99, retryAfterSec: 3 };
-  await row.click();
+  await chooseCity(row);
   await expect(waiting(page)).toBeVisible();
   await expect(row).toHaveAttribute('aria-busy', 'true');
   await row.click();
   await row.click();
   await page.waitForTimeout(600);
   expect(count(wall, 'location.setCity')).toBe(1);
+  await expect(row).not.toHaveClass(/armed/);                      // a busy row does not arm either
   await expect(waiting(page)).toBeVisible();
   await expect(row).toHaveAttribute('aria-busy', 'true');
 });
@@ -283,7 +284,7 @@ test('a late busy for a replaced setCity starts no retry', async ({ page, wall }
   await search(page, 'الدمام');
   await expect(page.locator('#city-list .item').first()).toContainText('الدمام');
   wall.mock.cityBusy = { left: 1, retryAfterSec: 1, delayMs: 800 };
-  await page.locator('#city-list .item').first().click();   // setCity: its busy comes late
+  await chooseCity(page.locator('#city-list .item').first());   // setCity: its busy comes late
   await search(page, 'القطيف');                              // replaces the setCity run (the list is ready: answered at once)
   await expect(page.locator('#city-list .item').first()).toContainText('القطيف');
   await page.waitForTimeout(2200);
@@ -299,6 +300,7 @@ test('a QR opened in the loaded page ends the wait: the retry is not sent on the
   await expect(waiting(page)).toBeVisible();
   const { token } = await wall.openPairing();
   await page.evaluate((t) => { window.location.hash = '#p=' + t; }, token);
+  await expect(page.locator('#screen-pair')).toBeVisible();    // UX-C15: the page stops on the pairing screen
   await expect(waiting(page)).toHaveCount(0);
   await page.waitForTimeout(3200);
   expect(count(wall, 'location.searchCities')).toBe(1);

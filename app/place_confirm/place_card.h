@@ -18,6 +18,7 @@
 #include "legacy_import/city_index.h"
 #include "prayer/regions.h"
 #include "settings/kit.h"
+#include "time/time_source.h"
 
 class QPainter;
 
@@ -33,6 +34,7 @@ struct Card {
     QString coordinates;  ///< «العرض ٢٥٫٣٦٤٧، الطول ٤٩٫٥٨٧٦»; only on the card of a typed, pasted or proposed point (empty hides the line)
     QString nearLine;     ///< «قرب: …، ١٫٨ كم»; empty hides the line
     QVector<TimeCell> times;
+    bool clockUnset = false;   ///< the clock is not set: a sentence says so where the times would be (COH-W2, ruling 624)
     std::optional<geo::NearPlace> near;   ///< what nearLine says (tests, callers that log it)
 };
 
@@ -57,7 +59,9 @@ QString kmText(double km);
 QString nearLineText(const geo::NearPlace& near);
 
 /// Builds the card. `config` supplies the madhab, adjustments, maghrib delay, clock format and (when the point names no zone) the zone.
-Card buildCard(const PointInput& point, const Sources& sources, const config::Config& config, common::UtcMs now);
+/// `now` is the wall's time (FeatureHost::clock) and `trust` how far it can be trusted (FeatureHost::timeTrust()): the card never shows times the wall
+/// itself would not show.
+Card buildCard(const PointInput& point, const Sources& sources, const config::Config& config, common::UtcMs now, time::TimeTrust trust);
 
 /// Design sizes of the times (ruling 203: at least 28 px on a 720p screen; the names are in the normal text colour, not dim).
 inline constexpr double kTimeValueDesignPx = 40;
