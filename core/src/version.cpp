@@ -11,9 +11,9 @@ bool parsePart(const std::string& s, std::size_t& pos, int* out) {
     const std::size_t start = pos;
     long value = 0;
     while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') {
+        if (pos - start == 9) return false;  // before the tenth digit is added: `long` has 32 bits on Windows, and the text can be a file name
         value = value * 10 + (s[pos] - '0');
         ++pos;
-        if (pos - start > 9) return false;
     }
     if (pos == start) return false;
     *out = static_cast<int>(value);
