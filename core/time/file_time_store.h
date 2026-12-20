@@ -11,7 +11,7 @@
 //   - the last-seen stamp moves forward in memory only; the app calls flush() once an hour and on quit (app/integration TimeHub). A power
 //     cut loses at most the last hour, which only makes the dead-battery check that much weaker;
 //   - a change of Windows' zone against the mosque's goes out at once too (keep()), with the mark that asks at the next start, and so does the first
-//     difference that is learned after an update. At a first run that one waits for flush(): a PC that has saved nothing yet stays untouched;
+//     difference that is learned after an update. At a first run both wait for flush(): a PC that has saved nothing yet stays untouched;
 //   - a time confirmed at the wall goes out at once, with the stamp of that moment in the same write (confirmTime): losing it would bring a wrong
 //     time or a false warning back at the next start.
 // All retry pauses of one call are at most kMaxPauseMs (it runs on the UI thread).
@@ -79,7 +79,8 @@ public:
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
-    common::Status write();
+    /// `tookMs`: how long the write to the disk took, also a failed one; left alone when it was not tried.
+    common::Status write(qint64* tookMs = nullptr);
     void takeLastSeen(const std::optional<common::UtcMs>& seen);
 
     storage::DurableFiles& files_;
