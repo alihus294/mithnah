@@ -279,6 +279,14 @@ Paired pair(Wall& w, const QString& name = QStringLiteral("هاتف")) {
     p.phone->waitFor(QStringLiteral("state.snapshot"));
     return p;
 }
+/// One auth.pair with this QR token on its own connection: the reply. A refused phone is closed before this returns; a paired one leaves.
+QJsonObject pairWithToken(Wall& w, const QString& token) {
+    Phone p(w.url());
+    if (!p.connected()) return QJsonObject();
+    const QJsonObject r = p.ask(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", token}, {"deviceName", "هاتف"}});
+    if (codeOf(r) != QLatin1String("auth.paired")) p.waitClosed();
+    return r;
+}
 std::unique_ptr<Phone> resume(Wall& w, const QString& token, QJsonObject* reply = nullptr) {
     auto p = std::make_unique<Phone>(w.url());
     if (!p->connected()) return p;
@@ -488,6 +496,92 @@ private slots:
         QVERIFY(!pair(w).token.isEmpty());
         w->advance(60000);
         QCOMPARE(codeOf(attempt(w->server().pairing().code)), QStringLiteral("auth.paired"));
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726 (README 3.2, "The previous QR token") through the server: a phone that scanned before a timed rotation pairs after it, once, and that pairing
+    /// ends the token shown on the wall too. Dead tokens count toward the 5 failures per address as any wrong token does.
+    void aScannedTokenPairsAfterOneTimedRotation() {
+        Wall w;
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));
+        QCOMPARE(w->secrets().devices().size(), 1);
+        QVERIFY(w->server().pairing().token != shown);
+        for (const QString& dead : {scanned, shown, scanned, shown, scanned}) {
+            const QJsonObject r = pairWithToken(w, dead);
+            QCOMPARE(codeOf(r), QStringLiteral("pair_expired"));
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("reason")));   // the screen is open
+        }
+        QCOMPARE(codeOf(pairWithToken(w, w->server().pairing().token)), QStringLiteral("rate_limited"));   // five failures: even the right one waits
+        QCOMPARE(w->secrets().devices().size(), 1);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726: what ends the previous token, through the server: the second timed rotation, a pairing with the token shown, a pairing with the six digits,
+    /// and the closing of the screen.
+    void whatEndsThePreviousToken() {
+        Wall w(noIpLimit());
+        const auto scanThenRotate = [&] {
+            (void)w->server().openPairing();
+            const QString scanned = w->server().pairing().token;
+            w->advance(120000);
+            return scanned;
+        };
+        QString scanned = scanThenRotate();
+        w->advance(120000);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        QCOMPARE(codeOf(pairWithToken(w, w->server().pairing().token)), QStringLiteral("auth.paired"));
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        {
+            Phone p(w.url());
+            QVERIFY(p.connected());
+            QCOMPARE(codeOf(p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", w->server().pairing().code}, {"deviceName", "هاتف"}})), QStringLiteral("auth.paired"));
+        }
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+
+        scanned = scanThenRotate();
+        w->server().closePairing();
+        const QJsonObject closed = pairWithToken(w, scanned);
+        QCOMPARE(codeOf(closed), QStringLiteral("pair_expired"));
+        QCOMPARE(payloadOf(closed).value(QStringLiteral("reason")).toString(), QStringLiteral("pairing_closed"));
+        QVERIFY(w->server().openPairing());
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));
+        QCOMPARE(w->secrets().devices().size(), 2);
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 726: an attempt that consumes nothing leaves the previous token as it was. The wall is full of phones at work, then one becomes idle.
+    void serverFullLeavesThePreviousTokenValid() {
+        Wall w;
+        std::vector<Paired> d;
+        for (int i = 0; i < 4; ++i) d.push_back(pair(w, QStringLiteral("هاتف %1").arg(i + 1)));
+        std::vector<std::unique_ptr<Phone>> second;
+        for (const Paired& p : d) second.push_back(resume(w, p.token));
+        QCOMPARE(w->server().stats().authOk, quint64(8));
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        for (int i = 0; i < 4; ++i) {   // nobody is idle
+            QVERIFY(!d.at(static_cast<size_t>(i)).phone->ask(QStringLiteral("state.get")).isEmpty());
+            QVERIFY(!second.at(static_cast<size_t>(i))->ask(QStringLiteral("state.get")).isEmpty());
+        }
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("server_full"));
+        QCOMPARE(w->server().pairing().token, shown);
+        QCOMPARE(w->secrets().devices().size(), 4);
+        w->advance(61000);              // all are idle now; the token is about 3 minutes old
+        QCOMPARE(w->server().pairing().token, shown);
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));
+        QCOMPARE(w->secrets().devices().size(), 5);
         OK_OUTGOING(w);
     }
 

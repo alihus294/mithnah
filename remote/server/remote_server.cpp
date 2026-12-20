@@ -678,7 +678,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
             emit pairingChanged();
             return;
         }
-    } else if (!pairing_.tokenMatches(frame.payload.value(QStringLiteral("pairToken")).toString())) {
+    } else if (!pairing_.tokenMatches(frame.payload.value(QStringLiteral("pairToken")).toString(), now())) {
         refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
         return;
     }
