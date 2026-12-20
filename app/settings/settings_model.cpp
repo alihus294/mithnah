@@ -434,7 +434,7 @@ bool SettingsModel::isDefaultLocation(const Config& c) {
     return !c.locationSource && c.location.lat == d.location.lat && c.location.lng == d.location.lng;
 }
 
-QVector<Row> SettingsModel::rows(Tab tab) const {
+QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
     const Config& c = env_.config->config();
     QVector<Row> out;
     auto D = [&](const char* id) {
@@ -506,7 +506,7 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
             break;
         }
-        case Tab::Time: addTimeRows(out); break;
+        case Tab::Time: addTimeRows(out, timeFit); break;
         case Tab::Advanced: {
             header(Str::Features);
             for (const char* id : {"feature.autoContentToday", "feature.configBackup"}) D(id);
@@ -522,7 +522,7 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
 //  - the wall and Windows differ: BOTH times, each with its own button; a third button says that neither is right and is what the tab opens on;
 //  - one time: the question, «لا» first and with the focus, «نعم» after it (ruling 151), and "compare with a phone";
 //  - before the build: no «نعم» at all (core refuses it); a zone warning alone is not a question and has none either (only Windows can fix it).
-void SettingsModel::addTimeRows(QVector<Row>& out) const {
+void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     auto header = [&](Str s) {
         Row r;
         r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
@@ -530,24 +530,26 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         r.label = str(s);
         out.push_back(r);
     };
-    auto info = [&](const QString& id, const QString& hint, bool danger = false) {
+    auto info = [&](const QString& id, const QString& hint, bool danger = false, int essential = 0) {
         Row r;
         r.id = id;
         r.kind = RowKind::Info;
         r.hint = hint;
         r.danger = danger;
+        r.essential = essential;
         out.push_back(r);
     };
-    auto action = [&](const QString& id, const QString& label, bool half = false, bool answers = false) {
+    auto action = [&](const QString& id, const QString& label, bool half = false, bool answers = false, int essential = 0) {
         Row r;
         r.id = id;
         r.kind = RowKind::Action;
         r.label = label;
         r.half = half;
         r.answersTime = answers;
+        r.essential = essential;
         out.push_back(r);
     };
-    auto clockRow = [&](const QString& id, const common::CivilDateTime& t, const QString& caption, bool compact, bool half, bool withDate = true) {
+    auto clockRow = [&](const QString& id, const common::CivilDateTime& t, const QString& caption, bool compact, bool half, bool withDate = true, int essential = 0) {
         Row r;
         r.id = id;
         r.kind = RowKind::Clock;
@@ -556,15 +558,18 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         r.hint = caption;
         r.compact = compact;
         r.half = half;
+        r.essential = essential;
         out.push_back(r);
     };
 
     // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
     // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
     // A zone warning gets its step FIRST, whatever else is wrong with the time (ruling 693: a Doubt with a zone warning shows both, one launcher for both).
-    auto fixBlock = [&](bool zoneStep, bool phoneStep) {
+    // Doubt with one time: «the first step is in view at normal and large text» (ruling 691), so the first step is marked as essential unless the zone step
+    // comes first (ruling 706 c: with a zone warning its step is below the view).
+    auto fixBlock = [&](bool zoneStep, bool phoneStep, int phoneEssential = 0) {
         if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
-        if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
+        if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone), false, zoneStep ? 0 : phoneEssential);
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
         info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
     };
@@ -597,24 +602,37 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
     // (two times side by side need the room of the screen: the question itself says that the time is in doubt, so the doubt line is left out there)
     if (unset) info(QStringLiteral("time.warn"), str(Str::TimeWarnOld), true);
     else if (v.trust == time::TimeTrust::Doubt && !pair) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
-    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) info(QStringLiteral("time.zone"), str(Str::TimeWarnZone), true);
+    // A time question that is open puts the zone warning in its one-line name when the sentence does not leave the question room (ruling 706 c); the zone step
+    // stays below, and the tab already says that something lies below.
+    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) info(QStringLiteral("time.zone"), str(asks && timeFit >= 3 ? Str::TimeWarnZoneShort : Str::TimeWarnZone), true);
     if (v.question == time::TimeQuestion::ZoneChanged) {
         info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
         if (v.wallBeforeChange) info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*v.wallBeforeChange), formatWall(v.wall)));
     }
 
     if (pair) {
-        info(QStringLiteral("time.question"), str(Str::TimeWhich));
+        info(QStringLiteral("time.question"), str(Str::TimeWhich), false, 1);
         // each time carries its date only when the two are on different days; on one day the date is said once, above them, and 720p has room for one
         const bool sameDay = v.wall.date == v.windowsWall->date;
-        if (sameDay) info(QStringLiteral("time.date"), clockDateText(v.wall));   // the date once, above both times (ruling 686)
-        clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true, !sameDay);
-        clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true, !sameDay);
-        action(QStringLiteral("time.confirm"), str(Str::TimeKeepWall), true, true);
-        action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), true, true);
-        action(QStringLiteral("time.no"), str(Str::TimeNeither));
+        if (sameDay) info(QStringLiteral("time.date"), clockDateText(v.wall), false, 1);   // the date once, above both times (ruling 686)
+        clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true, !sameDay, 1);
+        clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true, !sameDay, 1);
+        action(QStringLiteral("time.confirm"), str(Str::TimeKeepWall), true, true, 1);
+        action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), true, true, 1);
+        action(QStringLiteral("time.no"), str(Str::TimeNeither), false, false, 1);
+        if (timeFit >= 2) {
+            // ruling 706 b: the three answers in one row, the first at the right: وقت الشاشة / وقت ويندوز / كلاهما خاطئ; the short labels are used where the long do not fit
+            for (Row& r : out) {
+                if (r.id == QLatin1String("time.confirm")) r.shortLabel = str(Str::TimeKeepWallShort);
+                else if (r.id == QLatin1String("time.windows")) r.shortLabel = str(Str::TimeTakeWindowsShort);
+                else if (r.id == QLatin1String("time.no")) r.shortLabel = r.label;
+                else continue;
+                r.half = false;
+                r.third = true;
+            }
+        }
     } else {
-        clockRow(QStringLiteral("time.clock"), v.wall, QString(), true, false);
+        clockRow(QStringLiteral("time.clock"), v.wall, QString(), true, false, true, asks ? 1 : 0);
         if (two && unset) {
             // Unset with Windows' own time after the build (a lost correction): the wall's time is certainly wrong, Windows' can be taken. A zone warning
             // alone offers no such button (ruling 690): a tied time is not mended by Windows' hour, and the zone is mended in Windows' dialog.
@@ -622,14 +640,14 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
             action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), false, true);
         }
         if (asks) {
-            info(QStringLiteral("time.question"), str(Str::TimeQuestionSuspect));
-            action(QStringLiteral("time.no"), str(Str::TimeNo), true);
-            action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true);
+            info(QStringLiteral("time.question"), str(Str::TimeQuestionSuspect), false, 1);
+            action(QStringLiteral("time.no"), str(Str::TimeNo), true, false, 1);
+            action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true, 1);
         }
     }
     if (unset) info(QStringLiteral("time.battery"), str(Str::TimeBattery));
     if (asks) {
-        fixBlock(zoneBit, true);
+        fixBlock(zoneBit, true, pair ? 0 : 2);   // (the first step of a doubt with one time is in view at normal and large text, ruling 691)
         info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
     } else if (v.trust == time::TimeTrust::Zone) {
         fixBlock(true, false);

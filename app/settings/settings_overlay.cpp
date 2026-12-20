@@ -143,9 +143,37 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
 
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
 
+int SettingsOverlay::fitLevel() const {
+    if (!open_ || tab_ != Tab::Time) return 0;
+    const kit::Look look(&host_.theme, window()->size());
+    for (int level = 0; level <= 3; ++level) {
+        const QVector<Row> rows = model_.rows(Tab::Time, level);
+        if (essentialFits(rows, computeLayout(rows, look, level))) return level;
+    }
+    return 3;   // nothing more may yield: the rest is for the director (ruling 706 e)
+}
+
+bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l) const {
+    const bool xl = host_.theme.textSize() == QLatin1String("x-large");
+    for (const RowGeom& g : l.rows) {
+        const int e = rows[g.index].essential;
+        if (e == 0 || (e == 2 && xl)) continue;
+        if (g.rect.bottom() >= l.viewport.height()) return false;
+    }
+    return true;
+}
+
+QString SettingsOverlay::labelFor(const Row& row, int buttonWidth, const kit::Look& look) const {
+    if (!row.third || row.shortLabel.isEmpty()) return row.label;
+    const kit::Look& lk = look;
+    const text::TextStyle st = kit::style(lk, 32, lk.pal.textPrimary, Qt::AlignHCenter);
+    // one line is what fits: a longer label would be cut at the button's edge
+    return kit::blockHeight(row.label, st, buttonWidth) <= kit::linePitch(lk, 32) ? row.label : row.shortLabel;
+}
+
 QVector<Row> SettingsOverlay::currentRows() const {
     if (!open_) return {};
-    QVector<Row> rows = model_.rows(tab_);
+    QVector<Row> rows = model_.rows(tab_, fitLevel());
     if (!pendingId_.isEmpty()) {
         for (Row& r : rows) {
             if (r.id == pendingId_ && r.kind == RowKind::Stepper) {
@@ -360,6 +388,14 @@ void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
             at = i;
         }
     if (!row || !row->enabled) return;
+    if (row->third) {
+        // three buttons in one line, the first at the right: the arrow that points left (more) goes to the next one, the one that points right to the one before
+        int start = at;
+        while (start > 0 && rows[start - 1].third) --start;
+        const int target = (at - start) + (delta > 0 ? 1 : -1);
+        if (target >= 0 && target < 3 && start + target < rows.size() && rows[start + target].third) focusRow(rows[start + target].id);
+        return;
+    }
     if (row->half) {
         // two buttons side by side: the arrow towards the other one moves the focus there (the first is at the right, the second at the left)
         const bool isFirst = at + 1 < rows.size() && rows[at + 1].half;
@@ -639,34 +675,53 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     return labelP + pad * 2 + look.px(8);
 }
 
-SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows, const kit::Look& look) const {
+SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows, const kit::Look& look, int fit) const {
     Layout l;
+    if (fit < 0) fit = fitLevel();
+    const bool tight = fit >= 1;   // ruling 706 (a): the screen's subtitle and the spare spacing above the question yield first
     const int margin = look.px(theme::space::k5);
     const int titleP = kit::linePitch(look, 52);
     const int smallP = kit::linePitch(look, 28);
     const int btnH = kit::linePitch(look, 32) + look.px(16);
-    int y = margin / 2;
+    int y = tight ? margin / 4 : margin / 2;
     l.title = QRect(margin + look.px(260), y, width() - 2 * margin - look.px(260), titleP);
     l.close = QRect(margin, y + (titleP - btnH) / 2, look.px(240), btnH);
     y += titleP;
-    l.subtitle = QRect(l.title.left(), y, l.title.width(), smallP);
-    y += smallP + margin / 3;
+    if (tight) {
+        l.subtitle = QRect();
+        y += margin / 8;
+    } else {
+        l.subtitle = QRect(l.title.left(), y, l.title.width(), smallP);
+        y += smallP + margin / 3;
+    }
     const int tabH = kit::linePitch(look, 34) + look.px(14);
     const int tabW = (width() - 2 * margin) / kTabCount;
     for (int i = 0; i < kTabCount; ++i) l.tabs[i] = QRect(width() - margin - (i + 1) * tabW, y, tabW, tabH);  // first tab at the right
-    y += tabH + margin / 3;
+    y += tabH + (tight ? margin / 8 : margin / 3);
     const int footerH = smallP + look.px(8);
     l.footer = QRect(margin, height() - footerH - margin / 3, width() - 2 * margin, footerH);
     l.viewport = QRect(margin, y, width() - 2 * margin, std::max(0, l.footer.top() - y - margin / 3));
     int cy = 0;
-    const int gap = look.px(6);
+    const int gap = look.px(tight ? 3 : 6);
     bool inPair = false;
+    int thirdPos = 0;
     for (int i = 0; i < rows.size(); ++i) {
         RowGeom g;
         g.index = i;
         const int h = rowHeight(rows[i], l.viewport.width() - look.px(24), look);
         const int fullW = l.viewport.width() - look.px(24);
         g.rect = QRect(0, cy, fullW, h);
+        if (rows[i].third) {
+            // three buttons on one line: the first at the right, the next to its left (right to left, as the words read)
+            const int bw = (fullW - 2 * gap) / 3;
+            g.rect = QRect(fullW - (thirdPos + 1) * bw - thirdPos * gap, cy, bw, h);
+            l.rows.push_back(g);
+            if (++thirdPos == 3) {
+                thirdPos = 0;
+                cy += h + gap;
+            }
+            continue;
+        }
         if (rows[i].half) {
             // two buttons on one line (the model always gives them in pairs): the first at the right, as everywhere in this RTL layout
             const int bw = (fullW - gap) / 2;
@@ -742,7 +797,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     }
 
     kit::drawLine(&p, l.title, str(Str::Title), kit::style(look, 52, look.pal.textPrimary, Qt::AlignRight));
-    kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
+    if (!l.subtitle.isEmpty()) kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
     kit::drawButton(&p, look, l.close, str(Str::Close), kit::ButtonKind::Normal, false, true, 32);
     for (int i = 0; i < kTabCount; ++i) {
         const bool sel = static_cast<int>(tab_) == i;
@@ -818,8 +873,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, 36);
             const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
             kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
-        } else if (row.half) {  // one of two buttons on a line: its word in the middle
-            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, labelColor, Qt::AlignHCenter));
+        } else if (row.half || row.third) {  // one of two (three) buttons on a line: its word in the middle
+            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), labelFor(row, r.width() - 2 * pad, look), kit::style(look, 32, labelColor, Qt::AlignHCenter));
         } else {  // Action
             kit::drawLine(&p, QRect(r.left() + pad + (row.value.isEmpty() ? 0 : r.width() / 3), r.top(), r.width() - 2 * pad - (row.value.isEmpty() ? 0 : r.width() / 3), r.height()),
                           row.label, kit::style(look, 32, labelColor, Qt::AlignRight));

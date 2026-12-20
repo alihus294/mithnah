@@ -47,6 +47,10 @@ public:
     QString focusedRowId() const { return focusId_; }
     void focusRow(const QString& rowId);
     QVector<Row> currentRows() const;
+    /// How far the time tab has had to yield for a time question to fit (ruling 706): 0 nothing; 1 (a) no subtitle and tight spacing; 2 (b) also the three
+    /// answers in one row; 3 (c) also the zone warning in its one-line name. Each level is used only when the one before did not fit the rows that ruling 691
+    /// puts in view, measured on the real rows. Decided from the rows and the window, never from a size table. 0 on every other tab.
+    int fitLevel() const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
@@ -85,7 +89,12 @@ private:
         QVector<RowGeom> rows;
         int contentHeight = 0;
     };
-    Layout computeLayout(const QVector<Row>& rows, const kit::Look& look) const;
+    /// `fit` is the level of the time tab's form (fitLevel()); -1 = the one that fits now.
+    Layout computeLayout(const QVector<Row>& rows, const kit::Look& look, int fit = -1) const;
+    /// True when what ruling 691 puts in view (the rows marked `essential`) lies inside the viewport of `l`.
+    bool essentialFits(const QVector<Row>& rows, const Layout& l) const;
+    /// The label a `third` row paints: the full one where it fits the button, else its short one (ruling 706 b).
+    QString labelFor(const Row& row, int buttonWidth, const kit::Look& look) const;
     int rowHeight(const Row& row, int width, const kit::Look& look) const;
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     void ensureFocus(const QVector<Row>& rows);

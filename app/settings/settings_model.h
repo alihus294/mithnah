@@ -51,6 +51,9 @@ struct Row {
     bool compact = false;   ///< a Clock row drawn smaller, so a warning screen keeps its questions and steps on screen (ruling 206)
     bool half = false;   ///< an Action or a Clock that shares its line with the next half row (side by side; the first at the right)
     bool answersTime = false;   ///< an Action that confirms a time (the wall's or Windows'): never the focus a tab opens on (ruling 151)
+    bool third = false;   ///< an Action that shares its line with the two next/previous `third` rows (three in one row; the first at the right)
+    QString shortLabel;   ///< the label of a `third` row where the full one does not fit its button (the same answer without its last word)
+    int essential = 0;    ///< what ruling 691 puts in view when the tab opens: 1 always, 2 unless the text size is x-large; 0 nothing
     bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };
 
@@ -147,7 +150,10 @@ public:
 
     static const std::vector<SettingDef>& definitions();
 
-    QVector<Row> rows(Tab tab) const;
+    QVector<Row> rows(Tab tab) const { return rows(tab, 0); }
+    /// The time tab in the form that fits (ruling 706): 0 as it is, 2 the three answers in one row with short labels where the long ones do not fit,
+    /// 3 the zone warning in its one-line name while a question is open. (Level 1 is the overlay's own: no subtitle, tight spacing.) Other tabs ignore it.
+    QVector<Row> rows(Tab tab, int timeFit) const;
     const Row* findRow(const QString& rowId) const;  ///< searches every tab; valid until the next call
 
     // data-driven settings
@@ -245,7 +251,7 @@ private:
     QVector<Row> rowsForDefs(Tab tab) const;
     Row rowFromDef(const SettingDef& d, const config::Config& c) const;
     void addAdvancedSpecials(QVector<Row>& rows) const;
-    void addTimeRows(QVector<Row>& rows) const;
+    void addTimeRows(QVector<Row>& rows, int timeFit) const;
     TimePort* port() const;   ///< the override, else the real source of the app (null without one)
     bool shownTimeMoved(const time::TimeReading& now) const;
     public:

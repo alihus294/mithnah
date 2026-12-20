@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QRegularExpression>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -157,12 +158,52 @@ inline time::TimeReading readingOf(const common::CivilDateTime& wall, unsigned w
     return r;
 }
 
+enum class FitVariant { Plain, ZoneWarning, ZoneChangedWithBefore };
+
+QString fitWhere(FitVariant v, bool twoTimes, QSize size, const char* textSize) {
+    const char* names[] = {"plain", "zone warning on top", "zone change with the time before"};
+    return QStringLiteral("%1 time%2, %3, %4x%5, text %6")
+        .arg(twoTimes ? QStringLiteral("two") : QStringLiteral("one"), twoTimes ? QStringLiteral("s") : QString(), QString::fromLatin1(names[static_cast<int>(v)]))
+        .arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize));
+}
+
 constexpr unsigned kDoubtBits = time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed;
 
 inline const Row* rowNamed(const QVector<Row>& rows, const char* id) {
     for (const Row& r : rows)
         if (r.id == QLatin1String(id)) return &r;
     return nullptr;
+}
+
+/// The reading each fit cell shows. `sameDay` only matters with two times: otherwise Windows' time is on the next day.
+time::TimeReading fitReading(FitVariant v, bool twoTimes, bool sameDay) {
+    unsigned bits = kDoubtBits;
+    if (v == FitVariant::ZoneWarning) bits |= time::kTimeWarningOsOffsetDisagrees;
+    const time::TimeQuestion q = v == FitVariant::ZoneChangedWithBefore ? time::TimeQuestion::ZoneChanged : time::TimeQuestion::Confirm;
+    std::optional<common::CivilDateTime> windows;
+    common::CivilDateTime wall = wallAt(12, 0);
+    if (twoTimes) {
+        if (sameDay) windows = wallAt(12, 40);
+        else {
+            wall = wallAt(23, 50);
+            windows = common::CivilDateTime{{2025, 10, 10}, 0, 30, 0};
+        }
+    }
+    return readingOf(wall, bits, q, windows, v == FitVariant::ZoneChangedWithBefore ? std::optional<common::CivilDateTime>(wallAt(9, 0)) : std::nullopt);
+}
+
+/// What a failed fit assertion prints: which of ruling 706's (a) (b) (c) were applied, the viewport, and every row of the tab with its top and bottom in the
+/// viewport's own coordinates (the scroll as it is), so that ci's log carries the real numbers to the director.
+QString fitReport(SettingsOverlay* s, const QString& where) {
+    const int level = s->fitLevel();
+    const QRect view = s->rowsViewport();
+    QString out = where + QStringLiteral(" | applied: ") + (level == 0 ? QStringLiteral("none of (a)(b)(c)") : level == 1 ? QStringLiteral("(a)") : level == 2 ? QStringLiteral("(a)(b)") : QStringLiteral("(a)(b)(c)")) +
+                  QStringLiteral(" | viewport height %1, scroll %2 | rows (id top-bottom):").arg(view.height()).arg(s->scrollOffset());
+    for (const Row& r : s->currentRows()) {
+        const QRect g = s->rowRect(r.id);
+        out += QStringLiteral(" %1 %2-%3;").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top());
+    }
+    return out;
 }
 
 /// Every byte of every file under `dir` (the data folder), to look for something that must be nowhere.
@@ -1258,6 +1299,32 @@ private slots:
         fake.info->currentWall = fake.info->proposedWall;
         p->refresh();
         QVERIFY(p->texts().difference.isEmpty());
+    }
+
+    // N6: the two times are read a few milliseconds apart, so near a half minute the difference jumped between two lengths from one second to the next.
+    void theDifferenceLineStaysStillAgainstAOneSecondJitterAndFollowsARealMove() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 5;
+        info.expiresInMs = 60000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 10, 29};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        const QString shown = p->texts().difference;
+        QCOMPARE(shown, str(Str::TimeDiffBehind).arg(QStringLiteral("١٠ دقائق")));
+        for (const int second : {30, 31, 29, 30}) {   // each one second on the other side of the half minute
+            fake.info->proposedWall.second = second;
+            p->refresh();
+            QCOMPARE(p->texts().difference, shown);
+        }
+        fake.info->proposedWall = common::CivilDateTime{{2025, 10, 9}, 12, 20, 0};   // a real move
+        p->refresh();
+        QCOMPARE(p->texts().difference, str(Str::TimeDiffBehind).arg(QStringLiteral("٢٠ دقيقة")));
     }
 
     void aLengthOfTimeIsSaidInArabicCounting() {
@@ -2561,7 +2628,12 @@ private slots:
     // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
     // quotes no Windows button.
     void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
-        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«اقتراح وقت هذا الهاتف»")));
+        // the label is read from the phone page itself, not typed here a second time: when the page's button is renamed this test says so
+        QFile page(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/web/index.html"));
+        QVERIFY2(page.open(QIODevice::ReadOnly), "remote/web/index.html is not readable from the test");
+        const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("<button id=\"time-sync\"[^>]*>([^<]+)</button>")).match(QString::fromUtf8(page.readAll()));
+        QVERIFY2(m.hasMatch(), "the phone page has no button with id time-sync");
+        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«") + m.captured(1).trimmed() + QStringLiteral("»")));
         QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("صفحة الجوال")) && !str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
         QVERIFY(!str(Str::TimeStepZone).contains(QStringLiteral("«")));
         QVERIFY(str(Str::TimeOpenFailed).endsWith(QLatin1Char('.')));
@@ -2813,84 +2885,158 @@ private slots:
                 }
     }
 
-    void aSuspectClockShowsBothButtonsAndTheFirstStepWithoutScrolling() {
-        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-            for (const char* textSize : {"normal", "large", "x-large"}) {
-                const QString where = QStringLiteral("%1x%2, text %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize));
-                SettingsFixture f;
-                f.startSettings();
-                f.win().resize(size);
-                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
-                time::MemoryTimeStore store;
-                store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
-                time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
-                f.rt->host().setTimeSource(&ts);
-                SettingsOverlay* s = f.openSettings();
-                s->setTab(Tab::Time);
-                s->grab();
-                QCOMPARE(s->scrollOffset(), 0);
-                const QRect view = s->rowsViewport();
-                const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
-                QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), qPrintable(where));
-                QCOMPARE(no.top(), yes.top());                 // one line
-                QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
-                QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
-                // ruling 151 and 206: both buttons and the first step on screen when the tab opens, at EVERY text size (the task's rule; the plan's
-                // doubtKeepsRuling151Layout). If x-large is red in ci, that is a layout to fix, not an assertion to relax.
-                for (const QRect& r : {no, yes, step}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
-                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix2")).topLeft()), qPrintable(where + QStringLiteral(": the second step does not even start on screen")));
-                // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
-                for (const char* id : {"time.no", "time.confirm", "time.open"}) {
-                    s->focusRow(QString::fromLatin1(id));
-                    s->grab();
-                    QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id) + QStringLiteral(" cannot be brought into view")));
-                }
-                // «no» scrolls to the last line when it did not fit; the buttons stay reachable
-                s->activateRow(QStringLiteral("time.no"));
-                s->focusRow(QStringLiteral("time.no"));
-                s->grab();
-                QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), qPrintable(where));
-            }
-        }
-    }
+    // ---- ruling 691 (the assertions) and 706 (what yields, in order): the question and its answers in view when the tab opens -------------------------
+    // Nine combinations (three window sizes, three text sizes), each with and without the zone warning on top, and with the zone-change question that carries the
+    // line of the time before (the reviewer's M7). A failure prints every row (top and bottom against the viewport) and which of (a) (b) (c) were applied.
+    // The assertions of 691 are not relaxed: where one is red the director has the numbers (706 e).
 
-    // The two-times question at 1280x720: the two times and the two buttons under them are on screen when the tab opens (normal and large text), the
-    // third button is reached by the arrow keys at any size, and nothing overlaps.
-    void theTwoTimesAndTheirButtonsFitAtEveryTextSize() {
+    // Doubt with ONE time: the question, the date and the time, both answers; at normal and large text the first step as well (not with the zone warning on
+    // top: its step is first below the view, 706 c). The long note under the launcher is not required in view.
+    void aDoubtWithOneTimeShowsTheQuestionTheTimeAndBothAnswersAtEveryWindowAndTextSize() {
+        for (const FitVariant variant : {FitVariant::Plain, FitVariant::ZoneWarning, FitVariant::ZoneChangedWithBefore})
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
-        for (const bool sameDay : {true, false})
         for (const char* textSize : {"normal", "large", "x-large"}) {
-            const QString where = QStringLiteral("%1x%2, text %3, %4").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize), sameDay ? QStringLiteral("one day") : QStringLiteral("two days"));
+            const QString where = fitWhere(variant, false, size, textSize);
             SettingsFixture f;
             f.startSettings();
             f.win().resize(size);
             f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
             FakePort port;
-            port.reading = sameDay ? readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40))
-                                   : readingOf(wallAt(23, 50), kDoubtBits, time::TimeQuestion::Confirm, common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
+            port.reading = fitReading(variant, false, true);
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
             s->grab();
+            const QString report = fitReport(s, where);
+            QVERIFY2(s->scrollOffset() == 0, qPrintable(report));
+            QVERIFY2(s->focusedRowId() == QStringLiteral("time.no"), qPrintable(report));
+            const QRect view = s->rowsViewport();
+            const QRect q = s->rowRect(QStringLiteral("time.question")), clock = s->rowRect(QStringLiteral("time.clock")), no = s->rowRect(QStringLiteral("time.no")),
+                        yes = s->rowRect(QStringLiteral("time.confirm"));
+            QVERIFY2(!q.isEmpty() && !clock.isEmpty() && !no.isEmpty() && !yes.isEmpty(), qPrintable(report));
+            QVERIFY2(no.top() == yes.top() && no.left() > yes.left() && !no.intersects(yes), qPrintable(report));   // one line, «no» at the right
+            for (const QRect& r : {q, clock, no, yes}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row of the question is not fully in view")));
+            if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
+                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
+            // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
+            for (const char* id : {"time.no", "time.confirm", "time.open"}) {
+                s->focusRow(QString::fromLatin1(id));
+                s->grab();
+                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
+            }
+            s->activateRow(QStringLiteral("time.no"));   // «no» scrolls to the last line when it did not fit; the buttons stay reachable
+            s->focusRow(QStringLiteral("time.no"));
+            s->grab();
+            QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), qPrintable(report));
+        }
+    }
+
+    // Two times: the question with the date in its own line, both times with their labels, ALL THREE answers; «كلاهما خاطئ» keeps the default focus and the
+    // opening on it does not scroll the question out. The two «is right» answers stand beside each other (the third below them, or in the same row when 706 b
+    // applied). The assertion that all three answers are in view stays in even where it is red.
+    void theTwoTimesAndAllThreeAnswersAreInViewAtEveryWindowAndTextSize() {
+        for (const FitVariant variant : {FitVariant::Plain, FitVariant::ZoneWarning, FitVariant::ZoneChangedWithBefore})
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+        for (const bool sameDay : {true, false})
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            if (!sameDay && variant != FitVariant::Plain) continue;   // the two-day form has no date line to add: one of each is enough
+            const QString where = fitWhere(variant, true, size, textSize) + (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days"));
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+            FakePort port;
+            port.reading = fitReading(variant, true, sameDay);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            const QString report = fitReport(s, where);
             // ruling 691: the tab opens at its top on «كلاهما خاطئ» and does not scroll to it, so the question stays in view
-            QCOMPARE(s->scrollOffset(), 0);
-            QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+            QVERIFY2(s->scrollOffset() == 0, qPrintable(report));
+            QVERIFY2(s->focusedRowId() == QStringLiteral("time.no"), qPrintable(report));
             const QRect view = s->rowsViewport();
             const QRect q = s->rowRect(QStringLiteral("time.question")), a = s->rowRect(QStringLiteral("time.clock")), b = s->rowRect(QStringLiteral("time.windowsclock")),
-                        ba = s->rowRect(QStringLiteral("time.confirm")), bb = s->rowRect(QStringLiteral("time.windows"));
-            QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty(), qPrintable(where));
-            QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !a.intersects(ba) && !b.intersects(bb), qPrintable(where));
-            QCOMPARE(ba.top(), bb.top());                                                       // the two «is right» answers side by side
-            QVERIFY2(s->rowRect(QStringLiteral("time.no")).top() > ba.bottom(), qPrintable(where));   // the third below them
-            QVERIFY2(q.top() < a.top(), qPrintable(where));
-            for (const QRect& r : {q, a, b, ba, bb}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
-            if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(where + QStringLiteral(": the date line is cut off")));
+                        ba = s->rowRect(QStringLiteral("time.confirm")), bb = s->rowRect(QStringLiteral("time.windows")), bn = s->rowRect(QStringLiteral("time.no"));
+            QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty() && !bn.isEmpty(), qPrintable(report));
+            QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !ba.intersects(bn) && !bb.intersects(bn) && !a.intersects(ba) && !b.intersects(bb), qPrintable(report));
+            QVERIFY2(ba.top() == bb.top(), qPrintable(report + QStringLiteral(" -- the two «is right» answers are not beside each other")));
+            if (s->fitLevel() >= 2) QVERIFY2(bn.top() == ba.top() && ba.left() > bb.left() && bb.left() > bn.left(), qPrintable(report + QStringLiteral(" -- the one-row form is not right to left")));
+            else QVERIFY2(bn.top() > ba.bottom(), qPrintable(report + QStringLiteral(" -- the third answer is not below them")));
+            QVERIFY2(q.top() < a.top(), qPrintable(report));
+            for (const QRect& r : {q, a, b, ba, bb, bn}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row is not fully in view")));
+            if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(report + QStringLiteral(" -- the date line is not in view")));
             for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
-                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id)));
+                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
             }
         }
+    }
+
+    // 706: what yields is chosen in rows, level by level, and only where it applies: the one-row form only for two times, the one-line zone name only while a
+    // time question is open (a zone warning alone keeps its sentence).
+    void theLevelsOfTheTimeTabChangeOnlyTheRowsTheyAreMeantFor() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        port.reading = fitReading(FitVariant::ZoneWarning, true, true);
+        s->setTab(Tab::Time);
+        for (const int level : {0, 1}) {
+            const QVector<Row> rows = s->model()->rows(Tab::Time, level);
+            QVERIFY(!rowNamed(rows, "time.no")->third && rowNamed(rows, "time.confirm")->half);
+            QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));
+        }
+        QVector<Row> rows = s->model()->rows(Tab::Time, 2);
+        for (const char* id : {"time.confirm", "time.windows", "time.no"}) QVERIFY2(rowNamed(rows, id)->third && !rowNamed(rows, id)->half, id);
+        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));   // (c) is not applied yet
+        rows = s->model()->rows(Tab::Time, 3);
+        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZoneShort));
+        QVERIFY(rowNamed(rows, "time.fix"));   // its step is still on the tab (below the answers)
+        // a zone warning with no question open keeps the sentence at every level, and one time has no one-row form
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
+        s->model()->refreshClock();
+        QCOMPARE(rowNamed(s->model()->rows(Tab::Time, 3), "time.zone")->hint, str(Str::TimeWarnZone));
+        port.reading = fitReading(FitVariant::Plain, false, true);
+        s->model()->refreshClock();
+        rows = s->model()->rows(Tab::Time, 3);
+        QVERIFY(!rowNamed(rows, "time.no")->third && rowNamed(rows, "time.no")->half);
+        // what lies in view by ruling 691 is marked, and the first step only counts at normal and large text
+        QCOMPARE(rowNamed(rows, "time.question")->essential, 1);
+        QCOMPARE(rowNamed(rows, "time.fix")->essential, 2);
+    }
+
+    // 706 b: the one-row form keeps the default focus on «كلاهما خاطئ» and the arrow keys follow the row, right to left; the labels are the long ones where
+    // they fit and the short ones (the same answer without its last word) where they do not.
+    void theThreeAnswersInOneRowFollowTheArrowKeysRightToLeftAndUseTheLabelThatFits() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1280, 720);
+        f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+        FakePort port;
+        port.reading = fitReading(FitVariant::ZoneWarning, true, true);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        if (s->fitLevel() < 2) QSKIP("the window and text size of this run do not need the one-row form");
+        const QVector<Row> rows = s->currentRows();
+        for (const char* id : {"time.confirm", "time.windows", "time.no"}) QVERIFY(rowNamed(rows, id)->third);
+        QCOMPARE(rowNamed(rows, "time.confirm")->shortLabel, str(Str::TimeKeepWallShort));
+        QCOMPARE(rowNamed(rows, "time.windows")->shortLabel, str(Str::TimeTakeWindowsShort));
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Right);   // right = towards the start of the row (the first answer, at the right)
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.windows"));
+        f.key(Qt::Key_Right);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Left);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.windows"));
+        f.key(Qt::Key_Left);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        QVERIFY(str(Str::TimeKeepWall).startsWith(str(Str::TimeKeepWallShort)));   // the short label is the long one without its last word
+        QVERIFY(str(Str::TimeTakeWindows).startsWith(str(Str::TimeTakeWindowsShort)));
     }
 
     // ---- ruling 155: one name for the PIN, no PNG / GPS in what the operator reads ---------------------------------------------------------
