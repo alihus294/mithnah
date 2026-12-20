@@ -2834,6 +2834,31 @@ private slots:
         for (const Row& r : rows) QVERIFY2(!r.label.contains(QStringLiteral("قد تكون خاطئة")) && !r.hint.contains(QStringLiteral("قد تكون خاطئة")), qPrintable(r.id));
     }
 
+    // Unset by a saved correction alone, while Windows' own time is after the build: both times and the button that takes Windows' time are in view at 1280x720,
+    // and the press ends Unset (ruling 792).
+    void anUnsetTimeFromASavedCorrectionAloneEndsWithWindowsTime() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::SavedTime wrong;
+        wrong.tiedMs = -std::int64_t(400) * 24 * 3600 * 1000;   // the fixture's Windows says October 2025, the wall September 2024: before the build
+        store.put(wrong);
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->size(), QSize(1280, 720));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);
+        (void)s->grab();
+        for (const char* id : {"time.warn", "time.clock", "time.windowsline", "time.windows"}) {
+            const QRect r = s->rowRect(QString::fromLatin1(id));
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), id);
+        }
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+        QVERIFY(!rowNamed(s->currentRows(), "time.warn"));
+    }
+
     void aDateBeforeTheBuildOffersNoYesAndCoreRefusesIt() {
         SettingsFixture f;
         f.startSettings();
