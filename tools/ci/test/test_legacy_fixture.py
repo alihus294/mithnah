@@ -111,6 +111,9 @@ ALLOW = {
     "tests/e2e/specs/page.spec.mjs": [
         (r"getAttribute\('src'\)", "the HTML attribute [src] of the phone page, unrelated to the old tree"),
     ],
+    "tools/ci/check_link_cycles.py": [
+        (r'^NOT_MODULE_DIRS = \("include", "src", "third_party"\)', "directory names inside core/ that are not modules, never the old top-level src/"),
+    ],
 }
 COMMENT = re.compile(r"^\s*(//|#|\*|/\*|<!--|REM\b|::)")
 

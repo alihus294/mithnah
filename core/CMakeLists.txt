@@ -1,4 +1,4 @@
-# core: QtCore only, never QtGui/QtWidgets. One static library `mithnah_core` = version unit + every module found below.
+# core: QtCore only, never QtGui/QtWidgets. `mithnah_core` = INTERFACE aggregate of the version unit (`mithnah_version`) + every module found below.
 # Modules plug in by existing: a directory with its own CMakeLists.txt is picked up, nothing here is edited (CONVENTIONS section 2b).
 find_package(Git QUIET)
 set(MITHNAH_GIT_REV "unknown")
@@ -52,9 +52,18 @@ foreach(_entry IN ITEMS third_party/fdlibm:fdlibm third_party/monocypher:monocyp
 endforeach()
 message(STATUS "mithnah core modules: common ${_mithnah_modules}")
 
-add_library(mithnah_core STATIC src/version.cpp)
-target_include_directories(mithnah_core
+# The version unit is a leaf library of its own, so that a module that needs it (core/update: parseVersion, compareVersions) links it
+# directly and never has to link mithnah_core (which links every module: that was a static-library cycle in 1.0.2).
+add_library(mithnah_version STATIC src/version.cpp)
+target_include_directories(mithnah_version
   PUBLIC include
   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(mithnah_core PUBLIC Qt5::Core mithnah_common ${_mithnah_modules})
-mithnah_target_defaults(mithnah_core)
+mithnah_target_defaults(mithnah_version)
+
+# mithnah_core is the aggregate that the app, the tests and the phone server link: no sources, only links. INTERFACE, so it has no archive,
+# no compile options and cannot be part of a cycle. tools/ci/check_link_cycles.py (ci.yml, linux job) fails on any cycle in the target
+# graph and on any module that links mithnah_core.
+add_library(mithnah_core INTERFACE)
+target_link_libraries(mithnah_core INTERFACE Qt5::Core mithnah_common mithnah_version ${_mithnah_modules})
+# Not set for now: set_property(GLOBAL PROPERTY GLOBAL_DEPENDS_NO_CYCLES ON) would stop CMake with an error before --graphviz is written,
+# so check_link_cycles.py (the check of record) could never report the cycle. It may be added beside the script once CI shows it works.
