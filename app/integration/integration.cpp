@@ -585,19 +585,19 @@ void Integration::askAboutUsb(UsbFindings found) {
 // waits for it. A file that is damaged or newer is read once more and asked about at once.
 void Integration::askAboutPin(const QStringList& roots) {
     shell::FeatureHost* h = host_;
+    QStringList present;   // a wait is for sticks that are in: one may have been taken out while it was looked at
+    for (const QString& r : roots)
+        if (usb_ && usb_->present().contains(r)) present << r;
     if (pinWait_) {   // one question for all of them when the wait ends
-        for (const QString& r : roots)
+        for (const QString& r : qAsConst(present))
             if (!pinWait_->roots.contains(r)) pinWait_->roots << r;
         return;
     }
     if (h->secrets.pinState() == security::PinState::Unavailable) {
         if (h->secrets.unavailableCode() != storage::kErrTransient) (void)h->secrets.load();
         if (h->secrets.unavailableCode() == storage::kErrTransient) {
-            PinWait wait{{}, 0};
-            for (const QString& r : roots)
-                if (usb_ && usb_->present().contains(r)) wait.roots << r;
-            if (wait.roots.isEmpty()) return;   // taken out while it was looked at
-            pinWait_ = wait;
+            if (present.isEmpty()) return;
+            pinWait_ = PinWait{present, 0};
             armPinWait();
             return;
         }

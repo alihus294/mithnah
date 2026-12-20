@@ -12,6 +12,7 @@
 #include "settings/strings_ar.h"
 #include "shell/strings_ar.h"
 #include "text/arabic_digits.h"
+#include "text/text_layout.h"
 
 namespace mithnah::settings {
 
@@ -63,6 +64,13 @@ QString PinHelpOverlay::textOf(Part part) const {
     for (const Line& l : lines())
         if (l.part == part) return l.text;
     return QString();
+}
+
+int PinHelpOverlay::lineCountOf(Part part) const {
+    const kit::Look look(&host_.theme, size());
+    for (const Placed& p : computeLayout().lines)
+        if (p.line.part == part) return text::layoutText(p.line.text, kit::style(look, p.design, look.pal.textPrimary), p.rect.width()).lineCount();
+    return 0;
 }
 
 PinHelpOverlay::Layout PinHelpOverlay::layoutFor(const QVector<Line>& lines, const Step& step) const {
