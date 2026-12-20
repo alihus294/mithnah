@@ -320,6 +320,30 @@ private slots:
         QCOMPARE(s.announcementHideSeconds, 30);
     }
 
+    /// Ruling 629: the typed texts of the wall (the mosque name, the place name, the banner) keep the typed order of a telephone number, and a text
+    /// without one reaches the state byte for byte. Deleting any of the three calls in wall_model.cpp turns this red.
+    void typedTextsKeepTheOrderOfATelephoneNumber() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        config::Config cfg = najafConfig();
+        cfg.features.announcementBanner = true;
+        cfg.mosqueName = typed;
+        cfg.location.name = typed;
+        cfg.announcementText = typed;
+        const WallState s = computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QCOMPARE(s.mosqueName, kept);
+        QCOMPARE(s.locationName, kept);
+        QCOMPARE(s.announcement, kept);
+        // a list and a date are not numbers to keep: unchanged
+        cfg.mosqueName = QStringLiteral("الأيام 10 20 30");
+        cfg.location.name = QStringLiteral("2026-12-20");
+        cfg.announcementText = QStringLiteral("من 5 - 6");
+        const WallState t = computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QCOMPARE(t.mosqueName, cfg.mosqueName);
+        QCOMPARE(t.locationName, cfg.location.name);
+        QCOMPARE(t.announcement, cfg.announcementText);
+    }
+
     /// The timer's promise: nothing shown differs at any instant before nextChangeMs, and something does at it.
     void nextChangeIsExact() {
         const WallContext ctx = contextFor(najafConfig());

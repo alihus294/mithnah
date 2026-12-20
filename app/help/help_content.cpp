@@ -133,10 +133,11 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
 
     // the mosque's settings, read now
     auto add = [&](Str label, const QString& value) { out.config.push_back({str(label), value.isEmpty() ? str(Str::CfgNone) : value}); };
-    add(Str::CfgMosque, c.mosqueName);
-    add(Str::CfgImam, c.imamName);
+    // typed names: a telephone number in one keeps its typed order (ruling 629); the value is otherwise unchanged
+    add(Str::CfgMosque, text::keepPhoneNumbers(c.mosqueName));
+    add(Str::CfgImam, text::keepPhoneNumbers(c.imamName));
     add(Str::CfgMethod, settings::methodNameAr(c.method));
-    add(Str::CfgPlace, c.location.name);   // the place's name only: no coordinates, no zone line (ruling 204)
+    add(Str::CfgPlace, text::keepPhoneNumbers(c.location.name));   // the place's name only: no coordinates, no zone line (ruling 204)
     add(Str::CfgSource, sourceLabel(c));
     if (c.locationAccuracyMeters) add(Str::CfgAccuracy, accuracyLabel(*c.locationAccuracyMeters));
     add(Str::CfgCalendar, calendarLabel(c.calendar));

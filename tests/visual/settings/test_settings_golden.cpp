@@ -57,6 +57,67 @@ private slots:
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
     }
 
+    // Rulings 629, 630: the rows that draw typed text, with a telephone number in it, in the typed order. One picture per ROW, cropped to the row:
+    // compareGolden allows 1 pixel in 1000 of the whole picture (921 at 1280x720), and a reversed number at the rows' size is only some hundreds
+    // of pixels, so a full-screen picture could stay green with settings_overlay.cpp's call reverted. The crop shrinks the allowance to about 90
+    // pixels, and the test asserts it stays below 200. Every branch of SettingsOverlay::shownValue has a row: Text (mosque name, announcement,
+    // place name), the imam's Choice row, and the support contact (digits in the wall's script). The lists and the removal question are held by
+    // a unit test (theImamListsAndTheRemovalQuestionShowTheKeptForm).
+    void typedTextRowsWithANumber() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
+                    c.imamList = QStringList{QStringLiteral("الشيخ 055 123 4567")};
+                    c.imamName = QStringLiteral("الشيخ 055 123 4567");
+                    c.supportContact = QStringLiteral("أبو أحمد 055 123 4567");
+                    c.features.announcementBanner = true;
+                    c.announcementText = QStringLiteral("اتصلوا 055 123 4567");
+                    c.location.name = QStringLiteral("حي 055 123 4567");
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        settle(f);
+        // scrolls `id` into view (the paint does that for the focused row), then moves the focus to another row that is wholly in view, so no focus
+        // ring is on the row under test; returns the picture of the row alone
+        auto rowPicture = [&](const QString& id, QImage* out) {
+            s->focusRow(id);
+            settle(f);
+            const QRect view = s->rowsViewport();
+            for (const Row& r : s->currentRows())
+                if (r.id != id && r.focusable() && view.contains(s->rowRect(r.id))) {
+                    s->focusRow(r.id);
+                    break;
+                }
+            settle(f);
+            const QRect rr = s->rowRect(id);
+            QVERIFY2(!rr.isNull() && view.contains(rr), qPrintable(id + QStringLiteral(": the row is not wholly in view")));
+            *out = s->grab().toImage().copy(rr);
+            QVERIFY2(qint64(out->width()) * out->height() / 1000 < 200, qPrintable(id + QStringLiteral(": the allowance of the crop is too wide to see a reversed number")));
+        };
+        const QString dir = QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR);
+        struct Shot {
+            Tab tab;
+            QString id;
+            QString name;
+        };
+        const QVector<Shot> shots = {
+            {Tab::Basics, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
+            {Tab::Basics, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
+            {Tab::Basics, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
+            {Tab::Location, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
+            {Tab::Advanced, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
+        };
+        for (const Shot& shot : shots) {
+            s->setTab(shot.tab);
+            QImage img;
+            rowPicture(shot.id, &img);
+            QVERIFY(!img.isNull());
+            const QString why = testutil::compareGolden(img, dir, shot.name);
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
     // Ruling 85: the PC's date and time large, the question, one yes button, the steps to fix the Windows clock; and the same with the
     // dead-battery warning showing.
     void timeTab() {

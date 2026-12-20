@@ -34,6 +34,7 @@
 #include "settings/time_confirm.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::settings;
@@ -1061,6 +1062,92 @@ private slots:
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
+
+    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
+    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
+    /// and the digits of each group run left to right, as laid out by the product's own text layout.
+    void theWallStampKeepsTheDateLeftOfTheTime() {
+        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٠٩:٣٠\u202c\u2069"));
+        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
+        QVERIFY2(why2.isEmpty(), qPrintable(why2));
+    }
+
+    /// Rulings 629, 630: what shownValue() and shownName() return. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the
+    /// typed order of a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is
+    /// unchanged. This tests the two functions only, NOT that the row paint, the two lists and the removal question call them: those call sites
+    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the cropped row goldens settings-row-*-number (the paint).
+    void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        for (const QString& id : {QStringLiteral("mosqueName"), QStringLiteral("announcementText"), QStringLiteral("location.name")}) {
+            Row r;
+            r.id = id;
+            r.kind = RowKind::Text;
+            r.value = typed;
+            QCOMPARE(SettingsOverlay::shownValue(r), kept);
+            const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(r), {QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567")});
+            QVERIFY2(why.isEmpty(), qPrintable(id + QStringLiteral(": ") + why));
+        }
+        Row imam;   // the imam is picked from a list: a Choice row, and its list shows the same name
+        imam.id = QStringLiteral("imamName");
+        imam.kind = RowKind::Choice;
+        imam.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(imam), kept);
+        QCOMPARE(SettingsOverlay::shownName(typed), kept);
+        Row contact;
+        contact.id = QStringLiteral("supportContact");
+        contact.kind = RowKind::Text;
+        contact.value = QStringLiteral("أبو أحمد 055 123 4567");
+        QCOMPARE(SettingsOverlay::shownValue(contact), QStringLiteral("أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"));
+        const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(contact), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        Row other;
+        other.id = QStringLiteral("method");
+        other.kind = RowKind::Choice;
+        other.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(other), typed);   // not typed text: unchanged
+    }
+
+    /// Review round 2: the call sites of shownName(), opened through the overlay. The imam row's choice list, the imam list and the removal
+    /// question show the kept form of a telephone number in the name (config text never holds the controls, so the kept form can only come from
+    /// the helper); the removal still removes the name as typed. Red if any of the three calls is reverted.
+    void theImamListsAndTheRemovalQuestionShowTheKeptForm() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("الشيخ 055 123 4567");
+        const QString kept = QStringLiteral("الشيخ \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([&](config::Config& c) {
+                    c.imamList = QStringList{typed};
+                    c.imamName = typed;
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->activateRow(QStringLiteral("imamName"));   // the choice list of the imam row: «بلا إمام», then the names
+        auto* choice = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(choice);
+        QCOMPARE(choice->items().size(), 2);
+        QCOMPARE(choice->items().at(1).label, kept);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<ListDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("imam.list"));   // the imam list: «إضافة», then the names
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        QCOMPARE(list->items().size(), 2);
+        QCOMPARE(list->items().at(1).label, kept);
+        list->choose(1);   // the removal question for that name
+        auto* question = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(question && question != list);
+        QVERIFY2(question->footer().contains(kept), qPrintable(question->footer()));
+        QVERIFY2(!question->footer().contains(typed), qPrintable(question->footer()));
+        question->choose(1);   // «نعم»: the name as typed is the one removed
+        QVERIFY(f.cfg().config().imamList.isEmpty());
+    }
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {
         SettingsFixture f;

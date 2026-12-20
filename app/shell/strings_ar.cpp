@@ -39,11 +39,14 @@ QString pinChecking() { return QStringLiteral("جارٍ التحقق من الر
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 // D3: the toast says who to call. Glossary G04 (the party is «الدعم») and G45 (the singular address of the app). The contact is typed by the
-// operator, so it sits in an LTR isolate with its digits in the wall's script.
+// operator; text::contactText keeps its digits in the wall's script and a telephone number whole in the typed order (ruling 630: a right-to-left
+// paragraph, the name first, then the number; a space or a hyphen between two groups of Arabic-Indic digits would otherwise swap them).
 QString supportContactLine(const QString& contact) {
-    return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::ltrIsolate(text::toArabicIndic(contact));
+    return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::contactText(contact);
 }
-QString supportContactNone() { return QStringLiteral("لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم"); }
+// Ruling 559: with no contact written the toast says whom to call (the card's sentence, glossary G30: «الجهاز» on a screen; singular, G45).
+// Ruling 631: it is the only sentence of the none-case; the old quieter one («لم يُكتب رقم ... اكتبه في الإعدادات») is gone from the toast.
+QString supportContactAskInstaller() { return QStringLiteral("اتصل بمن ثبّت الجهاز."); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 
@@ -51,7 +54,7 @@ QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
             quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
-            supportContactLine(QStringLiteral("0123456789")), supportContactNone(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
+            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
 }  // namespace mithnah::shell::strings
