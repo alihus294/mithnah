@@ -28,6 +28,7 @@ Output is deterministic: fixed zip timestamps, sorted entries, canonical JSON, s
   until the owner signs offline and attaches the signed files. **The order matters**, because signing rewrites the `.mup` file and
   `latest.json` pins that file's size and SHA-512:
   1. `sign.py --key prod.key --mup X.mup` for the full package and every delta;
+     then `sign.py --verify --pub prod.pub --mup X.mup` for each of them (the public key: a package signed with the wrong key is found here, not after publishing);
   2. `mkupdate.py latest --full ... --delta ... --out latest.json --key prod.key` over the **signed** packages (writes `latest.json.sig`
      too). CI cannot build the feed: `latest` refuses an unsigned package;
   3. attach the signed `.mup` files, `latest.json` and `latest.json.sig`.

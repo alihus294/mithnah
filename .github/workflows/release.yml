@@ -336,12 +336,20 @@ jobs:
         run: |
           # The highest published (not draft, not pre-release) vX.Y.Z below this version THAT HAS a Mithnah-<ver>-full.mup asset (the Electron-era
           # releases v0.1.0..v0.6.0 have none and are skipped). The first release of the rebuild therefore gets no delta.
-          cands="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' \
-                   | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | { cat; echo "$VERSION"; } | sort -V -u -r | awk -v v="$VERSION" 'f {print} $0 == v {f = 1}' || true)"
+          # Every question to GitHub is asked so that an error of GitHub stops the job (bash -e, pipefail): nothing here turns a failed call into "no such
+          # release" or "no such asset", because that would choose an older base for the delta, or none, without a word. Only a successful answer that
+          # does not list the asset skips a release, and a download of an asset that IS listed has to succeed.
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName')"
+          cands="$(printf '%s\n' "$tags" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed 's/^v//' | { cat; echo "$VERSION"; } | sort -V -u -r | awk -v v="$VERSION" 'f {print} $0 == v {f = 1}')"
           prev=""
           mkdir -p prev-dl
           for c in $cands; do
-            if gh release download "v$c" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$c-full.mup" --dir prev-dl 2>/dev/null && [ -f "prev-dl/Mithnah-$c-full.mup" ]; then prev="$c"; break; fi
+            assets="$(gh release view "v$c" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')"
+            if printf '%s\n' "$assets" | grep -qxF "Mithnah-$c-full.mup"; then
+              gh release download "v$c" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$c-full.mup" --dir prev-dl
+              [ -f "prev-dl/Mithnah-$c-full.mup" ] || { echo "::error::v$c lists Mithnah-$c-full.mup but the download left no file"; exit 1; }
+              prev="$c"; break
+            fi
           done
           if [ -z "$prev" ]; then
             echo "::notice title=delta::no earlier published release carries a Mithnah-<version>-full.mup asset: only the full package is produced"
@@ -396,6 +404,8 @@ jobs:
             echo '```'
             echo "python tools/update/sign.py --key prod.key --mup Mithnah-$VERSION-full.mup"
             if [ -n "$PREV" ]; then echo "python tools/update/sign.py --key prod.key --mup Mithnah-$PREV-to-$VERSION-delta.mup"; fi
+            echo "python tools/update/sign.py --verify --pub prod.pub --mup Mithnah-$VERSION-full.mup"
+            if [ -n "$PREV" ]; then echo "python tools/update/sign.py --verify --pub prod.pub --mup Mithnah-$PREV-to-$VERSION-delta.mup"; fi
             base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
             feed="python tools/update/mkupdate.py latest --full Mithnah-$VERSION-full.mup --full-url $base/Mithnah-$VERSION-full.mup"
             if [ -n "$PREV" ]; then feed="$feed --delta Mithnah-$PREV-to-$VERSION-delta.mup --delta-url $base/Mithnah-$PREV-to-$VERSION-delta.mup"; fi

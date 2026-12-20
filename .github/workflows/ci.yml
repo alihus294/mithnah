@@ -151,20 +151,32 @@ jobs:
           python3 tools/ci/licences.py verify --repo .
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/release.yml')]; print('ci.yml and release.yml parse')"
 
-      - name: 'Package rules - the published packages 1.0.0 to 1.0.2 still pass them, and their paths are in the shared vectors (ruling 447)'
-        # docs/rebuild/UPDATE-PACKAGE-RULES.md. Read from the published releases, the way release.yml reads the base of a delta; nothing is published here. The 1.0.0
-        # package is read only here: its line lists the paths that 1.0.1 and 1.0.2 do not have (tests/data/update_package_rules.json, "released").
+      - name: 'Package rules - the published packages 1.0.0 to 1.0.2 (pinned by SHA-256) still pass them, and every path they hold is in the shared vectors (ruling 447)'
+        # docs/rebuild/UPDATE-PACKAGE-RULES.md. Read from the published releases, the way release.yml reads the base of a delta; nothing is published here.
+        # Each package must be the file that was published: its SHA-256 is pinned below, taken in full from the release's own SHA256SUMS and from the digest that
+        # GitHub gives the asset (the two agree for all three, 2026-12-20), and the 1.0.1 and 1.0.2 values are the ones in the note of tests/data/update_package_rules.json.
+        # Without the pin a swapped or half-downloaded asset would be judged as if it were the release. Every path of the three packages is in the "released" group
+        # of the vectors (0 are not, checked on copies with these hashes); because the packages are pinned that cannot change by itself, so a path that is not there
+        # fails the step (--strict): the vectors would no longer say what the title says. A new release is not added here: it is pinned when it is published.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           dir="$(mktemp -d)"
+          pin() {
+            case "$1" in
+              1.0.0) echo b3b89a45ce66e23d04fe149c281a12ef7c17ce1a59f70a23b4a81ae2492b6686 ;;
+              1.0.1) echo 224e66c5a6aa4589694f53e8115471cbe12934c6cd0f5e9c591f4c698d6d5682 ;;
+              1.0.2) echo 96b2575223b9fff5a413e8a9090a9d23434ddeb3e9c9ef7f2762969b3bf0910c ;;
+            esac
+          }
           for v in 1.0.0 1.0.1 1.0.2; do
             for try in 1 2 3; do
-              gh release download "v$v" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$v-full.mup" --dir "$dir" --clobber && break
+              timeout 120 gh release download "v$v" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$v-full.mup" --dir "$dir" --clobber && break
               [ "$try" != 3 ] || { echo "::error::Mithnah-$v-full.mup of release v$v could not be read"; exit 1; }
               sleep 10
             done
-            python3 tools/ci/mup_tool.py rules "$dir/Mithnah-$v-full.mup" --released tests/data/update_package_rules.json
+            echo "$(pin "$v")  $dir/Mithnah-$v-full.mup" | sha256sum -c - || { echo "::error::Mithnah-$v-full.mup is not the file that was published (its SHA-256 differs from the pinned one)"; exit 1; }
+            python3 tools/ci/mup_tool.py rules "$dir/Mithnah-$v-full.mup" --released tests/data/update_package_rules.json --strict
           done
 
       - name: 'Glossary lint (report-only until 1.0.4, ruling 461) - docs/rebuild/GLOSSARY.md section 6 against the Arabic strings'
