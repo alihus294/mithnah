@@ -10,7 +10,8 @@
 //    confirms it (a key press at the wall, wired by the app). The confirmed correction is an app-level offset added to the
 //    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
 //
-// How far a reading can be trusted (M-G5 plan 1.1, rulings 377 and 378). TimeReading::warnings says it, the first row that matches wins:
+// How far a reading can be trusted (M-G5 plan 1.1, rulings 377, 378 and 549): trustOf(TimeReading::warnings), the one place that derives it. The
+// wall, the settings, the phone's page and the quiet window all take it from there. The first row that matches wins:
 //   Unset    kTimeWarningBeforeBuild                    certainly wrong. acknowledgeClock() refuses ("time.clock_before_build"), and so does
 //                                                       useWindowsTime() while Windows' own time is before the build; only a phone time confirmed at the wall, or fixing Windows, ends it.
 //   Doubt    kTimeWarningBeforeLastSeen and/or          perhaps wrong. acknowledgeClock(), or a phone proposal confirmed at the wall, ends it.
@@ -19,6 +20,11 @@
 //   Trusted  none                                       the only state that may be called confirmed, and the only one that moves the last-seen stamp.
 // What a phone sees of it: in Doubt a phone time within 2 minutes is not "ignored" but asks at the wall (TimeProposal::ackOnly; on the wire
 // "wall_confirm"), and after a decline or timeout the wall stays quiet for 1 minute instead of 10 unless the reading was Trusted.
+//
+// The timers of a proposal (ruling 554). This file owns their lengths, kProposalLifetimeMs, kDeclineQuietMs and kDeclineQuietUntrustedMs: whoever
+// needs one (remote/server) takes it from here and never writes the number again. They run on Clock::monotonicMs(), never on the OS clock, which is
+// the thing being corrected: setting Windows forward or back neither ends nor prolongs them. A confirmed proposal sets the wall to the phone's
+// time plus the time that has passed since (what the panel shows), wherever Windows' clock went meanwhile.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
 
@@ -102,6 +108,7 @@ public:
         unconfirmed_ = unconfirmed_ || c.unconfirmed;
         perRun_ = false;
     }
+    bool perRun() const { return perRun_; }   ///< the last correction was confirmed for this run only
     bool failWrites = false;
     int lastSeenWrites = 0;
 
@@ -122,6 +129,16 @@ enum TimeWarning : unsigned {
     /// asks the operator to check the clock does so for this one too, whether or not it knows the bit.
     kTimeWarningCorrectionUnconfirmed = 1u << 3,
 };
+
+/// How far the time can be trusted: the table at the top of this file.
+enum class TimeTrust { Trusted, Zone, Doubt, Unset };
+
+/// A bit this function does not know counts as Doubt: a new warning is never taken for a confirmed time.
+constexpr TimeTrust trustOf(unsigned warnings) {
+    if (warnings & kTimeWarningBeforeBuild) return TimeTrust::Unset;
+    if (warnings & ~unsigned(kTimeWarningOsOffsetDisagrees)) return TimeTrust::Doubt;
+    return warnings != kTimeWarningNone ? TimeTrust::Zone : TimeTrust::Trusted;
+}
 
 struct TimeReading {
     common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction
@@ -176,8 +193,9 @@ public:
     /// proposal replaces a pending one that is still within its 60 s; a pending one older than that timed out (a decline at
     /// receipt + 60 s) and opens the quiet window, so the app need not call discardProposal on timeout for the window to hold.
     TimeProposal proposeFromPhone(common::UtcMs phoneUtc);
-    /// The wall confirmed the pending proposal `id` (key press at the wall): the phone's time, or for an ackOnly one the time shown. Errors: "time.no_pending_proposal",
-    /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
+    /// The wall confirmed the pending proposal `id` (key press at the wall): the phone's time plus the time passed since, or for an ackOnly one the
+    /// time shown. Errors: "time.no_pending_proposal", "time.proposal_mismatch", "time.proposal_expired" (older than 60 s, or ackOnly and the
+    /// time shown has moved 2 minutes or more away from the phone's: the question no longer holds; a decline), or the store's (nothing changes).
     common::Status confirmProposal(std::uint64_t id);
     /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes (inclusive; 1 minute when
     /// the reading is not Trusted at the decline) every proposal that would ask at the wall, for any time and from any device, is answered
@@ -203,6 +221,9 @@ private:
     Derived deriveFromOs(const common::ClockReading& r) const;
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
+    /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only
+    /// (perRun) follows from `windows`, never from who asked (ruling 546).
+    common::Status saveCorrection(std::int64_t correctionMs, common::UtcMs windows);
     /// The time shown at `r` is right: the stamp goes to it, and a correction in doubt is confirmed.
     common::Status saveShownTime(const common::ClockReading& r);
     std::int64_t storedCorrection() const;
@@ -211,17 +232,16 @@ private:
 
     struct Pending {
         std::uint64_t id = 0;
-        std::int64_t deltaMs = 0;
-        std::int64_t correctionAtProposal = 0;
-        common::UtcMs receivedOsUtc;  // the OS clock's own UTC when the proposal arrived (expiry)
+        common::UtcMs phoneUtc;       // the phone's time when the proposal arrived
+        std::int64_t receivedMs = 0;  // Clock::monotonicMs() then
         bool ackOnly = false;
     };
 
     struct Declined {
-        common::UtcMs atOsUtc;  // the OS clock's own UTC at the decline (or at the timeout)
+        std::int64_t atMs = 0;  // Clock::monotonicMs() at the decline (or at the timeout)
         bool trusted = true;    // the reading when the decline (or the timeout) was noticed
     };
-    void decline(common::UtcMs osUtcAt, const TimeReading& now);
+    void decline(std::int64_t atMs, const TimeReading& now);
 
     const common::Clock& clock_;
     Zone zone_;

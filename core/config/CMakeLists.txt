@@ -23,6 +23,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_mithnah_profi
 message(STATUS "Region profile: ${MITHNAH_REGION_PROFILE}")
 
 mithnah_add_core_module(config
-  SOURCES schema.cpp diff.cpp undo.cpp migrations.cpp backups.cpp config_store.cpp region_profile.cpp
+  SOURCES schema.cpp diff.cpp undo.cpp migrations.cpp backups.cpp config_store.cpp region_profile.cpp day.cpp
   LIBRARIES mithnah_storage mithnah_prayer mithnah_hijri mithnah_time)
 target_include_directories(mithnah_config PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

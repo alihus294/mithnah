@@ -10,11 +10,11 @@
 
 #include <algorithm>
 
+#include "config/day.h"
 #include "config/migrations.h"
 #include "config/undo.h"
 #include "diagnostics/export.h"
 #include "errors/catalogue.h"
-#include "hijri/calendar_id.h"
 #include "hijri/hijri_calendar.h"
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_v3.h"
@@ -99,15 +99,22 @@ QVector<Choice> imamChoices(const ModelEnv&, const Config& c) {
     return v;
 }
 
-/// The Hijri month `today` falls in under the operator's calendar WITHOUT any correction (the month a correction would belong to).
+/// The Hijri month a correction would belong to: the one the wall shows now, as for the phone (config/day.h). The time is the wall's; Windows' own
+/// only without a time source, as on the wall.
 std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config& c) {
-    const auto parsed = hijri::parseCalendarId(c.calendar.toStdString());
-    const hijri::CalendarId id = parsed ? parsed->id : hijri::CalendarId::Jafari;
-    const auto cal = hijri::HijriCalendar::create(id);
-    if (!cal.ok()) return std::nullopt;
-    const auto h = cal.value().toHijri(env.clock->osWallFields().date);
-    if (!h.ok()) return std::nullopt;
-    return h.value();
+    common::CivilDate date;
+    common::UtcMs now;
+    if (time::TimeSource* source = env.timeSource ? env.timeSource() : nullptr) {
+        const time::TimeReading r = source->read();
+        date = r.wall.date;
+        now = r.utc;
+    } else {
+        const common::ClockReading r = env.clock->read();
+        date = r.wall.date;
+        now = r.utc;
+    }
+    const bool wall = env.hub && env.hub->services.maghribOn;
+    return config::baseHijriDay(c, date, now, wall ? env.hub->services.maghribOn(date) : std::nullopt);
 }
 
 SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab = Tab::Advanced) {

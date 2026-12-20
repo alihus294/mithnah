@@ -37,6 +37,31 @@ const common::UtcMs kBuild = at(2026, 12, 1, 0, 0);
 
 class TestTimeSource : public QObject {
     Q_OBJECT
+
+    /// A correction of days is in doubt after a restart, and the time shown is right. Confirmed by the phone's agreement or by «نعم».
+    static void checkPerRunOfADoubtedCorrection(bool byPhone) {
+        for (const bool dead : {true, false}) {
+            const common::UtcMs windows = dead ? at(2010, 1, 1, 0, 0) : at(2027, 2, 1, 12, 0);
+            const common::UtcMs right = at(2027, 3, 1, 12, 0);
+            common::FakeClock clock(windows, 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setCorrectionMs(common::diffMs(right, windows)).ok());
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            if (byPhone) {
+                const TimeProposal p = ts.proposeFromPhone(right);
+                QVERIFY(p.ackOnly);
+                QVERIFY(ts.confirmProposal(p.id).ok());
+            } else {
+                QVERIFY(ts.acknowledgeClock().ok());
+            }
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+            store.reload();
+            QCOMPARE(store.correctionMs(), dead ? std::int64_t(0) : common::diffMs(right, windows));
+        }
+    }
+
 private slots:
     void healthyClockNoWarnings() {
         common::FakeClock clock(at(2026, 12, 11, 21, 30), 10800);
@@ -509,6 +534,40 @@ private slots:
         QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
     }
 
+    // Ruling 546: "for this run only" is a property of the write (Windows' own time is before the build), not of the caller. One test per caller;
+    // each looks at what the next start finds: nothing after a dead battery, the correction itself after a sound clock.
+    void perRunFollowsWindowsTimeForAPhoneTimeConfirmedAtTheWall() {
+        for (const bool dead : {true, false}) {
+            common::FakeClock clock(dead ? at(2010, 1, 1, 0, 0) : at(2027, 3, 1, 11, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 0));
+            QVERIFY(!p.ackOnly);
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            QCOMPARE(ts.read().utc.ms, at(2027, 3, 1, 12, 0).ms);
+            store.reload();
+            QCOMPARE(store.correctionMs(), dead ? std::int64_t(0) : common::kMsPerHour);
+        }
+    }
+
+    void perRunFollowsWindowsTimeForAnAckOnlyProposal() { checkPerRunOfADoubtedCorrection(true); }
+    void perRunFollowsWindowsTimeForTheOperatorsYes() { checkPerRunOfADoubtedCorrection(false); }
+
+    void perRunIsNeverSetByUseWindowsTime() {
+        // It needs no flag of its own: before the build it refuses, after it the correction is 0. A perRun mark left by an earlier write goes.
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(store.perRun());
+        QVERIFY(!ts.useWindowsTime().ok());
+        QVERIFY(store.perRun());   // refused: nothing changed
+        clock.setUtc(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.useWindowsTime().ok());
+        QVERIFY(!store.perRun());
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
     void zoneMismatchNeverMovesTheStamp() {
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;
@@ -537,6 +596,51 @@ private slots:
         const TimeReading r = ts.read();
         QCOMPARE(r.utc.ms, clock.nowUtc().ms);
         QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+    }
+
+    // Ruling 550's question, answered YES: what happens today, not what is wanted. Windows is on +5 in Baghdad (its UTC is right, its wall is 2 hours
+    // ahead); the operator confirms the time while the zone warning is up, so the stamp goes 2 hours ahead. Once somebody fixes the zone the time
+    // is right, and it is called old. OPEN: with the director; whoever changes the rule changes this test.
+    void aStampConfirmedUnderAZoneWarningRaisesAFalseDoubtOnceTheZoneIsFixed() {
+        for (const bool useWindows : {false, true}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+            QVERIFY(!store.lastSeen());   // a reading writes no stamp here ...
+            QVERIFY((useWindows ? ts.useWindowsTime() : ts.acknowledgeClock()).ok());
+            QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 14, 0).ms);   // ... the confirmation does
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, clock.nowUtc().ms);   // right
+            QVERIFY(trustOf(r.warnings) == TimeTrust::Doubt);   // and doubted
+        }
+        // a Windows zone behind the mosque's leaves a stamp in the past: no false Doubt
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.acknowledgeClock().ok());
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+    }
+
+    // The same cause, the worse effect, also as it is today and OPEN: a phone's time confirmed under a zone warning makes a correction that
+    // carries the zone error. With the zone fixed the wall is off by it. Windows ahead: it says so (a true Doubt). Windows behind: it is silent.
+    void aPhoneTimeConfirmedUnderAZoneWarningIsWrongOnceTheZoneIsFixed() {
+        struct Case { int offset; std::int64_t wrongBy; TimeTrust trust; };
+        for (const Case& c : {Case{18000, -2 * common::kMsPerHour, TimeTrust::Doubt}, Case{0, 3 * common::kMsPerHour, TimeTrust::Trusted}}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), c.offset);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);   // right while the zone is wrong
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(common::diffMs(r.utc, clock.nowUtc()), c.wrongBy);
+            QVERIFY(trustOf(r.warnings) == c.trust);
+        }
     }
 
     void quietWindowIsOneMinuteWhenNotTrusted() {
@@ -571,6 +675,63 @@ private slots:
         QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
     }
 
+    // Ruling 554: the timers of a proposal run on the monotonic clock. Somebody sets Windows' clock back or forward: they end on time.
+    void theQuietWindowEndsOnTimeWhateverHappensToWindowsClock() {
+        for (const std::int64_t step : {-common::kMsPerDay, -5 * common::kMsPerMinute, 5 * common::kMsPerMinute, common::kMsPerDay}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const auto ask = [&] { return int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 3 * common::kMsPerHour)).outcome); };
+            QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
+            ts.discardProposal();
+            clock.setUtc(common::plusMs(clock.nowUtc(), step));
+            clock.advanceMs(1);
+            QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+            clock.advanceMs(TimeSource::kDeclineQuietMs - 1);
+            QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+            clock.advanceMs(1);
+            QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
+        }
+    }
+
+    void theSixtySecondsEndOnTimeWhateverHappensToWindowsClock() {
+        for (const std::int64_t step : {-common::kMsPerDay, -30 * common::kMsPerSecond, 30 * common::kMsPerSecond, common::kMsPerDay}) {
+            for (const bool late : {false, true}) {
+                common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+                MemoryTimeStore store;
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const common::UtcMs phone = at(2027, 3, 1, 15, 0);
+                const TimeProposal p = ts.proposeFromPhone(phone);
+                clock.setUtc(common::plusMs(clock.nowUtc(), step));
+                clock.advanceMs(TimeSource::kProposalLifetimeMs + (late ? 1 : 0));
+                const common::Status s = ts.confirmProposal(p.id);
+                QCOMPARE(s.ok(), !late);
+                if (late) {
+                    QCOMPARE(QString::fromStdString(s.error().code), QStringLiteral("time.proposal_expired"));
+                    continue;
+                }
+                // what was confirmed is the phone's time, not the phone's time plus the step
+                QCOMPARE(ts.read().utc.ms, phone.ms + TimeSource::kProposalLifetimeMs);
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+            }
+        }
+    }
+
+    void anAckOnlyQuestionDoesNotOutliveTheTimeItWasAbout() {
+        // The phone agreed with 12:00; then Windows was set an hour on. «نعم» to the old question must not confirm 13:00.
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+        QVERIFY(p.ackOnly);
+        clock.setUtc(at(2027, 3, 1, 13, 0));
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(!ts.hasPendingProposal());
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+        QCOMPARE(store.lastSeen()->ms, at(2027, 6, 1, 0, 0).ms);
+    }
+
     void corruptStoreValuesAreIgnored() {
         // A corrupt persisted file must not overflow the arithmetic or shift the time (sanitizer build).
         class CorruptStore final : public TimeStore {
@@ -589,6 +750,17 @@ private slots:
         // ignored, but not silently: a confirmed correction was lost (ruling 97)
         QCOMPARE(r.warnings, unsigned(kTimeWarningCorrectionUnconfirmed) | unsigned(kTimeWarningBeforeLastSeen));
         QCOMPARE(int(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).outcome), int(ProposalOutcome::NeedsConfirmation));
+    }
+
+    // Ruling 549: one function says how far the time is trusted. All 16 combinations of the four bits, in the order of the header's table.
+    void everyCombinationOfWarningsHasItsTrust() {
+        using T = TimeTrust;
+        // index = bits: 1 zone, 2 before the build, 4 before last seen, 8 correction unconfirmed
+        const T expected[16] = {T::Trusted, T::Zone,  T::Unset, T::Unset, T::Doubt, T::Doubt, T::Unset, T::Unset,
+                                T::Doubt,   T::Doubt, T::Unset, T::Unset, T::Doubt, T::Doubt, T::Unset, T::Unset};
+        for (unsigned bits = 0; bits < 16; ++bits) QVERIFY2(trustOf(bits) == expected[bits], qPrintable(QString::number(int(bits))));
+        QVERIFY(trustOf(1u << 4) == T::Doubt);   // a bit added later is never read as a confirmed time
+        static_assert(trustOf(kTimeWarningNone) == T::Trusted, "usable at compile time");
     }
 
     void gapWallIsReported() {

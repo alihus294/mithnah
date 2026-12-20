@@ -59,6 +59,22 @@ private slots:
         QCOMPARE(diffMs(utcMsFromUtcFields(c.osWallFields()), c.nowUtc()), qint64(10800) * 1000);
     }
 
+    void monotonicTimeIsNotMovedBySettingTheClock() {
+        FakeClock c(UtcMs{1700000000000});
+        const std::int64_t start = c.monotonicMs();
+        c.setUtc(UtcMs{0});
+        QCOMPARE(c.monotonicMs(), start);
+        c.advanceMs(1500);
+        QCOMPARE(c.monotonicMs(), start + 1500);
+        c.advanceMs(-9000);   // a test turning the clock back: the monotonic one never goes back
+        QCOMPARE(c.monotonicMs(), start + 1500);
+        // the real one, shared by every clock that does not bring its own
+        const std::int64_t a = systemClock().monotonicMs();
+        QTest::qSleep(20);
+        const std::int64_t b = systemClock().monotonicMs();
+        QVERIFY2(b - a >= 15 && b - a < 60000, qPrintable(QString::number(qlonglong(b - a))));
+    }
+
     void systemClockIsInternallyConsistent() {
         const ClockReading r = systemClock().read();
         // wall = utc + offset exactly, from one instant.
