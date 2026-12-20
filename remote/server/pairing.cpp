@@ -45,7 +45,13 @@ bool Pairing::rotateBoth(qint64 nowMs) {
     return rotateCode(nowMs);
 }
 
+void Pairing::dropPrevious() {
+    previousToken_.clear();
+    previousAcceptedUntil_ = 0;
+}
+
 bool Pairing::open(qint64 nowMs) {
+    dropPrevious();
     open_ = true;
     screenClosesAt_ = nowMs + limits_.pairScreenMs;
     return rotateBoth(nowMs);
@@ -54,6 +60,7 @@ bool Pairing::open(qint64 nowMs) {
 void Pairing::close() {
     open_ = false;
     token_.clear();
+    dropPrevious();
     code_.clear();
     attemptsLeft_ = 0;
 }
@@ -65,7 +72,14 @@ bool Pairing::tick(qint64 nowMs) {
         return true;
     }
     if (nowMs >= tokenExpiresAt_) {
-        rotateBoth(nowMs);
+        // The only rotation that keeps the token it replaces (ruling 726). Set after the new secrets were drawn: when that fails, close() has ended everything.
+        const QString replaced = token_;
+        const qint64 until = tokenExpiresAt_ + limits_.pairSecretMs;
+        dropPrevious();
+        if (rotateBoth(nowMs) && nowMs < until) {
+            previousToken_ = replaced;
+            previousAcceptedUntil_ = until;
+        }
         return true;
     }
     if (nowMs >= codeExpiresAt_) {
@@ -93,8 +107,15 @@ PairingView Pairing::view(qint64 nowMs) const {
     return v;
 }
 
-bool Pairing::tokenMatches(const QString& token) const {
-    return open_ && !token_.isEmpty() && security::constantTimeEquals(token.toUtf8(), token_.toUtf8());
+bool Pairing::tokenMatches(const QString& token, qint64 nowMs) const {
+    if (!open_ || token_.isEmpty()) return false;
+    // Always two comparisons of the same length, both done before either result is looked at: the time taken tells neither which token matched nor whether a
+    // previous one is kept. The previous one's end is asked here too, because a late timer would leave it in place.
+    const bool previousAccepted = !previousToken_.isEmpty() && nowMs < previousAcceptedUntil_;
+    const QByteArray given = token.toUtf8();
+    const bool current = security::constantTimeEquals(given, token_.toUtf8());
+    const bool previous = security::constantTimeEquals(given, (previousAccepted ? previousToken_ : token_).toUtf8());
+    return (static_cast<int>(current) | static_cast<int>(previous)) != 0;
 }
 
 Pairing::CodeResult Pairing::tryCode(const QString& code, qint64 nowMs) {
@@ -109,6 +130,7 @@ Pairing::CodeResult Pairing::tryCode(const QString& code, qint64 nowMs) {
 
 void Pairing::consume(qint64 nowMs) {
     if (!open_) return;
+    dropPrevious();
     screenClosesAt_ = nowMs + limits_.pairScreenMs;
     rotateBoth(nowMs);
 }

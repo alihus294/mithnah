@@ -20,6 +20,7 @@ READERS = [
     "tests/e2e/unit/mock-wall.test.mjs",                   # the strict mock wall
     "tools/protocol/validate.mjs",                         # ajv on the schema
     "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
+    "tests/unit/app_shell/test_app_error_toast.cpp",       # the wall's error toast: the reading-time rule the phone follows (UX-C12)
 ]
 
 
@@ -114,6 +115,58 @@ class Coordinates(unittest.TestCase):
         self.assertEqual(payload["then"]["properties"]["lng"], {"not": {"const": 0}})
 
 
+class ErrorToast(unittest.TestCase):
+    """UX-C12: the phone's reading time is the wall's rule; this holds the file to the constants of app/shell/error_presenter.h."""
+
+    def test_rule_and_rows(self):
+        s = load()["errorToast"]
+        with open(os.path.join(ROOT, "app", "shell", "error_presenter.h"), encoding="utf-8") as f:
+            header = f.read()
+        for key, const in (("baseMs", "kReadBaseMs"), ("perWordMs", "kReadPerWordMs"), ("minMs", "kReadMinMs"), ("maxMs", "kReadMaxMs")):
+            self.assertRegex(header, const + r" = " + str(s[key]) + r";", key)
+        for row in s["rows"]:
+            self.assertEqual(row["ms"], max(s["minMs"], min(s["maxMs"], s["baseMs"] + s["perWordMs"] * row["words"])), row)
+        self.assertTrue(any(r["ms"] == s["minMs"] for r in s["rows"]) and any(r["ms"] == s["maxMs"] for r in s["rows"]))
+
+
+class PrayerUnavailable(unittest.TestCase):
+    """Ruling 624: the sentence the home tab shows when the wall's time is not known; the page and the wall's panel read the same rows."""
+
+    def test_rows_and_sentence(self):
+        s = load()["prayerUnavailable"]
+        for r in s["rows"]:
+            self.assertIn(r["status"], ("ok", "unavailable"), r["name"])
+            self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])   # the schema's enum
+            unset = (r["status"], r["clockWarning"]) == ("unavailable", "clock_behind")
+            self.assertEqual(r["notice"], "unset" if unset else ("none" if r["status"] == "ok" else "generic"), r["name"])
+            # Ruling 681: the wall empties today's events and the upcoming ones only under Unset (l103-phase2); the same pair from a far-north mosque in Doubt (ruling 695) leaves them
+            # as sent. The page's effects (Hijri hidden and disabled, the sentence) hang on the pair alone, never on the arrays (ruling 695: no meaning on an empty `upcoming`).
+            if unset:
+                self.assertIn(r["cause"], ("unset", "doubt"), r["name"])
+            self.assertEqual(r["eventsToday"], "empty" if unset and r["cause"] == "unset" else "as sent", r["name"])
+            self.assertEqual(r["upcoming"], r["eventsToday"], r["name"])
+            self.assertEqual((r["hijriDate"], r["hijriCorrection"]), ("hidden", "disabled") if unset else ("shown", "enabled"), r["name"])
+        self.assertFalse(re.search(r"[0-9\u0660-\u0669]", s["unset"]), "no digits in the sentence")
+        self.assertIn("وقت الشاشة", s["unset"])           # G30's word for the wall; ruling 683: «أوقات», not the retired «مواقيت» (G46)
+        self.assertIn("فاضبطه", s["unset"])
+        self.assertNotIn("مواقيت", s["unset"])
+
+
+class ClockDoubt(unittest.TestCase):
+    """Rulings 696, 697: the countdown, the highlight and the banner while the wall's time is in doubt."""
+
+    def test_rows(self):
+        s = load()["clockDoubt"]
+        for r in s["rows"]:
+            self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])
+            doubt = r["clockWarning"] != "none"   # ruling 709: every value of the warning, as the wall does
+            self.assertEqual((r["countdown"], r["highlight"]), ("uncertain", "none") if doubt else ("ticking", "next"), r["name"])
+            self.assertEqual(r["banner"], {"none": "hidden", "clock_behind": "doubt", "tz_mismatch": "zone"}[r["clockWarning"]], r["name"])
+        self.assertEqual({r["clockWarning"] for r in s["rows"]}, {"none", "tz_mismatch", "clock_behind"})
+        self.assertNotIn("متأخرة", s["banner"])                    # ruling 697: the direction is not claimed
+        self.assertNotIn("حاسوب", s["banner"])
+
+
 class SchemaAnnotation(unittest.TestCase):
     """Ruling 558, P1: the announcement bound is annotated in the schema ($comment, enforced by nothing) and the annotation names real vector rows."""
 
@@ -127,13 +180,7 @@ class SchemaAnnotation(unittest.TestCase):
             self.assertTrue(any(n == row or n.startswith(row) for n in names), "the schema names a vector row that does not exist: " + row)
 
 
-_EASTERN = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-_DIGIT_RUN = re.compile("[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\\-./ ]*[\u0660-\u0669)])?")
-
-
-def contact_text(contact):
-    """The rule of README 4.2 (B1): Eastern digits, each digit run between LRO and PDF, the whole inside an LTR isolate. The page and the wall implement the same."""
-    return "\u2066" + _DIGIT_RUN.sub(lambda m: "\u202d" + m.group(0) + "\u202c", contact.translate(_EASTERN)) + "\u2069"
+PHONE_VECTORS = os.path.join(ROOT, "tests", "data", "phone_number_vectors.json")   # the wall's rows of the telephone-number rule (rulings 629, 630, 653)
 
 
 class SupportContact(unittest.TestCase):
@@ -154,7 +201,12 @@ class SupportContact(unittest.TestCase):
                 continue
             c = v["contact"].strip()
             if c:
-                self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: " + contact_text(c), v["name"])
+                with open(PHONE_VECTORS, encoding="utf-8") as pf:
+                    ascii_digits = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+                    rows = {r["input"].translate(ascii_digits): r["output"] for r in json.load(pf)["contact"]}
+                if c.translate(ascii_digits) in rows:                                  # a row of the wall's file: the page's line is the prefix and that output, no outer isolate
+                    self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: " + rows[c.translate(ascii_digits)], v["name"])
+                self.assertNotIn("\u2066", v["line"], v["name"])
             else:
                 self.assertEqual(v["line"], s["noneLine"] + "\n" + s["noneDetail"], v["name"])
         self.assertTrue(any(v["contact"] == "" for v in s["lines"]))
@@ -185,6 +237,22 @@ class SupportContact(unittest.TestCase):
                     text = f.read()
                 if '"eventsToday"' in text and name != "server-dashboard-no-support-contact.json":
                     self.assertIn('"supportContact"', text, name)
+
+
+class PhoneNumberVectors(unittest.TestCase):
+    """Rulings 629, 630, 653: the page reads the wall's file; both sides are held to the same rows."""
+
+    def test_the_file_and_its_readers(self):
+        with open(PHONE_VECTORS, encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertGreaterEqual(len(d["freeText"]), 43)
+        self.assertGreaterEqual(len(d["contact"]), 25)
+        for r in d["freeText"] + d["contact"]:
+            self.assertEqual(r["output"].count("\u202d"), r["output"].count("\u202c"), r["name"])
+            self.assertNotIn("\u2066", r["output"], r["name"])                                    # no outer isolate any more
+        for rel in ("tests/e2e/unit/core.test.mjs", "tests/e2e/specs/settings.spec.mjs"):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+                self.assertIn("phone_number_vectors.json", f.read(), rel + " no longer reads the wall's phone number rows")
 
 
 class Readers(unittest.TestCase):

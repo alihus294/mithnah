@@ -3,6 +3,10 @@
 // D3: the toast says who to call: the registered support contact, or where to register one.
 #include <QtTest>
 
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QWidget>
 
 #include <algorithm>
@@ -59,6 +63,25 @@ private slots:
         QCOMPARE(ErrorPresenter::readingTimeMs(w3, w3, QString()), ErrorPresenter::kReadMinMs);
         const QString w10 = QStringLiteral("a b c d e f g h i j");
         QCOMPARE(ErrorPresenter::readingTimeMs(w10, w10, w10), ErrorPresenter::kReadBaseMs + 30 * ErrorPresenter::kReadPerWordMs);
+    }
+
+    /// UX-C12 (ruling 539): the phone page reads an error for as long as the wall does. Both read the same numbers and rows from
+    /// remote/protocol/vectors.json (section errorToast), so neither can change the rule alone.
+    void thePhoneFollowsTheSameRuleByTheSharedVectors() {
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject section = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("errorToast")).toObject();
+        QCOMPARE(ErrorPresenter::kReadBaseMs, section.value(QStringLiteral("baseMs")).toInt());
+        QCOMPARE(ErrorPresenter::kReadPerWordMs, section.value(QStringLiteral("perWordMs")).toInt());
+        QCOMPARE(ErrorPresenter::kReadMinMs, section.value(QStringLiteral("minMs")).toInt());
+        QCOMPARE(ErrorPresenter::kReadMaxMs, section.value(QStringLiteral("maxMs")).toInt());
+        const QJsonArray rows = section.value(QStringLiteral("rows")).toArray();
+        QVERIFY(rows.size() >= 5);
+        for (const QJsonValue& v : rows) {
+            const QJsonObject row = v.toObject();
+            const int n = row.value(QStringLiteral("words")).toInt();
+            QCOMPARE(ErrorPresenter::readingTimeMs(n == 0 ? QString() : words(n), QString(), QString()), row.value(QStringLiteral("ms")).toInt());
+        }
     }
 
     void everyCatalogueErrorStaysLongerThanTheOldEightSecondsAndIsBounded() {

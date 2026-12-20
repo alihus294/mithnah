@@ -68,9 +68,9 @@ Pairing is done from the screen: open the menu, choose "إقران الجوال"
 then scan the **QR code** with the phone camera, or open the shown address
 in the phone browser and type the **six-digit code**. The phone and the
 computer must be on the same Wi-Fi network (or the computer's mobile
-hotspot). The code and picture are valid for two minutes and renew
-themselves. The PIN of the settings (4 to 8 digits, optional) is a different
-thing: it protects the settings, pairing and quitting on the screen itself.
+hotspot). The code and picture change every two minutes. The PIN of the
+settings (4 to 8 digits, optional) is a different thing: it protects the settings, pairing
+and quitting on the screen itself.
 
 ## For developers
 

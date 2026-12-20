@@ -49,7 +49,9 @@ export async function startTesthost() {
     get url() { return info.url; },
     ctl,
     status: () => ctl({ cmd: 'status' }),
+    async closePairing() { await ctl({ cmd: 'pairing.close' }); },
     async openPairing() { const s = await ctl({ cmd: 'pairing.open' }); return { token: s.pairing.token, code: s.pairing.code }; },
+    async pairing() { return (await ctl({ cmd: 'status' })).pairing; },
     async revoke(name) {
       const s = await ctl({ cmd: 'status' });
       for (const d of s.devices) if (name === undefined || d.name === name || d.id === name) await ctl({ cmd: 'device.revoke', id: d.id });

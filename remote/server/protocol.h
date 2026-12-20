@@ -30,6 +30,8 @@ enum class ErrorReason {
     None,
     HijriMonthEdge,   ///< hijri.correction.set: the active correction moved the shown day into the neighbouring month (ruling 117)
     Restarting,       ///< busy: an update is armed or the app is exiting (ruling 142); messageAr is catalogue entry update.restarting
+    PairingClosed,    ///< pair_expired: the pairing screen is closed, so there is no code or picture to scan (UX-C3); the text says how to open it
+    WrongCode,        ///< auth_failed: a pair code was typed and did not match: mistyped, or rotated meanwhile (UX-C4); the text says the code changes
 };
 /// The wire name of error.reason; null for None.
 const char* reasonName(ErrorReason reason);

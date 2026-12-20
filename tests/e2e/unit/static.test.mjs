@@ -76,3 +76,15 @@ test('the four removed settings (decision 3) are not on the page: no switch, no 
   // the only switch on the settings tab is the announcement's own
   assert.deepEqual([...read('index.html').matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map((m) => /id="([^"]+)"/.exec(m[0])[1]), ['ann-enabled']);
 });
+
+// F13b of the page review (glossary R-TAN): the tanween of the fathatan is written after the alef, «اً» (تلقائياً), never «ًا». One spelling across the page.
+test('the page writes the tanween after the alef (R-TAN), in html and in the script', () => {
+  const bad = /\u064b\u0627(?![\u0621-\u064a\u064b-\u0652])/g;
+  for (const f of ['index.html', 'app.js', 'core.js']) assert.deepEqual(read(f).match(bad), null, f);
+});
+
+// Ruling 768 (G46): the page says «أوقات الصلاة», never the retired «مواقيت»; this is the check that keeps a copied line from bringing the word back.
+// Ruling 771: the sweep covers all of the page's files (it once looked at one file and was taken for the page), and the retired «شبكة المسجد» (G38) with it.
+test('the page has no «مواقيت» and no «شبكة المسجد» left, in html, css and both scripts', () => {
+  for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) for (const word of ['مواقيت', 'شبكة المسجد']) assert.equal(read(f).includes(word), false, `${f}: ${word}`);
+});

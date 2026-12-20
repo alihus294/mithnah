@@ -138,7 +138,7 @@
     ]
   },
   "supportContact": {
-    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. Each digit run of the contact is forced left to right (U+202D before, U+202C after) inside the isolate: the digits are Eastern Arabic (bidi class AN), and without it the groups of `055 123 4567` showed as `4567 123 055`. A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a digit or a closing bracket. A name before or after a number keeps its own direction. The page, the wall and Python test_protocol_vectors.py implement the same rule; the `lines` rows pin it.",
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. How the contact is drawn is the telephone-number rule of rulings 629, 630 and 653: no outer isolate, a telephone number wrapped in U+202D .. U+202C, the rows in tests/data/phone_number_vectors.json (`contact`), which the page's unit test reads; the `lines` rows here keep only the cases of the line itself (the prefix, none, blank, not known) and two numbers whose line is the prefix and that file's output.",
     "codesThatPointToSupport": [
       "internal"
     ],
@@ -183,37 +183,17 @@
       {
         "name": "a number",
         "contact": "0555123456",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+        "line": "للمساعدة اتصل بالدعم: ٠٥٥٥١٢٣٤٥٦"
       },
       {
         "name": "a spaced number (the groups stay in order)",
         "contact": "055 123 4567",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+        "line": "للمساعدة اتصل بالدعم: \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"
       },
       {
-        "name": "a dashed number",
-        "contact": "055-123-4567",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥-١٢٣-٤٥٦٧\u202c\u2069"
-      },
-      {
-        "name": "an international number",
-        "contact": "+966 55 123 4567",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
-      },
-      {
-        "name": "a number in brackets",
-        "contact": "(011) 123-4567",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d(٠١١) ١٢٣-٤٥٦٧\u202c\u2069"
-      },
-      {
-        "name": "a name and a number",
-        "contact": "Office 0555123456",
-        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
-      },
-      {
-        "name": "a name and a spaced number",
-        "contact": "Office 055 123 4567",
-        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+        "name": "an Arabic name, then a spaced number",
+        "contact": "أبو أحمد ٠٥٥ ١٢٣ ٤٥٦٧",
+        "line": "للمساعدة اتصل بالدعم: أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"
       },
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",
@@ -224,6 +204,160 @@
         "name": "not known yet (no dashboard: before pairing is done)",
         "contact": null,
         "line": "اتصل بمن ثبّت جهاز الشاشة."
+      }
+    ]
+  },
+  "errorToast": {
+    "rule": "UX-C12 (ruling 539, following UX-D2, ruling 371): an error stays long enough to read, or until it is tapped. The wall's rule (app/shell/error_presenter.h: kReadBaseMs, kReadPerWordMs, kReadMinMs, kReadMaxMs) is the phone's too: base + perWord x words, held between min and max; words are the text's white-space separated words. The page counts the whole message it shows (a support line included). Read by core.js (core.test.mjs) and by the C++ ErrorPresenter test, so the two cannot drift.",
+    "baseMs": 6000,
+    "perWordMs": 800,
+    "minMs": 15000,
+    "maxMs": 60000,
+    "rows": [
+      {
+        "words": 0,
+        "ms": 15000
+      },
+      {
+        "words": 1,
+        "ms": 15000
+      },
+      {
+        "words": 11,
+        "ms": 15000
+      },
+      {
+        "words": 12,
+        "ms": 15600
+      },
+      {
+        "words": 20,
+        "ms": 22000
+      },
+      {
+        "words": 29,
+        "ms": 29200
+      },
+      {
+        "words": 67,
+        "ms": 59600
+      },
+      {
+        "words": 68,
+        "ms": 60000
+      },
+      {
+        "words": 100,
+        "ms": 60000
+      }
+    ]
+  },
+  "pairingMessages": {
+    "rule": "UX-C3 and UX-C4 (ruling 539). One code said two things: pair_expired answered both 'the pairing screen is closed' (no code or picture is shown, so 'scan the one now shown' was untrue) and 'this token or code ran out' (something is shown); auth_failed answered a mistyped or rotated code with 'open the pairing screen' although it is open. A reason (README section 6) names the case and carries its own text; every other case keeps the code's own text. Read by the C++ server test, the mock and the page specs, so the three say the same. No digits, no technical words, the phone page's singular address form, the glossary's words for pairing, phone, code and picture.",
+    "closed": {
+      "code": "pair_expired",
+      "reason": "pairing_closed",
+      "messageAr": "شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد."
+    },
+    "wrongCode": {
+      "code": "auth_failed",
+      "reason": "wrong_code",
+      "messageAr": "الرمز غير صحيح. اكتب الرمز الظاهر الآن على الشاشة؛ فرمز جديد يظهر كل دقيقتين."
+    }
+  },
+  "prayerUnavailable": {
+    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). Under Unset the wall sends eventsToday and upcoming empty (only then: the far-north mosque in Doubt sends them as sent), and the page, on the pair alone and never on the arrays (ruling 695): shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
+    "unset": "أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.",
+    "rows": [
+      {
+        "name": "times present",
+        "status": "ok",
+        "clockWarning": "none",
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "times present, the clock warning is about something else",
+        "status": "ok",
+        "clockWarning": "clock_behind",
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "unavailable and the wall's time is not known (or Doubt without computable times)",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "notice": "unset",
+        "eventsToday": "empty",
+        "upcoming": "empty",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled",
+        "cause": "unset"
+      },
+      {
+        "name": "unavailable, no clock warning (no prayer data)",
+        "status": "unavailable",
+        "clockWarning": "none",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "unavailable, the zone differs (not the time itself)",
+        "status": "unavailable",
+        "clockWarning": "tz_mismatch",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "KNOWN OVERLAP (ruling 695): a far-north mosque in Doubt sends the same pair as an Unset wall but its events arrive as sent; its Hijri date may be right and is hidden all the same",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "notice": "unset",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled",
+        "cause": "doubt"
+      }
+    ]
+  },
+  "clockDoubt": {
+    "rule": "Rulings 696, 697, 709. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, 'tz_mismatch' keeps its own zone sentence. Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
+    "uncertain": "الوقت غير مؤكد",
+    "banner": "وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.",
+    "rows": [
+      {
+        "name": "no warning: today's behaviour",
+        "clockWarning": "none",
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "hidden"
+      },
+      {
+        "name": "the wall's time is in doubt (behind, unknown, or far north in Doubt)",
+        "clockWarning": "clock_behind",
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "doubt"
+      },
+      {
+        "name": "only the zone differs: the instants are off by the zone's difference on a plain wall, so the page does not count down either (ruling 709)",
+        "clockWarning": "tz_mismatch",
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "zone"
       }
     ]
   }

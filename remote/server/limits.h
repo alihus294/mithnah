@@ -43,7 +43,7 @@ struct RemoteLimits {
     qint64 ipBackoffFirstMs = 30 * 1000;
     qint64 ipBackoffMaxMs = 15 * 60 * 1000;
     // 3.2 pairing
-    qint64 pairSecretMs = 2 * 60 * 1000;
+    qint64 pairSecretMs = 2 * 60 * 1000;  ///< on the wall; a QR token that time replaced is accepted for one more (ruling 726), the code is not
     int pairCodeAttempts = 5;
     qint64 pairScreenMs = 10 * 60 * 1000;
     int codeTripFailures = 30;          ///< more than this many wrong codes ...

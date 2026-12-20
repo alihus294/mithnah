@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary } from '../harness/fixtures.mjs';
+import { test, expect, submitPair, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 import { captureSockets } from '../harness/ws-capture.mjs';
 
@@ -39,7 +39,7 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
   // pairing again works and the old state is not shown
   const { code } = await wall.openPairing();
   await page.fill('#pair-code', code);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#screen-app')).toBeVisible();
 });
 
@@ -116,7 +116,7 @@ test('a restart that loses the device table sends the phone back to pairing', as
   wall.mock.devices.clear();
   await wall.restart();
   await expect(page.locator('#screen-pair')).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+  await expect(page.locator('#pair-status')).toContainText('لإقرانه من جديد');
 });
 
 test('while the wall is down the page says so and keeps trying with backoff', async ({ page, wall }) => {
@@ -172,7 +172,8 @@ test('server full (4503): the phone waits retryAfterSec, then connects', async (
   await pairedPage(page, wall);
   wall.mock.failAuthWithFull = true;
   await page.reload();
-  await expect(page.locator('#conn')).toContainText('انقطع الاتصال');
+  await expect(page.locator('#conn')).toHaveText('الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.');   // ruling 742: busy, no Wi-Fi advice
+  await expect(page.locator('#conn')).not.toContainText('الواي فاي');
   await expect(page.locator('#screen-app')).toBeVisible();       // not the pairing screen
   await page.waitForTimeout(1000);
   wall.mock.failAuthWithFull = false;
@@ -214,4 +215,117 @@ test('two phones paired at once both see the same push', async ({ browser, page,
   await page.click('#ss-next');
   await expect(p2.locator('#ss-page')).toContainText(pageText(2, D.kumayl.pages));
   await ctx2.close();
+});
+
+// UX-C8 (ruling 539): a login that timed out (close 4401 for a reason other than a lost pairing) said «تعذّر الدخول، حاول.», a sentence with no end. Now it says
+// what to do, with or without the wait the wall named. Proven at 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C8: a login that timed out says what to do, with or without a wait (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    wall.mock.authTimeout = {};
+    await page.reload();
+    await expect(page.locator('#conn')).toContainText('تعذّر الدخول');
+    await expect(page.locator('#conn')).not.toHaveText('تعذّر الدخول، حاول.');
+    await expect(page.locator('#conn')).toHaveText('تعذّر الدخول. اضغط «إعادة الاتصال» للمحاولة مرة أخرى.');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    // with a wait named by the wall
+    wall.mock.authTimeout = { retryAfterSec: 30 };
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#conn')).toHaveText('تعذّر الدخول. حاول مرة أخرى بعد ٣٠ ثانية.');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    // and the button works: once the wall lets the phone in, it is connected
+    wall.mock.authTimeout = null;
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#conn')).toHaveText('متصل');
+  });
+}
+
+// UX-C9: the connection-loss banner says what to check, not only what happened, and is read at body size (before: «انقطع الاتصال، جاري إعادة المحاولة…» in 13.6 px).
+// A lost wall and a lost network each say the next step in the banner's own words (G38 «نفس الواي فاي»). At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C9: a lost connection says what to check, at a readable size, inside the screen (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await wall.mock.stop();
+    const c = page.locator('#conn');
+    await expect(c).toContainText('انقطع الاتصال بالشاشة');
+    await expect(c).toHaveText('انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.');   // ruling 742: the commonest cause first
+    await expect(c).toHaveClass(/bad/);
+    const px = await c.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const rootPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect(px).toBeGreaterThanOrEqual(rootPx);                       // body size or more, not 0.85 of it
+    const r = await c.boundingBox();
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width).toBeLessThanOrEqual(vw);
+    await expectNoSidewaysScroll(page);
+    // the same banner with no network at all
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(c).toContainText('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة');
+  });
+}
+
+// UX-C21: a phone that was cut off to make room (4409) is offered «إعادة الاتصال»; if the wall removed the phone meanwhile, the tap answers auth_failed and the page goes to
+// pairing. That second screen must not contradict the first: it said «انتهت صلاحية الربط», which is not true (a pairing never expires by time, README 3.2) and made the person
+// think the phone had waited too long. It now says what is true after any removal, eviction or reset: the screen no longer knows this phone. At 360 px and at 130 % and 200 % font.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C21: cut off, then removed on the wall: the pairing screen says the screen no longer knows the phone, not that the pairing expired (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const ctx = page.context();
+    const p2 = await ctx.newPage();
+    await p2.goto(wall.url);
+    await expect(p2.locator('#conn')).toHaveText('متصل');
+    const p3 = await ctx.newPage();
+    await p3.goto(wall.url);
+    await expect(p3.locator('#conn')).toHaveText('متصل');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();      // the first screen: a button to reconnect
+    await p2.close(); await p3.close();                               // (the other pages share the phone's storage: their own removal would clear the token first)
+    await wall.revoke();                                              // the wall removes the phone before the tap
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#screen-pair')).toBeVisible();
+    await expect(page.locator('#pair-status')).toHaveText(`لم تعد الشاشة تعرف هذا الجوال. اضغط «${(await page.locator('#pair-submit').innerText()).trim()}» لإقرانه من جديد.`);   // ruling 741
+    await expect(page.locator('#pair-status')).not.toContainText('انتهت صلاحية');
+    await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+  });
+}
+
+// F5 of the page review: the browser says offline and then online while the socket itself survived (a short Wi-Fi drop). The «no network» banner must not stay up after that: the page asks
+// the wall when the network is back (the probe), and the answer, like any snapshot, proves the connection and takes the banner down. The events are dispatched on the page, so the
+// socket stays open, which is the case that was left with the false banner.
+for (const v of PHONE_VIEWS) {
+  test(`no network banner: offline then online with the socket alive ends with the connected line (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await expect(page.locator('#conn')).toHaveText('متصل');
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.locator('#conn')).toContainText('لا توجد شبكة');
+    await expect(page.locator('#conn')).toHaveClass(/bad/);
+    const socketsBefore = wall.mock.frames.length;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#conn')).toHaveText('متصل');
+    await expect(page.locator('#conn')).not.toHaveClass(/bad/);
+    expect(wall.mock.frames.slice(socketsBefore).map((f) => JSON.parse(f).type)).toContain('state.get');   // the probe asked, the answer took the banner down
+    await expectNoSidewaysScroll(page);
+  });
+}
+
+// Ruling 742: when the pairing socket cannot even open, the sentence says the same Wi-Fi in the glossary's words (G38), not «شبكة المسجد».
+test('pairing with the wall unreachable says to check the Wi-Fi in the glossary words', async ({ page, wall }) => {
+  requireMock(test);
+  await wall.openPairing();
+  await page.goto(wall.url);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await page.fill('#pair-code', '123456');
+  await page.fill('#pair-name', 'هاتف الإمام');
+  await wall.mock.stop();
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status.err')).toHaveText('تعذّر الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي ثم حاول مرة أخرى.');
 });
