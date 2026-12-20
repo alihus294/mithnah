@@ -1053,7 +1053,11 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     Layout l = view.l;
     // The list scrolls to the focused control when the focus MOVES; a focus that was only given (a tab that has just opened on its default answer, a screen that
     // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
-    if (focusId_ != focusSeen_) {
+    // The one exception is the update panel (advanced tab): its status line and the line about what it waits for grow and shrink under a focus that stays on the
+    // button (or on the line that stands in the button's place), and the list follows them at every paint so that they stay in view at every text size. Nothing
+    // there is a question whose answer is under the finger, and no time reading reaches that tab (ruling 691 is about the time tab).
+    const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
+    if (focusId_ != focusSeen_ || onUpdate) {
         ensureFocusVisible(l, rows);
         focusSeen_ = focusId_;
     } else {
