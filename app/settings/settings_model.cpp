@@ -891,7 +891,37 @@ TextSpec SettingsModel::textSpec(const QString& rowId) const {
     s.title = str(d->label);
     s.initial = d->getText(env_.config->config());
     s.maxChars = d->maxChars;
+    // UX-D9 (ruling 645): the layout line under every field; the phone line under the announcement only, because the phone sets nothing else
+    // (README 4.1: no screen, card or guide sends a person to the phone for the mosque's name or the support contact).
+    const QString phone = rowId == QLatin1String("announcementText") ? announcementPhoneHint() : QString();
+    s.hint = phone.isEmpty() ? str(Str::TypeHint) : str(Str::TypeHint) + QLatin1Char('\n') + phone;
+    s.hintLatin = phone.isEmpty() ? str(Str::TypeHintLatin) : str(Str::TypeHintLatin) + QLatin1Char('\n') + phone;
+    if (rowId == QLatin1String("mosqueName")) s.emptyMessage = str(Str::NameEmpty);   // an empty name would silently become «مئذنة» (core/config/schema.cpp)
     return s;
+}
+
+QString SettingsModel::currentText(const QString& rowId) const {
+    const SettingDef* d = findDef(rowId);
+    return d && d->getText ? d->getText(env_.config->config()) : QString();
+}
+
+TextSpec SettingsModel::imamAddSpec() const {
+    TextSpec s;
+    s.title = str(Str::ImamAdd);
+    s.maxChars = config::kMaxImamName;
+    s.hint = str(Str::TypeHint);
+    s.hintLatin = str(Str::TypeHintLatin);
+    return s;
+}
+
+QString SettingsModel::announcementPhoneHint() const {
+    const QVector<security::DeviceInfo> devices = env_.secrets->devices();
+    if (devices.isEmpty()) return str(Str::PhoneHintNone);
+    const bool served = env_.hub && env_.hub->services.connectedDevices;   // no server wired (a test, a build without phones): nobody is connected
+    const QSet<QString> connected = served ? env_.hub->services.connectedDevices() : QSet<QString>();
+    for (const security::DeviceInfo& d : devices)
+        if (connected.contains(d.id)) return str(Str::PhoneHintConnected);
+    return str(Str::PhoneHintOffline);
 }
 
 // ---- imams -----------------------------------------------------------------------------------------------------------------------

@@ -439,6 +439,57 @@ private slots:
         QCOMPARE(f.cfg().config().mosqueName, before);
     }
 
+    // ---- UX-D9 part one (rulings 645, 662): what stands under a text field --------------------------------------------------------------
+    /// Every text field says how to switch to Arabic; only the announcement sends a person to the phone (the phone sets nothing else, README 4.1);
+    /// nothing names the on-screen keys, which do not exist in part one. Before the change: the hint was empty everywhere.
+    void everyTextFieldSaysHowToSwitchToArabicAndOnlyTheAnnouncementSendsToThePhone() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        const QStringList phoneLines{str(Str::PhoneHintConnected), str(Str::PhoneHintNone), str(Str::PhoneHintOffline)};
+        for (const char* id : {"mosqueName", "announcementText", "location.name", "supportContact"}) {
+            const TextSpec spec = m.textSpec(QString::fromLatin1(id));
+            const bool announcement = QByteArray(id) == "announcementText";
+            QVERIFY2(spec.hint.startsWith(str(Str::TypeHint)), id);
+            QVERIFY2(spec.hintLatin.startsWith(str(Str::TypeHintLatin)), id);
+            QVERIFY2(!spec.hint.contains(str(Str::TypeHintLatin)) && !spec.hintLatin.contains(str(Str::TypeHint)), id);   // one layout line at a time
+            int phone = 0;
+            for (const QString& line : phoneLines) phone += spec.hint.contains(line) ? 1 : 0;
+            QCOMPARE(phone, announcement ? 1 : 0);
+            QCOMPARE(spec.hint.contains(QLatin1Char('\n')), announcement);
+            QVERIFY2(!spec.hint.contains(QStringLiteral("لوحة الحروف")) && !spec.hintLatin.contains(QStringLiteral("لوحة الحروف")), id);
+            QCOMPARE(spec.emptyMessage.isEmpty(), QByteArray(id) != "mosqueName");
+        }
+        const TextSpec imam = m.imamAddSpec();
+        QCOMPARE(imam.hint, str(Str::TypeHint));
+        QCOMPARE(imam.hintLatin, str(Str::TypeHintLatin));
+        QCOMPARE(imam.maxChars, config::kMaxImamName);
+        QVERIFY(imam.emptyMessage.isEmpty());
+    }
+
+    /// The announcement's phone line is the phone's real state: none paired, paired and none connected, one connected.
+    void theAnnouncementsPhoneLineFollowsThePhonesRealState() {
+        SettingsFixture f;
+        f.startSettings();
+        QSet<QString> connected;
+        f.hub->services.connectedDevices = [&connected] { return connected; };
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto phoneLine = [&] { return m.textSpec(QStringLiteral("announcementText")).hint.section(QLatin1Char('\n'), 1); };
+        QCOMPARE(phoneLine(), str(Str::PhoneHintNone));
+        const auto paired = f.secrets().addDevice(QStringLiteral("هاتف الإمام"));
+        QVERIFY(paired.ok());
+        const QString id = paired.value().info.id;
+        QCOMPARE(phoneLine(), str(Str::PhoneHintOffline));
+        connected.insert(QStringLiteral("another-phone"));   // a connection that is not a paired phone of this list
+        QCOMPARE(phoneLine(), str(Str::PhoneHintOffline));
+        connected.insert(id);
+        QCOMPARE(phoneLine(), str(Str::PhoneHintConnected));
+        f.hub->services.connectedDevices = nullptr;           // no server wired: nobody is connected
+        QCOMPARE(phoneLine(), str(Str::PhoneHintOffline));
+    }
+
     void hijriCorrectionIsBuiltForTheCurrentMonthAndShownBack() {
         SettingsFixture f;
         f.startSettings();

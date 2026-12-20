@@ -64,9 +64,15 @@ struct Choice {
 
 struct TextSpec {
     QString title;
+    /// What stands under the field: the layout line (Str::TypeHint) and, for the announcement only, the phone line by the phone's real state.
+    /// Paragraphs are separated by "\n"; the dialog drops lines from the end when the window is too small (ruling 663).
     QString hint;
+    /// The same with the Latin-letters line in place of the layout line: shown while the text has Latin letters and no Arabic letter (ruling 645).
+    QString hintLatin;
     QString initial;
     int maxChars = 0;
+    /// Said beside the field when the text is empty and the row does not take an empty text (the mosque's name); empty: an empty text is allowed.
+    QString emptyMessage;
 };
 
 /// The services the model works on (all outlive it).
@@ -172,6 +178,14 @@ public:
     common::Status setStep(const QString& rowId, int value);
     common::Status setText(const QString& rowId, const QString& text);
     TextSpec textSpec(const QString& rowId) const;
+    /// The text the row holds now (what a text dialog compares with the one it was opened on: a phone may have changed it meanwhile); empty for an
+    /// unknown row.
+    QString currentText(const QString& rowId) const;
+    /// The spec of the dialog that adds an imam's name (no row behind it).
+    TextSpec imamAddSpec() const;
+    /// The line under the announcement field about writing it from a phone, by the phones' real state: none paired, paired and none connected,
+    /// one connected. Never used for another row: only the announcement can be written from a phone (README 4.1).
+    QString announcementPhoneHint() const;
 
     // the imam roster
     QStringList imams() const;
