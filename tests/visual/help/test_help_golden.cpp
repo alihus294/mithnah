@@ -69,7 +69,8 @@ private slots:
         h->onAction(QStringLiteral("last"));
         QCoreApplication::processEvents();
         h->repaint();
-        SHOT(h, name);
+        const QString why = testutil::compareGolden(h->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);   // SHOT takes a literal name only
+        QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
     void fullPage_data() {
