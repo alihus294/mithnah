@@ -1086,6 +1086,77 @@ private slots:
         QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
     }
+    /// The same, and the stick is pulled out while the «نعم» waits: the wall says that the file cannot be opened; nothing is prepared, and the
+    /// «نعم» is spent (the stick put in again is asked about again).
+    /// On 3842c20: stageFromUsb returns because it is busy, without a word.
+    void aKeptYesWhoseStickIsPulledIsSaid() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.feedUrl = QStringLiteral("https://example.invalid/latest.json");
+        o.integration.update.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        auto holdNext = std::make_shared<bool>(false);
+        auto held = std::make_shared<std::function<void()>>();
+        o.integration.update.runAsync = [holdNext, held](std::function<void()> work) {
+            if (!*holdNext) return work();
+            *holdNext = false;
+            *held = std::move(work);
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        using P = settings::UpdateStatus::Phase;
+        QTRY_VERIFY(a.integration->updates()->status().phase != P::Checking);
+        *holdNext = true;
+        a.integration->updates()->checkNow();
+        QVERIFY(*held);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QVERIFY(QFile::remove(path));   // the stick goes, with its file
+        s.roots->clear();
+        QTest::qWait(100);              // seen by the watch
+        QVERIFY(!a.win().toasts()->isShowing());
+        (*held)();   // the check ends: offline
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(!a.integration->updates()->staged());
+        a.win().toasts()->dismissCurrent();
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+    }
+    /// A package made by a later Mithnah: signed with our key, but its manifest has a format this version does not know. It is refused with a
+    /// reason even under a name that is not ours, because the signature has already proved it is.
+    /// On 3842c20: no toast.
+    void aSignedPackageOfALaterFormatSaysWhy_data() {
+        QTest::addColumn<bool>("newKey");
+        QTest::newRow("format 2") << false;
+        QTest::newRow("format 2 with a key this version does not know") << true;
+    }
+    void aSignedPackageOfALaterFormatSaysWhy() {
+        QFETCH(bool, newKey);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), "new mithnah.exe")});
+        m.insert(QStringLiteral("format"), 2);
+        if (newKey) m.insert(QStringLiteral("channel"), QStringLiteral("stable"));
+        update::test::writePackage(stick.filePath(QStringLiteral("update.mup")), m, {{QStringLiteral("app/mithnah.exe"), "new mithnah.exe"}});
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadManifest));
+        QVERIFY(!prompt(a));
+        QVERIFY(!a.integration->updates()->staged());
+    }
     /// One line a refusal, with the code and nothing from the file: neither its name nor the verifier's detail, which can quote names from
     /// inside an unverified zip.
     /// On 3842c20: no line.
