@@ -2115,6 +2115,41 @@ private slots:
         QVERIFY(rowNamed(s->currentRows(), "time.zonechanged"));
     }
 
+    // Ruling 686: on the two-times screen the date is visible once at every size when the days are equal, and with each time when they differ.
+    void theTwoTimesScreenShowsTheDateOnceWhenTheDaysAreEqual() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVector<Row> rows = s->currentRows();
+        const QString date = s->model()->clockDateText(wallAt(12, 0));
+        int shown = 0;
+        for (const Row& r : rows)
+            for (const QString& t : {r.label, r.hint, r.value}) shown += (t == date);
+        QCOMPARE(shown, 1);
+        QCOMPARE(rowNamed(rows, "time.date")->hint, date);
+        QVERIFY(rowNamed(rows, "time.clock")->label.isEmpty() && rowNamed(rows, "time.windowsclock")->label.isEmpty());
+        // two days: each time has its own date and there is no separate line
+        port.reading = readingOf(wallAt(23, 50), kDoubtBits, time::TimeQuestion::Confirm, common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
+        s->refreshClock();
+        rows = s->currentRows();
+        QVERIFY(!rowNamed(rows, "time.date"));
+        QVERIFY(!rowNamed(rows, "time.clock")->label.isEmpty() && !rowNamed(rows, "time.windowsclock")->label.isEmpty());
+        QVERIFY(rowNamed(rows, "time.clock")->label != rowNamed(rows, "time.windowsclock")->label);
+    }
+
+    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
+    // quotes no Windows button.
+    void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
+        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«اقتراح وقت هذا الهاتف»")));
+        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("صفحة الجوال")) && !str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
+        QVERIFY(!str(Str::TimeStepZone).contains(QStringLiteral("«")));
+        QVERIFY(str(Str::TimeOpenFailed).endsWith(QLatin1Char('.')));
+    }
+
     // Ruling 151 for every state: Enter, Enter and Space on a tab that has just opened confirm nothing, whichever screen the reading gives.
     void noStateOpensOnAButtonThatConfirmsATime() {
         struct Case {
@@ -2341,13 +2376,17 @@ private slots:
     // The two-times question at 1280x720: the two times and the two buttons under them are on screen when the tab opens (normal and large text), the
     // third button is reached by the arrow keys at any size, and nothing overlaps.
     void theTwoTimesAndTheirButtonsFitAtEveryTextSize() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+        for (const bool sameDay : {true, false})
         for (const char* textSize : {"normal", "large", "x-large"}) {
-            const QString where = QStringLiteral("1280x720, text ") + QString::fromLatin1(textSize);
+            const QString where = QStringLiteral("%1x%2, text %3, %4").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize), sameDay ? QStringLiteral("one day") : QStringLiteral("two days"));
             SettingsFixture f;
             f.startSettings();
+            f.win().resize(size);
             f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
             FakePort port;
-            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.reading = sameDay ? readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40))
+                                   : readingOf(wallAt(23, 50), kDoubtBits, time::TimeQuestion::Confirm, common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
@@ -2358,6 +2397,7 @@ private slots:
             QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty(), qPrintable(where));
             QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !a.intersects(ba) && !b.intersects(bb), qPrintable(where));
             for (const QRect& r : {q, a, b, ba, bb}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+            if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(where + QStringLiteral(": the date line is cut off")));
             for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();

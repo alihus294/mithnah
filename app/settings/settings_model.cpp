@@ -597,8 +597,9 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
 
     if (pair) {
         info(QStringLiteral("time.question"), str(Str::TimeWhich));
-        // the date only when the two are on different days: the caption and the time are what differ, and 720p has no room for two dates
+        // each time carries its date only when the two are on different days; on one day the date is said once, above them, and 720p has room for one
         const bool sameDay = v.wall.date == v.windowsWall->date;
+        if (sameDay) info(QStringLiteral("time.date"), clockDateText(v.wall));   // the date once, above both times (ruling 686)
         clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true, !sameDay);
         clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true, !sameDay);
         action(QStringLiteral("time.confirm"), str(Str::TimeKeepWall), true, true);
