@@ -44,6 +44,38 @@ expect "ev->time() is fine" 0 core/time/a.cpp 'auto t = ev->time();'
 expect "QDateTime(d, dt.time()) is fine" 0 core/time/a.cpp 'return QDateTime(d, dt.time(), Qt::UTC);'
 expect "runtime( / lifetime( / mktime_x( are fine" 0 core/time/a.cpp 'runtime(1); lifetime(2); local_time(3);'
 expect "clock.cpp itself may read the clock" 0 core/common/clock.cpp 'auto n = QDateTime::currentDateTimeUtc(); time(nullptr);'
+echo "rulings 607, 627: the raw clock of the PC only where the list says why"
+# allowed <name> <0|1> <file> <line> <list line>: as expect, with tools/ci/os-clock-allowed.txt in the tree
+allowed() {
+  mk; mkdir -p "$tmp/t/tools/ci"
+  printf '%s\n' "$4" > "$tmp/t/$3"
+  printf '%s\n' '# a comment' '' "$5" > "$tmp/t/tools/ci/os-clock-allowed.txt"
+  out=$("$hyg" "$tmp/t" 2>&1); rc=$?
+  if [ "$rc" -eq "$2" ]; then echo "  ok   $1"; else echo "  FAIL $1 (exit $rc, wanted $2)"; echo "$out" | sed 's/^/       /'; fails=$((fails+1)); fi
+}
+expect "QDateTime::currentMSecsSinceEpoch in app fails" 1 app/a.cpp 'return common::UtcMs{QDateTime::currentMSecsSinceEpoch()};'
+expect "QDateTime::currentDateTimeUtc in remote fails" 1 remote/server/a.cpp 'auto n = QDateTime::currentDateTimeUtc();'
+expect "GetSystemTimePreciseAsFileTime in app fails" 1 app/a.cpp '    GetSystemTimePreciseAsFileTime(&now);'
+expect "clock_gettime(CLOCK_REALTIME) in app fails" 1 app/a.cpp 'clock_gettime(CLOCK_REALTIME, &ts);'
+expect "the processor time of a thread is not a clock" 0 app/a.cpp 'if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return -1;'
+expect "the launcher has its own clock" 0 launcher/a.cpp '    GetSystemTimeAsFileTime(&now);'
+expect "dt.time() in app is fine" 0 app/a.cpp 'const auto t = dt.time();'
+expect "host.osClock in app fails" 1 app/a.cpp '    d.clock = &host.osClock;'
+expect "osClock_ in core fails" 1 core/time/a.h '    const common::Clock& osClock_;'
+expect "systemClock() in app fails" 1 app/a.cpp 'const auto n = common::systemClock().nowUtc();'
+expect "systemClock() in remote fails" 1 remote/server/a.cpp 'const auto n = common::systemClock().nowUtc();'
+expect "host.clock is fine" 0 app/a.cpp 'const auto n = host.clock.nowUtc();'
+expect "osClockSpeed / theosClock are other names" 0 app/a.cpp 'int osClockSpeed = 1; int theosClock = 2;'
+expect "core/common may name it" 0 core/common/clock.cpp 'const Clock& systemClock() {'
+allowed "a listed file may name osClock" 0 app/a.cpp 'x(host.osClock);' 'app/a.cpp | raw | the stamp is only compared with itself'
+allowed "a listed file may not read the OS itself" 1 app/a.cpp 'auto n = QDateTime::currentDateTime(); x(osClock);' 'app/a.cpp | raw | the stamp is only compared with itself'
+allowed "a file listed for a direct read may do it" 0 app/a.cpp '    GetSystemTime(&t);' 'app/a.cpp | direct | may not call Qt'
+allowed "a file listed for a direct read may not name osClock" 1 app/a.cpp '    GetSystemTime(&t); x(osClock);' 'app/a.cpp | direct | may not call Qt'
+allowed "an entry for another file does not help" 1 app/a.cpp 'x(host.osClock);' 'app/ab.cpp | raw | another file'
+allowed "the dot of a listed name is a dot" 1 app/aXcpp.h 'x(host.osClock);' 'app/a.cpp.h | raw | another file'
+allowed "an entry without a reason fails" 1 app/a.cpp 'x(host.osClock);' 'app/a.cpp | raw |'
+allowed "an entry with an unknown kind fails" 1 app/a.cpp 'x(host.osClock);' 'app/a.cpp | any | because'
+allowed "an entry nobody needs any more fails" 1 app/a.cpp 'x(host.clock);' 'app/a.cpp | raw | it once did'
 echo "ruling 108: PIN work only through PinWorker"
 expect "secrets_->authorize(pin) fails" 1 app/a.cpp '    return statusOf(secrets_->authorize(pin));'
 expect "store.setPin(new_, current_) fails" 1 app/a.cpp 'const auto r = store.setPin(new_, current_);'

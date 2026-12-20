@@ -23,11 +23,45 @@ if grep -rnE 'Qt[0-9]*(::|\$\{[A-Za-z_]+\}::)?[A-Za-z]+Private([^A-Za-z]|$)|_PRI
   echo "::error::a shipped target links a Qt *Private module (Phase 3 ruling 14): remove it"; rc=1
 fi
 
-# 3. Time model: only core/common/clock.cpp reads the OS clock; everything else takes an injected mithnah::common::Clock.
+# 3. Time model (phase 8 rulings 605, 607, 627). What asks for "now" takes the time the wall shows (FeatureHost::clock). The PC's own clock can be
+#    years off while the wall is right, so in app/, core/ and remote/:
+#    a) nothing reads the OS clock itself: core/common/clock.cpp does, and the files listed as "direct";
+#    b) `osClock` (the raw clock as it is handed round) and `systemClock()` are named only in the files listed as "raw". Comments count.
+#    The list is tools/ci/os-clock-allowed.txt, one line a file: path | raw or direct | why this file may not use the wall's time. An entry without
+#    a reason, or one its file no longer needs, fails too. The launcher is not covered: it has no time source and runs before the app.
 #    `time(` is matched as a call to the C function: not after a letter/digit/underscore, '.' or '->' (so dt.time(), ev->time(), runtime( do not match;
-#    std::time( and ::time( do).
-if [ -d core ] && grep -rnE 'QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|(^|[^_a-zA-Z0-9.>])time\(|GetSystemTime|GetLocalTime|gettimeofday' core --include='*.cpp' --include='*.h' | grep -vE '^core/(common/|third_party/)'; then
-  echo "::error::core code reads the OS clock directly: inject mithnah::common::Clock"; rc=1
+#    std::time( and ::time( do). The processor time of a thread (clock_gettime(CLOCK_THREAD_CPUTIME_ID)) is not a clock.
+clock_dirs=""
+for d in app core remote; do [ -d "$d" ] && clock_dirs="$clock_dirs $d"; done
+if [ -n "$clock_dirs" ]; then   # (awk: `first`, not NR == FNR, which takes the second input for the first one when the first is empty)
+  direct='QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|(^|[^_a-zA-Z0-9.>])time\(|GetSystemTime|GetLocalTime|gettimeofday|clock_gettime\([[:space:]]*CLOCK_REALTIME'
+  raw='(^|[^_a-zA-Z0-9])(osClock_?|systemClock)([^_a-zA-Z0-9]|$)'
+  list=tools/ci/os-clock-allowed.txt
+  allowed=$(mktemp) || exit 2
+  [ -f "$list" ] && sed 's/[[:space:]]*|[[:space:]]*/|/g; s/[[:space:]]*$//' "$list" | grep -vE '^(#|$)' > "$allowed"
+  if grep -vE '^[^|]+\|(raw|direct)\|.+$' "$allowed"; then
+    echo "::error::$list: an entry is path | raw or direct | reason (ruling 607)"; rc=1
+  fi
+  for kind in direct raw; do
+    if [ "$kind" = direct ]; then pattern=$direct; else pattern=$raw; fi
+    # shellcheck disable=SC2086
+    hits=$(grep -rnE "$pattern" $clock_dirs --include='*.cpp' --include='*.h' | grep -vE '^core/(common|third_party)/')
+    bad=$(printf '%s\n' "$hits" | awk -F'[|]' -v kind="$kind" 'first { if ($2 == kind) ok[$1] = 1; next }
+      { file = $0; sub(/:.*/, "", file); if (file != "" && !(file in ok)) print }' first=1 "$allowed" first=0 -)
+    if [ -n "$bad" ]; then
+      echo "$bad"
+      if [ "$kind" = direct ]; then echo "::error::the OS clock is read directly: take the wall's time (FeatureHost::clock) or an injected mithnah::common::Clock (rulings 607, 627)"
+      else echo "::error::the raw clock of the PC is named in a file that is not on $list: take FeatureHost::clock, or add the file with its reason (rulings 607, 627)"; fi
+      rc=1
+    fi
+    unused=$(printf '%s\n' "$hits" | awk -F'[|]' -v kind="$kind" 'first { sub(/:.*/, "", $0); seen[$0] = 1; next }
+      $2 == kind && !($1 in seen) { print $1 }' first=1 - first=0 "$allowed")
+    if [ -n "$unused" ]; then
+      echo "$unused"
+      echo "::error::$list lists a file as '$kind' that no longer needs it: remove the line"; rc=1
+    fi
+  done
+  rm -f "$allowed"
 fi
 
 # 4. No PBKDF2 on the UI thread (phase 7 ruling 108): app/ checks, sets, changes and clears the PIN only through

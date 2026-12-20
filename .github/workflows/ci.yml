@@ -104,7 +104,7 @@ jobs:
           cache: true
           setup-python: false
 
-      - name: 'Hygiene (no Qt private/QPA headers or *Private modules in shipped code, no stray clock reads in core) - tools/ci/hygiene.sh'
+      - name: 'Hygiene (no Qt private/QPA headers or *Private modules in shipped code, no stray clock reads) - tools/ci/hygiene.sh'
         run: |
           sh tools/ci/test/hygiene.tests.sh
           sh tools/ci/hygiene.sh
