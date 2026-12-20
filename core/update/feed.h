@@ -19,7 +19,8 @@
 
 namespace mithnah::update {
 
-constexpr qint64 kMaxFeedBytes = 64 * 1024;
+constexpr qint64 kMaxFeedBytes = 64 * 1024;  // L6 of docs/rebuild/UPDATE-PACKAGE-RULES.md
+constexpr int kMaxFeedPackages = 16;          // L7
 
 struct FeedPackage {
     PackageKind kind = PackageKind::Full;

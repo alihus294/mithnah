@@ -8,6 +8,8 @@ target_include_directories(test_update_package PRIVATE "${_update_bin}/generated
 mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
 mithnah_add_unit_test(test_update_quiet)
 mithnah_add_unit_test(test_update_usb_verdict)
+# The package rules (ruling 447): the shared vectors through core/update, with the launcher's rule beside it.
+mithnah_add_unit_test(test_update_rules LIBRARIES mithnah_launcher_core)
 
 # mithnah_update links on its own: a plain executable that links ONLY mithnah_update (mithnah_add_unit_test would add mithnah_core, whose
 # repeated link line used to hide undeclared dependencies of the module, when core and update were a cycle). QtCore comes with the module.
@@ -38,6 +40,6 @@ file(TO_CMAKE_PATH "${_py}" _py)
 mithnah_add_unit_test(test_update_roundtrip SOURCES test_update_roundtrip.cpp ${_support} LIBRARIES mithnah_launcher_core TIMEOUT 300)
 target_compile_definitions(test_update_roundtrip PRIVATE "MITHNAH_PYTHON3=\"${_py}\"")
 target_include_directories(test_update_roundtrip PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/launcher")
-# Qt 5 on Linux encodes file names with the locale codec; the build image runs in the C locale, which would turn the Arabic file name
+# Qt 5 on Linux encodes file names with the locale codec; the build image runs in the C locale, which would turn the Arabic file names
 # of this test into '?'. Windows uses UTF-16 file APIs and is unaffected.
 set_property(TEST test_update_roundtrip APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF-8")

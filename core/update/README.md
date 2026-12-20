@@ -8,7 +8,7 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 |---|---|
 | `package.h` | `.mup` verification (`verifyPackage`, `verifyAndExtract`); the order of checks is documented there |
 | `manifest.h` | the signed manifest (format 1): complete target tree, `full`/`delta`, `source` package/base |
-| `path_rules.h` | which relative paths a package may name (`..`, absolute, `C:`, UNC, `\`, ADS `:`, devices, 8.3 aliases, length, `.mithnah-tree`) |
+| `path_rules.h` | which relative paths a package may name (`..`, absolute, `C:`, UNC, `\`, ADS `:`, devices, 8.3 aliases, length, `.mithnah-tree`): `docs/rebuild/UPDATE-PACKAGE-RULES.md` |
 | `crypto.h` | Ed25519 check (RFC 8032, Monocypher `crypto_ed25519_check`), trusted keys (two slots), SHA-512 |
 | `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads the launcher's `bad-versions.txt` and `last-result.txt` (`readApplyResult`) |
 | `arming.h` | writes `update\armed`, the app's permission for the launcher to apply the staged update now (`launcher/README.md` section 3b) |

@@ -318,6 +318,16 @@ private slots:
         }
     }
 
+    // U+FEFF is a character of a name, not a byte order mark that decoding may drop: the zip entry and the manifest mean the same file.
+    void byteOrderMarkInAName() {
+        const QString p = path("bom.mup");
+        const QString name = QString(QChar(0xFEFF)) + QStringLiteral("a.txt");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry(name, kExe)}), {{"mithnah.exe", kExe}, {name, kExe}});
+        const auto v = verifyPackage(p, ctxFor("1.0.0"));
+        QVERIFY2(v.ok(), v.ok() ? "" : v.error().message.c_str());
+        QCOMPARE(v.value().manifest.files.size(), size_t(2));
+    }
+
     void caseCollisionsAndFileDirConflicts() {
         const QString p = path("collide.mup");
         writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("Mithnah.exe", kExe), fileEntry("mithnah.EXE", kExe)}),
