@@ -40,3 +40,5 @@ QString keepPhoneNumbers(const QString& text);
 /// keepPhoneNumbers. No outer isolate: the paragraph stays right to left, so the name comes first (at the right) and the number whole after it.
 /// Empty or blank input gives an empty string.
 QString contactText(const QString& typed);
+
+}  // namespace mithnah::text
