@@ -1695,7 +1695,7 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
     /// Ruling 716: with automatic updates off a prepared update never goes by itself, and the status says so until somebody asks for it. The clock's
-    /// reason comes first, and the switch is followed at once, not at the next minute.
+    /// two reasons come first (ruling 724), and the switch is followed at once, not at the next minute.
     /// On 626bbfa: None throughout, where the settings promise "a quiet moment".
     void theStatusSaysThatAutomaticUpdatesAreOff() {
         using W = settings::UpdateStatus::Wait;
@@ -1721,6 +1721,15 @@ private slots:
         s.hold = update::ClockHold::Unset;
         s.c->tick();
         QCOMPARE(wait(), int(W::ClockUnset));
+        s.hold = update::ClockHold::LostAtRestart;   // ruling 724: installing loses the time shown, which he must know before he presses
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        s.autoOn = true;    // the switch changes nothing while the clock's reason stands
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        s.autoOn = false;
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
         s.hold = update::ClockHold::None;
         s.c->tick();
         QCOMPARE(wait(), int(W::AutoOff));
