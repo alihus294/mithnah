@@ -1718,6 +1718,43 @@ private slots:
         QVERIFY(staged.ok() && staged.value() && staged.value()->version == (Version{3, 0, 0}));
     }
 
+    /// Ruling 859 C (3): "install now" with nothing staged takes a request that names no version. The next staging drops it: the settings show the button
+    /// again (no wait that says it was asked for), and the version prepared meanwhile goes by the scheduled rules only.
+    void aRequestWithoutAVersionGivesTheButtonBack() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root, web, logs;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
+        Start s(root);
+        s.logger = &logger;
+        connectTo(s, site);
+        s.autoOn = false;   // nothing online at the start: nothing is staged when he presses
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QVERIFY(!s.c->staged());
+        s.c->installNow();
+        QVERIFY(s.exits.empty());
+        s.autoOn = true;
+        s.c->autoEnabledChanged();   // the automatic check stages 2.0.0
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        QCOMPARE(int(s.c->status().wait), int(W::None));   // the button; not AfterPrayer, which would say he asked
+        QCOMPARE(logLines(logs.path(), "operator request dropped").size(), 1);
+        s.prayers.clear();
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // 14:30, no grace for a stamp taken now: the scheduled rules only
+        QVERIFY(!s.armed());
+        QCOMPARE(int(s.c->status().wait), int(W::None));
+    }
+
     /// Ruling 855 Q5: the stick's «نعم» to 2.0.0, older than the staged 3.0.0 and newer than the installed 1.0.0, is the person's act: 2.0.0 is staged
     /// and the request names it. The next automatic check (the feed still offers 3.0.0) does not take it back while the request stands, and 2.0.0 installs.
     /// Before the change (d27ff87): the stick is staged (a guard), but the next check puts 3.0.0 back and the request arms 3.0.0.
