@@ -2,10 +2,10 @@
 
 The merged plan of lane J: the judge's merge of drafts A and B (`M-J-JUDGEMENT.md`, beside this file) with the director's changes of ruling 854, which
 governs where the two differ. Items: 68 (jump detection), 69 (the stamp and a corrected place), 70 (countdown under a zone warning), 71 (the protocol
-fields of ruling 695), 72 (the Unset wall reached from a saved correction alone), 74 (one table of prayer names). What holds 1.0.4: Phases 1 and 2.
+fields of ruling 695), 74 (one table of prayer names). Item 72 (the Unset wall reached from a saved correction alone) is not built in J (ruling 858). What holds 1.0.4: Phases 1 and 2.
 Phases 3 and 4 ride (ruling 854).
 
-Rulings relied on: 12, 377, 378, 546, 549, 554, 591, 592, 594, 597, 598, 601, 613, 614, 676, 695, 709, 732, 792, 807, 853, 854. M-G5 Phase 5
+Rulings relied on: 12, 377, 378, 546, 549, 554, 591, 592, 594, 597, 598, 601, 613, 614, 676, 695, 709, 732, 792, 807, 853, 854, 858. M-G5 Phase 5
 (`M-G5-PLAN.md`, "Phase 5 (deferred)") is superseded where ruling 854 says so: a tied wall absorbs a jump; it is not marked unconfirmed (ruling 591).
 
 ---
@@ -121,7 +121,8 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 - **71 (Phase 3):** `Dashboard.countdown` (boolean, required: item 70's value) and `prayer.reason: "clock_unset" | "not_here" | "no_data"`,
   required when `status` is `unavailable` (from the wall's `PrayerAvailability`). The page reads them and falls back to `clockWarning` when they are
   absent. `clockWarning` stays for the banners. v stays 1.
-- **72 (Phase 2):** the selector `trustOf == Unset && windowsWall`, for the words only (ruling 807); the sentence comes from lane S1 (ruling 853).
+- **72: not built in J (ruling 858).** Every Unset state shows one sentence, built by lane S1; the selector `trustOf == Unset && windowsWall` and
+  its test are dropped.
 - **74 (Phase 4):** `core/prayer/prayer_names.h` as the one table, with a short form for the wall's midnight cell while lane K's fit says it is needed;
   the page's names held equal through `vectors.json` `prayerNames`.
 
@@ -195,9 +196,8 @@ pulled while hibernated, on Windows 7 and 10 or 11) is written in the handover a
 the stamp shift before the early return of `setZone`), `core/time/file_time_store` (`moveLastSeenBack`, at once), the header table and
 `core/time/README.md`; the accelerated acceptance clock says it is not real time. Tests first, red, in their own commit.
 
-**Phase 2 (app; critical-builder for the power events and the integration, builder for the selector). Holds the release.** `app/shell/power_events`
-(the native filter calling `powerEvent`), installed once by the integration; the jump in the log; `wall_model.cpp` from `countsDown`; item 72's
-selector with S1's sentence; the «الوقت» screen after an absorption (D1 ii); `test_int_app`: a jump while the wall runs, during the trial, during a
+**Phase 2 (app; critical-builder for the power events and the integration). Holds the release.** `app/shell/power_events`
+(the native filter calling `powerEvent`), installed once by the integration; the jump in the log; `wall_model.cpp` from `countsDown`; the «الوقت» screen after an absorption (D1 ii); `test_int_app`: a jump while the wall runs, during the trial, during a
 pending proposal through the real server.
 
 **Phase 3 (items 70 and 71 on the wire; rides).** Schema, `phone_dashboard.cpp`, `core.js`, the mock wall, testhost, examples and vectors in one commit.
