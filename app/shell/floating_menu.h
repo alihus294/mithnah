@@ -5,14 +5,34 @@
 // opening closes it too.
 #pragma once
 
+#include <QRect>
+#include <QRectF>
+#include <QSize>
 #include <QWidget>
 
 #include "shell/idle_monitor.h"
 #include "shell/overlay.h"
 #include "shell/overlay_manager.h"
 #include "theme/theme_controller.h"
+#include "theme/tokens.h"
+
+class QPainter;
 
 namespace mithnah::shell {
+
+/// Where the «القائمة» pill sits in a window of this size, in whole pixels: 280 x 96 design px, theme::space::k5 from the left and bottom edges (the end side
+/// in RTL is the left). The ONE source of that rectangle (M-G2 B15): FloatingMenu::relayout places the widget with it and the wall's layout keeps clear of it
+/// through the same call, so there is no second copy of the numbers. Pure: it depends on the window's size and nothing else (no text scale). The shell never
+/// includes the wall; the wall includes this.
+QRect menuPillRect(QSize window);
+
+/// The pill's opacity after 12 s without input (D20: 0.45 gave the label 3.73-3.92:1 on its faded fill, 0.70 gives 6.69-7.04:1). The fade is per primitive in
+/// paintMenuPill: the opacity is set, then the fill and the text are drawn, so the label sits on the already faded fill.
+inline constexpr double kMenuPillFadedOpacity = 0.70;
+
+/// Paints the pill into `rect` (device pixels, the widget's own rectangle when painted by FloatingMenu): the fill, the 2 px hairline and the label, faded or not.
+/// FloatingMenu::paintEvent and the tests call this one function.
+void paintMenuPill(QPainter* p, const QRectF& rect, const theme::Palette& pal, const theme::Metrics& m, bool faded);
 
 struct MenuEntry {
     QString overlayId;     ///< the overlay to toggle; ids::kQuit opens the quit guard

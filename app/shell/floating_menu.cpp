@@ -155,23 +155,31 @@ void FloatingMenu::toggleFromKeyboard() {
     }
 }
 
+QRect menuPillRect(QSize window) {
+    const theme::Metrics m(window);
+    const int w = static_cast<int>(m.px(280)), h = static_cast<int>(m.px(96)), margin = static_cast<int>(m.px(theme::space::k5));
+    return QRect(margin, window.height() - h - margin, w, h);   // the end side in RTL is the left
+}
+
+void paintMenuPill(QPainter* p, const QRectF& rect, const theme::Palette& pal, const theme::Metrics& m, bool faded) {
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setOpacity(faded ? kMenuPillFadedOpacity : 1.0);
+    p->setBrush(pal.bgSurface);
+    p->setPen(QPen(pal.hairlineBright, 2));
+    p->drawRoundedRect(QRectF(rect.left() + 1, rect.top() + 1, rect.width() - 2, rect.height() - 2), rect.height() / 2.0, rect.height() / 2.0);
+    drawCentered(p, strings::menuTrigger(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary), rect);
+}
+
 void FloatingMenu::relayout() {
     if (!parentWidget()) return;
-    const theme::Metrics m = theme_->metrics(parentWidget()->size());
-    const int w = static_cast<int>(m.px(280)), h = static_cast<int>(m.px(96)), margin = static_cast<int>(m.px(theme::space::k5));
-    setGeometry(margin, parentWidget()->height() - h - margin, w, h);   // the end side in RTL is the left
+    setGeometry(menuPillRect(parentWidget()->size()));
 }
 
 void FloatingMenu::paintEvent(QPaintEvent*) {
     const theme::Palette& pal = theme_->palette();
     const theme::Metrics m = theme_->metrics(parentWidget() ? parentWidget()->size() : size());
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setOpacity(faded_ ? 0.45 : 1.0);
-    p.setBrush(pal.bgSurface);
-    p.setPen(QPen(pal.hairlineBright, 2));
-    p.drawRoundedRect(QRectF(1, 1, width() - 2, height() - 2), height() / 2.0, height() / 2.0);
-    drawCentered(&p, strings::menuTrigger(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary), QRectF(rect()));
+    paintMenuPill(&p, QRectF(rect()), pal, m, faded_);
 }
 
 void FloatingMenu::mousePressEvent(QMouseEvent*) {

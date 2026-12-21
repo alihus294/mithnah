@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "shell/floating_menu.h"
 #include "wall/wall_format.h"
 
 namespace mithnah::wall {
@@ -114,11 +115,9 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     //      puts it top-LEFT over the other ornament: a defect of the old app, not a rule to copy) ----
     if (in.hasLogo) L.logo = QRectF(W - 56 * u - 132 * u, logoTop, 132 * u, 132 * u);
 
-    // ---- the menu pill owns the bottom-left corner (B15): the shell's widget, 280 x 96 design px at space::k5 from the left and bottom edges in
-    //      whole pixels, as FloatingMenu::relayout places it (floating_menu.cpp). Mirrored here until Phase 1C's shell::menuPillRect replaces it. ----
-    const theme::Metrics metrics(in.size);
-    const int pillW = static_cast<int>(metrics.px(280)), pillH = static_cast<int>(metrics.px(96)), pillMargin = static_cast<int>(metrics.px(theme::space::k5));
-    L.menuPill = QRectF(pillMargin, H - pillH - pillMargin, pillW, pillH);
+    // ---- the menu pill owns the bottom-left corner (B15): the shell's widget, and its rectangle is the shell's own (shell::menuPillRect, the one source that
+    //      FloatingMenu::relayout places the widget with). The wall includes the shell; the shell never includes the wall. ----
+    L.menuPill = QRectF(shell::menuPillRect(in.size));
 
     // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
     //      width only, no cost in height); the rows above keep clear of the pill only while its room is kept (the first room given up, ruling 864) ----
