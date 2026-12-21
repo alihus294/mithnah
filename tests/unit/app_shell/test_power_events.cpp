@@ -6,6 +6,16 @@
 
 #include "shell/power_events.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 using namespace mithnah::shell;
 
 class TestPowerEvents : public QObject {
@@ -50,6 +60,36 @@ private slots:
     }
 
     void theWaitIsTwoMinutesByDefault() { QCOMPARE(PowerEvents::kResumeAfterMs, 2 * 60 * 1000); }
+
+    // The native half on Windows: a WM_POWERBROADCAST reaches the filter as Qt hands it over from a window procedure ("windows_generic_MSG"),
+    // the posted copy seen by the dispatcher is not counted twice, nothing is eaten, and the constants are winuser.h's. Whether Windows really
+    // sends the message to the app's window on sleep is not measured by a unit test (offscreen): the owner's real PC (handover, O1).
+    void theWindowsMessageIsReadOnceFromTheWindowProcedure() {
+#ifdef Q_OS_WIN
+        QCOMPARE(PowerEvents::kApmSuspend, static_cast<unsigned long>(PBT_APMSUSPEND));
+        QCOMPARE(PowerEvents::kApmResumeAutomatic, static_cast<unsigned long>(PBT_APMRESUMEAUTOMATIC));
+        QCOMPARE(PowerEvents::kApmResumeSuspend, static_cast<unsigned long>(PBT_APMRESUMESUSPEND));
+        std::vector<PowerEvents::Event> got;
+        PowerEvents p([&got](PowerEvents::Event e) { got.push_back(e); });
+        MSG msg{};
+        msg.message = WM_POWERBROADCAST;
+        msg.wParam = PBT_APMSUSPEND;
+        long result = 0;
+        QVERIFY(!p.nativeEventFilter(QByteArrayLiteral("windows_dispatcher_MSG"), &msg, &result));
+        QCOMPARE(int(got.size()), 0);
+        QVERIFY(!p.nativeEventFilter(QByteArrayLiteral("windows_generic_MSG"), &msg, &result));
+        QCOMPARE(got, (std::vector<PowerEvents::Event>{PowerEvents::Event::Suspend}));
+        msg.message = WM_TIMER;   // another message with the same wParam: nothing
+        QVERIFY(!p.nativeEventFilter(QByteArrayLiteral("windows_generic_MSG"), &msg, &result));
+        QCOMPARE(int(got.size()), 1);
+        msg.message = WM_POWERBROADCAST;
+        msg.wParam = PBT_APMRESUMEAUTOMATIC;
+        QVERIFY(!p.nativeEventFilter(QByteArrayLiteral("windows_generic_MSG"), &msg, &result));
+        QCOMPARE(got, (std::vector<PowerEvents::Event>{PowerEvents::Event::Suspend, PowerEvents::Event::Resume}));
+#else
+        QSKIP("the native message exists on Windows only");
+#endif
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPowerEvents)

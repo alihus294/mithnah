@@ -953,6 +953,14 @@ private slots:
         QVERIFY(s);
         s->setTab(settings::Tab::Time);
         for (const char* row : {"time.clock", "time.windowsclock", "time.confirm", "time.windows"}) QVERIFY2(s->model()->findRow(QString::fromLatin1(row)), row);
+        // the 25-minute tie showed both clocks before the set too: what the set changed is the Windows row, which now carries Windows' new time,
+        // three hours on, while the wall's row keeps the wall's time
+        const time::TimeReading now = a.integration->timeSource()->read();
+        const QString windowsRow = s->model()->findRow(QStringLiteral("time.windowsclock"))->value;   // findRow: valid until the next call
+        const QString wallRow = s->model()->findRow(QStringLiteral("time.clock"))->value;
+        QCOMPARE(windowsRow, s->model()->clockTimeText(now.osWall));
+        QCOMPARE(wallRow, s->model()->clockTimeText(now.wall));
+        QVERIFY(windowsRow != wallRow);
     }
 
     /// Rows 10 and 10b in the app: the integration installs the power filter; Windows' sleep message holds the judgement until the pair after the
