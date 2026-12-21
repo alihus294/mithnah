@@ -74,7 +74,8 @@ private slots:
         QFETCH(bool, storeUsable);
         testutil::ShellFixture f;
         f.start();
-        UsbPrompt p(&f.rt->host().theme, strings::usbResetTitle(), strings::usbResetBody(storeUsable));
+        UsbPrompt p(&f.rt->host().theme, strings::usbResetTitle(), strings::usbResetBody(storeUsable),
+                    storeUsable ? UsbPrompt::Focus::Yes : UsbPrompt::Focus::No);   // ruling 759: where every pairing goes it opens on «لا» (row 27)
         p.resize(size);
         QVERIFY(p.rect().contains(p.cardRect()));
         const QString name = QStringLiteral("usb-prompt-pin-%1-%2x%3").arg(storeUsable ? QStringLiteral("usable") : QStringLiteral("unusable")).arg(size.width()).arg(size.height());
