@@ -1,10 +1,13 @@
 // Work order 3A: undo (10 entries, field-level, security and onboarding fields excluded, 2 s coalescing, no phantom entries) and
-// the Arabic diff summaries (old labels byte for byte, a label for every leaf).
+// the Arabic diff summaries (old labels byte for byte except the ten of ruling 858, a label for every leaf).
 #include <QtTest>
 
 #include <QFile>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QVector>
+
+#include <algorithm>
 
 #include "config_test_support.h"
 
@@ -183,6 +186,26 @@ private slots:
     // --- Arabic summaries ---
     void oldLabelsAreKeptByteForByte() {
         // The old labels, frozen byte for byte in tests/fixtures/legacy-src (a copy of the old app's prayer-times/index.js; see its README.md).
+        // The change list is not stored: UndoListItem::summariesAr is built from the live labels when the screen asks (config_store.h), so no file an older version
+        // wrote needs an old label, and this is a parity pin, not a compatibility contract. Ruling 858 (lane S1, rows 11.1-11.10) deliberately changed TEN of the
+        // old labels to the glossary's words; they are listed here with the old text (which the fixture must still hold) and the new one (which fieldLabelAr must give).
+        // Every other old label stays byte for byte, and a label may leave this table only by being changed back.
+        struct Changed {
+            QString key, legacy, now;
+        };
+        const QVector<Changed> changed = {
+            {QStringLiteral("location.name"), QStringLiteral("الموقع"), QStringLiteral("اسم الموقع")},
+            {QStringLiteral("clockFormat"), QStringLiteral("صيغة الساعة"), QStringLiteral("نظام عرض الساعة")},
+            {QStringLiteral("announcementText"), QStringLiteral("نصّ الإعلان"), QStringLiteral("نص الإعلان")},
+            {QStringLiteral("announcementAutoHideSeconds"), QStringLiteral("مدّة الإعلان"), QStringLiteral("إخفاء الإعلان تلقائياً")},
+            {QStringLiteral("supportContact"), QStringLiteral("جهة الدعم"), QStringLiteral("الدعم")},
+            {QStringLiteral("features.announcementBanner"), QStringLiteral("شريط الإعلانات"), QStringLiteral("شريط الإعلان")},
+            {QStringLiteral("features.maghribPivot"), QStringLiteral("محور المغرب"), QStringLiteral("احتساب المناسبات من المغرب إلى المغرب")},
+            {QStringLiteral("features.autoContentToday"), QStringLiteral("فتح دعاء اليوم تلقائياً"), QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة")},
+            {QStringLiteral("features.kioskLock"), QStringLiteral("قفل العرض"), QStringLiteral("قفل الشاشة")},
+            {QStringLiteral("features.configBackup"), QStringLiteral("النسخ الاحتياطي"), QStringLiteral("النسخ الاحتياطي للإعدادات")},
+        };
+        int changedSeen = 0;
         // The Electron-era src/ tree is never read. A missing fixture FAILS: this guarantee must never turn into a silent skip.
         QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy-src/main/prayer-times/index.js"));
         QVERIFY2(f.open(QIODevice::ReadOnly), "tests/fixtures/legacy-src/main/prayer-times/index.js is missing: the old-label guarantee cannot be checked");
@@ -203,12 +226,20 @@ private slots:
             if (m.capturedStart() > prayers && m.capturedStart() < features) {
                 QCOMPARE(fieldLabelAr(QStringLiteral("adjustmentsMinutes.") + k), QStringLiteral("تعديل ") + m.captured(2));
             } else {
-                QCOMPARE(fieldLabelAr(k), m.captured(2));
+                const auto c = std::find_if(changed.cbegin(), changed.cend(), [&k](const Changed& x) { return x.key == k; });
+                if (c != changed.cend()) {
+                    QCOMPARE(m.captured(2), c->legacy);   // the frozen fixture still says what the old app said
+                    QCOMPARE(fieldLabelAr(k), c->now);
+                    ++changedSeen;
+                } else {
+                    QCOMPARE(fieldLabelAr(k), m.captured(2));
+                }
             }
             ++checked;
         }
-        qInfo("old labels compared: %d", checked);
+        qInfo("old labels compared: %d (%d of them changed by ruling 858)", checked, changedSeen);
         QVERIFY(checked >= 20);
+        QCOMPARE(changedSeen, static_cast<int>(changed.size()));   // every entry of the table met its old label in the fixture
     }
 
     void everyLeafHasALabelAndANonEmptySummary() {
@@ -234,12 +265,12 @@ private slots:
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("features.qiblaDisplay"), QJsonValue(false), QJsonValue(true)}),
                  QStringLiteral("عرض القبلة: معطَّل ← مُفعَّل"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("announcementText"), QJsonValue(QString()), QJsonValue(QStringLiteral("أهلاً"))}),
-                 QStringLiteral("نصّ الإعلان: — ← أهلاً"));
+                 QStringLiteral("نص الإعلان: — ← أهلاً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("textSize"), QJsonValue(QStringLiteral("large")), QJsonValue(QStringLiteral("x-large"))}),
                  QStringLiteral("حجم الخط: كبير ← كبير جداً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("hijriCorrection"), QJsonValue(QJsonValue::Null),
                                                QJsonObject{{"year", 1447}, {"month", 9}, {"deltaDays", 1}}}),
-                 QStringLiteral("تصحيح الشهر الهجري: — ← +1 (1447/9)"));
+                 QStringLiteral("تصحيح الشهر الهجري الحالي: — ← +1 (1447/9)"));
     }
 };
 

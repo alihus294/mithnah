@@ -31,6 +31,7 @@
 #include "integration/usb_watch.h"
 #include "library/today_dua.h"
 #include "shell/app_runtime.h"
+#include "shell/power_events.h"
 #include "update/usb_verdict.h"
 #include "wall/wall_controller.h"
 
@@ -102,6 +103,8 @@ public:
     /// The one time source (null until the wall is built, and when the zone rules are missing).
     time::TimeSource* timeSource() { return time_ ? time_->source() : nullptr; }
     TimeHub* timeHub() { return time_.get(); }
+    /// Windows' sleep and wake, to the time source (M-J plan Phase 2): installed with the time source, gone at shutdown.
+    shell::PowerEvents* powerEvents() { return power_.get(); }
     LauncherLink* launcher() { return launcher_.get(); }
     HealthMonitor* health() { return health_; }
     /// How many times the wall has looked at the security file (lookAtSecurityFile), by the timer or when asked to: for a test that the timer keeps ONE chain.
@@ -168,6 +171,7 @@ private:
 
     IntegrationOptions options_;
     std::unique_ptr<TimeHub> time_;
+    std::unique_ptr<shell::PowerEvents> power_;       // after time_: removed from the application before the time source goes
     std::function<QWidget*(QWidget*)> wallFactory_;   // the wall feature's own
     std::unique_ptr<LauncherLink> launcher_;
     std::unique_ptr<library::TodayDuaSource> todaysDua_;
@@ -176,7 +180,8 @@ private:
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
     /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
-    /// `opensOnNo` is read right after it, so the text and the focus are of one reading of the clock (ruling 763); none: it opens on «نعم».
+    /// `opensOnNo` is read right after it, so the text and the focus are of one reading (of the clock, ruling 763; of the security file for the PIN
+    /// question, ruling 759); none: it opens on «نعم».
     struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; bool pin; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;

@@ -1034,3 +1034,148 @@ The list "What is not closed at f3d2023", read line by line at the SHA of record
 None of the four things ruling 842 rests the sentence on has dropped (the time hole closed, the installer's path rules, the event table, the splash that stays up with its words). So the sentence stands: **1.0.3 is the first release advised for a mosque.** It is true of a wall installed with the 1.0.3 setup file. A wall that reaches 1.0.3 by the online update or the stick keeps the launcher it was installed with (ruling 451): no words under the picture, and the desktop between tries.
 
 What this verdict does not say: nothing was measured on a mosque's PC, on Windows 7, on a slow disk or with a real phone; the walls are GitHub's runners; the tests were read, not run, for this table; "What is not shown" above and RESIDUAL-RISKS stand as written.
+
+## 1.0.4 gate: reconciliation (the SHA of record, the runs and the verdict are added at the gate)
+
+### Reconciliation of 1.0.4 (rulings 853, 870, 873)
+
+State of the tree at `5d90bb5c`, the tip of `l104-int`, read against the 112 rows of the reconciliation (the 75 numbered rows of the 1.0.4 list, the 30 sub-ids of its row M1, and M2 to M8; rows 73 and 77 are not in it: 73 went to the list of the unsure, 77 was deleted). Ids of the form `M1 B8` are the audit table's own ids (`UX-B8`), named as ruling 856 splits them. States:
+
+- **CLOSED**: built or decided in 1.0.4 (or before it, where the row says so), with its commit or ruling.
+- **MOVED**: moved to 1.0.5 by a ruling of 1.0.4 before the reconciliation (853 to 872), with that ruling.
+- **RODE**: no commit and no earlier ruling moved it; ruling 873 sends it to 1.0.5.
+
+**Count: 112 rows, 63 CLOSED, 40 MOVED, 9 RODE.** The numbered rows are 75: 37 CLOSED, 29 MOVED, 9 RODE; the M1 sub-ids are 30: 19 CLOSED, 11 MOVED; M2 to M8 are 7, all CLOSED. Three rows changed state after the first read: row 13 was read as not done and is CLOSED by `3ae1fb78` (ruling 838, in 1.0.3; the reviewer refuted the first reading); row 21 (the goldens) is CLOSED, regenerated once in `5d90bb5c` (ruling 872); row 63 is CLOSED with the record line below. Rows 14, 15, 17, 19, 23 and 75 ride (ruling 873; row 19 is lane D's), and so do rows 61, 62 and 74.
+
+**Phone-label fit round (F6, D1, F14, F15, E1): all green, ruling 873 (1), commit d8a96a6b.** Fixed by layout (stacking rows, wrapping inside buttons, `min-width: fit-content`, the goto and field rows no longer widen the page, `.sr-only` margin removed); `tests/e2e/specs/fit.spec.mjs` proves each at 320 and 360 px, 100 % and 200 % text, Chromium and WebKit. F14/F15 fit by wrapping (the armed text takes three lines), so 858 point 7's fallback is not taken: 858 conditions it on "does not fit" and names no line count. Reviewer: APPROVED. Nothing goes to lane W from this round; the residual is "not tried on a real phone" (RESIDUAL-RISKS).
+
+**Row 63, record line.** The cold app gate measured medians of 5725, 2709 and 3057 ms against the bound of 10000 ms, in three runs (50696044827 on `l104-int`, 50694931677 and 50693140599; one was flagged noisy). The 9278 ms of the noisy 1.0.3 run (50620529846) was not reproduced. This is the gate-record sentence that ruling 851 point 2 asks for; the watch item closes with it.
+
+| row | what | state | evidence (commit or ruling) | where it went |
+|---|---|---|---|---|
+| 1 | plural footer «اضغطوا %1» to the singular | CLOSED | 424e8ffa | closed in 1.0.4 |
+| 2 | pairing steps to the singular | CLOSED | e378bca6, 85ac03f2 | closed in 1.0.4 |
+| 3 | two plural support lines to the singular | CLOSED | 85ac03f2 (pairing), 3d7ee576 (wall) | closed in 1.0.4 |
+| 4 | step 1 «بنفس شبكة الواي فاي» to G38 | CLOSED | e378bca6 | closed in 1.0.4 |
+| 5 | G01 page sweep «الهاتف» to «الجوال» | CLOSED | f919746d (page and protocol), e378bca6 (wall TimeStepPhone) | closed in 1.0.4 |
+| 6 | `remote/web/app.js:1008` «رُفض الموقع على الشاشة» | CLOSED | f919746d | closed in 1.0.4 |
+| 7 | hints that need new sentences | CLOSED | eb0e8746 | closed in 1.0.4 |
+| 8 | the shared «ملف تالف» hint read entry by entry | CLOSED | eb0e8746 (ruling 858 point 2, option A) | closed in 1.0.4 |
+| 9 | «ملف تالف» on a sharing violation | CLOSED | eb0e8746 (`*.read_failed` entries and `legacy_import.city_table`) | closed in 1.0.4 |
+| 10 | glossary lint fails on any hit, with the «منطقة المسجد»/«منطقة الوقت» rule | CLOSED | a6ff926c, 1dabba6b, a780b101 (ruling 872) | closed in 1.0.4; lint prints 0 hits in 0 of 92 rules, strict |
+| 11 | the card quotes the changed strings | CLOSED | 26f2cbb1, c4c8294e (+ 86fc1163, 1666cbf0 for step 5) | closed in 1.0.4 |
+| 12 | the past form «تغيّرت» against «يتغير» | CLOSED | none needed: ruling 858 point 5 keeps «تغيّرت»; «يتغير» stays as the glossary exception | closed in 1.0.4 by ruling |
+| 13 | 45 hints that name the support | CLOSED | 3ae1fb78 (ruling 838, in 1.0.3; the reviewer refuted the runner's NONE) | closed (in 1.0.3). Open residual: when no contact is written, the hint's «اطلب من الدعم» and the line below it («اتصل بمن ثبّت الجهاز.») can name two different people; no ruling answers it |
+| 14 | guide lines 113 and 337: the support number written joined | RODE | no commit; ruling 845 conditions it on row 19 (spaces allowed), which is not built | 1.0.5 (ruling 873) |
+| 15 | guide time section cut to what was asked | RODE | no commit; ruling 790 waits for the first mosque's questions | 1.0.5 (ruling 873) |
+| 16 | hint «المدير.» out of view in settings-time-unset | CLOSED | c111c749 (red test cc17828a) | closed in 1.0.4 |
+| 17 | time and date shown in two forms on one screen | RODE | no commit; `wallStamp` and `formatWall` unchanged; no ruling answers S1's proposal | 1.0.5 (ruling 873) |
+| 18 | help line cut through its letters at the list's end | CLOSED | c111c749 (red test cc17828a) | closed in 1.0.4 |
+| 19 | numbers joined with `text::keepPhoneNumbers` at the remaining sites (confirm card, evicted title, phone port) | RODE | no commit; the named sites are untouched | 1.0.5, lane D's (ruling 873 point 4) |
+| 20 | message over the clock and «القائمة» | MOVED | 9ec7569b reverts 2G; ruling 871 B: the keep-clear interface and Test A ride, the toast keeps its 1.0.3 width | 1.0.5 (rulings 871, 870 rule 8); the open case is in RESIDUAL-RISKS, section ط |
+| 21 | M-G2 layout work and the goldens regenerated once | CLOSED | 5d90bb5c (ruling 872); the layout code merged as a285353a | closed in 1.0.4 |
+| 22 | arch under the Unset sentence; centre the place card | CLOSED | aae979b6 (test 9e8def38): the wall half, the mihrab is not drawn behind the unavailable sentence (ruling 772) | closed in 1.0.4 for the wall half; the card half (ruling 773) moved to 1.0.5 by ruling 871 A (0c7670b7) |
+| 23 | callout gap | RODE | no commit; no ruling beyond 785 | 1.0.5 (ruling 873) |
+| 24 | order of rows in the crowded wall | CLOSED | b644cf30 (rulings 834, 859 B2, 860) | closed in 1.0.4 |
+| 25 | the notice's colour does not follow the occasion | CLOSED | 80287db4 | closed in 1.0.4 |
+| 26 | buttons centred by their ink, kit-wide | MOVED | d29e92be reverts the kit part of 08703238 and e4ece4c6 to c70cd705's | 1.0.5 (ruling 870 rule 8); the usb_prompt buttons are the same row |
+| 27 | the stick question whose body says every pairing goes opens on «لا» | CLOSED | 289e6e2f (red test 92527746; ruling 759) | closed in 1.0.4 |
+| 28 | the stick question appears without pulling the stick | MOVED | ruling 872: lane C keeps rows 27 and 30 | 1.0.5 (ruling 872) |
+| 29 | larger PIN keys at x-large on 1280x720 | MOVED | ruling 872 | 1.0.5 (ruling 872) |
+| 30 | storage.corrupt and config.migration_failed keep their instruction under a keypad | CLOSED | b7aba175 (also 163c9c14, 791617b0, 24b629c5) | closed in 1.0.4; the leftover at x-large 1280x720 is in RESIDUAL-RISKS (2c7ab3f5) |
+| 31 | «أخرج الفلاش ثم ركّبه بعد خمس ثوانٍ» | CLOSED | eb0e8746 | closed in 1.0.4 |
+| 32 | Arabic keys drawn by the app (UX-D9 part two) | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 33 | failed-write sentence in the text dialog's message slot | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 34 | the dialog knows the PC has no network | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 35 | the limit line hidden while the text changes | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 36 | warning when the phone goes back to the opened text | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 37 | `addImam` over 40 names is silent | MOVED | ruling 872: lane D whole | 1.0.5 (ruling 872) |
+| 38 | a row above the update panel moves the followed area | CLOSED | fc72e5b3 (red test 86bc7d25) | closed in 1.0.4 |
+| 39 | Enter on «install now» out of view installs unseen | CLOSED | fc72e5b3 (red test 86bc7d25) | closed in 1.0.4 |
+| 40 | phone page F9: hint and 15 s on one-word errors | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 41 | phone page F11: tab labels capped; the 200 % view | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872); the E1 fit defect of the same tab is in the fit round below |
+| 42 | phone page F13c, F13d: G05, G16, G46 and R-SHD words | CLOSED | f919746d (lane S2, 62 rows); the lint covers G05, G16, G46 with 0 hits | closed in 1.0.4; R-SHD is not lint-checked and was not verified |
+| 43 | phone page F15: the refresh word at 12.8 px | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 44 | phone page F16: `page.clock` in the tests | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 45 | phone page F17: hint beside the announcement box | MOVED | ruling 872: F16's element goes with lane W, and its sentence is not shipped without it; the string is absent from the tree | 1.0.5 (ruling 872) |
+| 46 | phone page: cap endToast's 5 s re-asks | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 47 | phone page: a second drag over a selection hides the message | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 48 | phone page: a text-size change gives no event (ResizeObserver) | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 49 | settings test: A1 asserts the screen, not the box | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 50 | `showArmed` scroll on old iOS and Chrome | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 51 | a phone whose browser keeps no storage (critical row) | MOVED | ruling 872: lane W whole, named by the director's own ruling; no W commit | 1.0.5 (ruling 872) |
+| 52 | pairing: test of `busy` with the previous token | MOVED | ruling 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 53 | UX-C5: the typed-address fallback, larger and grouped (critical row) | MOVED | rulings 856 and 872: lane W whole; no W commit | 1.0.5 (ruling 872) |
+| 54 | the ledger's stamp names its version | CLOSED | 9fdc6c79 (tests b703a88d, 6b5bd889) | closed in 1.0.4 |
+| 55 | "not staging again": hash check of `staging\` on the worker | CLOSED | 5210a621 (tests 1b77a14b) | closed in 1.0.4 |
+| 56 | a stick's «نعم» survives a restart | CLOSED | c5607b19 (tests 5d41eca1; follow-ups 0fd33a17, 6cb88565) | closed in 1.0.4 |
+| 57 | a stick's «نعم» overtaken by the feed | CLOSED | a5a8ce4d (tests 481a5a7e) | closed in 1.0.4 |
+| 58 | a process that cannot install says so | CLOSED | 4c51b75c (strings ac43019a, ruling 855 Q8; tests 5bd3c74b) | closed in 1.0.4; the true reason behind «غير مُعدّ على هذا الجهاز» stays with 1.0.5 in RESIDUAL-RISKS (ruling 855) |
+| 59 | K1: Enter after a native dialog (real Windows) | MOVED | ruling 872: T keeps rows 61 to 63 and 65 only | 1.0.5 (ruling 872) |
+| 60 | auto-repeat rule (714) | MOVED | ruling 872 | 1.0.5 (ruling 872) |
+| 61 | splash: always-on-top window and a foreign window from boot with an app that never worked (critical row) | RODE | run, not measured: the only always-on-top code is the brief topmost in `launcher/win/splash.cpp`; no acceptance check for a never-healthy app; `l104-t` holds no commit | 1.0.5 (ruling 873). RESIDUAL-RISKS, section ح, the row of ruling 849, says both cases are unmeasured (ruling 873 cites it as row 144; it is line 147 of the file at 5d90bb5c) |
+| 62 | splash look on Windows 7 and 10 (critical row) | RODE | run, partly: splash pictures on windows-2022 only; wine win7 takes no picture; no Windows 7 or 10 look | 1.0.5 (ruling 873). Same RESIDUAL-RISKS row as row 61 |
+| 63 | cold-start margin on a noisy runner (critical row) | CLOSED | record line below; ruling 851 point 2 | closed in 1.0.4 with its record line |
+| 64 | start gates record the cold and warm run counts | MOVED | ruling 872; no commit adds `MIN_PAIRS` or the run counts | 1.0.5 (ruling 872) |
+| 65 | failing Qt test lines printed | CLOSED | 85e454b6 | closed in 1.0.4 |
+| 66 | golden tolerance, measured per region | MOVED | ruling 872 | 1.0.5 (ruling 872) |
+| 67 | golden tolerance, the fourth form (settings-update titles) | MOVED | ruling 872 | 1.0.5 (ruling 872) |
+| 68 | time: jump detection, the rest of UX-D6 (critical row) | CLOSED | b4dfc54b (Phase 0), 9fbee2df (Phase 1), c71c9c86 (Phase 2); ruling 854 holds 1.0.4 to Phases 1 and 2 | closed in 1.0.4; Phase 4 (row 74) rides |
+| 69 | the last-seen stamp follows a corrected place | CLOSED | 9fbee2df (tests af3da7d3) | closed in 1.0.4 |
+| 70 | a phone-set time counts down under a zone warning | CLOSED | c71c9c86 (wall), dfa2e477 (page) | closed in 1.0.4 |
+| 71 | protocol field for the `clock_behind` overlap | CLOSED | dfa2e477 (`dashboard.countdown`, `prayer.reason`; v stays 1; tests 37920b3c) | closed in 1.0.4 |
+| 72 | the Unset wall reached from a saved correction alone | CLOSED | 424e8ffa (the sentence), 9436f92d (selector dropped) | closed in 1.0.4. Not verified: the wall's own Unset sentence (`clockUnsetSentence`) still reads only the tail, so ruling 858 point 4's one sentence for every Unset state is unrecorded there |
+| 74 | prayer names: one table for wall, phone and core (critical row) | RODE | no commit; the names are still held in `app/wall/wall_strings.cpp`, `app/settings`, `app/tracker`, `core/config/diff.cpp` and `remote/web/app.js`; it rode by ruling 854 (Phase 4), no wrong name is known | 1.0.5 (ruling 873) |
+| 75 | glossary C4: one label table for the config fields (COH-C4) | RODE | no commit; the words half is done (ten labels, 424e8ffa, ruling 858), the structural half is not | 1.0.5 (ruling 873) |
+| 76 | a middle size of the splash words for 1080 lines | MOVED | ruling 853 point 2: not built, not promised | 1.0.5 (ruling 853), for the next installer that changes the launcher |
+| M1 B8 | UX-B8: daily prayer times are small | CLOSED | 54cdd552 (2A), 4243c41d (red tests), 9cee8fba (Phase 3 painter) | closed in 1.0.4 (a holder) |
+| M1 B9 | UX-B9: text size capped by the layout | CLOSED | 54cdd552, 890a3776 (12 h at x-large draws at least 1.10 times kibar) | closed in 1.0.4 (a holder) |
+| M1 B10 | UX-B10: warning rows take space first | CLOSED | 54cdd552, 4243c41d | closed in 1.0.4 (a holder); its named residual R4 is in RESIDUAL-RISKS, section ط |
+| M1 A1 | UX-A1: the guide inside the installer | MOVED | 1702e3dd (the card and its Start-menu shortcut, ruling 863); the guide part moved by 82e2dc53 | closed for the card; the full guide inside the installer is 1.0.5 (ruling 863) |
+| M1 A6 | UX-A6: no first-run screen says how to answer | MOVED | ruling 856, 872: lane D, after the keys | 1.0.5 (ruling 872) |
+| M1 A7 | UX-A7: no ignore period after a card | MOVED | ruling 856 (with 844's shared click guard) | 1.0.5 (ruling 856) |
+| M1 A8 | UX-A8: onboarding text is small | MOVED | ruling 856: the small size is app-wide | 1.0.5 (ruling 856) |
+| M1 A9 | UX-A9: mixed names in the installer | CLOSED | 87453a7a (installer rows 14.1 to 14.8) | closed in 1.0.4 |
+| M1 A10 | UX-A10: no «installation done» message | CLOSED | c494aa5e (test bd368665; rulings 858 point 3, 863) | closed in 1.0.4 |
+| M1 A11 | UX-A11: the firewall question asked every time (= M7) | CLOSED | 46b329ae (test 5b991f4b; ruling 855) | closed in 1.0.4; M7's interactive check is an owner offer |
+| M1 A12 | UX-A12: first run never asks the mosque name | MOVED | rulings 856, 872: lane D, after the keys | 1.0.5 (ruling 872) |
+| M1 A13 | UX-A13: default-location warning names only F3 | CLOSED | 3d7ee576 (wall row 10.6) | closed in 1.0.4 |
+| M1 A14 | UX-A14: coordinates wording; save error without a next step | CLOSED | aa249516 (onboarding rows 1.8, 1.17), eb0e8746 | closed in 1.0.4 |
+| M1 B12 | UX-B12: wall instructions name only F3 | CLOSED | 3d7ee576 (wall rows 10.1 to 10.4, 10.6) | closed in 1.0.4 |
+| M1 B13 | UX-B13: contrast of the next-prayer label | CLOSED | 80287db4 (2C tokens), b467fa6a (red tests) | closed in 1.0.4 |
+| M1 B15 | UX-B15: the menu pill covers the corner | CLOSED | 3e6c158c (2A), b8b85f7a (1C), 4e6c4371 (ruling 864) | closed in 1.0.4 |
+| M1 B16 | UX-B16: «الصلاة القادمة» can name الشروق or الليل | MOVED | 0c7670b7 (ruling 871 A: no new string in 1.0.4) | 1.0.5, with the owner's Q4 offer (ruling 871) |
+| M1 B18 | UX-B18: reading-screen instruction | MOVED | 5269f514 (the words; row 7.1 not re-checked in the tree) | the words closed in 1.0.4; the size part is 1.0.5 (ruling 856) |
+| M1 C13 | UX-C13: one concept, three names | CLOSED | f919746d, 85ac03f2 | closed in 1.0.4 |
+| M1 C14 | UX-C14: «امسح رمز QR» | CLOSED | f919746d, 85ac03f2 (ruling 858 point 7) | closed in 1.0.4 |
+| M1 C17 | UX-C17: after opening a dua the page stays on the library | MOVED | ruling 872: lane W; no W commit | 1.0.5 (ruling 872) |
+| M1 C18 | UX-C18: controls tab order and low-contrast disabled buttons | MOVED | ruling 872: lane W; no W commit | 1.0.5 (ruling 872) |
+| M1 C19 | UX-C19: phone help lines at 13.6 px | MOVED | ruling 872: lane W; no W commit | 1.0.5 (ruling 872) |
+| M1 D16 | UX-D16: month names | CLOSED | 3d59605, in 1.0.3 (ruling 856: done in 1.0.3) | closed (in 1.0.3) |
+| M1 D17 | UX-D17: التطبيق against البرنامج | CLOSED | 46da6308 (help rows 3.x), 3d7ee576 (wall row 10.2) | closed in 1.0.4 |
+| M1 D19 | UX-D19: selected library row | CLOSED | 08703238 (the library half; d29e92be kept it) | closed in 1.0.4 |
+| M1 D20 | UX-D20: the menu pill fades to 45 % | CLOSED | b8b85f7a (the faded pill at 0.70, ruling 864 point 3) | closed in 1.0.4 |
+| M1 D21 | UX-D21: the selected settings tab | CLOSED | a3102e81 (2D'), f28dabe4 (red test), 4c975e89 | closed in 1.0.4 |
+| M1 D23 | UX-D23: settings viewport at 720p | MOVED | ruling 856: needs a measured viewport design | 1.0.5 (ruling 856) |
+| M1 D24 | UX-D24: backup off greys two buttons without a reason | CLOSED | 424e8ffa (row 5.37, ruling 858 point 6) | closed in 1.0.4 |
+| M2 | M2: phone page «ربط» to «إقران» | CLOSED | f919746d (0 «ربط», 3 «إقران» in the page) | closed in 1.0.4 |
+| M3 | M3: the day-count formatter (G48) | CLOSED | 775e9514 | closed in 1.0.4; the countdown's hours and minutes are ruling 865 U3, a 1.0.5 line below |
+| M4 | M4: «إيقاف» to «إيقاف التطبيق» in the menu and quit | CLOSED | a1d7ad86 (rows 6.x) | closed in 1.0.4 |
+| M5 | M5: a cut-short settings file | CLOSED | 424e8ffa (the sentence), c75a239d (second signal, ruling 861 C) | closed in 1.0.4 |
+| M6 | M6: the save error says try again first | CLOSED | eb0e8746 (errors catalogue, rows 13.x) | closed in 1.0.4 |
+| M7 | M7: the installer looks at the firewall rules before asking | CLOSED | 46b329ae (test 5b991f4b) | closed in 1.0.4; its interactive check is an owner offer |
+| M8 | M8: the glossary lint fails on any hit | CLOSED | a780b101 (ruling 872, lane L) | closed in 1.0.4 |
+
+#### Moved to 1.0.5, each with the ruling that moved it
+
+- The fit round's review minors (ruling 873 (1), d8a96a6b): `fit.spec.mjs` repeats the body's 20 px instead of reading it; `scrollW <= clientW` has no +1 tolerance; no spec guards the `.sr-only` change (`expectNoSidewaysScroll` allows 1 px); the coordinates `.row--field` inside the closed `<details>` and the goto row have no named fit assertion; `waitOutTwoTapGap` is imported unused; `.row--field` now splits space 4:1, so the city button is wider at every width (not clipped, unrecorded before).
+
+Every row marked MOVED or RODE above is a 1.0.5 line, with the ruling in its row: lane D (rows 32 to 37, with UX-A6 and UX-A12, ruling 872), lane W (rows 40, 41, 43 to 53, UX-C17 to UX-C19, and F16's element, ruling 872), rows 28 and 29 of lane C (872), rows 59, 60, 64, 66 and 67 of lane T (872), rows 20, 22 (the card half), 26 and UX-B16 (rulings 870 rule 8, 871), UX-A7, UX-A8, UX-D23 and the size part of UX-B18 (856), the full guide inside the installer for UX-A1 (863), row 76 (853), and rows 14, 15, 17, 19, 23, 61, 62, 74 and 75 (873). The lines below are the ones that have no row.
+
+- Ruling 865 U3 (the countdown helper): the wall writes the countdown's hours as «٢ ساعة». Its hours and minutes go on the one helper that the day count (G48) and the lock's minutes use, and the guide's quote at OPS:204 follows the wall. Not built in 1.0.4 (`app/wall/wall_format.cpp` and `wall_strings.cpp` are unchanged), so it is a 1.0.5 line.
+- The subtitle orphan «خرائط الجوال» (K's screening, accepted in ruling 873): the words stand alone in the subtitle of the coordinates message. The screen and the fix are unrecorded here.
+- K m3: a default-focused control that crosses the viewport's bottom is unpainted by the list's clip but stays focused, so Enter activates it unseen (ruling 691: a given focus does not scroll; `scrolledToAnswer` covers only the time answer and install). The reviewer first confirms that no control reached that way acts without a second question, else it returns to the director (ruling 873 point 6).
+- K m4: `listClip` assumes an integer line pitch; a fractional line height could drift 1 to 2 px over several lines.
+- T items 61 and 62 (the splash with an always-on-top window, a foreign window from boot, and the look on Windows 7 and 10): run in 1.0.4, not measured (61) and partly (62); they need two acceptance stages. RESIDUAL-RISKS, section ح, the row of ruling 849, says they are unmeasured.
+- The reviewer's minor 2 (the review of the top-edge clip fix, `74da2652` and `f92118d7`): a tall row that is not a sentence and is cut by one edge is hidden whole. It is not a regression.
+- The owner's offers, carried unchanged from the rulings into the handover written at the gate: O1, the sleep run (ruling 854); the power events on a real Windows and on modern standby (854, 867); M7's interactive check (855); and Q1, Q4 and Q5 with their pictures (859 B5, 871).

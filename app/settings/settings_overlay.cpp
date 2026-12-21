@@ -310,6 +310,7 @@ QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
         if (r.kind == RowKind::Info && r.label.isEmpty()) {
             const int textW = view.l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
             rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+            rep.linePitch = std::max(1, kit::linePitch(look, 28));
         }
         out.push_back(rep);
     }
@@ -468,7 +469,7 @@ bool SettingsOverlay::scrolledToAnswer() {
     const QVector<Row>& rows = view.rows;
     bool answers = false;
     for (const Row& r : rows)
-        if (r.id == focusId_ && r.answersTime) answers = true;
+        if (r.id == focusId_ && (r.answersTime || r.seenBeforeEnter)) answers = true;
     if (!answers) return false;
     const Layout& l = view.l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
@@ -582,6 +583,7 @@ shell::ToastSpec SettingsOverlay::errorToast(const common::Error& e, const QStri
         {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
         {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
         {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+        {codes::kImportCutShort, Str::ImportCutShort, Str::ImportCutShortHint, false},
         {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},   // the installer of the newer version comes from the support
         {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
         {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
@@ -875,8 +877,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         openPinFlow(PinFlow::Kind::Clear);
     } else if (rowId.startsWith(QLatin1String("device:"))) {
         const QString id = rowId.mid(7);
-        confirm(str(Str::RevokeTitle), str(Str::RevokeText).arg(model_.deviceName(id)), str(Str::RevokeYes), true,
-                [this, id] { report(model_.revokeDevice(id), str(Str::RevokeDone)); });
+        // The name is taken before the revoke (the device is gone from the list afterwards); the toast says it the way the phone does (ruling 858 point 8).
+        const QString name = text::keepPhoneNumbers(model_.deviceName(id));
+        confirm(str(Str::RevokeTitle), str(Str::RevokeText).arg(name), str(Str::RevokeYes), true,
+                [this, id, name] { report(model_.revokeDevice(id), str(Str::RevokeDone).arg(name)); });
     } else if (rowId == QLatin1String("undo.last")) {
         report(model_.undo(), str(Str::UndoDone));
     } else if (rowId == QLatin1String("backup.export")) {
@@ -1046,6 +1050,12 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
     return l;
 }
 
+QRect SettingsOverlay::tabRect(Tab tab) const {
+    const kit::Look look(&host_.theme, window()->size());
+    const int i = static_cast<int>(tab);
+    return i >= 0 && i < kTabCount ? currentView(look).l.tabs[i] : QRect();
+}
+
 QRect SettingsOverlay::rowRect(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
     const View view = currentView(look);
@@ -1061,6 +1071,47 @@ QRect SettingsOverlay::rowsViewport() const {
     return currentView(look).l.viewport;
 }
 
+QRect SettingsOverlay::listClip() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return listClip(currentView(look), look);
+}
+
+QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
+    const Layout& l = view.l;
+    QRect clip = l.viewport;
+    if (!moreLiesBelow(l)) return clip;
+    // rows 16 and 18: the list starts and ends on a whole line, never through letters (the scroll mark says more lies above or below). A row cut by an edge
+    // of the view is left for the scroll; a wrapped sentence (drawn from r.top() + 4) keeps its whole lines. Never the focused row, nor a row taller than the view.
+    const int pitch = std::max(1, kit::linePitch(look, 28));
+    int top = l.viewport.top(), bottom = l.viewport.bottom();
+    for (const RowGeom& g : l.rows) {
+        const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+        const Row& row = view.rows[g.index];
+        const bool sentence = row.kind == RowKind::Info && row.label.isEmpty();
+        if (row.id == focusId_ || (r.top() <= l.viewport.top() && r.bottom() >= l.viewport.bottom())) continue;
+        if (r.top() < l.viewport.top() && r.bottom() >= l.viewport.top()) {   // cut by the top
+            int start = r.bottom() + 1;
+            if (sentence) {
+                const int first = r.top() + 4, k = (l.viewport.top() - first + pitch - 1) / pitch;   // the first whole line at or under the edge
+                if (first + (k + 1) * pitch <= r.bottom() + 1) start = first + k * pitch;
+            }
+            top = std::max(top, start);
+        }
+        if (r.top() <= l.viewport.bottom() && r.bottom() > l.viewport.bottom()) {   // cut by the bottom
+            int end = r.top() - 1;
+            if (sentence) {
+                const int whole = (l.viewport.bottom() + 1 - (r.top() + 4)) / pitch;
+                if (whole > 0) end = r.top() + 4 + whole * pitch - 1;
+            }
+            bottom = std::min(bottom, end);
+        }
+    }
+    if (bottom <= top) return l.viewport;   // nothing whole would be left (at most a gap between two rows): the view as it is
+    clip.setTop(top);
+    clip.setBottom(bottom);
+    return clip;
+}
+
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
 
 QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) const {
@@ -1068,6 +1119,17 @@ QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) c
     if (i < 0 || i >= l.rows.size()) return QRect();
     QRect r = l.rows[i].rect;
     if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
+    return r;
+}
+
+QRect SettingsOverlay::followedShape(const Layout& l, const QVector<Row>& rows) const {
+    QRect r = followedArea(l, rows);
+    if (r.isNull()) return r;
+    // The top is counted from the top of the update's status line: a row that comes in (or goes) above the update panel moves the whole panel down (up) the
+    // list and changes neither the height nor this top, so it does not bring the list back; a line of the panel that wraps, or the wait line that takes the
+    // button's place, changes one of them and does (1.0.4 row 38).
+    for (int i = 0; i < rows.size() && i < l.rows.size(); ++i)
+        if (rows[i].id == QLatin1String("update.status")) return r.translated(0, -l.rows[i].rect.top());
     return r;
 }
 
@@ -1096,9 +1158,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     // view at every text size. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
     // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
     const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
-    const QRect area = onUpdate ? followedArea(l, rows) : QRect();
-    const bool updateMoved = onUpdate && (area != followedArea_ || l.viewport.height() != followedViewportHeight_);
-    followedArea_ = area;
+    const QRect shape = onUpdate ? followedShape(l, rows) : QRect();
+    const bool updateMoved = onUpdate && (shape != followedShape_ || l.viewport.height() != followedViewportHeight_);
+    followedShape_ = shape;
     followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
     if (focusId_ != focusSeen_ || updateMoved) {
         ensureFocusVisible(l, rows);
@@ -1113,15 +1175,21 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     for (int i = 0; i < kTabCount; ++i) {
         const bool sel = static_cast<int>(tab_) == i;
         p.setRenderHint(QPainter::Antialiasing);
-        // the selected tab is told by its fill; the gold border is the focus mark and belongs to the focused row alone (ruling 207's idea)
+        // the selected tab is told by its fill and the bar below (D21); the gold border is the focus mark and belongs to the focused row alone (ruling 207's idea)
         p.setPen(QPen(look.pal.hairline, 1));
         p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
         p.drawRoundedRect(l.tabs[i].adjusted(3, 0, -3, 0), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
         kit::drawLine(&p, l.tabs[i], str(tabLabel(static_cast<Tab>(i))), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
+        if (sel) {   // D21: the fill alone is 1.63:1 against the strip; a bar in `primary` along the bottom edge (6.14:1 against bgSurface, 3.77:1 against its own primaryDeep fill) tells the selected tab (over the label, so a descender never breaks it)
+            const int bar = std::max(3, look.px(4));
+            const QRect t = l.tabs[i].adjusted(3, 0, -3, 0);
+            const int inset = look.px(theme::radius::kMd);   // clear of the rounded corners
+            p.fillRect(QRect(t.left() + inset, t.bottom() - bar + 1, t.width() - 2 * inset, bar), look.pal.primary);
+        }
     }
 
     p.save();
-    p.setClipRect(l.viewport);
+    p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const int pad = look.px(kRowInset);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
@@ -1220,7 +1288,7 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
-    if (!l.viewport.contains(e->pos())) return;
+    if (!listClip(view, look).contains(e->pos())) return;   // a row left for the scroll (rows 16 and 18) is not painted, so it is not pressed either
     const QPoint pt(e->pos().x() - l.viewport.left(), e->pos().y() - l.viewport.top() + scroll_);
     for (const RowGeom& g : l.rows) {
         if (!g.rect.contains(pt)) continue;

@@ -33,6 +33,13 @@ struct Palette {
     QColor textPrimary, textSecondary, textMuted, textFaint;
     QColor primary, primaryDim, primaryDeep;
     QColor accent, accentBright, accentGlow;
+    /// B13: the accent as TEXT on a dark surface. `accent` / `accentBright` stay the ornaments' colours (lines, stars, fills); text that has to be read takes these. They
+    /// equal the ornament colours in the normal, wiladah and eid looks, and are lifted in the shahadah look (#d98a8a / #e6a6a6; the accents there gave 2.57:1 and 3.65:1
+    /// on the next prayer's cell). `accentText` reads 4.5:1 on bgBase, bgSurface at 60 % and bgRaised at 85 %; `accentBrightText` also on the wall's gradient under the halo.
+    QColor accentText, accentBrightText;
+    /// Row 25: the notice's warning colour, FIXED: the same in all four looks, it does not follow the occasion (on a shahadah day the occasion's bright accent sits 1.57:1
+    /// from the danger red). `noticeText` is the normal look's accentBright (text, the triangle's fill), `noticeFill` its accent (the row's band at 0.28, the pin).
+    QColor noticeText, noticeFill;
     QColor hairline, hairlineBright, hairlineFaint, divider;
     QColor danger, dangerText;
     QColor scrim;  ///< behind a dialog

@@ -65,6 +65,7 @@ struct App {
         IntegrationOptions integration;
         shell::RuntimeOptions runtime;
         std::int64_t now = kNow;
+        bool judgesJumps = false;
     };
     static Options defaults() {
         Options o;
@@ -77,6 +78,9 @@ struct App {
     App(const QString& contentDir, const QString& dataDir) : App(contentDir, dataDir, defaults()) {}
     App(const QString& contentDir, const QString& dataDir, Options options) : clock(common::UtcMs{options.now}, 10800) {
         qputenv("MITHNAH_CONTENT_DIR", contentDir.toLocal8Bit());   // the features resolve the folder themselves
+        // The app's tests set the date to move it, as time passing: the judgement of a set clock (M-J plan 2.4) is off here, as in 1.0.3. A test of a
+        // jump in the running app turns it on (Phase 2).
+        clock.setJudgesJumps(options.judgesJumps);
         IntegrationOptions io = std::move(options.integration);
         io.launcher = std::make_unique<testutil::FakeLauncher>(launcher);
         io.beatIntervalMs = 20;

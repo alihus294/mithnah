@@ -212,13 +212,17 @@ test('prayer unavailable: the page gives each pair of fields the notice remote/p
   const s = VECTORS.prayerUnavailable;
   assert.equal(C.PRAYER_UNSET, s.unset);
   for (const r of s.rows) {
-    const got = C.prayerNotice({ status: r.status }, r.clockWarning);
+    const prayer = r.reason ? { status: r.status, reason: r.reason } : { status: r.status };   // a row without reason: a wall of 1.0.3 or older
+    const got = C.prayerNotice(prayer, r.clockWarning);
     const want = r.notice === 'unset' ? s.unset : r.notice === 'generic' ? C.PRAYER_UNAVAILABLE : '';
     assert.equal(got, want, r.name);
   }
   assert.equal(C.prayerNotice(undefined, 'clock_behind'), '');
   // the state the three effects hang on: unavailable together with clock_behind
-  for (const r of s.rows) assert.equal(C.clockUnknown({ prayer: { status: r.status }, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  for (const r of s.rows) {
+    const prayer = r.reason ? { status: r.status, reason: r.reason } : { status: r.status };
+    assert.equal(C.clockUnknown({ prayer, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  }
   assert.equal(C.clockUnknown(undefined), false);
 });
 
@@ -236,7 +240,10 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   assert.match(app, /onTap\('warn', function \(\) \{\s*var d = data\.dashboard;\s*if \(d && d\.clockWarning === 'clock_behind'\) showTimeCard\(\);\s*else switchTab\('set'\);/, 'only clock_behind goes to the card; a zone warning opens the tab as before');
   assert.match(app, /var timeCardGuard = C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/, 'the banner guard only ignores a double tap');
   assert.match(app, /if \(timeCardGuard\.tooSoon\(\)\) return;/, 'the second tap of a double tap does not press the button');
-  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
+  for (const r of s.rows) {   // ruling 709: both values; from 1.0.4 the wall's countdown field decides where it is sent (item 70)
+    const d = 'countdownField' in r ? { clockWarning: r.clockWarning, countdown: r.countdownField } : { clockWarning: r.clockWarning };
+    assert.equal(C.timeUncertain(d), r.countdown === 'uncertain', r.name);
+  }
   assert.equal(C.timeUncertain(undefined), false);
 });
 
@@ -259,7 +266,7 @@ test('error reading time: the page follows the wall\'s rule, by remote/protocol/
   assert.equal(C.wordCount('a\tb\nc d'), 4);
   assert.equal(C.wordCount(''), 0);
   // a support line counts with the rest, so the two-line message of UX-C11 is read for longer, up to the ceiling
-  const internal = 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.\n' + C.supportLine('');
+  const internal = 'حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم.\n' + C.supportLine('');
   assert.ok(C.errorReadingMs(internal) > 15000 && C.errorReadingMs(internal) <= 60000);
 });
 
@@ -303,7 +310,7 @@ test('support contact: the page names the same codes and builds the same lines a
 test('device name: only a typed name is carried, and the empty-name sentence quotes the pairing button as the page labels it', () => {
   assert.equal(C.typedDeviceName('أبو أحمد'), 'أبو أحمد');
   assert.equal(C.typedDeviceName('Ali'), 'Ali');
-  for (const gen of ['هاتف ٤٢٧', C.defaultDeviceName(0.5), C.defaultDeviceName(0.999)]) assert.equal(C.typedDeviceName(gen), '', gen);
+  for (const gen of ['هاتف ٤٢٧', 'جوال ٤٢٧', C.defaultDeviceName(0.5), C.defaultDeviceName(0.999)]) assert.equal(C.typedDeviceName(gen), '', gen);
   for (const none of [null, undefined, '', '  ', '٭٭', 5]) assert.equal(C.typedDeviceName(none), '');
   const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
   const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
@@ -361,7 +368,8 @@ test('unknown phone sentence: quotes the pairing button as labelled on the page,
   const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
   const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
   assert.equal(C.PAIR_UNKNOWN_PHONE, 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + label + '» لإقرانه من جديد.');
-  assert.equal(/هاتف|اربط/.test(C.PAIR_UNKNOWN_PHONE), false);
+  assert.equal(/هاتف|اربط|ربط/.test(C.PAIR_UNKNOWN_PHONE), false);
+  assert.equal(C.PAIR_BUTTON_LABEL, 'إقران');
 });
 
 // Ruling 742: the connection banners. A lost connection names the screen first, then the Wi-Fi; a busy wall (4503) says it is busy and gives no Wi-Fi advice; neither says «شبكة المسجد» (G38).
@@ -462,4 +470,13 @@ test('app.js builds the three guards from the shared helper and keeps no raw clo
   assert.equal((app.match(/C\.tapGuard\(C\.TWO_TAP_MIN_GAP_MS, true\)/g) || []).length, 2, 'the two-tap handler and the city arm');
   assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 1);
   assert.equal(/Date\.now\(\) - \w+ </.test(app), false, 'no guard compares Date.now() - stamp by itself');
+});
+
+// G48 (rulings 458, 466, 858 point 8): the phone's half of the one day-count rule; the wall's half (common::dayCountText) reads the same rows, so neither side can change the text alone.
+test('dayCountText answers every row of remote/protocol/vectors.json dayCount', () => {
+  const rows = VECTORS.dayCount.vectors;
+  assert.ok(rows.length >= 21, 'the rows must be there');
+  for (const r of rows) assert.equal(C.dayCountText(r.n), r.text, r.name);
+  // a count the wall never sends is still a sentence, not «بعد NaN»
+  for (const bad of [NaN, undefined, null, Infinity, 'x']) assert.equal(C.dayCountText(bad), 'اليوم', String(bad));
 });

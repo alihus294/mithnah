@@ -153,6 +153,13 @@ class NsisFirewall(unittest.TestCase):
         declined = re.search(r'!define TXT_FW_DECLINED "([^"]+)"', self.text).group(1)
         self.assertIn("\u00ab%s\u00bb" % button, declined)
         self.assertIn("\u00ab\u0625\u0642\u0631\u0627\u0646 \u0627\u0644\u062c\u0648\u0627\u0644\u00bb", declined)       # the menu entry "إقران الجوال"
+        # ruling 858 point 3 (rule 738): the route is quoted in full, «افتح «القائمة» ثم «إقران الجوال»», and both quoted names are the shell's own labels
+        shell = open(os.path.join(ROOT, "app", "shell", "strings_ar.cpp"), encoding="utf-8").read()
+        trigger = re.search(r'QString menuTrigger\(\) \{ return QStringLiteral\("([^"]+)"\); \}', shell).group(1)
+        pairing = re.search(r'QString menuPairing\(\) \{ return QStringLiteral\("([^"]+)"\); \}', shell).group(1)
+        self.assertIn("\u0627\u0641\u062a\u062d \u00ab%s\u00bb \u062b\u0645 \u00ab%s\u00bb" % (trigger, pairing), declined)   # «افتح «القائمة» ثم «إقران الجوال»»
+        self.assertIn("\u0645\u0626\u0630\u0646\u0629", declined)       # the product's name inside an Arabic sentence is «مئذنة» (UX-A9), not the Latin one
+        self.assertNotIn("Mithnah", declined)
         self.assertNotIn("\u00ab\u0627\u0644\u0633\u0645\u0627\u062d\u00bb", declined, "no longer the old 'choose Allow' wording")
 
     def test_processes_are_ended_by_path_never_by_image_name_and_percent_folders_are_refused(self):
@@ -200,6 +207,21 @@ class NsisFirewall(unittest.TestCase):
                               "" if verb == "delete" else " dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet description=\"Mithnah phone remote on the local network only\"")
                              for verb in ("delete", "add") for prog in ("\\app\\mithnah.exe", "\\app.old\\mithnah.exe"))
         self.assertGreater(len(spelled) + 5, limit)
+
+    # ---- an interactive reinstall (M7: UX-A11, ruling 371 point 10, ruling 855) ------------------------------------------------------------------
+    def test_an_interactive_install_looks_at_the_rules_before_asking(self):
+        # A reinstall over an install whose two rules exist must neither ask again nor raise UAC: an interactive run looks at the rules first, and
+        # the question (with its elevated step) comes only when they are missing. /FIREWALL keeps adding them as before. The interactive branch cannot
+        # run in ci (an NSIS MessageBox is skipped under /S): this static order and the owner's real-device check (ruling 346) are what holds it.
+        # Red on 51620e0: the box comes first, and the rules are looked at only after the run (fw_done).
+        section = self.text.split('Section "Install"')[1].split("SectionEnd")[0]
+        code = "\n".join(self.code_lines(section))
+        self.assertRegex(code, r'\$\{IfNot\} \$\{Silent\}\s+Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"\s+'
+                               r'\$\{Else\}\s+MessageBox [^\n]*"\$\{TXT_FW_ASK\}" IDNO fw_done\s+Call AddFirewallRule',
+                         "interactive: look at the rules, then ask only when they are missing")
+        self.assertEqual(code.count('"${TXT_FW_ASK}"'), 1, "one question, inside the branch taken when the rules are missing")
+        self.assertLess(code.index("Call ConfirmFirewallRules"), code.index('"${TXT_FW_ASK}"'))
+        self.assertRegex(code, r'\$\{Else\}\s+Call AddFirewallRule\s+\$\{EndIf\}\s+fw_done:', "/FIREWALL adds the rules as before, without looking first")
 
 
 if __name__ == "__main__":

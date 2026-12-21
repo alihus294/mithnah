@@ -91,6 +91,13 @@ jobs:
         run: |
           python tools/ci/check_start_gates.py find --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" || exit 1
 
+      - name: 'A set clock must have been MEASURED on this commit (ruling 859 A(6), 580''s pattern) - a clock-set job that is NOT MEASURED, failed, or of another SHA / run / attempt, does not release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/ci/check_clock_set.py find --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" || exit 1
+
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:

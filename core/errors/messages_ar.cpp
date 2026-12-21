@@ -26,6 +26,10 @@ std::vector<Entry> buildEntries() {
     // UX-D11, ruling 812: only a damaged or missing file of the APP (its shipped data: time zones, calendar table, regions, events, content pack) takes this hint; the
     // surface adds the support code and the contact line. The installer leaves %APPDATA%\Mithnah alone (tools/ci/installer_lifecycle.ps1: "user data untouched").
     const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
+    // Ruling 858 point 2 (closes ruling 812's second condition): the four *.read_failed entries (zone 2012, regions 4107, events 5002, autocontent 5011) and
+    // legacy_import.city_table are raised when the shipped file could not be OPENED, which is a missing or damaged file only sometimes: a locked file (antivirus, a
+    // sharing violation) is the likelier cause. The files are read at a start, so the person has nothing to try again with: restart first, reinstall if it repeats.
+    const QString fileBusy = QStringLiteral("قد يكون الملف مشغولاً. أعد تشغيل التطبيق، وإن تكرّر ذلك فأعد تثبيته بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
 
     // ---- 1xxx storage (core/storage) ----
     add("storage.not_found", 1001, QStringLiteral("تعذّر العثور على ملف أو مجلد بيانات التطبيق"), contactSupport);
@@ -59,7 +63,7 @@ std::vector<Entry> buildEntries() {
     const QString zoneTitle = QStringLiteral("بيانات المنطقة الزمنية غير صالحة");
     add("zone.bad_name", 2010, QStringLiteral("اسم المنطقة الزمنية غير صالح"), QStringLiteral("اختر مدينتك من القائمة في الإعدادات."));
     add("zone.not_found", 2011, QStringLiteral("المنطقة الزمنية غير معروفة"), QStringLiteral("اختر مدينتك من القائمة في الإعدادات."));
-    add("zone.read_failed", 2012, QStringLiteral("تعذّر قراءة بيانات المنطقة الزمنية"), reinstall);
+    add("zone.read_failed", 2012, QStringLiteral("تعذّر قراءة بيانات المنطقة الزمنية"), fileBusy);
     add("zone.no_footer", 2013, zoneTitle, reinstall);
     add("zone.invalid_fields", 2014, QStringLiteral("الوقت المُدخل غير صالح"), QStringLiteral("تأكّد من التاريخ والوقت وحاول مرة أخرى."));
     add("zone.wall_unmappable", 2015, QStringLiteral("تعذّر تحديد الوقت المحلي"), contactSupport);
@@ -86,11 +90,11 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد من تاريخ الجهاز، وأنه ليس قديماً أو بعيداً جداً."));
     add("hijri.no_such_day", 3003, QStringLiteral("هذا اليوم غير موجود في هذا الشهر الهجري"),
         QStringLiteral("اختر يوماً آخر، فالشهر تسعة وعشرون يوماً."));
-    add("hijri.correction_invalid", 3004, QStringLiteral("تصحيح التقويم الهجري غير صالح"),
-        QStringLiteral("التصحيح المسموح هو يوم واحد قبل أو يوم واحد بعد فقط."));
-    add("hijri.correction_out_of_range", 3005, QStringLiteral("شهر تصحيح التقويم الهجري خارج المدى المدعوم"),
+    add("hijri.correction_invalid", 3004, QStringLiteral("تصحيح الشهر الهجري الحالي غير صالح"),
+        QStringLiteral("اختر «بدون تصحيح» أو «اليوم الهجري أقل بيوم» أو «اليوم الهجري أكثر بيوم»."));
+    add("hijri.correction_out_of_range", 3005, QStringLiteral("شهر التصحيح خارج المدى المدعوم"),
         QStringLiteral("اختر شهراً قريباً من التاريخ الحالي."));
-    add("hijri.correction_conflict", 3006, QStringLiteral("لا يمكن تطبيق تصحيح التقويم الهجري هذا"),
+    add("hijri.correction_conflict", 3006, QStringLiteral("لا يمكن تطبيق هذا التصحيح على الشهر الهجري الحالي"),
         QStringLiteral("ألغِ التصحيح وحاول مرة أخرى."));
     add("hijri.table_corrupt", 3010, QStringLiteral("جدول التقويم الهجري تالف"), reinstall);
     add("hijri.shipped_out_of_range", 3011, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
@@ -101,15 +105,15 @@ std::vector<Entry> buildEntries() {
     // ---- 4xxx prayer times, regions (core/prayer) ----
     add("prayer.bad_location", 4001, QStringLiteral("إحداثيات الموقع غير صالحة"),
         QStringLiteral("تأكّد من خط العرض وخط الطول، أو اختر مدينتك من القائمة."));
-    add("prayer.bad_method", 4002, QStringLiteral("طريقة حساب المواقيت غير معروفة"),
+    add("prayer.bad_method", 4002, QStringLiteral("طريقة حساب أوقات الصلاة غير معروفة"),
         QStringLiteral("اختر طريقة الحساب من قائمة الإعدادات."));
-    add("prayer.bad_date", 4003, QStringLiteral("التاريخ خارج المدى الذي تُحسب له المواقيت"),
+    add("prayer.bad_date", 4003, QStringLiteral("التاريخ خارج المدى الذي تُحسب له أوقات الصلاة"),
         QStringLiteral("تأكّد من تاريخ الجهاز وصحته."));
-    add("prayer.polar_latitude", 4004, QStringLiteral("مواقيت الصلاة غير متاحة عند هذا الموقع بالطريقة المختارة"),
+    add("prayer.polar_latitude", 4004, QStringLiteral("أوقات الصلاة غير متاحة عند هذا الموقع بالطريقة المختارة"),
         QStringLiteral("اختر طريقة حساب مناسبة للمناطق الشمالية من الإعدادات."));
-    add("prayer.invalid_result", 4005, QStringLiteral("تعذّر حساب مواقيت الصلاة لهذا اليوم"),
+    add("prayer.invalid_result", 4005, QStringLiteral("تعذّر حساب أوقات الصلاة لهذا اليوم"),
         QStringLiteral("قد يكون الموقع في منطقة تغيب فيها علامات الفجر أو العشاء. اختر طريقة حساب مناسبة من الإعدادات."));
-    add("prayer.out_of_order", 4006, QStringLiteral("مواقيت الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
+    add("prayer.out_of_order", 4006, QStringLiteral("أوقات الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
         QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات."));
     // ---- 42xx a pasted position (core/geo, phase 7 ruling 192): said plainly so the helper knows what to copy instead ----
     add("geo.empty", 4201, QStringLiteral("لم يُلصق شيء"),
@@ -129,17 +133,17 @@ std::vector<Entry> buildEntries() {
                            {"regions.box", 4104},    {"regions.priority", 4105}, {"regions.fallback", 4106}};
     for (const Row& r : regions) add(r.code, r.number, regionsTitle, reinstall);
     // ruling 820: the wall's own startup check names this code when the shipped file cannot be opened (app/wall/wall_data.cpp); 4107 is free in every table of codes
-    add("regions.read_failed", 4107, QStringLiteral("تعذّر فتح ملف المناطق وطرق الحساب"), reinstall);
+    add("regions.read_failed", 4107, QStringLiteral("تعذّر فتح ملف المناطق وطرق الحساب"), fileBusy);
 
     // ---- 5xxx events and auto-content (core/events) ----
     const QString eventsTitle = QStringLiteral("ملف المناسبات تالف");
     add("events.json_invalid", 5001, eventsTitle, reinstall);
-    add("events.read_failed", 5002, QStringLiteral("تعذّر فتح ملف المناسبات"), reinstall);
+    add("events.read_failed", 5002, QStringLiteral("تعذّر فتح ملف المناسبات"), fileBusy);
     add("events.field_invalid", 5003, eventsTitle, reinstall);
     add("events.duplicate_id", 5004, eventsTitle, reinstall);
     const QString autoTitle = QStringLiteral("ملف الأدعية التلقائية للمناسبات تالف");
     add("autocontent.json_invalid", 5010, autoTitle, reinstall);
-    add("autocontent.read_failed", 5011, QStringLiteral("تعذّر فتح ملف الأدعية التلقائية للمناسبات"), reinstall);
+    add("autocontent.read_failed", 5011, QStringLiteral("تعذّر فتح ملف الأدعية التلقائية للمناسبات"), fileBusy);
     add("autocontent.field_invalid", 5012, autoTitle, reinstall);
 
     // ---- 6xxx config (core/config, work order 3A) ----
@@ -165,22 +169,22 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
     add("security.pin_locked", 7003, QStringLiteral("تم تجاوز عدد محاولات إدخال الرقم السري"),
         QStringLiteral("انتظر بضع دقائق ثم حاول مرة أخرى."));
-    add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رقم سري لحذفه"), QStringLiteral("لم يُضبط رقم سري أصلاً."));
+    add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رقم سري لإزالته"), QStringLiteral("لم يُضبط رقم سري أصلاً."));
     add("security.unavailable", 7005, QStringLiteral("تعذّر التحقق من الرقم السري"),
-        QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق."));
+        QStringLiteral("لحماية الإعدادات رُفض الطلب. حاول مرة أخرى، وإن تكرّر ذلك فأعد تشغيل التطبيق."));
     add("security.read_only", 7006, QStringLiteral("ملف الأمان كتبه إصدار أحدث من التطبيق"),
         QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
     add("security.storage", 7007, QStringLiteral("تعذّر حفظ التغيير"),
         QStringLiteral("إعداداتك كما هي. تأكّد من وجود مساحة على القرص وحاول مرة أخرى."));
     add("security.internal", 7008, QStringLiteral("حدث خطأ غير متوقّع في الحماية"), contactSupport);
     add("security.device_limit", 7010, QStringLiteral("وصل عدد الجوالات المقترنة إلى الحد الأقصى"),
-        QStringLiteral("احذف جوالاً قديماً من قائمة الأجهزة ثم أعد الاقتران."));
-    add("security.device_name", 7011, QStringLiteral("اسم الجهاز غير صالح"),
+        QStringLiteral("ألغِ إقران جوال قديم من «الإعدادات» ثم «متقدّم»، ثم أقرن الجوال من جديد."));
+    add("security.device_name", 7011, QStringLiteral("اسم الجوال غير صالح"),
         QStringLiteral("اكتب اسماً قصيراً بحروف عادية."));
-    add("security.device_unknown", 7012, QStringLiteral("هذا الجهاز غير موجود في القائمة"),
+    add("security.device_unknown", 7012, QStringLiteral("هذا الجوال غير موجود في القائمة"),
         QStringLiteral("حدّث القائمة وحاول مرة أخرى."));
-    add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى اقترانه"),
-        QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
+    add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى إقرانه"),
+        QStringLiteral("افتح «القائمة» ثم «إقران الجوال»، وأقرن الجوال من جديد."));
     add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرقم السري مرة أخرى"),
         QStringLiteral("تغيّرت حالة الرقم السري أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
     addNoAction("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرقم السري. انتظر لحظة"),
@@ -191,17 +195,17 @@ std::vector<Entry> buildEntries() {
 
     // ---- 8xxx legacy import and custom content (core/legacy_import, core/content, work order 3C) ----
     const QString legacyHint = QStringLiteral("لم تُستورد الإعدادات القديمة، ولم يُغيَّر الملف القديم. اضبط الإعدادات من جديد.");
-    add("legacy_import.too_large", 8001, QStringLiteral("ملف إعدادات النسخة القديمة كبير جداً"), legacyHint);
-    add("legacy_import.corrupt", 8002, QStringLiteral("ملف إعدادات النسخة القديمة تالف"), legacyHint);
-    add("legacy_import.future_schema", 8003, QStringLiteral("ملف إعدادات النسخة القديمة من إصدار أحدث"), legacyHint);
-    add("legacy_import.transient", 8004, QStringLiteral("ملف إعدادات النسخة القديمة مشغول مؤقتاً"),
+    add("legacy_import.too_large", 8001, QStringLiteral("ملف إعدادات التطبيق القديم كبير جداً"), legacyHint);
+    add("legacy_import.corrupt", 8002, QStringLiteral("ملف إعدادات التطبيق القديم تالف"), legacyHint);
+    add("legacy_import.future_schema", 8003, QStringLiteral("ملف إعدادات التطبيق القديم من إصدار أحدث"), legacyHint);
+    add("legacy_import.transient", 8004, QStringLiteral("ملف إعدادات التطبيق القديم مشغول مؤقتاً"),
         QStringLiteral("أعد تشغيل التطبيق بعد دقيقة ليحاول الاستيراد مرة أخرى."));
-    add("legacy_import.io", 8005, QStringLiteral("تعذّرت قراءة ملف إعدادات النسخة القديمة"), legacyHint);
-    add("legacy_import.city_table", 8006, QStringLiteral("ملف المدن تالف"), reinstall);
+    add("legacy_import.io", 8005, QStringLiteral("تعذّرت قراءة ملف إعدادات التطبيق القديم"), legacyHint);
+    add("legacy_import.city_table", 8006, QStringLiteral("ملف المدن تالف"), fileBusy);
     // Notices: the import worked, but something did not come over unchanged (the wall tells the operator once).
     add("legacy_import.pin_dropped", 8010, QStringLiteral("لم يُنقل الرقم السري القديم"),
         QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
-    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل العرض لأن الرقم السري لم يُنقل"),
+    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل الشاشة لأن الرقم السري لم يُنقل"),
         QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
     add("legacy_import.hijri_offset_dropped", 8012, QStringLiteral("لم يُنقل تعديل التقويم الهجري القديم"),
         QStringLiteral("إن كان تاريخ الشهر الحالي غير صحيح فصحّحه من إعدادات التقويم."));
@@ -209,7 +213,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اليوم المعروض كما هو."));
     add("legacy_import.calendar_day_shift", 8014, QStringLiteral("تغيّر حساب التقويم الهجري وقد يظهر اليوم أقل بيوم واحد"),
         QStringLiteral("راجع التاريخ الهجري، وصحّحه من الإعدادات إن لزم."));
-    add("legacy_import.location_invalid", 8015, QStringLiteral("موقع النسخة القديمة غير صالح"),
+    add("legacy_import.location_invalid", 8015, QStringLiteral("موقع المسجد في إعدادات التطبيق القديم غير صالح"),
         QStringLiteral("اختر مدينتك من جديد."));
     add("legacy_import.location_name_replaced", 8016, QStringLiteral("استُبدل اسم الموقع باسم أقرب مدينة"),
         QStringLiteral("يمكنك تغيير الاسم من الإعدادات."));
@@ -239,7 +243,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("احذف بعض العناصر القديمة ثم أضف من جديد."));
     add("content.id_exists", 8108, QStringLiteral("يوجد عنصر بنفس المعرّف"), contactSupport);
     add("content.not_found", 8109, QStringLiteral("العنصر غير موجود"), QStringLiteral("ربما حُذف. حدّث القائمة وحاول مرة أخرى."));
-    add("content.not_loaded", 8110, QStringLiteral("لم تُحمَّل مكتبتك الخاصة بعد"),
+    add("content.not_loaded", 8110, QStringLiteral("لم تُحمَّل الأدعية المضافة بعد"),
         QStringLiteral("لم يُحفظ شيء حتى لا تضيع بياناتك. أعد تشغيل التطبيق وحاول مرة أخرى."));
     add("content.import_too_large", 8111, QStringLiteral("ملف الاستيراد كبير جداً"),
         QStringLiteral("اختر ملفاً أصغر، أو قسّم الملف إلى أكثر من ملف."));
@@ -275,12 +279,12 @@ std::vector<Entry> buildEntries() {
         reinstall);
     add("content.tasbih_bad", 8212, QStringLiteral("نص تسبيح الزهراء المرفق تالف"),
         reinstall);
-    add("slideshow.bad_deck", 8301, QStringLiteral("تعذّر عرض هذا النص"),
-        QStringLiteral("اختر نصاً آخر من المكتبة."));
-    add("slideshow.empty_deck", 8302, QStringLiteral("لا يوجد في هذا النص ما يُعرض"),
-        QStringLiteral("اختر نصاً آخر من المكتبة."));
-    add("slideshow.too_many_pages", 8303, QStringLiteral("النص طويل جداً للعرض"),
-        QStringLiteral("صغّر حجم الخط، أو قسّم النص إلى أكثر من عنصر."));
+    add("slideshow.bad_deck", 8301, QStringLiteral("تعذّر عرض هذا الدعاء"),
+        QStringLiteral("اختر دعاءً آخر من المكتبة."));
+    add("slideshow.empty_deck", 8302, QStringLiteral("لا يوجد في هذا الدعاء ما يُعرض"),
+        QStringLiteral("اختر دعاءً آخر من المكتبة."));
+    add("slideshow.too_many_pages", 8303, QStringLiteral("الدعاء طويل جداً للعرض"),
+        QStringLiteral("صغّر حجم الخط، أو قسّم الدعاء إلى أكثر من عنصر."));
     add("tracker.bad_rakahs", 8311, QStringLiteral("عدد الركعات غير صالح"),
         QStringLiteral("اختر الصلاة من القائمة وحاول مرة أخرى."));
 
@@ -294,15 +298,15 @@ std::vector<Entry> buildEntries() {
 
     // ---- 91xx updates (core/update) ----
     add("update.open_failed", 9101, QStringLiteral("تعذّر فتح ملف التحديث"),
-        QStringLiteral("أخرج الفلاش ثم ركّبه من جديد."));
+        QStringLiteral("أخرج الفلاش ثم ركّبه بعد خمس ثوانٍ."));
     add("update.not_a_package", 9102, QStringLiteral("ملف التحديث تالف أو ناقص"),
         QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
     add("update.too_large", 9103, QStringLiteral("ملف التحديث تالف أو ناقص"),
         QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
     add("update.unsigned", 9104, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
         QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
-    add("update.no_trusted_key", 9105, QStringLiteral("هذه النسخة لا تقبل التحديث"),
-        QStringLiteral("ثبّت نسخة رسمية من التطبيق."));
+    add("update.no_trusted_key", 9105, QStringLiteral("هذا التطبيق لا يقبل التحديث"),
+        QStringLiteral("ثبّت التطبيق من ملف التثبيت الرسمي."));
     add("update.bad_signature", 9106, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
         QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
     add("update.bad_manifest", 9107, QStringLiteral("ملف التحديث تالف أو ناقص"),
@@ -326,7 +330,7 @@ std::vector<Entry> buildEntries() {
     addNoAction("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
         QStringLiteral("التطبيق الحالي يعمل كما هو. يمكنك التحديث في وقت آخر."));
     add("update.not_confirmed", 9117, QStringLiteral("تغيّر ملف التحديث على الفلاش"),
-        QStringLiteral("لم يُثبَّت شيء. أخرج الفلاش ثم ركّبه من جديد."));
+        QStringLiteral("لم يُثبَّت شيء. أخرج الفلاش ثم ركّبه بعد خمس ثوانٍ."));
     addNoAction("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
     addNoAction("update.no_package", 9122, QStringLiteral("لا يوجد تحديث جديد"),

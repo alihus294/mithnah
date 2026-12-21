@@ -8,7 +8,7 @@
     "re": "c-slideshow-next",
     "payload": {
       "code": "token_revoked",
-      "messageAr": "تم إلغاء اقتران هذا الهاتف — أعد الاقتران من الشاشة"
+      "messageAr": "أُلغي إقران هذا الجوال من شاشة المسجد — أقرنه من جديد"
     }
   }
 }

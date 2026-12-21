@@ -335,7 +335,7 @@ private slots:
         QCOMPARE(s.snapshot().deck.kind, DeckKind::Custom);
         QCOMPARE(s.snapshot().deck.id, QStringLiteral("custom-1"));
         QCOMPARE(s.currentPage()->kind, QStringLiteral("title"));
-        QCOMPARE(s.currentPage()->subtitle, QStringLiteral("دعاء مضاف من القائم"));
+        QCOMPARE(s.currentPage()->subtitle, QStringLiteral("دعاء مضاف من المسجد"));
     }
 
     void tasbihIsOnePageWhateverThePageSize() {

@@ -79,6 +79,7 @@ private slots:
         QCOMPARE(c.read().utc.ms - start, std::int64_t(120000));
         QCOMPARE(c.read().wall.minute, base.read().wall.minute + 2);
         QCOMPARE(c.monotonicMs(), base.monotonicMs());   // the 60 s of a phone's question stay 60 s, as in the server
+        QVERIFY(!c.judgesJumps());   // not real time: every pair would look like a set clock (M-J plan 2.2)
     }
     void theLoopbackFeedServesItsFolderOnly() {
         QTemporaryDir d;

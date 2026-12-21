@@ -22,6 +22,7 @@
 #include <QString>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "common/result.h"
@@ -60,6 +61,22 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
 /// The staged update, if any (nothing when update\staging is absent). A staging\ without a readable descriptor header is an error
 /// (errors::kIo); the launcher refuses such a directory too.
 common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir);
+
+/// Ruling 689: the staged update as the launcher would take it. Nothing (and `refused` says why: "not_newer" or "bad_version") when the staged
+/// version is not strictly newer than `installed` or is in update\bad-versions.txt (launcher/README.md section 3 refuses both); staging\ is left as it
+/// is (ruling 855 Q3: the app gains no write path into staging\, the launcher throws it away at its next start). Errors as readStaged.
+common::Result<std::optional<StagedUpdate>> readStagedFor(const QString& updateDir, const Version& installed, std::string* refused = nullptr);
+
+/// Rulings 668, 659 and 855 (Q10), "not staging again": does update\staging hold exactly what the signed manifest of `mupPath` describes? Every check
+/// before an install still runs: the package passes checks 1 to 6 (package.h verifyManifestOnly, with bad-versions.txt added as stagePackage adds it);
+/// staging.txt is byte for byte the descriptor of that manifest (never trusted alone: it is not signed); every "package" file under staging\files\ has
+/// the manifest's size and SHA-512; nothing else is under staging\files\, and staging\ holds nothing but staging.txt and files\. Reads only.
+/// `intact` false: `why` names the first check that failed ("package <code>", "descriptor", "files", "hash <path>", "cancelled"); stage afresh.
+struct StagedCheck {
+    bool intact = false;
+    std::string why;
+};
+StagedCheck checkStaged(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir);
 
 /// Removes staging.tmp\ and staging\.
 common::Result<void> clearStaging(const QString& updateDir);

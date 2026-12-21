@@ -266,7 +266,7 @@
     }
   },
   "prayerUnavailable": {
-    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). Under Unset the wall sends eventsToday and upcoming empty (only then: the far-north mosque in Doubt sends them as sent), and the page, on the pair alone and never on the arrays (ruling 695): shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
+    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). Under Unset the wall sends eventsToday and upcoming empty (only then: the far-north mosque in Doubt sends them as sent), and the page, on the pair alone and never on the arrays (ruling 695): shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director). From 1.0.4 the wall says why with `prayer.reason` (required while status is 'unavailable', absent while 'ok'; rulings 695, 854 D7): 'clock_unset' is the Unset state and has the three effects above; 'not_here' (the sun does not rise or set at the place) and 'no_data' keep the sentence 'generic' and hide nothing, so the KNOWN OVERLAP ends on a 1.0.4 wall. A row's `reason` is what the wall sends; a row without it is a wall of 1.0.3 or older, read by the pair as before. The wall sends 'clock_unset' whenever its time is Unset, as the page has always read that pair.",
     "unset": "أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.",
     "rows": [
       {
@@ -330,11 +330,56 @@
         "hijriDate": "hidden",
         "hijriCorrection": "disabled",
         "cause": "doubt"
+      },
+      {
+        "name": "1.0.4: the wall's time is not set",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "reason": "clock_unset",
+        "notice": "unset",
+        "eventsToday": "empty",
+        "upcoming": "empty",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled",
+        "cause": "unset"
+      },
+      {
+        "name": "1.0.4: a far-north mosque in Doubt says so, and its Hijri date stays (the overlap of ruling 695 ends)",
+        "status": "unavailable",
+        "clockWarning": "clock_behind",
+        "reason": "not_here",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "1.0.4: a far-north mosque, the time confirmed",
+        "status": "unavailable",
+        "clockWarning": "none",
+        "reason": "not_here",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
+      },
+      {
+        "name": "1.0.4: no prayer data",
+        "status": "unavailable",
+        "clockWarning": "none",
+        "reason": "no_data",
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
       }
     ]
   },
   "clockDoubt": {
-    "rule": "Rulings 696, 697, 709, 801. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, which names the settings card `bannerTarget` (the card's own heading); a tap on that banner opens the settings tab with that card in view, below the page's top bar and above its tab bar, and its button focused, and sends nothing (a second tap of the same double tap, within 700 ms, does not press the button either); 'tz_mismatch' keeps its own zone sentence, and a tap on it only opens the settings tab, as before (a wrong zone is mended in Windows, not by a proposed phone time, so the focus does not go to that button; ruling 801 names only clock_behind). Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
+    "rule": "Rulings 696, 697, 709, 801. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, which names the settings card `bannerTarget` (the card's own heading); a tap on that banner opens the settings tab with that card in view, below the page's top bar and above its tab bar, and its button focused, and sends nothing (a second tap of the same double tap, within 700 ms, does not press the button either); 'tz_mismatch' keeps its own zone sentence, and a tap on it only opens the settings tab, as before (a wrong zone is mended in Windows, not by a proposed phone time, so the focus does not go to that button; ruling 801 names only clock_behind). Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. From 1.0.4 the wall also sends `dashboard.countdown` (item 70; rulings 695, 854 D7), its own countsDown(): true for a confirmed time and for a phone's time that is kept under a zone warning, false in Doubt and Unset and for a plain wall under a zone warning. The page counts down and highlights exactly when it is true, and falls back on clockWarning only when the field is absent (a wall of 1.0.3 or older). A row's `countdownField` is what the wall sends; a row without it is such an older wall. The banner always follows clockWarning.",
     "uncertain": "الوقت غير مؤكد",
     "banner": "وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».",
     "bannerTarget": "ضبط الوقت",
@@ -359,7 +404,65 @@
         "countdown": "uncertain",
         "highlight": "none",
         "banner": "zone"
+      },
+      {
+        "name": "1.0.4, no warning",
+        "clockWarning": "none",
+        "countdownField": true,
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "hidden"
+      },
+      {
+        "name": "1.0.4, the wall's time is in doubt",
+        "clockWarning": "clock_behind",
+        "countdownField": false,
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "doubt"
+      },
+      {
+        "name": "1.0.4, a plain wall under a zone warning: off by the zone's difference, so no countdown",
+        "clockWarning": "tz_mismatch",
+        "countdownField": false,
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "zone"
+      },
+      {
+        "name": "1.0.4, a phone's time under a zone warning (item 70): the time is right, so the wall and the page count down, under the zone's banner",
+        "clockWarning": "tz_mismatch",
+        "countdownField": true,
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "zone"
       }
+    ]
+  },
+  "dayCount": {
+    "rule": "G48 (GLOSSARY.md, Day-count strings): the line that says when an occasion comes, the same text on the wall (core/common/count_text.cpp, common::dayCountText) and on the phone page. n at most zero gives «اليوم»; one gives «غداً»; two gives «بعد يومين»; for n above two take r = n mod one hundred when n is one hundred or more, else r = n: r of zero, one or two gives «يوم», r of three to ten gives «أيام», r of eleven to ninety-nine gives «يوماً». The number is in Eastern Arabic digits. Neither side concatenates «يوم» itself.",
+    "vectors": [
+      {"name": "n=-1", "n": -1, "text": "اليوم"},
+      {"name": "n=0", "n": 0, "text": "اليوم"},
+      {"name": "n=1", "n": 1, "text": "غداً"},
+      {"name": "n=2", "n": 2, "text": "بعد يومين"},
+      {"name": "n=3", "n": 3, "text": "بعد ٣ أيام"},
+      {"name": "n=4", "n": 4, "text": "بعد ٤ أيام"},
+      {"name": "n=10", "n": 10, "text": "بعد ١٠ أيام"},
+      {"name": "n=11", "n": 11, "text": "بعد ١١ يوماً"},
+      {"name": "n=12", "n": 12, "text": "بعد ١٢ يوماً"},
+      {"name": "n=23", "n": 23, "text": "بعد ٢٣ يوماً"},
+      {"name": "n=99", "n": 99, "text": "بعد ٩٩ يوماً"},
+      {"name": "n=100", "n": 100, "text": "بعد ١٠٠ يوم"},
+      {"name": "n=101", "n": 101, "text": "بعد ١٠١ يوم"},
+      {"name": "n=102", "n": 102, "text": "بعد ١٠٢ يوم"},
+      {"name": "n=103", "n": 103, "text": "بعد ١٠٣ أيام"},
+      {"name": "n=110", "n": 110, "text": "بعد ١١٠ أيام"},
+      {"name": "n=111", "n": 111, "text": "بعد ١١١ يوماً"},
+      {"name": "n=199", "n": 199, "text": "بعد ١٩٩ يوماً"},
+      {"name": "n=200", "n": 200, "text": "بعد ٢٠٠ يوم"},
+      {"name": "n=202", "n": 202, "text": "بعد ٢٠٢ يوم"},
+      {"name": "n=354", "n": 354, "text": "بعد ٣٥٤ يوماً"}
     ]
   }
 }

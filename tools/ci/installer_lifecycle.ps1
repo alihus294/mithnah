@@ -31,6 +31,8 @@ $data = Join-Path $env:APPDATA 'Mithnah'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah'
 $rule = 'Mithnah remote (local network)'
+# UX-A1, ruling 863: the printable card and its Start-menu shortcut; the shortcut's (Arabic) name is read from the installer's own define, so this file stays ASCII
+$cardName = [regex]::Match((Get-Content (Join-Path $PSScriptRoot '..\..\packaging\nsis\mithnah.nsi') -Raw -Encoding UTF8), '(?m)^!define TXT_CARD_SHORTCUT "([^"]+)"').Groups[1].Value
 $script:fails = 0
 $results = New-Object System.Collections.ArrayList
 function Check([string]$what, [bool]$ok) {
@@ -118,6 +120,7 @@ function Assert-Installed([string]$label) {
   Check "${label}: exactly one Run value named Mithnah" ($runNames.Count -eq 1)
   Check "${label}: uninstall key (InstallLocation, DisplayVersion)" ((Get-ItemProperty $unKey -ErrorAction SilentlyContinue).InstallLocation -eq $inst -and (Get-ItemProperty $unKey).DisplayVersion)
   Check "${label}: Start Menu shortcut" (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk'))
+  Check "${label}: the card docs\card-ar.html (not empty) and its Start Menu shortcut (ruling 863)" ($cardName -and (Test-Path (Join-Path $inst 'docs\card-ar.html')) -and ((Get-Item (Join-Path $inst 'docs\card-ar.html')).Length -gt 0) -and (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$cardName.lnk")))
   Check "${label}: user data untouched" ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 }
 function Assert-Rule([string]$label) {
@@ -256,6 +259,7 @@ Check 'uninstall: install marker gone' (-not (Test-Path (Join-Path $inst '.mithn
 Check 'uninstall: Run value gone' (-not ((Get-Item $runKey).Property -contains 'Mithnah'))
 Check 'uninstall: uninstall key gone' (-not (Test-Path $unKey))
 Check 'uninstall: Start Menu shortcut gone' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk')))
+Check 'uninstall: the card, its docs\ folder and its Start Menu shortcut gone (ruling 863)' ($cardName -and -not ((Test-Path (Join-Path $inst 'docs')) -or (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$cardName.lnk"))))
 Check "uninstall: both firewall rules gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
 Check 'uninstall: %APPDATA%\Mithnah survives byte for byte' ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 

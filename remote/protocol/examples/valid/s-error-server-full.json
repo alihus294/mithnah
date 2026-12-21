@@ -8,7 +8,7 @@
     "re": "c-auth-resume",
     "payload": {
       "code": "server_full",
-      "messageAr": "عدد الهواتف المتصلة كامل الآن، حاول بعد قليل",
+      "messageAr": "عدد الجوالات المتصلة بلغ الحد. حاول مرة أخرى بعد قليل.",
       "retryAfterSec": 30
     }
   }

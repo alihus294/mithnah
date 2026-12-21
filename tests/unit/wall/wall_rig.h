@@ -35,6 +35,8 @@ struct Rig {
               return o;
           }()),
           state(pager, clock) {
+        // A test of the wall and not of a set clock: setUtc() moves the date here as time passing, so the judgement of a set clock (M-J plan 2.4) is off, as in 1.0.3.
+        clock.setJudgesJumps(false);
         store.load();
         auto r = store.replaceAll(cfg);
         if (!r.ok()) qFatal("replaceAll failed: %s", r.error().code.c_str());

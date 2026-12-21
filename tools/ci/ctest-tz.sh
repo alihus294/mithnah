@@ -5,6 +5,7 @@
 # the host's: -v /usr/share/zoneinfo:/usr/share/zoneinfo:ro). A missing database would silently turn every zone into UTC, so it is
 # checked first, and test_clock's tzEnvironmentIsEffective fails (MITHNAH_REQUIRE_TZ=1) if the zone did not really change.
 set -u
+here="$(cd "$(dirname "$0")" && pwd)"
 build="${1:?usage: ctest-tz.sh <build-dir> [ctest args]}"
 shift
 fail=0
@@ -25,10 +26,20 @@ for tz in ${CTEST_TZ_ZONES:-UTC Asia/Baghdad America/New_York}; do
     exclude="-E ^(${CTEST_UTC_ONLY})\$"
     echo "ctest-tz: not run in this zone (UTC only here): $CTEST_UTC_ONLY"
   fi
+  # Row 65 of 1.0.4: every zone writes the same <build>/test-logs/<name>.txt, so the failed tests' FAIL!/XPASS/QFATAL/Loc: lines are printed right after
+  # the zone that failed, from the logs this pass wrote (the marker file leaves an earlier zone's leftovers out). It only reports; $fail stays ctest's verdict.
+  marker="$(mktemp)"
   # shellcheck disable=SC2086
   if ! TZ="$tz" MITHNAH_REQUIRE_TZ=1 ctest --test-dir "$build" --output-on-failure $exclude "$@"; then
     echo "=== FAILED under TZ=$tz ===" >&2
     fail=1
+    echo "=== failed tests under TZ=$tz (FAIL!/XPASS/QFATAL/Loc: lines of $build/test-logs) ==="
+    if command -v python3 > /dev/null 2>&1; then
+      python3 "$here/failed_test_lines.py" "$build/test-logs" --newer-than "$marker" || true
+    else
+      echo "ctest-tz: python3 is missing; read the lines with: grep -E '^(FAIL!|XPASS|QFATAL)|Loc:' $build/test-logs/*.txt"
+    fi
   fi
+  rm -f "$marker"
 done
 exit "$fail"

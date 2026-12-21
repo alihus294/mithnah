@@ -7,7 +7,7 @@
 
 namespace mithnah::content {
 
-QString customDeckSubtitle() { return QStringLiteral("دعاء مضاف من القائم"); }
+QString customDeckSubtitle() { return QStringLiteral("دعاء مضاف من المسجد"); }
 
 QString customDeckIdFor(const QString& storeId) {
     QString rest = storeId;

@@ -141,7 +141,7 @@ common::Status FileTimeStore::load() {
         }
         takeLastSeen(p->lastSeen);
         SavedTime s = afterReload(p->time);
-        if (loadFailedBefore_ && !sameTime(s, saved_)) s.unconfirmed = true;
+        if (loadFailedBefore_ && (!sameTime(s, saved_) || jumpedWhilePending_)) s.unconfirmed = true;
         saved_ = s;
         if (s.unconfirmed != p->time.unconfirmed || p->time.perRun) dirty_ = true;
         return {};
@@ -248,7 +248,7 @@ void FileTimeStore::endPerRun() {
 }
 
 void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
-    if (loadPending_) return;
+    if (loadPending_) return;   // not over a file that is not read yet; a set clock meanwhile is jumpJudged()'s
     const bool same = alike(saved_, time);
     const bool firstDifference = !saved_.zoneDiffMs && time.zoneDiffMs;
     saved_ = time;
@@ -257,6 +257,21 @@ void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     if (!((atOnce || firstDifference) && onDisk_) || readOnly_) return;
     // On failure as in endPerRun(). A success is logged here only: the first frame may be waiting for this write (ruling 784). A WARNING on purpose: the
     // app's log keeps warnings and above only (AppRuntime's logLevel; city_table.cpp does the same), and the cold-start step reads the number there.
+    qint64 ms = 0;
+    if (write(&ms).ok()) qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=ok ms=" << ms;
+}
+
+void FileTimeStore::jumpJudged() {
+    // Only while the file is not read: an intact file read later would otherwise end the question of a time that was not the file's (row 26).
+    if (loadPending_) jumpedWhilePending_ = true;
+}
+
+void FileTimeStore::moveLastSeenBack(common::UtcMs t) {
+    if (lastSeen_ && t >= *lastSeen_) return;
+    lastSeen_ = t;
+    dirty_ = true;
+    // As keep(): not over a file that is not read yet (a late load would take its stamp back), not on a PC that has saved nothing (ruling 732).
+    if (loadPending_ || !onDisk_ || readOnly_) return;
     qint64 ms = 0;
     if (write(&ms).ok()) qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=ok ms=" << ms;
 }

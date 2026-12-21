@@ -1,5 +1,9 @@
 // Pure rules of the wall: clock text, countdown wording and its change times, honorific, dates, marquee, drift, and the
 // default-location provenance rule.
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 #include "text/arabic_digits.h"
@@ -72,8 +76,17 @@ private slots:
     void daysLabels() {
         QCOMPARE(daysLabel(0), QStringLiteral("اليوم"));
         QCOMPARE(daysLabel(1), QStringLiteral("غداً"));
-        QCOMPARE(daysLabel(2), QStringLiteral("بعد ٢ يوم"));
-        QCOMPARE(daysLabel(40), QStringLiteral("بعد ٤٠ يوم"));
+        QCOMPARE(daysLabel(2), QStringLiteral("بعد يومين"));
+        QCOMPARE(daysLabel(3), QStringLiteral("بعد ٣ أيام"));
+        QCOMPARE(daysLabel(40), QStringLiteral("بعد ٤٠ يوماً"));
+        QCOMPARE(daysLabel(100), QStringLiteral("بعد ١٠٠ يوم"));
+        QCOMPARE(daysLabel(-1), QStringLiteral("اليوم"));
+        // G48: the wall shows what the shared rows say (the phone page's twin reads the same rows)
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonArray rows = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("dayCount")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(rows.size() >= 18);
+        for (const QJsonValue& v : rows) QCOMPARE(daysLabel(v.toObject().value(QStringLiteral("n")).toInt()), v.toObject().value(QStringLiteral("text")).toString());
     }
 
     void datesText() {

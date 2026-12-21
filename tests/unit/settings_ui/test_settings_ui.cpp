@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QImage>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QFileInfo>
@@ -373,6 +374,31 @@ private slots:
         QCOMPARE(r->label, QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة"));
     }
 
+    // UX-D24 (ruling 858 point 6): while the backup feature is off, one sentence says why the two buttons are grey, and it sits below the toggle it names.
+    void backupOffSaysWhyTheTwoButtonsAreGrey() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        auto ids = [&m] {
+            QStringList out;
+            for (const Row& r : m.rows(Tab::Advanced)) out << r.id;
+            return out;
+        };
+        QVERIFY(f.cfg().config().features.configBackup);
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!f.cfg().config().features.configBackup);
+        const QStringList off = ids();
+        QVERIFY(off.contains(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("feature.configBackup")) < off.indexOf(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("backup.off")) < off.indexOf(QStringLiteral("backup.export")));
+        QCOMPARE(m.findRow(QStringLiteral("backup.off"))->hint, str(Str::BackupOffNote));
+        QVERIFY(str(Str::BackupOffNote).contains(QStringLiteral("أعلاه")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+    }
+
     // Decision 4: one row for the automatic update, on by default, writing exactly update.auto.
     void decision4_oneRowForTheAutomaticUpdate() {
         SettingsFixture f;
@@ -548,7 +574,7 @@ private slots:
         for (const Row& r : m.rows(Tab::Prayer)) QVERIFY2(!r.value.contains(QStringLiteral("°")) && !r.label.contains(QStringLiteral("°")), qPrintable(r.id));
         const Row* zone = find(Tab::Advanced, "loc.zone");
         QVERIFY(zone);
-        QCOMPARE(zone->label, QStringLiteral("التوقيت"));
+        QCOMPARE(zone->label, QStringLiteral("المنطقة الزمنية"));
         QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
         const Row* angle = find(Tab::Advanced, "method.angle");
         QVERIFY(angle);
@@ -683,6 +709,132 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
         f.key(Qt::Key_Escape);
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+    }
+
+    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 4 design px) in `primary`
+    /// along its bottom edge (6.14:1 against the strip), on the selected tab only; the gold border stays the focus mark alone (ruling 207).
+    void theSelectedTabHasABarAlongItsBottomEdge() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        for (int t = 0; t < kTabCount; ++t) {
+            s->setTab(static_cast<Tab>(t));
+            const QImage img = s->grab().toImage();
+            const QColor bar = f.rt->host().theme.palette().primary;
+            for (int i = 0; i < kTabCount; ++i) {
+                const QRect r = s->tabRect(static_cast<Tab>(i));
+                QVERIFY(!r.isEmpty());
+                int onBar = 0;
+                const int y = r.bottom() - 1;   // inside the bar's rows, whatever its height (at least 3)
+                for (int x = r.left() + r.width() / 4; x < r.right() - r.width() / 4; ++x) {
+                    const QRgb px = img.pixel(x, y);
+                    if (std::abs(qRed(px) - bar.red()) <= 3 && std::abs(qGreen(px) - bar.green()) <= 3 && std::abs(qBlue(px) - bar.blue()) <= 3) ++onBar;
+                }
+                if (i == t) QVERIFY2(onBar >= r.width() / 2 - 2, qPrintable(QStringLiteral("tab %1 selected: %2 bar pixels").arg(i).arg(onBar)));
+                else QVERIFY2(onBar == 0, qPrintable(QStringLiteral("tab %1 not selected (tab %2 is): %3 bar pixels").arg(i).arg(t).arg(onBar)));
+            }
+        }
+    }
+
+    /// Rows 16 and 18 (addendum section 4.2, first choice): where the list goes on below the view, its clip ends on a whole line. No row is cut through: a row
+    /// either shows whole or is left for the scroll, and a wrapped sentence (an information row) may end only after one of its lines (its pitch from its top), so
+    /// no letters are cut in half (the hint «... المدير.» of settings-time-unset, the help lines of the time tab). The scroll mark still says more lies below.
+    void whereTheListGoesOnItsClipEndsOnAWholeLine() {
+        int cut = 0;
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                SettingsOverlay* s = f.openSettings();
+                for (int t = 0; t < kTabCount; ++t) {
+                    s->setTab(static_cast<Tab>(t));
+                    if (!s->moreLiesBelow()) continue;
+                    const QRect clip = s->listClip();
+                    const QRect view = s->rowsViewport();
+                    QVERIFY(clip.top() >= view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);   // the top edge has its own test
+                    if (clip.bottom() < view.bottom()) {   // what the owner sees: nothing of a row is painted below the clip, and nothing there can be pressed
+                        const QImage img = s->grab().toImage();
+                        const QRect band(view.left() + 12, clip.bottom() + 1, view.width() - 24, view.bottom() - clip.bottom());   // clear of the scroll mark at the left edge
+                        const QRgb ground = img.pixel(band.right(), band.top());
+                        int painted = 0;
+                        for (int y = band.top(); y <= band.bottom(); ++y)
+                            for (int x = band.left(); x <= band.right(); ++x)
+                                if (img.pixel(x, y) != ground) ++painted;
+                        QVERIFY2(painted == 0, qPrintable(QStringLiteral("%1x%2 %3 tab %4: %5 pixels painted below the clip").arg(size.width()).arg(size.height())
+                                                              .arg(QLatin1String(textSize)).arg(t).arg(painted)));
+                        const QString before = s->focusedRowId();
+                        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, band.center());
+                        QCOMPARE(s->focusedRowId(), before);
+                    }
+                    for (const SettingsOverlay::RowReport& r : s->rowReports()) {
+                        if (r.rect.top() > clip.bottom() || r.rect.bottom() <= clip.bottom()) continue;   // wholly below the clip, or wholly in it
+                        if (r.rect.top() <= clip.top()) continue;                                           // a row taller than the view: nothing better
+                        if (r.id == s->focusedRowId()) continue;                                            // the focused row is never hidden
+                        ++cut;
+                        const QString where = QStringLiteral("%1x%2 %3 tab %4 row %5: rows %6..%7, clip ends %8").arg(size.width()).arg(size.height())
+                                                  .arg(QLatin1String(textSize)).arg(t).arg(r.id).arg(r.rect.top()).arg(r.rect.bottom()).arg(clip.bottom());
+                        QVERIFY2(r.linePitch > 0, qPrintable(where + QStringLiteral(": a row that is not a wrapped sentence is cut")));
+                        QVERIFY2((clip.bottom() + 1 - (r.rect.top() + 4)) % r.linePitch == 0, qPrintable(where + QStringLiteral(": the sentence is cut inside a line")));
+                    }
+                }
+            }
+        qInfo("%d sentences end on a whole line at the clip", cut);
+    }
+
+    /// The same at the top edge (the 1.0.4 goldens: settings-update-waiting-1366x768 showed the foot of a hint under the tab bar, settings-update-failed-version
+    /// -1920x1080 a row cut flush under it, as 1.0.3 did): when the list is scrolled, a row cut by the top of the view is left for the scroll, and a wrapped
+    /// sentence starts at one of its whole lines. Nothing is painted above the clip, and nothing there can be pressed. Scrolled by focusing each tab's last row.
+    void whereTheListIsScrolledItsClipStartsOnAWholeLine() {
+        int cut = 0, scrolled = 0;
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                SettingsOverlay* s = f.openSettings();
+                for (int t = 0; t < kTabCount; ++t) {
+                    s->setTab(static_cast<Tab>(t));
+                    if (!s->moreLiesBelow()) continue;
+                    QString last;
+                    for (const Row& row : s->currentRows())
+                        if (row.focusable()) last = row.id;
+                    if (last.isEmpty()) continue;
+                    s->focusRow(last);
+                    s->grab();   // the paint follows the focus
+                    const QRect clip = s->listClip();
+                    const QRect view = s->rowsViewport();
+                    QVERIFY(clip.top() >= view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);
+                    const QString at = QStringLiteral("%1x%2 %3 tab %4").arg(size.width()).arg(size.height()).arg(QLatin1String(textSize)).arg(t);
+                    if (clip.top() > view.top()) {
+                        ++scrolled;
+                        const QImage img = s->grab().toImage();
+                        const QRect band(view.left() + 12, view.top(), view.width() - 24, clip.top() - view.top());   // clear of the scroll mark at the left edge
+                        const QRgb ground = img.pixel(band.right(), band.bottom());
+                        int painted = 0;
+                        for (int y = band.top(); y <= band.bottom(); ++y)
+                            for (int x = band.left(); x <= band.right(); ++x)
+                                if (img.pixel(x, y) != ground) ++painted;
+                        QVERIFY2(painted == 0, qPrintable(at + QStringLiteral(": %1 pixels painted above the clip").arg(painted)));
+                        const QString before = s->focusedRowId();
+                        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, band.center());
+                        QCOMPARE(s->focusedRowId(), before);
+                    }
+                    for (const SettingsOverlay::RowReport& r : s->rowReports()) {
+                        if (r.rect.bottom() < clip.top() || r.rect.top() >= clip.top()) continue;   // wholly above the clip, or wholly in it
+                        if (r.rect.bottom() >= clip.bottom()) continue;                              // a row taller than the view: nothing better
+                        if (r.id == s->focusedRowId()) continue;                                     // the focused row is never hidden
+                        ++cut;
+                        const QString where = at + QStringLiteral(" row %1: rows %2..%3, clip starts %4").arg(r.id).arg(r.rect.top()).arg(r.rect.bottom()).arg(clip.top());
+                        QVERIFY2(r.linePitch > 0, qPrintable(where + QStringLiteral(": a row that is not a wrapped sentence is cut")));
+                        QVERIFY2((clip.top() - (r.rect.top() + 4)) % r.linePitch == 0, qPrintable(where + QStringLiteral(": the sentence is cut inside a line")));
+                    }
+                }
+            }
+        qInfo("%d tabs scrolled, %d sentences start on a whole line at the clip", scrolled, cut);
+        QVERIFY2(scrolled > 0, "no tab scrolled far enough to move the clip's top: the checks above tested nothing");
     }
 
     void noPinMeansNoPrompt() {
@@ -1382,6 +1534,48 @@ private slots:
         QVERIFY2(f.cfg().config().onboardingCompleted, "an import never sends the wall back to the first-run screen");
     }
 
+    /// Ruling 824(c) and ruling 861, the real case. Qt writes the keys of an object sorted, so a REAL export is config, custom, exportedAt, favourites, format, formatVersion:
+    /// the name of the format lies after the whole config object and almost at the end, so a cut at 30, 60 or 90 % has usually lost it. What stays is the shape: the file opens with
+    /// the "config" member and the parse fails at the end of the bytes. A file with a spoiled byte in the middle fails in the middle, and is no cut.
+    void aRealExportCutShortIsToldApartFromAFileThatNeverWasOne() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("مسجد التصدير")).ok());
+        QTemporaryDir out;
+        const auto r = m.exportConfig(out.path());
+        QVERIFY2(r.ok(), "export failed");
+        const QByteArray whole = readAll(r.value());
+        QVERIFY2(whole.indexOf("\"mithnah.config-export\"") > 1024, "in a real export the format name is past the first kilobyte");
+        QTemporaryDir dir;
+        auto write = [&dir](const QByteArray& bytes, const QString& name) {
+            const QString file = dir.path() + QLatin1Char('/') + name;
+            QFile fh(file);
+            fh.open(QIODevice::WriteOnly);
+            fh.write(bytes);
+            return file;
+        };
+        for (const int percent : {30, 60, 90}) {
+            const QByteArray cut = whole.left(whole.size() * percent / 100);
+            QVERIFY(QJsonDocument::fromJson(cut).isNull());
+            QCOMPARE(m.importConfig(write(cut, QString::number(percent) + QStringLiteral(".json"))).error().code, std::string(codes::kImportCutShort));
+        }
+        // one byte spoiled well before the end of the whole file: «الملف ليس نسخة احتياطية صالحة», not «ناقصة». The sorted keys put "mosqueName" LATE in the config object, which
+        // is nearly the whole file (CI: its offset was past the half), so the spoiled byte is the first member of "config" (it sorts first) and the premise is asserted on the
+        // parse error itself: it lies far from the end of the bytes (more than kCutEndSlack), which is what makes a file «not cut».
+        QByteArray spoiled = whole;
+        const int key = spoiled.indexOf("\"adjustmentsMinutes\"");
+        QVERIFY(key > 0 && key < spoiled.size() / 2);
+        spoiled[key] = '#';
+        QJsonParseError spoiledError;
+        QVERIFY(QJsonDocument::fromJson(spoiled, &spoiledError).isNull());
+        QVERIFY2(spoiledError.offset < spoiled.size() - 256, "the premise: the parse of a spoiled whole file fails in the middle, not at the end of the bytes");
+        QCOMPARE(m.importConfig(write(spoiled, QStringLiteral("spoiled.json"))).error().code, std::string(codes::kImportInvalid));
+        // the whole file imports
+        QVERIFY(m.importConfig(write(whole, QStringLiteral("whole.json"))).ok());
+    }
+
     void importRefusesBadFilesAndNewerSchemas() {
         SettingsFixture f;
         f.startSettings();
@@ -1397,6 +1591,20 @@ private slots:
         QCOMPARE(m.importConfig(write("a.json", "not json")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(write("b.json", "{\"schemaVersion\": 99}")).error().code, std::string(codes::kImportNewer));
         QCOMPARE(m.importConfig(write("d.json", "[1,2]")).error().code, std::string(codes::kImportInvalid));
+        // ruling 824(c): a backup of the app's own that was cut short is told apart from a file that never was one
+        QCOMPARE(m.importConfig(write("cut1.json", "{\"format\": \"mithnah.config-backup\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut2.json", "{\"format\": \"mithnah.config-export\", \"schemaVersion\": 3, \"conf")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut3.json", "{\"format\": \"other.thing\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportInvalid));
+        // the name is searched in the whole file, not its first kilobyte: a real export writes "format" after the whole config object
+        QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportCutShort));
+        // ruling 861: a cut before the "format" key is told by its shape: it opens with the "config" member (the keys are sorted, config comes first) and stops at its end
+        QCOMPARE(m.importConfig(write("cut5.json", "{\"config\": {\"mosqueName\": \"x\", \"loca")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut6.json", "\xEF\xBB\xBF \n{ \"config\" : { \"mosqueName\": \"x\",")).error().code, std::string(codes::kImportCutShort));   // a BOM and spaces do not matter
+        // a foreign file cut short, or one whose "config" is not the opening member, never was ours
+        QCOMPARE(m.importConfig(write("cut7.json", "{\"a\":[1,2,3")).error().code, std::string(codes::kImportInvalid));
+        QCOMPARE(m.importConfig(write("cut8.json", "{\"settings\": {\"config\": 1, \"x\": \"ab")).error().code, std::string(codes::kImportInvalid));
+        // a spoiled byte in the middle of a file that is not cut is no cut (the error is not at its end), the name of the format in it or not
+        QCOMPARE(m.importConfig(write("spoil.json", "{\"config\": {\"a\": 1, #\"b\": 2}, \"format\": \"mithnah.config-export\", \"formatVersion\": 1, \"custom\": {}, \"exportedAt\": \"2026-01-01\"}")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
         // a bare config object of the current schema is accepted
@@ -1508,6 +1716,25 @@ private slots:
         QCOMPARE(f.secrets().devices().size(), 0);
     }
 
+    /// Ruling 858 point 8: the toast after a revoke says what the phone says, with the device's name (taken before the revoke; a telephone number in it keeps its order).
+    void revokeToastNamesTheDeviceAsItWasBeforeTheRevoke() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("جوال 055 123 4567");
+        const QString id = f.secrets().addDevice(typed).value().info.id;
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("device:") + id);
+        auto* d = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->choose(1);   // yes
+        QCOMPARE(f.secrets().devices().size(), 0);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::RevokeDone).arg(text::keepPhoneNumbers(typed)));
+        QVERIFY2(t->title.startsWith(QStringLiteral("أُلغي إقران الجوال «")) && t->title.contains(QStringLiteral("\u202d055 123 4567\u202c")), qPrintable(t->title));
+    }
+
     // ---- diagnostics -------------------------------------------------------------------------------------------------------------------
 
     void diagnosticsExportWritesAFolderWithoutSecrets() {
@@ -1577,6 +1804,18 @@ private slots:
             const Row* button = rowOf(QStringLiteral("update.install"));
             QVERIFY(button && button->enabled);
             QCOMPARE(button->label, str(Str::UpdInstallNow));
+        }
+        // Ruling 725 (855 Q8): a process that cannot install says so, and offers no button. Before: «جاهز، ويُثبَّت في وقت هادئ» and a button that does nothing.
+        fake.st.wait = UpdateStatus::Wait::NotHere;
+        fake.set(UpdateStatus::Phase::Ready);
+        {
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(Str::UpdHeldNotHere));
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
         }
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
@@ -1760,7 +1999,7 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(fake.installs, 1);
     }
-    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// Each of the six lines about a waiting update (ruling 725 added the sixth) is read whole, with the status above it and the button where there is one, at every text size
     /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
     void theUpdateLinesFitAtEveryTextSize() {
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
@@ -1778,7 +2017,7 @@ private slots:
                 QCOMPARE(s->size(), size);
                 s->setTab(Tab::Advanced);
                 using W = UpdateStatus::Wait;
-                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff, W::NotHere}) {   // NotHere: ruling 725
                     s->focusRow(QStringLiteral("update.install"));
                     fake.st.wait = W::None;
                     fake.set(UpdateStatus::Phase::Ready);
@@ -1792,7 +2031,7 @@ private slots:
                         QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
                     }
                     const QRect button = s->rowRect(QStringLiteral("update.install"));
-                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer || wait == W::NotHere);
                     if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
                 }
                 // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
@@ -1840,6 +2079,112 @@ private slots:
         QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
         QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
         // the update now waits for something: its line takes the button's place and the list follows it
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+            const QRect r = s->rowRect(id);
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(id));
+        }
+    }
+
+    /// 1.0.4 row 39: the wheel can take «تثبيت التحديث الآن» out of view while it keeps the focus. An Enter then brings the button into view and installs nothing
+    /// (an install blanks the wall for about a minute, and it must not start from a key press on a control the person cannot see); the next Enter installs.
+    /// Mirrors enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt. On d27ff87: the first Enter installs (installs == 1).
+    void enterOnTheInstallButtonOutOfViewOnlyScrollsToIt() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.install");
+        s->focusRow(button);
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY(s->rowsViewport().contains(s->rowRect(button)));
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list: the button keeps the focus and is away
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QCOMPARE(s->focusedRowId(), button);
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(button)), "the button is out of view: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);   // the first Enter only shows the button
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(button)));
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);   // the second one, with the button in view, installs
+    }
+
+    /// Ruling 855 Q7, a guard: only the install button looks before it acts. An Enter on «افحص الآن» out of view still checks at once (a check blanks nothing).
+    void enterOnCheckNowOutOfViewStillChecks() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.action");
+        s->focusRow(button);
+        s->grab();
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list: the button keeps the focus and is away
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(button)), "the button is out of view: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+    }
+
+    /// 1.0.4 row 38 (the direction is the code's, ruling 855 Q6): a row that appears ABOVE the update panel moves the panel down the list without changing the
+    /// panel itself, so the paint must not take it for the panel's lines growing and must not pull the list back to them. Here the first change made on the
+    /// settings gives the undo list its first line and the «تراجع عن آخر تغيير» button (undo.item.1 and undo.last above the update header), with the wheel at the top.
+    /// The update's own lines changing (the wait line that takes the button's place) still bring the list back, as in the test before.
+    /// On d27ff87: the list jumps to the update panel when the row appears.
+    void aRowAddedAboveTheUpdatePanelDoesNotPullTheList() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.install"));
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        const auto undoLines = [&] {
+            int n = 0;
+            for (const Row& r : s->model()->rows(Tab::Advanced))
+                if (r.id.startsWith(QLatin1String("undo.item."))) ++n;
+            return n;
+        };
+        const int before = undoLines();
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());   // the settings' first change: a real row comes in above the update header
+        QVERIFY2(undoLines() > before, "a row came in above the update panel: this is the case under test");
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);   // not pulled back
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        // the update now waits for something: its line takes the button's place and the list still follows it
         fake.st.wait = UpdateStatus::Wait::CloseSettings;
         fake.set(UpdateStatus::Phase::Ready);
         s->grab();
@@ -3232,6 +3577,7 @@ private slots:
             {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
             {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
             {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+            {codes::kImportCutShort, Str::ImportCutShort, Str::ImportCutShortHint, false},
             {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},
             {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
             {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
@@ -3273,7 +3619,7 @@ private slots:
     /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
     /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
     /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Three more places live in modules this test does not link, and are
-    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a title-only line in its panel beside the full toast of ErrorPresenter::show (the row
+    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a one-line text in its panel (the title and «حاول مرة أخرى», UX-A14) beside the full toast of ErrorPresenter::show (the row
     /// above); the USB refusals are full toasts, the one good-news refusal (not newer) an Info toast of title and hint with no support lines (pinned in test_int_usb,
     /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot); the notes of an old-app import (legacy_import.*) are one Info toast of the first note's title and hint, a report of
     /// what was done and no error, so no support lines.
@@ -3336,7 +3682,7 @@ private slots:
             const char* code;
             Class expected;
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
-                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot},
+                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
                       {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
                       {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {
@@ -3344,7 +3690,7 @@ private slots:
             e.code = t.code;
             rows.push_back({QStringLiteral("settings toast ") + QString::fromLatin1(t.code), t.expected, classOfToast(SettingsOverlay::errorToast(e, contact))});
         }
-        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its title-only line in the panel, the library, the
+        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its one-line text in the panel, the library, the
         // wiring of the shell): the full toast
         for (const char* code : {"storage.io", "config.save_failed", "security.storage"}) rows.push_back({QStringLiteral("ErrorPresenter toast ") + QString::fromLatin1(code), Class::Full,
                                                                                                          classOfToast(shell::ErrorPresenter::specFor(code, -1, contact))});
@@ -3481,6 +3827,68 @@ private slots:
                         QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
                         if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large"))
                             QVERIFY2(idlePad.value(key) >= static_cast<int>(m.px(PinEntryPanel::kPadFloor)), "the idle keypad is never under its floor");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Row 30 of 1.0.4 (ruling 844): storage.corrupt (1005) and config.migration_failed (6008) have a hint that asks nothing, so their instruction is the line of
+    /// whom to call. Under the keypad, where the whole message does not fit, the hint and the support code give way first and the title and that line stay: at
+    /// every window and text size the message box holds at least the title and the call line, the keys are never smaller than idle (ruling 814) and the card
+    /// stays in the window. With a short written contact and with none («اتصل بمن ثبّت الجهاز.»).
+    /// Before the change the panel fell from the whole message straight to its title, and the call line went with the hint.
+    void underTheKeypadTheCallLineOutlastsTheHint() {
+        for (const char* code : {storage::kErrCorrupt, "config.migration_failed"}) {
+            for (const QString& contact : {QString(), QStringLiteral("055 123 4567")}) {
+                SettingsFixture f;
+                f.startSettings();
+                QVERIFY(f.cfg().update([contact](config::Config& c) { c.supportContact = contact; }).ok());
+                QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                PinEntryPanel* panel = s->gatePanel();
+                QVERIFY(panel);
+                QVERIFY(panel->mode() == PinEntryPanel::Mode::Entry);
+                security::PinResult failed;
+                failed.outcome = security::PinOutcome::StorageError;
+                failed.code = code;
+                const QString said = messageForPinResult(failed, contact);
+                const QString call = shell::ErrorPresenter::contactLine(contact, false);
+                QVERIFY2(!call.isEmpty() && said.endsWith(QStringLiteral("\n") + call), qPrintable(said));   // the call line is the last paragraph (ErrorPresenter::panelText)
+                const QString kept = errors::describe(code).title + QLatin1Char('\n') + call;
+                QHash<QString, int> idlePad;
+                panel->setMessage(QString());
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        f.win().resize(size);
+                        s->resize(size);
+                        idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), panel->padRect().height());
+                    }
+                }
+                panel->setMessage(said);
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        f.win().resize(size);
+                        s->resize(size);
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        const QString where = QStringLiteral("%1 contact '%2' %3").arg(QLatin1String(code), contact, key);
+                        const theme::Metrics m = f.rt->host().theme.metrics(size);
+                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                        QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the title and the call line are in the box")));
+                        const QRect card = panel->cardRect();
+                        QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card), qPrintable(where));
+                        QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->padRect().top(), qPrintable(where));
+                        QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                        if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large")) {
+                            // the case of the row: the whole message does not fit here, and what is drawn keeps the call line and lets the hint go
+                            const QString drawn = panel->messageShown();
+                            QVERIFY2(drawn != said, qPrintable(where + QStringLiteral(": nothing gave way")));
+                            QVERIFY2(drawn.contains(call), qPrintable(where + QStringLiteral(": ") + drawn));
+                            QVERIFY2(!drawn.contains(errors::describe(code).hint), qPrintable(where + QStringLiteral(": ") + drawn));
+                        }
                     }
                 }
             }
@@ -4704,7 +5112,7 @@ private slots:
         QVERIFY(rowNamed(rows, "time.clock")->label != rowNamed(rows, "time.windowsclock")->label);
     }
 
-    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
+    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الجوال»), and the zone step
     // quotes no Windows button.
     void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
         // the label is read from the phone page itself, not typed here a second time: when the page's button is renamed this test says so

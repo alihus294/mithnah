@@ -84,6 +84,68 @@ private slots:
         for (const PrayerCell& cell : c.state.cells) QVERIFY2(!cell.time.contains(QStringLiteral("م")) && !cell.time.contains(QStringLiteral("ص")), qPrintable(cell.time));
     }
 
+    /// M-G2 D3 (Phase 2B): each cell carries its digits and its 12 h suffix apart, so the painter can give the five times one size and draw the suffix at
+    /// 0.6 (rule R7). Together they rebuild the time as it was written; with the 24 h clock there is no suffix.
+    void theCellsCarryTheirDigitsAndSuffix() {
+        const WallComputation c = computeWall(contextFor(najafConfig()), momentAt(baghdadUtc(2027, 3, 15, 10, 0)));
+        QCOMPARE(c.state.cells.size(), 5);
+        for (const PrayerCell& cell : c.state.cells) {
+            QVERIFY2(cell.suffix == strings::amSuffix() || cell.suffix == strings::pmSuffix(), qPrintable(cell.key + QLatin1Char(' ') + cell.suffix));
+            QVERIFY2(!cell.digits.isEmpty() && !cell.digits.contains(QLatin1Char(' ')), qPrintable(cell.digits));
+            QCOMPARE(cell.digits + QLatin1Char(' ') + cell.suffix, cell.time);
+        }
+        QCOMPARE(c.state.cells[0].suffix, strings::amSuffix());   // fajr is in the morning
+        config::Config cfg = najafConfig();
+        cfg.clockFormat = QStringLiteral("24");
+        const WallComputation h24 = computeWall(contextFor(cfg), momentAt(baghdadUtc(2027, 3, 15, 17, 5)));
+        QCOMPARE(h24.state.cells.size(), 5);
+        for (const PrayerCell& cell : h24.state.cells) {
+            QVERIFY2(cell.suffix.isEmpty(), qPrintable(cell.suffix));
+            QCOMPARE(cell.digits, cell.time);
+        }
+    }
+
+    /// B16's data (Phase 2B): the line above the next block is set wherever the next prayer is, and cleared with it when the clock is unset (ruling 624),
+    /// so no stale label can be drawn if the block comes back. Until B16's own words land (1.0.5, with Q4: ruling 871 A) it is the label of
+    /// today for every key; B16 then gives sunrise and midnight theirs.
+    void theNextLabelIsSetAndClearedWithTheNextName() {
+        const WallContext ctx = contextFor(najafConfig());
+        for (const common::UtcMs at : {baghdadUtc(2027, 3, 15, 10, 0), baghdadUtc(2027, 3, 15, 23, 59, 59)}) {   // dhuhr next; tomorrow's fajr after the night
+            const WallState s = computeWall(ctx, momentAt(at)).state;
+            QVERIFY(s.hasNext);
+            QCOMPARE(s.nextLabel, strings::nextPrayerLabel());
+        }
+        const WallState doubt = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeLastSeen)).state;
+        QVERIFY(doubt.hasNext);
+        QCOMPARE(doubt.nextLabel, strings::nextPrayerLabel());   // in doubt the block still names the next prayer, so the label follows the name
+        const WallState unset = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild)).state;
+        QVERIFY(!unset.hasNext && unset.nextName.isEmpty());
+        QVERIFY2(unset.nextLabel.isEmpty(), qPrintable(unset.nextLabel));
+    }
+
+    /// The label is in the next block's repaint group: a label that changes alone repaints the block.
+    void theNextLabelRepaintsTheNextBlock() {
+        const WallState a = computeWall(contextFor(najafConfig()), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        WallState b = a;
+        b.nextLabel = a.nextLabel + QStringLiteral("x");
+        QCOMPARE(changedGroups(a, b), unsigned(kGroupNextBlock));
+    }
+
+    /// The layout knows the event's own day (M-G2 D5, Phase 2B): layoutInputFor sets eventToday from the state, so the strip is never hidden on it.
+    void theLayoutInputKnowsTodaysEvent() {
+        const WallContext ctx = contextFor(najafConfig());
+        const WallState ashura = computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 10, 0))).state;   // the golden scene "shahadah": an event today
+        QVERIFY(ashura.hasEvent && ashura.event.today);
+        QVERIFY(layoutInputFor(ashura, QSize(1280, 720), 1.25, false, false).eventToday);
+        const WallState ordinary = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QVERIFY(ordinary.hasEvent);
+        QCOMPARE(layoutInputFor(ordinary, QSize(1280, 720), 1.25, false, false).eventToday, ordinary.event.today);
+        WallState none = ordinary;
+        none.hasEvent = false;
+        none.event.today = true;   // a stale flag without an event says nothing
+        QVERIFY(!layoutInputFor(none, QSize(1280, 720), 1.25, false, false).eventToday);
+    }
+
     void fridayIsFlaggedForTheTracker() {
         const WallComputation c = computeWall(contextFor(najafConfig()), momentAt(baghdadUtc(2027, 3, 19, 9, 0)));   // a Friday
         QVERIFY(c.schedule.todayIsFriday);
@@ -203,6 +265,27 @@ private slots:
             QCOMPARE(c.state.hijri, sure.state.hijri);
             QVERIFY(c.nextChangeMs > 1000);   // and nothing wakes every second for a countdown that is not there
         }
+    }
+
+    /// Item 70 (M-J plan 2.8): a phone's time that is kept is nobody's zone's, so a zone warning says nothing against it: the wall counts down to it
+    /// and points at the next cell, with the warning row still up. A plain wall under the same warning does not (above); a Doubt never does.
+    void aPhoneTimeUnderAZoneWarningCountsDown() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -(7 * 60000 + 9500));
+        const WallComputation sure = computeWall(ctx, momentAt(at));
+        Moment m = momentAt(at, time::kTimeWarningOsOffsetDisagrees);
+        m.tied = true;
+        const WallComputation c = computeWall(ctx, m);
+        QCOMPARE(c.state.timeWarning, TimeWarning::ZoneOffset);
+        QCOMPARE(c.state.countdown, sure.state.countdown);
+        QVERIFY(c.state.countdown != strings::timeUnconfirmed());
+        QVERIFY(c.nextChangeMs <= 1000);
+        int pointed = 0;
+        for (const PrayerCell& cell : c.state.cells) pointed += cell.next ? 1 : 0;
+        QCOMPARE(pointed, 1);
+        Moment doubt = momentAt(at, time::kTimeWarningOsOffsetDisagrees | time::kTimeWarningCorrectionUnconfirmed);
+        doubt.tied = true;
+        QCOMPARE(computeWall(ctx, doubt).state.countdown, strings::timeUnconfirmed());
     }
 
     /// Phase 2, ruling 624: a clock before the build is certainly wrong, so nothing that comes from it is on the wall.

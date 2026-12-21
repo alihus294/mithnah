@@ -43,13 +43,13 @@ export const test = base.extend({
   }, { auto: true }],
 });
 
-/** Tap «ربط» as a person does who has typed a name (ruling 738: an empty name is refused): fills the name field when it is empty, then taps. */
+/** Tap «إقران» as a person does who has typed a name (ruling 738: an empty name is refused): fills the name field when it is empty, then taps. */
 export async function submitPair(page, name = 'هاتف الإمام') {
   if (!(await page.inputValue('#pair-name'))) await page.fill('#pair-name', name);
   await page.click('#pair-submit');
 }
 
-/** Pair by the QR route: the URL fragment #p=<token>. Since UX-C15 the page stops on the pairing screen (name field shown) and pairs when «ربط» is tapped. */
+/** Pair by the QR route: the URL fragment #p=<token>. Since UX-C15 the page stops on the pairing screen (name field shown) and pairs when «إقران» is tapped. */
 export async function pairByFragment(page, wall, { name = 'هاتف الإمام' } = {}) {   // since ruling 738 the field starts empty and an empty name is refused: a test types one
   const { token } = await wall.openPairing();
   await page.goto(`${wall.url}#p=${token}`);

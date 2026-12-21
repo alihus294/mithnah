@@ -3,10 +3,10 @@ import { D, pageText } from '../harness/data.mjs';
 import { captureSockets } from '../harness/ws-capture.mjs';
 
 // Wording after a revoke (rulings 302, 365). The wall tells the phone session.closing{revoked} and closes 4403; the page then shows
-// «أُلغي ربط هذا الهاتف…». Strict again since 1.0.2 (ruling 302): the server now waits for the phone's close frame before it closes TCP, so the
+// «أُلغي إقران هذا الجوال…». Strict again since 1.0.2 (ruling 302): the server now waits for the phone's close frame before it closes TCP, so the
 // close frame is no longer lost (rulings 301, 314), and the test asserts the clean 4403 itself, so that the page's own rule (a received reason
 // stands for a lost close code, ruling 305) cannot hide a server regression. That page rule has its own test below, with the frame dropped.
-const REVOKED_TEXT = 'أُلغي ربط هذا الهاتف';
+const REVOKED_TEXT = 'أُلغي إقران هذا الجوال';
 const ELSEWHERE_TEXT = 'فُتحت الصفحة من مكان آخر';
 
 test('revoked on the wall: the phone returns to pairing at once and does not retry', async ({ page, wall }, testInfo) => {

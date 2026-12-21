@@ -824,12 +824,12 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const bool sel = d == selected_;
         const Row& row = items_[i].row;
         p.setPen(QPen(sel ? pal.accentBright : pal.hairlineFaint, sel ? 3 : 1));
-        p.setBrush(sel ? pal.primaryDim : pal.bgSurface);
+        p.setBrush(sel ? pal.primaryDeep : pal.bgSurface);   // D19: the deep fill, so the row's own texts read on it; the bright border marks the selection
         const QRect rr = r.adjusted(0, 3, 0, -3);
         p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
         const Parts pt = parts(rr, row.customTab >= 0);
         const bool fav = service_->isFavourite(row);
-        drawStar(&p, QRectF(pt.star).adjusted(6, 6, -6, -6), fav, fav ? pal.accentBright : pal.textMuted);
+        drawStar(&p, QRectF(pt.star).adjusted(6, 6, -6, -6), fav, fav ? pal.accentBright : sel ? pal.textSecondary : pal.textMuted);
         if (row.customTab >= 0) {
             auto word = [&](const QRect& r, const QString& label, const QColor& edge, const QColor& ink) {
                 p.setPen(QPen(edge, 2));
@@ -846,7 +846,7 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const text::LaidText tl2 = text::layoutText(t, rs, pt.title.width(), 1);
         tl2.paint(&p, QPointF(pt.title.left(), rr.top() + (rr.height() - tl2.height()) / 2));
         if (const auto n = shownPageCount(row); n && *n > 0) {
-            text::TextStyle ps = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textMuted);
+            text::TextStyle ps = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), sel ? pal.textSecondary : pal.textMuted);
             ps.align = Qt::AlignLeft;
             const text::LaidText pl = text::layoutText(strings::pages(*n), ps, pt.pages.width(), 1);
             pl.paint(&p, QPointF(pt.pages.left(), rr.top() + (rr.height() - pl.height()) / 2));

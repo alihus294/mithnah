@@ -31,6 +31,17 @@ answer after the app alone has restarted, for an update, ends it as well (ruling
 
 All three are in the mosque's zone and run on: read again at every refresh, and do not keep a time from an earlier reading beside a new one.
 
+## When Windows' clock is set while the app runs (M-J plan, ruling 854)
+
+The table at the top of `time_source.h` says which sets are judged. What the screen sees of them:
+- **Under a phone's time** the set is absorbed: the wall does not move, and `windowsWall` shows where Windows went. No question, unless a sleep came
+  between (a power event, or the time since boot ran ahead): then `Confirm`, with both times.
+- **A plain wall** follows Windows, as always; from 10 minutes it asks `Confirm`. Under 10 minutes nothing is asked (`TimeSource::lastJump()` has it
+  for the log). A set below the build shows `BeforeBuild`; once Windows is put right, the set itself is still asked about with `Confirm`.
+- **The countdown** (item 70) is `countsDown(trustOf(warnings), tied)`: a confirmed time, or a phone's kept time under a zone warning. Never in Doubt
+  or Unset.
+- **A corrected place** that moves a plain wall back moves the last-seen stamp back as far (item 69): it asks nothing.
+
 ## Rules for the screen
 
 - «نعم» never has the default focus.

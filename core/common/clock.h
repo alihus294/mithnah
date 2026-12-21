@@ -27,6 +27,14 @@ public:
     /// waits 60 s), never for a date: the zero is arbitrary and differs between runs. The default is the real one, shared by the whole process; a
     /// clock that tests move overrides it.
     virtual std::int64_t monotonicMs() const;
+    /// Milliseconds since Windows started, counting the time the PC slept or hibernated (GetTickCount64; CLOCK_BOOTTIME on Linux). Evidence that a
+    /// sleep happened between two readings, when it ran ahead of monotonicMs(), never a time to anchor to (M-J plan 2.2). The default is
+    /// monotonicMs(): a clock that tests move and that does not say otherwise never slept.
+    virtual std::int64_t sinceBootMs() const { return monotonicMs(); }
+    /// Whether two readings of this clock may be compared to find a set clock (M-J plan 2.2). False for a clock that is not real time: the
+    /// acceptance build's accelerated clock, whose UTC runs faster than monotonicMs() by design. Only the new judgement of a set clock asks it;
+    /// what ruling 613 does when Windows is set is unchanged.
+    virtual bool judgesJumps() const { return true; }
 
     UtcMs nowUtc() const { return read().utc; }
     CivilDateTime osWallFields() const { return read().wall; }
@@ -37,8 +45,9 @@ public:
 const Clock& systemClock();
 
 /// A clock tests drive by hand. The wall fields are always utc + offset (set an offset the zone rules disagree with to test the
-/// "Windows offset disagrees with the bundled rules" path; set an old utc to test the dead-CMOS path). advanceMs() is time passing: both
-/// clocks move. setUtc() is somebody setting the PC's clock: the monotonic one does not notice. It never goes back.
+/// "Windows offset disagrees with the bundled rules" path; set an old utc to test the dead-CMOS path). advanceMs() is time passing: all three
+/// clocks move. setUtc() is somebody setting the PC's clock: the monotonic one does not notice. It never goes back. sleepMs() is the PC asleep:
+/// UTC moves, and the monotonic and since-boot clocks only when told (nobody has measured what each does in every sleep on every PC).
 class FakeClock final : public Clock {
 public:
     explicit FakeClock(UtcMs utc = UtcMs{0}, int osOffsetSeconds = 0) : utc_(utc), offsetSeconds_(osOffsetSeconds) {}
@@ -55,12 +64,28 @@ public:
     void setOsOffsetSeconds(int seconds) { offsetSeconds_ = seconds; }
     void advanceMs(std::int64_t deltaMs) {
         utc_ = plusMs(utc_, deltaMs);
-        if (deltaMs > 0) monotonicMs_ += deltaMs;
+        if (deltaMs > 0) {
+            monotonicMs_ += deltaMs;
+            sinceBootMs_ += deltaMs;
+        }
     }
+    /// The PC sleeps `ms` (> 0): its UTC goes on; the monotonic clock and the clock since boot go on only if `monotonicCounts` / `bootCounts`.
+    void sleepMs(std::int64_t ms, bool monotonicCounts, bool bootCounts) {
+        if (ms <= 0) return;
+        utc_ = plusMs(utc_, ms);
+        if (monotonicCounts) monotonicMs_ += ms;
+        if (bootCounts) sinceBootMs_ += ms;
+    }
+    /// A clock that is not real time (the acceptance build's accelerated one, or a test about the app and not about a set clock).
+    void setJudgesJumps(bool judges) { judgesJumps_ = judges; }
     std::int64_t monotonicMs() const override { return monotonicMs_; }
+    std::int64_t sinceBootMs() const override { return sinceBootMs_; }
+    bool judgesJumps() const override { return judgesJumps_; }
 
 private:
     std::int64_t monotonicMs_ = 0;
+    std::int64_t sinceBootMs_ = 0;
+    bool judgesJumps_ = true;
     UtcMs utc_;
     int offsetSeconds_;
 };

@@ -51,6 +51,7 @@ struct Row {
     bool compact = false;   ///< a Clock row drawn smaller, so a warning screen keeps its questions and steps on screen (ruling 206)
     bool half = false;   ///< an Action or a Clock that shares its line with the next half row (side by side; the first at the right)
     bool answersTime = false;   ///< an Action that confirms a time (the wall's or Windows'): never the focus a tab opens on (ruling 151)
+    bool seenBeforeEnter = false;   ///< an Action that does something heavy (the update's install): an Enter on it out of view only scrolls to it, as for answersTime, but it is a focus like any other (1.0.4 row 39)
     bool third = false;   ///< an Action that shares its line with the two next/previous `third` rows (three in one row; the first at the right)
     QString shortLabel = QString();   ///< the label of a `third` row where the full one does not fit its button (the same answer without its last word); for an Info row the shorter text of its hint
     int essential = 0;    ///< what ruling 691 puts in view when the tab opens: 1 always, 2 unless the text size is x-large; 0 nothing
@@ -125,6 +126,7 @@ inline constexpr char kLocked[] = "settings.locked";
 inline constexpr char kUnknownRow[] = "settings.unknown_row";
 inline constexpr char kFile[] = "settings.file";
 inline constexpr char kImportInvalid[] = "settings.import_invalid";
+inline constexpr char kImportCutShort[] = "settings.import_cut_short";   ///< a backup of this app that was cut short (ruling 824(c)): not a file that never was one
 inline constexpr char kImportNewer[] = "settings.import_newer";
 inline constexpr char kImportOld[] = "settings.import_old";
 inline constexpr char kImportTooBig[] = "settings.import_too_big";

@@ -8,7 +8,7 @@
     "re": "c-time-sync",
     "payload": {
       "code": "time_too_early",
-      "messageAr": "ساعة الهاتف غير صحيحة"
+      "messageAr": "وقت الجوال غير صحيح. اضبط ساعة الجوال أولاً."
     }
   }
 }

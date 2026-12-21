@@ -13,7 +13,7 @@ QString pageBadge(int page0, int count) {
 }
 QString sourceLine(const QString& source) { return QStringLiteral("المصدر: ") + source; }
 // matches the key map in slideshow_overlay.cpp (RTL: the left arrow is "next")
-QString hint() { return QStringLiteral("السهم الأيسر: التالي · السهم الأيمن: السابق · Esc: إغلاق"); }
+QString hint() { return QStringLiteral("السهم الأيسر: التالي · السهم الأيمن: السابق · زر الخروج (\u2066Esc\u2069): إغلاق"); }
 QString close() { return QStringLiteral("إغلاق"); }
 QString fontSmaller() { return QStringLiteral("تصغير الخط"); }
 QString fontLarger() { return QStringLiteral("تكبير الخط"); }

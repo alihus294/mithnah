@@ -128,6 +128,55 @@ private slots:
         QCOMPARE(sizes.value(QStringLiteral("security-file-crowded")), 3);
     }
 
+    /// M-G2 row 25 and B15 (addendum section 5.2): notice-shahadah is a shahadah day with the default-location row and the security file's row; menu-faded is R4's
+    /// corner (stage 7) with the faded pill over it, where the night cell reaches under the pill's top edge. Three sizes each.
+    void theMenuAndNoticeScenesAreWhatTheirNamesSay() {
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extraScenes()) {
+            const bool notice = sc.name == QLatin1String("notice-shahadah"), menu = sc.name == QLatin1String("menu-faded");
+            if (!notice && !menu) continue;
+            ++sizes[sc.name];
+            QVERIFY(sc.goldenSize.isValid());
+            QVERIFY2(sc.state.occasion == theme::Occasion::Shahadah && sc.state.hasEvent && sc.state.event.today, qPrintable(sc.name));
+            QVERIFY2(sc.state.defaultLocation && sc.state.securityFile, qPrintable(sc.name));
+            const wall::WallLayout L = wall::computeLayout(wall::layoutInputFor(sc.state, sc.goldenSize, sc.textScale, sc.banner, sc.logo));
+            QVERIFY(!L.restoreWarning.isEmpty() && !L.defaultWarning.isEmpty());
+            if (menu) {
+                QVERIFY(sc.state.timeWarning != wall::TimeWarning::None && sc.banner && sc.logo && sc.textScale == 1.5);
+                QVERIFY2(L.crowded && L.stage == 7, qPrintable(QStringLiteral("%1 stage %2").arg(sc.name).arg(L.stage)));
+                QVERIFY2(!L.cells.isEmpty() && L.cells.last().intersects(L.menuPill), "the night cell reaches under the pill");
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("notice-shahadah")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("menu-faded")), 3);
+    }
+
+    /// M-G2 1A's scenes for B16 and B14: next-sunrise and next-midnight have the next block on that time (and its cell highlighted), zeros has the five times of
+    /// zeros and the clock at ١٠:٠٠, in the 12 h form. Three sizes each.
+    void theNextAndZerosScenesAreWhatTheirNamesSay() {
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extraScenes()) {
+            const QString want = sc.name == QLatin1String("next-sunrise") ? QStringLiteral("sunrise") : sc.name == QLatin1String("next-midnight") ? QStringLiteral("midnight") : QString();
+            if (want.isEmpty() && sc.name != QLatin1String("zeros")) continue;
+            ++sizes[sc.name];
+            QVERIFY(sc.goldenSize.isValid());
+            QCOMPARE(sc.state.cells.size(), 5);
+            if (!want.isEmpty()) {
+                QVERIFY2(sc.state.hasNext, qPrintable(sc.name));
+                int next = -1;
+                for (int i = 0; i < 5; ++i)
+                    if (sc.state.cells[i].next) next = i;
+                QVERIFY2(next >= 0 && sc.state.cells[next].key == want, qPrintable(sc.name));
+            } else {
+                QCOMPARE(sc.state.clockTime, QStringLiteral("١٠:٠٠"));
+                for (const wall::PrayerCell& c : sc.state.cells) QVERIFY2(c.digits.endsWith(QStringLiteral(":٠٠")) && !c.suffix.isEmpty(), qPrintable(c.digits));
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("next-sunrise")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("next-midnight")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("zeros")), 3);
+    }
+
     void goldens_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("scene");

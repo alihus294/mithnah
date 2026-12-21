@@ -37,6 +37,11 @@ if [ "$update" = 1 ]; then
 else
   sh "$src/tools/ci/goldens_check_logs.sh" "$build/test-logs" $names || rc=1
 fi
+if [ "$rc" != 0 ]; then
+  # row 65 of 1.0.4: the FAIL!/XPASS/QFATAL/Loc: lines of the failed suites, compactly (only reports; $rc stays the verdict)
+  echo "=== failed golden suites (FAIL!/XPASS/QFATAL/Loc: lines of $build/test-logs) ==="
+  python3 "$orig/tools/ci/failed_test_lines.py" "$build/test-logs" || true
+fi
 if [ "$update" = 1 ] && [ -n "$out" ] && [ -d "$out" ]; then
   dest="$out/goldens-regenerated"
   mkdir -p "$dest"

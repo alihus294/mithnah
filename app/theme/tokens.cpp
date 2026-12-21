@@ -18,6 +18,8 @@ struct Temperature {
     const char* bgInset;
     const char* accent;
     const char* accentBright;
+    const char* accentText;        // B13: the accent as text (equals `accent` where that already reads)
+    const char* accentBrightText;
     int ar, ag, ab;  // accent as RGB for the translucent tokens
     double glow;
     double hairline;
@@ -26,10 +28,10 @@ struct Temperature {
 };
 
 // design.css [data-occasion=...]; backgrounds are oklch(0.24|0.27|0.20 ...) converted to sRGB.
-constexpr Temperature kNormal{"#092520", "#0e2c27", "#021b17", "#d4a574", "#e6bc8e", 212, 165, 116, 0.22, 0.32, 0.60, 0.16};
-constexpr Temperature kShahadah{"#321616", "#3b1c1c", "#250e0e", "#b25656", "#c77474", 178, 86, 86, 0.22, 0.32, 0.60, 0.16};
-constexpr Temperature kWiladah{"#281e06", "#302409", "#1d1502", "#3dd47a", "#6ee39c", 61, 212, 122, 0.32, 0.40, 0.68, 0.18};
-constexpr Temperature kEid{"#0b2516", "#0f2e1b", "#051b0e", "#e6b84a", "#f0ca70", 230, 184, 74, 0.22, 0.34, 0.60, 0.16};
+constexpr Temperature kNormal{"#092520", "#0e2c27", "#021b17", "#d4a574", "#e6bc8e", "#d4a574", "#e6bc8e", 212, 165, 116, 0.22, 0.32, 0.60, 0.16};
+constexpr Temperature kShahadah{"#321616", "#3b1c1c", "#250e0e", "#b25656", "#c77474", "#d98a8a", "#e6a6a6", 178, 86, 86, 0.22, 0.32, 0.60, 0.16};
+constexpr Temperature kWiladah{"#281e06", "#302409", "#1d1502", "#3dd47a", "#6ee39c", "#3dd47a", "#6ee39c", 61, 212, 122, 0.32, 0.40, 0.68, 0.18};
+constexpr Temperature kEid{"#0b2516", "#0f2e1b", "#051b0e", "#e6b84a", "#f0ca70", "#e6b84a", "#f0ca70", 230, 184, 74, 0.22, 0.34, 0.60, 0.16};
 
 Palette build(const Temperature& t) {
     Palette p;
@@ -49,6 +51,11 @@ Palette build(const Temperature& t) {
     p.primaryDeep = QColor(QStringLiteral("#195851"));
     p.accent = QColor(QLatin1String(t.accent));
     p.accentBright = QColor(QLatin1String(t.accentBright));
+    p.accentText = QColor(QLatin1String(t.accentText));
+    p.accentBrightText = QColor(QLatin1String(t.accentBrightText));
+    // row 25: one pair for all four looks: the normal look's accentBright and accent (kNormal), whatever the occasion
+    p.noticeText = QColor(QLatin1String(kNormal.accentBright));
+    p.noticeFill = QColor(QLatin1String(kNormal.accent));
     p.accentGlow = rgba(t.ar, t.ag, t.ab, t.glow);
     p.hairline = rgba(t.ar, t.ag, t.ab, t.hairline);
     p.hairlineBright = rgba(t.ar, t.ag, t.ab, t.hairlineBright);

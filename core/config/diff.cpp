@@ -14,28 +14,29 @@ struct Label {
     const char* ar;
 };
 
-// Byte-for-byte from src/main/prayer-times/index.js (FIELD_LABELS_AR, PRAYER_LABELS_AR, FEATURE_LABELS_AR); the old
+// From src/main/prayer-times/index.js (FIELD_LABELS_AR, PRAYER_LABELS_AR, FEATURE_LABELS_AR), byte for byte except the ten labels that ruling 858
+// (lane S1, rows 11.1-11.10) put into the glossary's words; test_config_undo.cpp lists those ten with their old text. The old
 // `hijriShift` label matched no key and is gone (its field, the global offset, is replaced by hijriCorrection).
 // The entries marked "new" are labels for fields the old table did not diff (spec-domain defect 19) or did not have.
 const Label kLabels[] = {
     {"mosqueName", "اسم المسجد"},
     {"imamName", "اسم الإمام"},
-    {"location.name", "الموقع"},
+    {"location.name", "اسم الموقع"},
     {"method", "طريقة الحساب"},
     {"calendar", "التقويم الهجري"},
     {"marja", "المرجعية"},
-    {"clockFormat", "صيغة الساعة"},
-    {"announcementText", "نصّ الإعلان"},
-    {"announcementAutoHideSeconds", "مدّة الإعلان"},
-    {"supportContact", "جهة الدعم"},
-    {"features.announcementBanner", "شريط الإعلانات"},
+    {"clockFormat", "نظام عرض الساعة"},
+    {"announcementText", "نص الإعلان"},
+    {"announcementAutoHideSeconds", "إخفاء الإعلان تلقائياً"},
+    {"supportContact", "الدعم"},
+    {"features.announcementBanner", "شريط الإعلان"},
     {"features.ramadanCountdown", "عدّاد الإفطار"},
     {"features.qiblaDisplay", "عرض القبلة"},
-    {"features.maghribPivot", "محور المغرب"},
-    {"features.autoContentToday", "فتح دعاء اليوم تلقائياً"},
+    {"features.maghribPivot", "احتساب المناسبات من المغرب إلى المغرب"},
+    {"features.autoContentToday", "إظهار بطاقة دعاء اليوم في المكتبة"},
     {"features.autoLaunch", "التشغيل التلقائي مع ويندوز"},
-    {"features.kioskLock", "قفل العرض"},
-    {"features.configBackup", "النسخ الاحتياطي"},
+    {"features.kioskLock", "قفل الشاشة"},
+    {"features.configBackup", "النسخ الاحتياطي للإعدادات"},
     // new
     {"location.lat", "خط العرض"},
     {"location.lng", "خط الطول"},
@@ -46,14 +47,14 @@ const Label kLabels[] = {
     {"locationAccuracyMeters", "دقة الموقع"},
     {"locationSource", "مصدر الموقع"},
     {"locationFixedAt", "وقت تحديد الموقع"},
-    {"hijriCorrection", "تصحيح الشهر الهجري"},
+    {"hijriCorrection", "تصحيح الشهر الهجري الحالي"},
     {"maghribDelayMinutes", "تأخير المغرب"},
     {"hideAsr", "إخفاء العصر"},
     {"hideIsha", "إخفاء العشاء"},
     {"occasionOverride", "وضع المناسبة"},
     {"imamList", "قائمة الأئمة"},
     {"textSize", "حجم الخط"},
-    {"update.auto", "التحديث التلقائي"},
+    {"update.auto", "تحديث التطبيق تلقائياً"},
 };
 
 // PRAYER_LABELS_AR, byte for byte.
