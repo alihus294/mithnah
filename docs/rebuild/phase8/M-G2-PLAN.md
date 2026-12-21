@@ -274,7 +274,7 @@ That is 22 new goldens (about +5 MB). The 17 existing goldens change in Phase 3.
 - `tests/visual/wall/wall_scenes.cpp` `render()` paints the faded pill on every scene.
 - `test_wall_readable.cpp`: remove the `QEXPECT_FAIL`s.
 - New `theFiveTimesShareOneSize`.
-- New clock-runs order at 10:00: hours ink right of the colon ink, right of the minutes ink, in RTL visual terms, with a colon gap ≥ 0.1 em.
+- New clock-runs order at 10:00: hours ink left of the colon ink, left of the minutes ink (the digits read left to right on the screen, bidi rule W4, as the B14 item above places them), with a colon gap ≥ 0.1 em. (Amended in place after the Phase 3 review, minor m1: the first wording had the sides reversed.)
 - `tests/visual/wall/test_wall_overflow.cpp:19`: add 1280×1024 and 1600×900, the new scenes, and `--:--` in cells. Proves the 0.25 em band.
 - New `test_wall_compare.cpp`.
 - Delete `PrayerCell::time` once nothing reads it.
