@@ -242,6 +242,15 @@ QStringList logLines(const QString& dir, const char* needle) {
 
 void ledgerOnDisk(const QTemporaryDir& root, const UpdateLedger& l) { write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(l)); }
 
+/// The ledger as 1.0.3 and older write it: renderLedger of this build always writes "stagedVersion" (an empty one too), so a fixture of the old form
+/// must take the key out, else the controller's 1.0.3 reading (ruling 857) never runs.
+QByteArray as103(const UpdateLedger& l) {
+    QJsonObject o = QJsonDocument::fromJson(renderLedger(l)).object();
+    o.remove(QStringLiteral("stagedVersion"));
+    return QJsonDocument(o).toJson(QJsonDocument::Indented);
+}
+void ledger103OnDisk(const QTemporaryDir& root, const UpdateLedger& l) { write(root.filePath(QStringLiteral("data/update-state.json")), as103(l)); }
+
 /// The same ledger with one more key, as a later version writes it (ruling 689: 1.0.4 names the version of the stamp). Written by hand, so that a test
 /// compiles against a ledger that does not know the key yet.
 QByteArray withKey(const QByteArray& ledger, const char* key, const QString& value) {
@@ -987,7 +996,7 @@ private slots:
         UpdateLedger old;
         old.version = QStringLiteral("2.0.0");
         old.stagedAtMs = stamp;
-        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(old));
+        ledger103OnDisk(root, old);   // the form of 1.0.3 and older (no key for the stamp's version): the stamp is 2.0.0's, the version staged (ruling 857)
         s.make().start();
         QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(stamp));
         s.hour = 14;
@@ -1140,17 +1149,22 @@ private slots:
         QTest::addColumn<qint64>("stamp");
         QTest::addColumn<bool>("trusted");
         QTest::addColumn<qint64>("expected");
+        QTest::addColumn<bool>("form103");   // the ledger as 1.0.3 wrote it (no key for the stamp's version), or as 1.0.4 writes it (the stamp names 2.0.0)
         const qint64 now = 1797200000000LL, windows2010 = 1262304000000LL;
-        QTest::newRow("Windows of 2010, a good time now") << windows2010 << true << now;
-        QTest::newRow("in the future, a good time now") << qint64(now + kHour) << true << now;
-        QTest::newRow("unknown, a good time now") << qint64(-1) << true << now;
-        QTest::newRow("a good stamp, in doubt now") << qint64(now - kHour) << false << qint64(now - kHour);
-        QTest::newRow("unknown, in doubt now") << qint64(-1) << false << qint64(-1);
+        for (const bool form103 : {false, true}) {
+            const char* form = form103 ? ", 1.0.3 ledger" : ", 1.0.4 ledger";
+            QTest::newRow(qPrintable(QStringLiteral("Windows of 2010, a good time now") + form)) << windows2010 << true << now << form103;
+            QTest::newRow(qPrintable(QStringLiteral("in the future, a good time now") + form)) << qint64(now + kHour) << true << now << form103;
+            QTest::newRow(qPrintable(QStringLiteral("unknown, a good time now") + form)) << qint64(-1) << true << now << form103;
+            QTest::newRow(qPrintable(QStringLiteral("a good stamp, in doubt now") + form)) << qint64(now - kHour) << false << qint64(now - kHour) << form103;
+            QTest::newRow(qPrintable(QStringLiteral("unknown, in doubt now") + form)) << qint64(-1) << false << qint64(-1) << form103;
+        }
     }
     void stagedAgainTheLedgerOnlyGetsBetter() {
         QFETCH(qint64, stamp);
         QFETCH(bool, trusted);
         QFETCH(qint64, expected);
+        QFETCH(bool, form103);
         QTemporaryDir root, web;
         Site site;
         offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
@@ -1167,7 +1181,8 @@ private slots:
         ledger.fullOnly = true;
         ledger.lastVersion = QStringLiteral("1.0.0");   // the version that runs: nothing to announce
         ledger.stagedAtMs = stamp;
-        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
+        ledger.stagedVersion = stamp >= 0 ? QStringLiteral("2.0.0") : QString();   // 1.0.4: the stamp names the version staged; 1.0.3: taken out below
+        write(root.filePath(QStringLiteral("data/update-state.json")), form103 ? as103(ledger) : renderLedger(ledger));
         s.make().start();
         s.settle();
         QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
@@ -1206,7 +1221,7 @@ private slots:
         old.lastVersion = QStringLiteral("1.0.0");
         old.stagedAtMs = now.ms - 49 * kHour;
         const QByteArray bytes = renderLedger(old);
-        write(root.filePath(QStringLiteral("data/update-state.json")), namedStamp ? withKey(bytes, "stagedVersion", QStringLiteral("2.0.0")) : bytes);
+        write(root.filePath(QStringLiteral("data/update-state.json")), namedStamp ? withKey(bytes, "stagedVersion", QStringLiteral("2.0.0")) : as103(old));
         s.hour = 14;
         s.make().start();
         s.settle();
@@ -1225,11 +1240,15 @@ private slots:
     /// Before the change (d27ff87): clearCounts wipes the stamp and the count; no exit at 14:30.
     void aConfirmationOfTheRunningVersionKeepsTheNextOnesStamp_data() {
         QTest::addColumn<QByteArray>("lastResult");
-        QTest::newRow("confirmed 1.0.0") << result("confirmed", "1.0.0", "-");
-        QTest::newRow("rolled back 1.5.0") << result("rolled-back", "1.5.0", "trial.crash");
+        QTest::addColumn<bool>("form103");
+        QTest::newRow("confirmed 1.0.0, 1.0.3 ledger") << result("confirmed", "1.0.0", "-") << true;
+        QTest::newRow("rolled back 1.5.0, 1.0.3 ledger") << result("rolled-back", "1.5.0", "trial.crash") << true;
+        QTest::newRow("confirmed 1.0.0, 1.0.4 ledger") << result("confirmed", "1.0.0", "-") << false;
+        QTest::newRow("rolled back 1.5.0, 1.0.4 ledger") << result("rolled-back", "1.5.0", "trial.crash") << false;
     }
     void aConfirmationOfTheRunningVersionKeepsTheNextOnesStamp() {
         QFETCH(QByteArray, lastResult);
+        QFETCH(bool, form103);
         QTemporaryDir root;
         Start s(root);
         const common::UtcMs now = s.clock.nowUtc();
@@ -1239,7 +1258,9 @@ private slots:
         ledger.discards = 1;
         ledger.lastVersion = QStringLiteral("1.0.0");
         ledger.stagedAtMs = now.ms - 49 * kHour;
-        ledgerOnDisk(root, ledger);
+        ledger.stagedVersion = QStringLiteral("2.0.0");   // the 1.0.4 form; the 1.0.3 form takes the key out
+        if (form103) ledger103OnDisk(root, ledger);
+        else ledgerOnDisk(root, ledger);
         s.lastResult(lastResult);
         s.hour = 14;
         s.make().start();
@@ -1247,6 +1268,7 @@ private slots:
         QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
         QCOMPARE(s.c->ledger().discards, 1);
         QCOMPARE(s.c->ledger().stagedAtMs, now.ms - 49 * kHour);
+        QCOMPARE(s.c->ledger().stagedVersion, QStringLiteral("2.0.0"));
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
@@ -1313,7 +1335,8 @@ private slots:
     /// Ruling 857 (1): a 1.0.3 stamp dropped at the start (the ledger named 3.0.0, a bad download of it, while 2.0.0 was staged) is not lost for good:
     /// the next staging of 2.0.0 takes a stamp from that moment, and 49 hours later the update goes at 14:30. No stamp existed in between, so ruling 659's
     /// "never replaced by a worse one" is not touched.
-    /// On d27ff87: red (the old stamp is kept for 2.0.0 and the start's QCOMPARE of the stamp fails). Green from 9fdc6c7 on.
+    /// The first start (no feed) shows the drop itself, saved; the second (with the feed) the new stamp.
+    /// On d27ff87: red (1.0.3 keeps the old stamp, so the first start's QCOMPARE of the stamp fails). Green from 9fdc6c7 on.
     void aDroppedStampComesBackWithTheNextStaging() {
         QTemporaryDir root, web;
         Site site;
@@ -1327,9 +1350,19 @@ private slots:
         old.badDownloads = 1;
         old.lastVersion = QStringLiteral("1.0.0");
         old.stagedAtMs = now.ms - 49 * kHour;
-        ledgerOnDisk(root, old);   // the form 1.0.3 writes: no key for the stamp's version
+        ledger103OnDisk(root, old);   // the form 1.0.3 writes: no key for the stamp's version
         s.hour = 14;
+        s.feedUrl.clear();   // the first start without the feed: the drop alone
         s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 0);
+        QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(-1));   // dropped: 3.0.0 is not the version staged (ruling 857)
+        QVERIFY(s.c->ledger().stagedVersion.isEmpty());
+        QVERIFY(!parseLedger(update::test::readAll(root.filePath(QStringLiteral("data/update-state.json"))))->stampVersionMissing);   // and saved so
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // no grace from the dropped stamp
+        connectTo(s, site);
+        s.make().start();   // the next start, with the feed: 2.0.0 is staged again
         s.settle();
         QCOMPARE(site.checks(), 1);
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
@@ -1366,7 +1399,7 @@ private slots:
         }
         const QMap<QString, QByteArray> before = tree(staging);
         QVERIFY(before.size() >= 2);
-        BadDisk counting;   // no failures: it only counts the files made under staging.tmp\
+        BadDisk counting;   // no failures: it only counts the files made under staging.tmp
         log::LoggerOptions lo;
         lo.directory = logs.path();
         Start s(root);
@@ -1413,6 +1446,10 @@ private slots:
     /// Ruling 659 (b): whatever is wrong in staging\ is noticed by the check and staged afresh from the kept package, and the stamp of the version stays.
     /// The log names the check that failed. Each row damages one thing after the first start.
     /// Before the change (d27ff87): staged afresh as well (the rewrite at every start), but no line says it was damaged.
+    /// The plan's other two rows of this check:
+    ///  - a delta whose base file in app\ changed: no test here installs the lib.dll a delta of these tests needs; check 5 (the base files) is the one
+    ///    function the full verification runs too (package.cpp checksOneToSix), and test_update_package.cpp delta (rows "base file modified", "base file missing") covers it;
+    ///  - the kept package damaged while staging\ is intact: aDamagedDownloadIsFetchedAgainAndTheStagingKept below.
     void aDamagedStagingIsNoticedAndStagedAfresh_data() {
         QTest::addColumn<QString>("damage");
         QTest::newRow("a byte of a staged file") << QStringLiteral("byte");
@@ -1470,6 +1507,59 @@ private slots:
         QCOMPARE(lines.size(), 1);
         QVERIFY2(lines.first().contains(QStringLiteral("staged 2.0.0 damaged")), qPrintable(lines.first()));
         QVERIFY(!logLines(logs.path(), "event=update.check").first().contains(QStringLiteral("again=verified")));
+    }
+
+    /// Ruling 857, the case that made the rule strict: 1.0.3 moved `version` to 3.0.0 (a bad download of it) and left 2.0.0's stamp of 49 hours ago.
+    /// When 3.0.0 is then staged it must not inherit that stamp: it gets its own, and nothing goes at 14:30. The plan's first wording ("take `version`
+    /// as the stamp's version") fails here. anotherVersionGetsItsOwnStamp is the same case with a ledger of this build.
+    void aBadDownloadsVersionDoesNotInheritA103Stamp() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage("2.0.0");
+        UpdateLedger old;
+        old.version = QStringLiteral("3.0.0");
+        old.badDownloads = 1;
+        old.lastVersion = QStringLiteral("1.0.0");
+        old.stagedAtMs = now.ms - 49 * kHour;
+        ledger103OnDisk(root, old);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        QCOMPARE(s.c->ledger().stagedAtMs, now.ms);
+        QCOMPARE(s.c->ledger().stagedVersion, QStringLiteral("3.0.0"));
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+    }
+
+    /// The kept package damaged on the disk while staging\ is intact: the download checks the finished file against the feed's hash first
+    /// (resumable_download.cpp, ruling 669) and fetches it again, and staging\, intact against the signed manifest, is not written.
+    void aDamagedDownloadIsFetchedAgainAndTheStagingKept() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const QString staging = root.filePath(QStringLiteral("update/staging"));
+        const QString kept = root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup"));
+        { Start s(root); connectTo(s, site); s.hour = 14; s.make().start(); s.settle(); }
+        const QMap<QString, QByteArray> before = tree(staging);
+        QByteArray b = update::test::readAll(kept);
+        b[b.size() / 2] = static_cast<char>(b[b.size() / 2] ^ 1);
+        write(kept, b);
+        BadDisk counting;
+        Start s(root);
+        connectTo(s, site);
+        s.ops = &counting;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 2);
+        QCOMPARE(counting.created, 0);
+        QVERIFY(tree(staging) == before);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
     }
 
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.

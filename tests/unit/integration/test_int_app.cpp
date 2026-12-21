@@ -242,6 +242,7 @@ private slots:
         UpdateLedger ledger;
         ledger.version = QStringLiteral("99.0.0");
         ledger.stagedAtMs = now - (zoneOnly ? 48 : 50) * hour;
+        ledger.stagedVersion = QStringLiteral("99.0.0");   // ruling 672: the stamp names the version staged (renderLedger writes the key)
         writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(ledger));
         auto app = nightApp(data.path(), install.path(), /*staged=*/true, now);
         QVERIFY(app);

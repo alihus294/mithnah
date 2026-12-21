@@ -510,9 +510,14 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
     logCheck(out, byOperator);
-    if (!out.damaged.empty() && d_.logger) {   // ruling 659 (b): a damaged staging\ is noticed and said; staged afresh, or why not
+    if (!out.damaged.empty() && d_.logger) {   // ruling 659 (b): what staging\'s check found is said; staged afresh, or why not
+        const std::string& why = out.damaged;
+        // only these three say that staging\ itself is wrong; a refused kept package or a cancelled check says nothing about it
+        const bool damaged = why == "descriptor" || why == "files" || why.rfind("hash ", 0) == 0;
         const QString what = out.kind == Outcome::Kind::Staged ? QStringLiteral("staged afresh") : QStringLiteral("not staged afresh: ") + QString::fromStdString(out.code);
-        d_.logger->warning(QStringLiteral("update"), QStringLiteral("staged %1 damaged: %2 (%3)").arg(out.version, what, QString::fromStdString(out.damaged)));
+        d_.logger->warning(QStringLiteral("update"), QStringLiteral("staged %1 %2: %3 (%4)")
+                                                         .arg(out.version, damaged ? QStringLiteral("damaged") : QStringLiteral("not checked"), what,
+                                                              QString::fromStdString(why)));
     }
     bool lookOnline = false;
     using K = Outcome::Kind;
