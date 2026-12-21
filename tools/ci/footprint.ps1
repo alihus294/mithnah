@@ -69,12 +69,12 @@ function Get-TickStats([string]$Csv, [int]$WarmupTicks = 0) {
 
 function Get-KvFile([string]$Path) {
   # mithnah writes key=value lines next to the tick log: <log>.startup (first_paint_ms, shown_ms, paint_<section>_ms, font_engine_request, hinting,
-  # platform, version, git_rev) and <log>.exit (paints, paint_total_ms, ticks, max_late_ms). Numbers become [int], the rest stay text.
+  # platform, version, git_rev) and <log>.exit (paints, paint_total_ms, ticks, max_late_ms). Numbers become [long], the rest stay text; git_rev and version always stay text (a short SHA can be all digits, e.g. 42304509).
   if (-not (Test-Path $Path)) { return $null }
   $o = [ordered]@{}
   foreach ($l in (Get-Content $Path)) {
     $mm = [regex]::Match($l, '^(\w+)=(.*)$')
-    if ($mm.Success) { $v = $mm.Groups[2].Value; if ($v -match '^-?\d+$') { $o[$mm.Groups[1].Value] = [int]$v } else { $o[$mm.Groups[1].Value] = $v } }
+    if ($mm.Success) { $v = $mm.Groups[2].Value; $k = $mm.Groups[1].Value; $n = 0L; if ($k -ne 'git_rev' -and $k -ne 'version' -and $v -match '^-?\d+$' -and [long]::TryParse($v, [ref]$n)) { $o[$k] = $n } else { $o[$k] = $v } }
   }
   return $o
 }

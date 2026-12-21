@@ -80,7 +80,7 @@ function Get-KvFile([string]$Path) {
   $o = [ordered]@{}
   foreach ($l in (Get-Content $Path)) {
     $mm = [regex]::Match($l, '^(\w+)=(.*)$')
-    if ($mm.Success) { $v = $mm.Groups[2].Value; if ($v -match '^-?\d+$') { $o[$mm.Groups[1].Value] = [int]$v } else { $o[$mm.Groups[1].Value] = $v } }
+    if ($mm.Success) { $v = $mm.Groups[2].Value; $k = $mm.Groups[1].Value; $n = 0L; if ($k -ne 'git_rev' -and $k -ne 'version' -and $v -match '^-?\d+$' -and [long]::TryParse($v, [ref]$n)) { $o[$k] = $n } else { $o[$k] = $v } }
   }
   return $o
 }
