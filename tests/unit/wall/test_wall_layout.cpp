@@ -107,14 +107,11 @@ LayoutKnobs everyYieldButTheTimes(const LayoutInput& in, double setting) {
 /// at least one warning row.
 bool clockEmergencyCorner(const Case& c) { return (c.banner && c.warnings() == 3 && c.scale > 1.49) || (c.event && c.today && c.warnings() >= 1); }
 
-/// The one place where the real layout parts from the plan's model: the banner, the location line and three warning rows at 'كبير'. The plan's
-/// model left out the menu pill's reservation (plan section 9, at most 4.5 design px; B15), and with it this wall reaches the emergency step
-/// 3.6 design px short of 150. Named, and bounded by the reservation; the director decides whether it stands (lane K Phase 2A report).
+/// Two families that B15's room for the menu pill once moved (ruling 864): the pill's room is the first thing the ladder gives up, so neither
+/// family loses what rules R1 and R3 give it. The banner, the location line and three warning rows at 'كبير' (no event today): the clock keeps 150.
 bool pillReservationCorner(const Case& c) { return c.banner && c.location && c.warnings() == 3 && c.scale > 1.24 && c.scale < 1.26 && !(c.event && c.today); }
-constexpr double kPillReservationDesignPx = 4.5;
 
-/// The same reservation's second effect: the banner and the location line with no warning row at 'كبير جداً' hide an upcoming strip (stage 3),
-/// where the plan's model kept it at stage 2 (s 0.657 before B15). Named for the director with the corner above.
+/// The banner and the location line with no warning row at 'كبير جداً': an upcoming strip stays.
 bool pillReservationStripCase(const Case& c) { return c.banner && c.location && c.warnings() == 0 && c.scale > 1.49; }
 
 /// Rule R4: the soft floors are crossed only on the event's own day with two or three warning rows.
@@ -277,8 +274,7 @@ private slots:
             QVERIFY2(full || L.clock.height() >= kClockEmergencyDesignPx * L.unit - 0.01, qPrintable(why + QStringLiteral(" below the emergency floor")));
             if (!full) {
                 ++emergencies;
-                QVERIFY2(clockEmergencyCorner(c) || (pillReservationCorner(c) && L.clock.height() >= (kClockMinDesignPx - kPillReservationDesignPx) * L.unit - 0.01),
-                         qPrintable(why + QStringLiteral(" the clock dips outside the named corners")));
+                QVERIFY2(clockEmergencyCorner(c), qPrintable(why + QStringLiteral(" the clock dips outside the named corners")));
             }
             if (L.textScale < c.scale - kEps) ++reduced;
         }
@@ -419,7 +415,7 @@ private slots:
 
     /// Rule R3: an upcoming strip yields only after the secondary text has reached its soft floors (the plan's correction 1): when it is hidden, the
     /// same wall with the strip, no tile band and every secondary role at its soft floor leaves the clock less than 150. Three warning rows at
-    /// 720p hide it; with no warning row it is never hidden (the plan's "0 warnings never"), but for the named case of the pill's reservation.
+    /// 720p hide it; with no warning row it is never hidden (the plan's "0 warnings never"), the banner included.
     void theUpcomingStripYieldsAfterSecondaryText() {
         int hidden = 0;
         for (const Case& c : cases()) {
@@ -437,8 +433,7 @@ private slots:
                 k.softFloorScale = 1;
                 QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
             }
-            if (c.warnings() == 0 && !pillReservationStripCase(c)) QVERIFY2(!L.eventStrip.isEmpty(), qPrintable(why + QStringLiteral(" hidden on a wall with no warning row")));
-            if (pillReservationStripCase(c) && L.eventStrip.isEmpty()) QVERIFY2(L.stage == 3 && std::abs(L.timesScale - c.scale) < kEps, qPrintable(why));
+            if (c.warnings() == 0) QVERIFY2(!L.eventStrip.isEmpty(), qPrintable(why + QStringLiteral(" hidden on a wall with no warning row")));
         }
         QVERIFY(hidden > 0);
         for (double setting : {1.25, 1.5}) {
@@ -566,8 +561,9 @@ private slots:
         QVERIFY(!L.unavailable.isEmpty());
     }
 
-    /// B15: the menu pill («القائمة», the shell's widget) owns the bottom-left corner: it is a zone, the corner ornament there yields, no text zone
-    /// touches it, and the salawat keeps 16 design px clear of it on both sides so it stays centred.
+    /// B15: the menu pill («القائمة», the shell's widget) owns the bottom-left corner: the corner ornament there yields to it on every wall, and the
+    /// salawat keeps 16 design px clear of it on both sides so it stays centred (width only: that costs no height). Where the rows keep their room
+    /// from it (`pillRoom`) it is a zone and no text zone or cell touches it.
     void menuPillIsAZoneAndTheCornerYields() {
         for (const Case& c : cases()) {
             const WallLayout L = computeLayout(inputOf(c));
@@ -576,13 +572,64 @@ private slots:
             QVERIFY2(!L.menuPill.isEmpty() && L.corners[2].isEmpty(), qPrintable(why));
             // where the shell puts it (floating_menu.cpp relayout): 280 x 96 design px, 24 from the left and bottom edges, in whole pixels
             QVERIFY2(std::abs(L.menuPill.left() - int(24 * u)) < 1.01 && std::abs(L.menuPill.bottom() - (H - int(24 * u))) < 1.01 && L.menuPill.right() < W / 2, qPrintable(why));
-            QVERIFY2(L.zones().contains(L.menuPill), qPrintable(why));
-            for (const QRectF& z : L.zones())
-                if (!(z == L.menuPill)) QVERIFY2(!z.adjusted(0.01, 0.01, -0.01, -0.01).intersects(L.menuPill), qPrintable(why));
-            for (const QRectF& cell : L.cells) QVERIFY2(!cell.intersects(L.menuPill), qPrintable(why));
+            QVERIFY2(L.zones().contains(L.menuPill) == L.pillRoom, qPrintable(why));
+            if (L.pillRoom) {
+                for (const QRectF& z : L.zones())
+                    if (!(z == L.menuPill)) QVERIFY2(!z.adjusted(0.01, 0.01, -0.01, -0.01).intersects(L.menuPill), qPrintable(why));
+                for (const QRectF& cell : L.cells) QVERIFY2(!cell.intersects(L.menuPill), qPrintable(why));
+            }
             QVERIFY2(L.salawat.left() >= L.menuPill.right() + 16 * u - 0.01, qPrintable(why));
             QVERIFY2(std::abs(L.salawat.left() - (W - L.salawat.right())) < 0.01, qPrintable(why));
         }
+    }
+
+    /// Ruling 864: the pill's room is the first thing the ladder gives up, before the tile band and so before any stage that shrinks the clock, lets
+    /// the five times yield or hides the strip. So the pill keeps its room exactly on the walls that fit at their targets (stage 0); on every other
+    /// wall the rows above the salawat end where they would with no pill, and the pill lies over the corner as in 1.0.3.
+    void thePillGetsItsRoomOnlyOnWallsAtTheirTargets() {
+        int withRoom = 0, without = 0;
+        for (const Case& c : cases()) {
+            const LayoutInput in = inputOf(c);
+            const WallLayout L = computeLayout(in);
+            const QString why = describe(c) + QStringLiteral(" stage %1").arg(L.stage);
+            QVERIFY2(L.pillRoom == (L.stage == 0), qPrintable(why));
+            if (L.pillRoom) ++withRoom;
+            else ++without;
+            if (!L.pillRoom && c.available) {   // nothing above the salawat is pushed up for the pill: one row gap, whatever the gap is now
+                const QRectF lowest = L.prayerRow;
+                const QRectF above = !L.tileBand.isEmpty() ? L.tileBand : !L.eventStrip.isEmpty() ? L.eventStrip : L.clockZone;
+                const double gapPx = lowest.top() - above.bottom();
+                QVERIFY2(std::abs((L.salawat.top() - lowest.bottom()) - gapPx) < 0.01, qPrintable(why));
+            }
+        }
+        qInfo("the pill keeps its room on %d walls, lies over the corner on %d", withRoom, without);
+        QVERIFY(withRoom > 0 && without > 0);
+    }
+
+    /// Ruling 864, the first family: the banner, the location line and three warning rows at 'كبير' keep the clock at 150 (rule R1), at every size,
+    /// with no event or an upcoming one.
+    void theBannerWithThreeRowsKeeps150AtLarge() {
+        int checked = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || !c.next || !pillReservationCorner(c)) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            QVERIFY2(L.clock.height() >= kClockMinDesignPx * L.unit - 0.01 && !L.emergency,
+                     qPrintable(describe(c) + QStringLiteral(" clock %1 design px, stage %2").arg(L.clock.height() / L.unit).arg(L.stage)));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+    }
+
+    /// Ruling 864, the second family: the banner and the location line with no warning row at 'كبير جداً' keep an upcoming strip (rule R3).
+    void theBannerWithNoWarningKeepsItsStripAtXLarge() {
+        int checked = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || !c.event || !pillReservationStripCase(c)) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            QVERIFY2(!L.eventStrip.isEmpty() && !L.eventHidden, qPrintable(describe(c) + QStringLiteral(" stage %1").arg(L.stage)));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 
     void cellsTileTheRow() {

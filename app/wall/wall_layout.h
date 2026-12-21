@@ -84,7 +84,8 @@ struct WallLayout {
     QRectF logo;
     QRectF corners[4];         ///< top-left, top-right, bottom-left, bottom-right; the top-right one is empty when the logo takes it, the bottom-left one
                                ///< always (the menu pill's corner, B15)
-    QRectF menuPill;           ///< the shell's menu pill («القائمة»): a zone the wall's text keeps clear of (B15)
+    QRectF menuPill;           ///< the shell's menu pill («القائمة»), always there; a zone the rows keep clear of only while `pillRoom` (B15)
+    bool pillRoom = true;      ///< the rows keep clear of the pill; the first room the ladder gives up (ruling 864), after which it lies over the corner as in 1.0.3
     QRectF clockZone, clock;
     QRectF nextBlock, nextLabel, countdown, nextPair, unavailable;
     QRectF eventStrip;
