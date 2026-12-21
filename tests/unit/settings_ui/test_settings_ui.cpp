@@ -1434,12 +1434,16 @@ private slots:
             QVERIFY(QJsonDocument::fromJson(cut).isNull());
             QCOMPARE(m.importConfig(write(cut, QString::number(percent) + QStringLiteral(".json"))).error().code, std::string(codes::kImportCutShort));
         }
-        // one byte spoiled in the middle of the whole file: «الملف ليس نسخة احتياطية صالحة», not «ناقصة»
+        // one byte spoiled well before the end of the whole file: «الملف ليس نسخة احتياطية صالحة», not «ناقصة». The sorted keys put "mosqueName" LATE in the config object, which
+        // is nearly the whole file (CI: its offset was past the half), so the spoiled byte is the first member of "config" (it sorts first) and the premise is asserted on the
+        // parse error itself: it lies far from the end of the bytes (more than kCutEndSlack), which is what makes a file «not cut».
         QByteArray spoiled = whole;
-        const int key = spoiled.indexOf("\"mosqueName\"");
+        const int key = spoiled.indexOf("\"adjustmentsMinutes\"");
         QVERIFY(key > 0 && key < spoiled.size() / 2);
         spoiled[key] = '#';
-        QVERIFY(QJsonDocument::fromJson(spoiled).isNull());
+        QJsonParseError spoiledError;
+        QVERIFY(QJsonDocument::fromJson(spoiled, &spoiledError).isNull());
+        QVERIFY2(spoiledError.offset < spoiled.size() - 256, "the premise: the parse of a spoiled whole file fails in the middle, not at the end of the bytes");
         QCOMPARE(m.importConfig(write(spoiled, QStringLiteral("spoiled.json"))).error().code, std::string(codes::kImportInvalid));
         // the whole file imports
         QVERIFY(m.importConfig(write(whole, QStringLiteral("whole.json"))).ok());
