@@ -2243,6 +2243,41 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // the request still stands
     }
 
+    /// Ruling 866 (1): the launcher confirms the running 1.0.0 after its trial run (ruling 689: written after the app has looked, so read in a later run of
+    /// 1.0.0, whose ledger already says lastVersion 1.0.0). In that trial run 2.0.0 was staged and asked for. The confirmation ends only what is about 1.0.0 or
+    /// older: the request for 2.0.0 survives without an "ended" line, and still passes every check (here a prayer) before it installs.
+    /// A guard of f137bdd's Confirmed rule: green on f137bdd and after.
+    void aRequestForTheNextVersionOutlivesTheConfirmationOfTheRunningOne() {
+        QTemporaryDir root, logs;
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
+        UpdateLedger l;   // what the trial run of 1.0.0 saved
+        l.lastVersion = QStringLiteral("1.0.0");
+        l.version = QStringLiteral("2.0.0");
+        ledgerOnDisk(root, l);
+        requestOnDisk(root, QStringLiteral("2.0.0"), QStringLiteral("none"));
+        Start s(root);
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.lastResult(result("confirmed", "1.0.0", "-"));   // the late confirmation of the running version
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(ledgerJson(root).value(QStringLiteral("requestVersion")).toString(), QStringLiteral("2.0.0"));
+        QVERIFY(logLines(logs.path(), "operator request ended").isEmpty());
+        QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::AfterPrayer));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // every check: the prayer holds it
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
+    }
+
     /// Guard (row 56): a saved request whose hold cannot be read is not restored (the reading errs towards "no request"). Green before and after.
     void aRequestWithAnUnreadableHoldIsNotRestored() {
         QTemporaryDir root;
