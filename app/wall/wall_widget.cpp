@@ -145,7 +145,10 @@ void WallWidget::onState(unsigned groups) {
     if (groups & kGroupNextBlock) add(layout_.nextBlock.united(layout_.unavailable).translated(drift));
     if (groups & kGroupCountdown) add(layout_.countdown.translated(drift));
     // the highlighted cell's glow reaches 8 design px outside its cell and the cell's border half its width more: repaint a margin
-    if (groups & kGroupRow) add(layout_.prayerRow.adjusted(-16 * layout_.unit, -16 * layout_.unit, 16 * layout_.unit, 16 * layout_.unit));
+    if (groups & kGroupRow) {
+        const double halo = kRowHaloDesignPx * layout_.unit;
+        add(layout_.prayerRow.adjusted(-halo, -halo, halo, halo));
+    }
     if (groups & kGroupEvent) add(layout_.eventStrip);
     if (groups & kGroupClock && (groups & kGroupNextBlock) && (groups & kGroupCountdown)) add(layout_.clockZone);   // the zone moved
 }

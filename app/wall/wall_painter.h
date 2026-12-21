@@ -19,6 +19,10 @@ class QPainter;
 
 namespace mithnah::wall {
 
+/// How far (design px) the five times' paint reaches outside their cells: the next cell's glow (8) and its border's half width, with room.
+/// The row is painted wherever this halo meets the clip, and WallWidget repaints the row with the same margin.
+constexpr double kRowHaloDesignPx = 16;
+
 /// The announcement banner's frame: what to scroll and where in its cycle.
 struct BannerFrame {
     bool visible = false;

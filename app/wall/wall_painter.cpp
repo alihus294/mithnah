@@ -471,13 +471,15 @@ void WallPainter::paintEventStrip(QPainter* p, const WallState& s, const WallLay
 }
 
 void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double) {
-    if (L.cellCount <= 0 || !dirtyRect(p).intersects(L.prayerRow)) return;
+    // cull by what is painted, not by the boxes: the next cell's glow reaches past its cell (into the strip's repaint margin once the tile band yields)
+    const double halo = kRowHaloDesignPx * unit_;
+    if (L.cellCount <= 0 || !dirtyRect(p).intersects(L.prayerRow.adjusted(-halo, -halo, halo, halo))) return;
     p->setRenderHint(QPainter::Antialiasing, true);
     const int n = std::min(s.cells.size(), L.cells.size());
     for (int i = 0; i < n; ++i) {
         const PrayerCell& c = s.cells[i];
         const QRectF cell = L.cells[i];
-        if (!dirtyRect(p).intersects(cell)) continue;
+        if (!dirtyRect(p).intersects(cell.adjusted(-halo, -halo, halo, halo))) continue;
         if (c.next) {
             QRadialGradient glow(cell.center(), cell.width() * 0.7);
             glow.setColorAt(0, withAlpha(pal.accentGlow, 0.55));
