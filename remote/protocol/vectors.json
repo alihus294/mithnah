@@ -363,7 +363,7 @@
     ]
   },
   "dayCount": {
-    "rule": "G48 (rulings 458, 466; GLOSSARY.md, Day-count strings): the line that says when an occasion comes, the same text on the wall (core/common/count_text.cpp, common::dayCountText) and on the phone page. n at most 0 gives «اليوم»; 1 gives «غداً»; 2 gives «بعد يومين»; for n above 2 take r = n mod 100 when n is 100 or more, else r = n: r = 0, 1 or 2 gives «يوم», r = 3 to 10 gives «أيام», r = 11 to 99 gives «يوماً». The number is in Eastern Arabic digits. Neither side concatenates «يوم» itself.",
+    "rule": "G48 (GLOSSARY.md, Day-count strings): the line that says when an occasion comes, the same text on the wall (core/common/count_text.cpp, common::dayCountText) and on the phone page. n at most zero gives «اليوم»; one gives «غداً»; two gives «بعد يومين»; for n above two take r = n mod one hundred when n is one hundred or more, else r = n: r of zero, one or two gives «يوم», r of three to ten gives «أيام», r of eleven to ninety-nine gives «يوماً». The number is in Eastern Arabic digits. Neither side concatenates «يوم» itself.",
     "vectors": [
       {"name": "n=-1", "n": -1, "text": "اليوم"},
       {"name": "n=0", "n": 0, "text": "اليوم"},

@@ -16,7 +16,7 @@ SCHEMA = os.path.join(ROOT, "remote", "protocol", "remote-protocol.schema.json")
 READERS = [
     "tests/integration/remote/test_remote_protocol.cpp",   # the C++ validator
     "tests/integration/remote/test_remote_server.cpp",     # the real server
-    "tests/e2e/unit/core.test.mjs",                        # the phone page's core.js
+    "tests/e2e/unit/core.test.mjs",                        # the phone page's core.js, and its dayCountText (G48, section dayCount)
     "tests/e2e/unit/mock-wall.test.mjs",                   # the strict mock wall
     "tools/protocol/validate.mjs",                         # ajv on the schema
     "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
