@@ -415,9 +415,10 @@ private slots:
 
     /// M-G2 D3 (B8): the five times are drawn at one size, from one reference fit of «٠٠:٠٠» (+ the suffix at 0.6), and so are the five names. At 1080p
     /// the cells are wide enough that the fit does not cut the size the layout gave the times (r, not the secondary scale s), so they are as big as it says
-    /// (12 h at x-large: at least the 'كبير' target).
+    /// (12 h at x-large, where the cell's width may cap the fit: at least 1.10 times what 'كبير' draws).
     void theFiveTimesShareOneSize() {
-        for (const QString& format : {QStringLiteral("12"), QStringLiteral("24")})
+        for (const QString& format : {QStringLiteral("12"), QStringLiteral("24")}) {
+            int largePx = -1;   // the times' px at 'كبير' (1.25), for the step to 'كبير جداً'
             for (double scale : {1.0, 1.25, 1.5}) {
                 config::Config cfg = walltest::najafConfig();
                 cfg.clockFormat = format;
@@ -436,12 +437,18 @@ private slots:
                 QCOMPARE(names.size(), 5);
                 for (int px : times) QVERIFY2(px == times.first(), qPrintable(why + QStringLiteral(": times at %1 and %2 px").arg(px).arg(times.first())));
                 for (int px : names) QVERIFY2(px == names.first(), qPrintable(why + QStringLiteral(": names at %1 and %2 px").arg(px).arg(names.first())));
-                // the size the layout gave the times is drawn, except where the 12 h suffix makes x-large wider than the cell (plan Q3): there it still draws at
-                // least what 'كبير' targets, so the setting steps the five times (B9)
+                // the size the layout gave the times is drawn, except where the 12 h suffix makes x-large wider than the cell (plan Q3, plan section 4: 74 S
+                // capped only by the cell's width, 104.6 design px at 12 h); there the step from 'كبير' still holds (plan section 2: x-large >= 1.10 x large, B9)
                 const double target = L.designPx(TextRole::CellTime) * L.unit;
-                const double floorPx = format == QLatin1String("12") && scale > 1.25 ? 74 * 1.25 * L.unit : target;
-                QVERIFY2(times.first() >= std::floor(floorPx) - 1, qPrintable(why + QStringLiteral(": times at %1 px, the layout gave %2").arg(times.first()).arg(target)));
+                if (format == QLatin1String("12") && scale > 1.25) {
+                    QVERIFY(largePx > 0);
+                    QVERIFY2(times.first() >= 1.10 * largePx - 1, qPrintable(why + QStringLiteral(": times at %1 px, 'كبير' at %2").arg(times.first()).arg(largePx)));
+                } else {
+                    QVERIFY2(times.first() >= std::floor(target) - 1, qPrintable(why + QStringLiteral(": times at %1 px, the layout gave %2").arg(times.first()).arg(target)));
+                }
+                if (scale == 1.25) largePx = times.first();
             }
+        }
     }
 
     /// M-G2 B14: the clock is three runs, hours, colon, minutes, placed left to right as the digits read (no spaces inside the string: they would reorder the
