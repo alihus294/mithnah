@@ -771,6 +771,7 @@ private slots:
                     for (const SettingsOverlay::RowReport& r : s->rowReports()) {
                         if (r.rect.top() > clip.bottom() || r.rect.bottom() <= clip.bottom()) continue;   // wholly below the clip, or wholly in it
                         if (r.rect.top() <= clip.top()) continue;                                           // a row taller than the view: nothing better
+                        if (r.id == s->focusedRowId()) continue;                                            // the focused row is never hidden
                         ++cut;
                         const QString where = QStringLiteral("%1x%2 %3 tab %4 row %5: rows %6..%7, clip ends %8").arg(size.width()).arg(size.height())
                                                   .arg(QLatin1String(textSize)).arg(t).arg(r.id).arg(r.rect.top()).arg(r.rect.bottom()).arg(clip.bottom());
@@ -780,6 +781,59 @@ private slots:
                 }
             }
         qInfo("%d sentences end on a whole line at the clip", cut);
+    }
+
+    /// The same at the top edge (the 1.0.4 goldens: settings-update-waiting-1366x768 showed the foot of a hint under the tab bar, settings-update-failed-version
+    /// -1920x1080 a row cut flush under it, as 1.0.3 did): when the list is scrolled, a row cut by the top of the view is left for the scroll, and a wrapped
+    /// sentence starts at one of its whole lines. Nothing is painted above the clip, and nothing there can be pressed. Scrolled by focusing each tab's last row.
+    void whereTheListIsScrolledItsClipStartsOnAWholeLine() {
+        int cut = 0, scrolled = 0;
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                SettingsOverlay* s = f.openSettings();
+                for (int t = 0; t < kTabCount; ++t) {
+                    s->setTab(static_cast<Tab>(t));
+                    if (!s->moreLiesBelow()) continue;
+                    QString last;
+                    for (const Row& row : s->currentRows())
+                        if (row.focusable()) last = row.id;
+                    if (last.isEmpty()) continue;
+                    s->focusRow(last);
+                    s->grab();   // the paint follows the focus
+                    const QRect clip = s->listClip();
+                    const QRect view = s->rowsViewport();
+                    QVERIFY(clip.top() >= view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);
+                    const QString at = QStringLiteral("%1x%2 %3 tab %4").arg(size.width()).arg(size.height()).arg(QLatin1String(textSize)).arg(t);
+                    if (clip.top() > view.top()) {
+                        ++scrolled;
+                        const QImage img = s->grab().toImage();
+                        const QRect band(view.left() + 12, view.top(), view.width() - 24, clip.top() - view.top());   // clear of the scroll mark at the left edge
+                        const QRgb ground = img.pixel(band.right(), band.bottom());
+                        int painted = 0;
+                        for (int y = band.top(); y <= band.bottom(); ++y)
+                            for (int x = band.left(); x <= band.right(); ++x)
+                                if (img.pixel(x, y) != ground) ++painted;
+                        QVERIFY2(painted == 0, qPrintable(at + QStringLiteral(": %1 pixels painted above the clip").arg(painted)));
+                        const QString before = s->focusedRowId();
+                        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, band.center());
+                        QCOMPARE(s->focusedRowId(), before);
+                    }
+                    for (const SettingsOverlay::RowReport& r : s->rowReports()) {
+                        if (r.rect.bottom() < clip.top() || r.rect.top() >= clip.top()) continue;   // wholly above the clip, or wholly in it
+                        if (r.rect.bottom() >= clip.bottom()) continue;                              // a row taller than the view: nothing better
+                        if (r.id == s->focusedRowId()) continue;                                     // the focused row is never hidden
+                        ++cut;
+                        const QString where = at + QStringLiteral(" row %1: rows %2..%3, clip starts %4").arg(r.id).arg(r.rect.top()).arg(r.rect.bottom()).arg(clip.top());
+                        QVERIFY2(r.linePitch > 0, qPrintable(where + QStringLiteral(": a row that is not a wrapped sentence is cut")));
+                        QVERIFY2((clip.top() - (r.rect.top() + 4)) % r.linePitch == 0, qPrintable(where + QStringLiteral(": the sentence is cut inside a line")));
+                    }
+                }
+            }
+        qInfo("%d tabs scrolled, %d sentences start on a whole line at the clip", scrolled, cut);
     }
 
     void noPinMeansNoPrompt() {
