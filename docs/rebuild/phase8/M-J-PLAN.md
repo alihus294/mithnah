@@ -80,6 +80,9 @@ In `readClock()`, after ruling 613's `endPerRun()` (which keeps its own rule: an
     wall shows its best guess and asks (ruling 588: never silent).
   - If Windows' own time after the step is before the build, the tie is kept per-run (ruling 546: Windows' own time decides). The wall keeps the
     phone's time for this run: `lostAtRestart`, so the scheduled restart is held. The same pair does not end it; Windows put right later does (ruling 613).
+  - A step that would carry the tie past the bound every saved value is held to (400 years, `absurd`) is not absorbed: nothing kept changes, and
+    `lastJump()` says `NotAbsorbed` (fix round 1, M4: `core/time` has no logger; the app's jump line prints it in Phase 2).
+    `aStepThatWouldMakeATieAbsurdIsNotAbsorbedAndSaysSo`.
 - **Plain or old, |step| ≥ 10 min:** `unconfirmed`, kept with `keep(s, true)`. Doubt with the question Confirm. The stamp does not move while it
   stands (ruling 377 R4), which ends the poisoning of the stamp by a wrong forward set.
 - **Plain or old, 2 ≤ |step| < 10 min:** logged only (`TimeSource::lastJump()`, written to the log by the app in Phase 2).
@@ -221,7 +224,8 @@ the stamp shift before the early return of `setZone`), `core/time/file_time_stor
 pending proposal through the real server.
 Phase 2 conditions (review of Phase 1, ruling 859): the power filter must deliver a Resume after a cancelled or failed sleep too (a
 `PBT_APMSUSPEND` without its resume would leave `S` up and no forward set judged until the next Resume, `theSuspendFlagLivesUntilThePairAfterTheResume`);
-its `test_int_app` tests turn `judgesJumps` on, the trial and the pending proposal included (M2, M5).
+its `test_int_app` tests turn `judgesJumps` on, the trial and the pending proposal included (M2, M5); the jump line in the log prints every
+`ClockJump::Outcome`, `NotAbsorbed` included (M4).
 
 **Phase 3 (items 70 and 71 on the wire; rides).** Schema, `phone_dashboard.cpp`, `core.js`, the mock wall, testhost, examples and vectors in one commit.
 

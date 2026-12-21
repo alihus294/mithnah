@@ -5,7 +5,7 @@
 // One line per reading:  R <monotonic ms> <utc ms> <plain trust> <plain shown utc ms> <tied trust> <tied shown utc ms>
 //   trust               T Trusted, Z Zone, D Doubt, U Unset (trustOf(), core/time/time_source.h)
 // One line per set clock a wall judged (v2, M-J plan Phase 1):  J <monotonic ms> <plain|tied> <outcome> <step ms> <number>
-//   outcome             Absorbed, AbsorbedAsked, Asked or Logged (ClockJump::Outcome); the step as TimeSource::lastJump() gives it
+//   outcome             Absorbed, AbsorbedAsked, Asked, NotAbsorbed or Logged (ClockJump::Outcome); the step as TimeSource::lastJump() gives it
 //
 //   time_jump_probe.exe --tz DIR --out FILE [--zone NAME] [--interval-ms N] [--max-seconds N]
 //     --tz            the zone rules (content/tz of the checkout)

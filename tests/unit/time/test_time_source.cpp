@@ -2164,7 +2164,7 @@ private slots:
             QVERIFY(!ts.lastJump());
             QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
             const std::int64_t shown = ts.read().utc.ms;
-            setBy(clock, common::kMsPerHour);                  // the flag is down: an ordinary set is a jump again
+            setBy(clock, 30 * common::kMsPerMinute);           // the flag is down: an ordinary set is a jump again (not the phone's 1 h: the tie stays nonzero)
             const TimeReading r = ts.read();
             QVERIFY(ts.lastJump());
             if (phone) {                                       // absorbed, and silent: no sleep came between this pair
@@ -2328,6 +2328,25 @@ private slots:
         QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(ts.read().utc, -2 * common::kMsPerHour)).id).ok());
         ts.read();
         QVERIFY(!ts.lastJump());   // the wall moved; Windows did not
+    }
+
+    // M4: a step that would carry a tie past the bound every saved value is held to (400 years) is not absorbed; nothing kept changes, and the
+    // judgement says so (ClockJump::Outcome::NotAbsorbed, which the app's jump line prints: Phase 2) instead of returning without a word.
+    void aStepThatWouldMakeATieAbsurdIsNotAbsorbedAndSaysSo() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        const std::int64_t tie = 400LL * 366 * common::kMsPerDay - common::kMsPerHour;
+        store.put(tied(tie));
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        clock.advanceMs(common::kMsPerMinute);
+        ts.read();
+        setBy(clock, -2 * common::kMsPerHour);
+        ts.read();
+        QVERIFY(ts.lastJump());
+        QVERIFY(ts.lastJump()->outcome == ClockJump::Outcome::NotAbsorbed);
+        QCOMPARE(ts.lastJump()->stepMs, -2 * common::kMsPerHour);
+        QCOMPARE(store.saved().tiedMs.value_or(0), tie);
     }
 
     void aClockThatIsNotRealTimeJudgesNoJump() {

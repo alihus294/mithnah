@@ -35,6 +35,10 @@
 #                 build and the same package signed with the committed test key refused (ruling 366); the private keys go in an always() step
 #   wine-installer: the same installer (artifact of the windows job) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
+#   clock-set:    (M-J plan Phase 0) Set-Date moves the runner's clock while tests/integration/clock's two probes run; tools/ci/check_clock_set.py
+#                 judges. 580's pattern (ruling 859 A(6)): it prints CLOCK-SET: MEASURED, PASS / MEASURED, FAIL / NOT MEASURED; NOT MEASURED leaves the
+#                 job green and is no pass: clock-set-verdict.json goes up as the artifact clock-set-verdict, which release.yml reads
+#                 (check_clock_set.py find)
 #   acceptance:   (wave 4, ruling 115) the REAL installer + launcher + app on Windows, one workflow step per stage of tests/acceptance/acceptance.py:
 #                 silent install without the firewall switch, mup_tool check on the installed tree (ruling 23), ten minutes under the launcher (0 kills,
 #                 0 restarts, splash gone by the healthy signal) with the phone paired by code (ruling 116), the first city search under the weak-PC cap
