@@ -257,6 +257,36 @@ private slots:
         }
     }
 
+    /// Row 30 of 1.0.4: panelTextGivingWay and panelParagraphsAfterTitle on their own: the title stays, the paragraphs after it go from the second on, the last one
+    /// goes last, and `dropped` at or below 0 is the whole text, at or past the count the title alone.
+    void aPanelTextGivesWayFromTheSecondParagraph() {
+        const QString t1 = QStringLiteral("t"), t2 = QStringLiteral("t\nh"), t3 = QStringLiteral("t\nh\nc"), t4 = QStringLiteral("t\nh\nc\nl");
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(QString()), 0);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t1), 0);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t2), 1);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t3), 2);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t4), 3);
+        for (const int dropped : {-1, 0, 1, 2, 5}) {
+            QCOMPARE(ErrorPresenter::panelTextGivingWay(QString(), dropped), QString());
+            QCOMPARE(ErrorPresenter::panelTextGivingWay(t1, dropped), t1);
+        }
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, -1), t2);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 0), t2);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 1), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 2), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, -1), t3);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 0), t3);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 1), QStringLiteral("t\nc"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 2), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 3), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, -1), t4);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 0), t4);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 1), QStringLiteral("t\nc\nl"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 2), QStringLiteral("t\nl"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 3), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 9), t1);
+    }
+
     /// Every panel text, at its longest (title, hint, support code, whom to call), is drawn with glyphs the UI font has.
     void thePanelTextsHaveTheirGlyphs() {
         for (const errors::Entry& e : errors::allEntries())

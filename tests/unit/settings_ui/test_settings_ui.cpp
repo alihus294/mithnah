@@ -3755,6 +3755,13 @@ private slots:
                         QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card), qPrintable(where));
                         QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->padRect().top(), qPrintable(where));
                         QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                        if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large")) {
+                            // the case of the row: the whole message does not fit here, and what is drawn keeps the call line and lets the hint go
+                            const QString drawn = panel->messageShown();
+                            QVERIFY2(drawn != said, qPrintable(where + QStringLiteral(": nothing gave way")));
+                            QVERIFY2(drawn.contains(call), qPrintable(where + QStringLiteral(": ") + drawn));
+                            QVERIFY2(!drawn.contains(errors::describe(code).hint), qPrintable(where + QStringLiteral(": ") + drawn));
+                        }
                     }
                 }
             }
