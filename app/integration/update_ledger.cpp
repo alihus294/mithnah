@@ -154,6 +154,10 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r, const Ve
     return ResultAction::None;
 }
 
+// Ruling 866 (3): in the app's own flow the Rejected and Postponed rules cannot match a request: every path that takes one (install now, the stick's
+// «نعم», check now) also calls operatorRetry in the same flow and saves (check now and the stick before takeArm, install now just after it), which
+// resets discards and buildsCut, so a request saved after a reading never sits beside the count that reading wrote. They are kept for a ledger written otherwise, and err towards no install (the request is kept, and passes every check again).
+// Ruling 866 (1): the Confirmed rule stands; a confirmation of the running version ends only what is about that version or an older one (ruling 689).
 bool resultAlreadyApplied(const UpdateLedger& l, const update::ApplyResult& r) {
     using K = update::ApplyResult::Kind;
     const QString version = r.version == QLatin1String("unknown") ? l.version : r.version;
