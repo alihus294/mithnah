@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/count_text.h"
 #include "text/arabic_digits.h"
 #include "wall/wall_strings.h"
 
@@ -53,9 +54,7 @@ bool isHonorific(const QString& title) {
 }
 
 QString daysLabel(int days) {
-    if (days <= 0) return strings::today();
-    if (days == 1) return strings::tomorrow();
-    return strings::afterDays(days);
+    return common::dayCountText(days);   // G48: the one formatter (core/common/count_text.h); the phone page reads the same rows of remote/protocol/vectors.json
 }
 
 QString gregorianText(const common::CivilDate& date) {

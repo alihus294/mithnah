@@ -41,7 +41,7 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
   await page.click('#ss-blank');
   await expect(page.locator('#ss-blank')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#ss-blank')).toHaveText('إظهار الشاشة');
-  await expect(page_(page)).toContainText('الشاشة سوداء');
+  await expect(page_(page)).toContainText('الشاشة مخفية');
   await page.click('#ss-blank');
   await expect(page.locator('#ss-blank')).toHaveAttribute('aria-pressed', 'false');
   await page.click('#ss-blank');
@@ -53,7 +53,7 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
   const before = (await wall.state()).slideshow;
   expect(before.active).toBe(true);
   await page.click('#ss-close');
-  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
+  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإغلاق');
   expect((await wall.state()).slideshow.active).toBe(true);
   await waitOutTwoTapGap(page);
   await page.click('#ss-close');
@@ -69,18 +69,18 @@ test('the armed close button disarms by itself', async ({ page, wall }) => {
   const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);   // ruling 711: the one constant, on the fake clock
   await pauseClock(page);
   await page.click('#ss-close');
-  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
+  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإغلاق');
   await page.clock.fastForward(ms - 1500);
-  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
+  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإغلاق');
   await page.clock.fastForward(3000);
-  await expect(page.locator('#ss-close')).toHaveText('إنهاء العرض');
+  await expect(page.locator('#ss-close')).toHaveText('إغلاق العرض');
   expect((await wall.state()).slideshow.active).toBe(true);
 });
 
 test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and close with two taps', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
-  await expect(page.locator('#tr-status')).toHaveText('المتابعة مغلقة');
+  await expect(page.locator('#tr-status')).toHaveText('متابعة الصلاة مغلقة');
   for (const id of ['#tr-close', '#tr-prev', '#tr-next', '#tr-reset']) await expect(page.locator(id)).toBeDisabled();
 
   await page.click('[data-rakahs="3"]');                 // closed: opens with 3 rakahs
@@ -107,10 +107,10 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');
 
   await page.click('#tr-close');
-  await expect(page.locator('#tr-status')).not.toHaveText('المتابعة مغلقة');
+  await expect(page.locator('#tr-status')).not.toHaveText('متابعة الصلاة مغلقة');
   await waitOutTwoTapGap(page);
   await page.click('#tr-close');
-  await expect(page.locator('#tr-status')).toHaveText('المتابعة مغلقة');
+  await expect(page.locator('#tr-status')).toHaveText('متابعة الصلاة مغلقة');
   expect((await wall.state()).tracker.open).toBe(false);
   await page.click('#tr-open');                          // open keeps the rakahs
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');
@@ -460,7 +460,7 @@ for (const v of PHONE_VIEWS) {
     await b.scrollIntoViewIfNeeded(); await b.click();                    // arms B; the same tap disarms A
     await expect(a).not.toHaveClass(/armed/);
     await expect(b).toHaveClass(/armed/);
-    await expect(note).toHaveText('اضغط مرة أخرى للفصل');                 // B's sentence stays
+    await expect(note).toHaveText('اضغط مرة أخرى لإلغاء الإقران');                 // B's sentence stays
     await page.clock.fastForward(ms + 100);                               // B's own timer ends it: now the note goes
     await expect(b).not.toHaveClass(/armed/);
     await expect(note).toHaveText('');
@@ -468,9 +468,9 @@ for (const v of PHONE_VIEWS) {
     await a.scrollIntoViewIfNeeded(); await a.click();
     await page.clock.fastForward(2000);
     await b.scrollIntoViewIfNeeded(); await b.click();
-    await expect(note).toHaveText('اضغط مرة أخرى للفصل');
+    await expect(note).toHaveText('اضغط مرة أخرى لإلغاء الإقران');
     await page.clock.fastForward(ms - 1500);                               // past A's end (A was disarmed by B's tap anyway), B still armed
-    await expect(note).toHaveText('اضغط مرة أخرى للفصل');
+    await expect(note).toHaveText('اضغط مرة أخرى لإلغاء الإقران');
     await expect(b).toHaveClass(/armed/);
   });
 }

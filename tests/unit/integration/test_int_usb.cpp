@@ -1293,7 +1293,7 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>());   // staged, armed only at a quiet moment under the launcher
     }
     /// Ruling 231b: inside a prayer window (10 minutes before to 30 after a prayer, the rule the update waits by) the question says the update
-    /// comes after the prayer; outside it keeps «بعد دقيقة تقريبًا». Both sides of both edges of dhuhr's window, a minute away from each edge.
+    /// comes after the prayer; outside it keeps «بعد دقيقة تقريباً». Both sides of both edges of dhuhr's window, a minute away from each edge.
     void theUpdateTextFollowsThePrayerWindow_data() {
         QTest::addColumn<qint64>("fromDhuhrMs");
         QTest::addColumn<bool>("inside");
@@ -1332,7 +1332,7 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(inside));
         QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد الصلاة")), inside);
-        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريبًا")), !inside);
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريباً")), !inside);
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
     }

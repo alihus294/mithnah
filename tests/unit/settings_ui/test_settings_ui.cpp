@@ -373,6 +373,31 @@ private slots:
         QCOMPARE(r->label, QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة"));
     }
 
+    // UX-D24 (ruling 858 point 6): while the backup feature is off, one sentence says why the two buttons are grey, and it sits below the toggle it names.
+    void backupOffSaysWhyTheTwoButtonsAreGrey() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        auto ids = [&m] {
+            QStringList out;
+            for (const Row& r : m.rows(Tab::Advanced)) out << r.id;
+            return out;
+        };
+        QVERIFY(f.cfg().config().features.configBackup);
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!f.cfg().config().features.configBackup);
+        const QStringList off = ids();
+        QVERIFY(off.contains(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("feature.configBackup")) < off.indexOf(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("backup.off")) < off.indexOf(QStringLiteral("backup.export")));
+        QCOMPARE(m.findRow(QStringLiteral("backup.off"))->hint, str(Str::BackupOffNote));
+        QVERIFY(str(Str::BackupOffNote).contains(QStringLiteral("أعلاه")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+    }
+
     // Decision 4: one row for the automatic update, on by default, writing exactly update.auto.
     void decision4_oneRowForTheAutomaticUpdate() {
         SettingsFixture f;
@@ -548,7 +573,7 @@ private slots:
         for (const Row& r : m.rows(Tab::Prayer)) QVERIFY2(!r.value.contains(QStringLiteral("°")) && !r.label.contains(QStringLiteral("°")), qPrintable(r.id));
         const Row* zone = find(Tab::Advanced, "loc.zone");
         QVERIFY(zone);
-        QCOMPARE(zone->label, QStringLiteral("التوقيت"));
+        QCOMPARE(zone->label, QStringLiteral("المنطقة الزمنية"));
         QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
         const Row* angle = find(Tab::Advanced, "method.angle");
         QVERIFY(angle);
@@ -1382,6 +1407,48 @@ private slots:
         QVERIFY2(f.cfg().config().onboardingCompleted, "an import never sends the wall back to the first-run screen");
     }
 
+    /// Ruling 824(c) and ruling 861, the real case. Qt writes the keys of an object sorted, so a REAL export is config, custom, exportedAt, favourites, format, formatVersion:
+    /// the name of the format lies after the whole config object and almost at the end, so a cut at 30, 60 or 90 % has usually lost it. What stays is the shape: the file opens with
+    /// the "config" member and the parse fails at the end of the bytes. A file with a spoiled byte in the middle fails in the middle, and is no cut.
+    void aRealExportCutShortIsToldApartFromAFileThatNeverWasOne() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("مسجد التصدير")).ok());
+        QTemporaryDir out;
+        const auto r = m.exportConfig(out.path());
+        QVERIFY2(r.ok(), "export failed");
+        const QByteArray whole = readAll(r.value());
+        QVERIFY2(whole.indexOf("\"mithnah.config-export\"") > 1024, "in a real export the format name is past the first kilobyte");
+        QTemporaryDir dir;
+        auto write = [&dir](const QByteArray& bytes, const QString& name) {
+            const QString file = dir.path() + QLatin1Char('/') + name;
+            QFile fh(file);
+            fh.open(QIODevice::WriteOnly);
+            fh.write(bytes);
+            return file;
+        };
+        for (const int percent : {30, 60, 90}) {
+            const QByteArray cut = whole.left(whole.size() * percent / 100);
+            QVERIFY(QJsonDocument::fromJson(cut).isNull());
+            QCOMPARE(m.importConfig(write(cut, QString::number(percent) + QStringLiteral(".json"))).error().code, std::string(codes::kImportCutShort));
+        }
+        // one byte spoiled well before the end of the whole file: «الملف ليس نسخة احتياطية صالحة», not «ناقصة». The sorted keys put "mosqueName" LATE in the config object, which
+        // is nearly the whole file (CI: its offset was past the half), so the spoiled byte is the first member of "config" (it sorts first) and the premise is asserted on the
+        // parse error itself: it lies far from the end of the bytes (more than kCutEndSlack), which is what makes a file «not cut».
+        QByteArray spoiled = whole;
+        const int key = spoiled.indexOf("\"adjustmentsMinutes\"");
+        QVERIFY(key > 0 && key < spoiled.size() / 2);
+        spoiled[key] = '#';
+        QJsonParseError spoiledError;
+        QVERIFY(QJsonDocument::fromJson(spoiled, &spoiledError).isNull());
+        QVERIFY2(spoiledError.offset < spoiled.size() - 256, "the premise: the parse of a spoiled whole file fails in the middle, not at the end of the bytes");
+        QCOMPARE(m.importConfig(write(spoiled, QStringLiteral("spoiled.json"))).error().code, std::string(codes::kImportInvalid));
+        // the whole file imports
+        QVERIFY(m.importConfig(write(whole, QStringLiteral("whole.json"))).ok());
+    }
+
     void importRefusesBadFilesAndNewerSchemas() {
         SettingsFixture f;
         f.startSettings();
@@ -1397,6 +1464,20 @@ private slots:
         QCOMPARE(m.importConfig(write("a.json", "not json")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(write("b.json", "{\"schemaVersion\": 99}")).error().code, std::string(codes::kImportNewer));
         QCOMPARE(m.importConfig(write("d.json", "[1,2]")).error().code, std::string(codes::kImportInvalid));
+        // ruling 824(c): a backup of the app's own that was cut short is told apart from a file that never was one
+        QCOMPARE(m.importConfig(write("cut1.json", "{\"format\": \"mithnah.config-backup\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut2.json", "{\"format\": \"mithnah.config-export\", \"schemaVersion\": 3, \"conf")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut3.json", "{\"format\": \"other.thing\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportInvalid));
+        // the name is searched in the whole file, not its first kilobyte: a real export writes "format" after the whole config object
+        QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportCutShort));
+        // ruling 861: a cut before the "format" key is told by its shape: it opens with the "config" member (the keys are sorted, config comes first) and stops at its end
+        QCOMPARE(m.importConfig(write("cut5.json", "{\"config\": {\"mosqueName\": \"x\", \"loca")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut6.json", "\xEF\xBB\xBF \n{ \"config\" : { \"mosqueName\": \"x\",")).error().code, std::string(codes::kImportCutShort));   // a BOM and spaces do not matter
+        // a foreign file cut short, or one whose "config" is not the opening member, never was ours
+        QCOMPARE(m.importConfig(write("cut7.json", "{\"a\":[1,2,3")).error().code, std::string(codes::kImportInvalid));
+        QCOMPARE(m.importConfig(write("cut8.json", "{\"settings\": {\"config\": 1, \"x\": \"ab")).error().code, std::string(codes::kImportInvalid));
+        // a spoiled byte in the middle of a file that is not cut is no cut (the error is not at its end), the name of the format in it or not
+        QCOMPARE(m.importConfig(write("spoil.json", "{\"config\": {\"a\": 1, #\"b\": 2}, \"format\": \"mithnah.config-export\", \"formatVersion\": 1, \"custom\": {}, \"exportedAt\": \"2026-01-01\"}")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
         // a bare config object of the current schema is accepted
@@ -1506,6 +1587,25 @@ private slots:
         d = qobject_cast<ListDialog*>(f.ov().top());
         d->choose(1);  // yes
         QCOMPARE(f.secrets().devices().size(), 0);
+    }
+
+    /// Ruling 858 point 8: the toast after a revoke says what the phone says, with the device's name (taken before the revoke; a telephone number in it keeps its order).
+    void revokeToastNamesTheDeviceAsItWasBeforeTheRevoke() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("جوال 055 123 4567");
+        const QString id = f.secrets().addDevice(typed).value().info.id;
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("device:") + id);
+        auto* d = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->choose(1);   // yes
+        QCOMPARE(f.secrets().devices().size(), 0);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::RevokeDone).arg(text::keepPhoneNumbers(typed)));
+        QVERIFY2(t->title.startsWith(QStringLiteral("أُلغي إقران الجوال «")) && t->title.contains(QStringLiteral("\u202d055 123 4567\u202c")), qPrintable(t->title));
     }
 
     // ---- diagnostics -------------------------------------------------------------------------------------------------------------------
@@ -3338,6 +3438,7 @@ private slots:
             {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
             {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
             {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+            {codes::kImportCutShort, Str::ImportCutShort, Str::ImportCutShortHint, false},
             {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},
             {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
             {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
@@ -3379,7 +3480,7 @@ private slots:
     /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
     /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
     /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Three more places live in modules this test does not link, and are
-    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a title-only line in its panel beside the full toast of ErrorPresenter::show (the row
+    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a one-line text in its panel (the title and «حاول مرة أخرى», UX-A14) beside the full toast of ErrorPresenter::show (the row
     /// above); the USB refusals are full toasts, the one good-news refusal (not newer) an Info toast of title and hint with no support lines (pinned in test_int_usb,
     /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot); the notes of an old-app import (legacy_import.*) are one Info toast of the first note's title and hint, a report of
     /// what was done and no error, so no support lines.
@@ -3442,7 +3543,7 @@ private slots:
             const char* code;
             Class expected;
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
-                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot},
+                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
                       {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
                       {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {
@@ -3450,7 +3551,7 @@ private slots:
             e.code = t.code;
             rows.push_back({QStringLiteral("settings toast ") + QString::fromLatin1(t.code), t.expected, classOfToast(SettingsOverlay::errorToast(e, contact))});
         }
-        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its title-only line in the panel, the library, the
+        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its one-line text in the panel, the library, the
         // wiring of the shell): the full toast
         for (const char* code : {"storage.io", "config.save_failed", "security.storage"}) rows.push_back({QStringLiteral("ErrorPresenter toast ") + QString::fromLatin1(code), Class::Full,
                                                                                                          classOfToast(shell::ErrorPresenter::specFor(code, -1, contact))});
@@ -4810,7 +4911,7 @@ private slots:
         QVERIFY(rowNamed(rows, "time.clock")->label != rowNamed(rows, "time.windowsclock")->label);
     }
 
-    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
+    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الجوال»), and the zone step
     // quotes no Windows button.
     void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
         // the label is read from the phone page itself, not typed here a second time: when the page's button is renamed this test says so

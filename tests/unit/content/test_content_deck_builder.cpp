@@ -33,7 +33,7 @@ private slots:
         QCOMPARE(d.slides.size(), 3);
         QCOMPARE(d.slides.at(0).kind, QStringLiteral("title"));
         QCOMPARE(d.slides.at(0).ar, QStringLiteral("دعاء تجريبي"));
-        QCOMPARE(d.slides.at(0).subtitle, QStringLiteral("دعاء مضاف من القائم"));
+        QCOMPARE(d.slides.at(0).subtitle, QStringLiteral("دعاء مضاف من المسجد"));
         QCOMPARE(d.slides.at(1).ar, QStringLiteral("السطر الأول"));
         QCOMPARE(d.slides.at(2).ar, QStringLiteral("السطر الثاني"));
         QVERIFY(!d.slides.at(1).keepTogether);

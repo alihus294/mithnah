@@ -88,3 +88,15 @@ test('the page writes the tanween after the alef (R-TAN), in html and in the scr
 test('the page has no «مواقيت» and no «شبكة المسجد» left, in html, css and both scripts', () => {
   for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) for (const word of ['مواقيت', 'شبكة المسجد']) assert.equal(read(f).includes(word), false, `${f}: ${word}`);
 });
+
+// Ruling 738 (M2) and ruling 771: the words 1.0.4 retired (GLOSSARY G01, G02, G22, G32, G36, G25, G46, G24, G39, G05, G16) stay out of the page's four files together, comments left out
+// (the lint reads strings, not comments). The one place that must still name the old shape is the regex that recognises a name an older page invented («هاتف ٤٢٧»).
+test('the page has none of the words 1.0.4 retired, in html, css and both scripts (comments aside)', () => {
+  const words = ['هاتف', 'ربط', 'اربط', 'اقتران', 'فصل', 'فُصل', 'إنهاء العرض', 'شاشة سوداء', 'الشاشة سوداء', 'المتابعة مغلقة', 'مواعيد اليوم', 'أدعيتي', 'أعد المحاولة', 'القائم عليها', 'يُعتمد'];
+  const code = (f) => read(f).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{}()])\/\/[^\n]*/g, '$1')
+    .split('\n').filter((l) => !l.includes('[٠-٩]{3}')).join('\n');   // the legacy-name regex of core.js
+  for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) {
+    const text = code(f);
+    for (const w of words) assert.equal(text.includes(w), false, `${f}: ${w}`);
+  }
+});

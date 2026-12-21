@@ -1,7 +1,7 @@
 // Decks that are not pack files: the operator's custom items and Tasbih al-Zahra (work order 4-0).
 //
 // Custom deck (old slideshow:open-custom, with the limits of custom_store.h: id 80, title 200, source 120, body 20,000 UTF-16 units):
-// a title slide (subtitle "دعاء مضاف من القائم") followed by ONE text slide per non-empty trimmed line of the body. Packing lines into
+// a title slide (subtitle "دعاء مضاف من المسجد") followed by ONE text slide per non-empty trimmed line of the body. Packing lines into
 // pages is the Paginator's job, not this one's (the old chunker is gone).
 //
 // Tasbih al-Zahra: a title slide and ONE text slide "<Arabic-Indic count> × <phrase>" per phrase, joined by newlines, marked

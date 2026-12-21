@@ -126,6 +126,7 @@ inline constexpr char kLocked[] = "settings.locked";
 inline constexpr char kUnknownRow[] = "settings.unknown_row";
 inline constexpr char kFile[] = "settings.file";
 inline constexpr char kImportInvalid[] = "settings.import_invalid";
+inline constexpr char kImportCutShort[] = "settings.import_cut_short";   ///< a backup of this app that was cut short (ruling 824(c)): not a file that never was one
 inline constexpr char kImportNewer[] = "settings.import_newer";
 inline constexpr char kImportOld[] = "settings.import_old";
 inline constexpr char kImportTooBig[] = "settings.import_too_big";

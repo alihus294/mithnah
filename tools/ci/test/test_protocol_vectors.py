@@ -16,11 +16,13 @@ SCHEMA = os.path.join(ROOT, "remote", "protocol", "remote-protocol.schema.json")
 READERS = [
     "tests/integration/remote/test_remote_protocol.cpp",   # the C++ validator
     "tests/integration/remote/test_remote_server.cpp",     # the real server
-    "tests/e2e/unit/core.test.mjs",                        # the phone page's core.js
+    "tests/e2e/unit/core.test.mjs",                        # the phone page's core.js, and its dayCountText (G48, section dayCount)
     "tests/e2e/unit/mock-wall.test.mjs",                   # the strict mock wall
     "tools/protocol/validate.mjs",                         # ajv on the schema
     "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
     "tests/unit/app_shell/test_app_error_toast.cpp",       # the wall's error toast: the reading-time rule the phone follows (UX-C12)
+    "tests/unit/common/test_common_count_text.cpp",        # the wall's day-count formatter (G48, section dayCount)
+    "tests/unit/wall/test_wall_format.cpp",                # the wall's own label for it (daysLabel)
 ]
 
 
@@ -167,6 +169,34 @@ class ClockDoubt(unittest.TestCase):
         self.assertNotIn("حاسوب", s["banner"])
         self.assertIn("«" + s["bannerTarget"] + "»", s["banner"])   # ruling 801: the banner names the card a tap opens
         self.assertNotIn("لاقتراح", s["banner"])                    # and promises no proposal: the tap sends none
+
+
+class DayCount(unittest.TestCase):
+    """G48 (rulings 458, 466): the day-count line is one rule for the wall (common::dayCountText) and the phone page; this recomputes every row."""
+
+    @staticmethod
+    def text(n):
+        if n <= 0:
+            return "اليوم"
+        if n == 1:
+            return "غداً"
+        if n == 2:
+            return "بعد يومين"
+        r = n % 100 if n >= 100 else n
+        word = "يوم" if r <= 2 else ("أيام" if r <= 10 else "يوماً")
+        return "بعد " + str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")) + " " + word
+
+    def test_rows(self):
+        rows = load()["dayCount"]["vectors"]
+        for v in rows:
+            self.assertEqual(v["text"], self.text(v["n"]), v["name"])
+        ns = {v["n"] for v in rows}
+        # every branch of the rule, both sides of every edge (GLOSSARY.md lists the same rows)
+        self.assertTrue({-1, 0, 1, 2, 3, 10, 11, 99, 100, 101, 102, 103, 110, 111, 199, 200, 202, 354} <= ns)
+        for v in rows:
+            self.assertNotRegex(v["text"], r"[0-9]", v["name"])         # Eastern Arabic digits only
+            self.assertNotIn("يومًا", v["text"], v["name"])            # R-TAN: the tanween on the alef, never the phone's old order
+            self.assertNotIn("غدًا", v["text"], v["name"])
 
 
 class SchemaAnnotation(unittest.TestCase):

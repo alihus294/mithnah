@@ -4,10 +4,10 @@
 
 namespace mithnah::integration::strings {
 
-QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من النسخة السابقة"); }
+QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من التطبيق القديم"); }
 QString importedHintAllFine() { return QStringLiteral("يمكنك مراجعتها من الإعدادات."); }
-QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي اقتران الجوال «%1»").arg(deviceName); }
-QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخدامًا. يمكن إقرانه من جديد."); }
+QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي إقران الجوال «%1»").arg(deviceName); }
+QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخداماً. يمكن إقرانه من جديد."); }
 
 QString usbYes() { return QStringLiteral("نعم"); }
 QString usbNo() { return QStringLiteral("لا"); }
@@ -27,7 +27,7 @@ QString usbUpdateBody(bool insidePrayerWindow, update::ClockHold clock) {
     if (clock == update::ClockHold::LostAtRestart) return usbUpdateBody(insidePrayerWindow) + QStringLiteral(" بعد التثبيت اضبط الوقت من جديد.");
     // ruling 434: what happens and when, true from 10 minutes before the adhan to 30 after it
     if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ويُثبَّت بعد الصلاة. تبقى الشاشة تعمل كالمعتاد إلى ذلك الحين، ثم تتوقف نحو دقيقة أثناء التثبيت.");
-    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
+    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريباً.");   // the operator guide quotes it
 }
 QString usbResetTitle() { return QStringLiteral("إزالة الرقم السري"); }
 QString usbResetBody(bool storeUsable) {

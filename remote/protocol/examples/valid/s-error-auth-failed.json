@@ -8,7 +8,7 @@
     "re": "c-auth-pair-code",
     "payload": {
       "code": "auth_failed",
-      "messageAr": "رمز الاقتران غير صحيح — تبقّى ٤ محاولات",
+      "messageAr": "الرمز غير صحيح — تبقّى ٤ محاولات",
       "attemptsLeft": 4
     }
   }

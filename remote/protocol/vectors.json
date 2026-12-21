@@ -361,5 +361,31 @@
         "banner": "zone"
       }
     ]
+  },
+  "dayCount": {
+    "rule": "G48 (GLOSSARY.md, Day-count strings): the line that says when an occasion comes, the same text on the wall (core/common/count_text.cpp, common::dayCountText) and on the phone page. n at most zero gives «اليوم»; one gives «غداً»; two gives «بعد يومين»; for n above two take r = n mod one hundred when n is one hundred or more, else r = n: r of zero, one or two gives «يوم», r of three to ten gives «أيام», r of eleven to ninety-nine gives «يوماً». The number is in Eastern Arabic digits. Neither side concatenates «يوم» itself.",
+    "vectors": [
+      {"name": "n=-1", "n": -1, "text": "اليوم"},
+      {"name": "n=0", "n": 0, "text": "اليوم"},
+      {"name": "n=1", "n": 1, "text": "غداً"},
+      {"name": "n=2", "n": 2, "text": "بعد يومين"},
+      {"name": "n=3", "n": 3, "text": "بعد ٣ أيام"},
+      {"name": "n=4", "n": 4, "text": "بعد ٤ أيام"},
+      {"name": "n=10", "n": 10, "text": "بعد ١٠ أيام"},
+      {"name": "n=11", "n": 11, "text": "بعد ١١ يوماً"},
+      {"name": "n=12", "n": 12, "text": "بعد ١٢ يوماً"},
+      {"name": "n=23", "n": 23, "text": "بعد ٢٣ يوماً"},
+      {"name": "n=99", "n": 99, "text": "بعد ٩٩ يوماً"},
+      {"name": "n=100", "n": 100, "text": "بعد ١٠٠ يوم"},
+      {"name": "n=101", "n": 101, "text": "بعد ١٠١ يوم"},
+      {"name": "n=102", "n": 102, "text": "بعد ١٠٢ يوم"},
+      {"name": "n=103", "n": 103, "text": "بعد ١٠٣ أيام"},
+      {"name": "n=110", "n": 110, "text": "بعد ١١٠ أيام"},
+      {"name": "n=111", "n": 111, "text": "بعد ١١١ يوماً"},
+      {"name": "n=199", "n": 199, "text": "بعد ١٩٩ يوماً"},
+      {"name": "n=200", "n": 200, "text": "بعد ٢٠٠ يوم"},
+      {"name": "n=202", "n": 202, "text": "بعد ٢٠٢ يوم"},
+      {"name": "n=354", "n": 354, "text": "بعد ٣٥٤ يوماً"}
+    ]
   }
 }

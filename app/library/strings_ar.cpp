@@ -16,7 +16,7 @@ QString searchPlaceholder() { return QStringLiteral("ابحث بالعنوان")
 QString sectionFavourites() { return QStringLiteral("المفضّلة"); }
 QString sectionRecents() { return QStringLiteral("الأخيرة"); }
 QString sectionAll() { return QStringLiteral("كل العناصر"); }
-QString sectionOwn() { return QStringLiteral("ما أضفته أنت"); }
+QString sectionOwn() { return QStringLiteral("الأدعية المضافة"); }
 QString pages(int n) {
     // Arabic number grammar (decision 7): one and two are words, 3-10 take the plural, 11 and up take the singular
     if (n == 1) return QStringLiteral("صفحة واحدة");
@@ -38,7 +38,7 @@ QString todayTitle() { return QStringLiteral("دعاء اليوم"); }
 QString openLabel() { return QStringLiteral("فتح"); }
 QString noResults() { return QStringLiteral("لا توجد نتائج"); }
 QString noFavourites() { return QStringLiteral("لم تُضف شيئاً إلى المفضّلة بعد"); }
-QString libraryUnavailable() { return QStringLiteral("تعذّر فتح مكتبة الأدعية. أعيدوا تشغيل التطبيق ثم افتحوها"); }
+QString libraryUnavailable() { return QStringLiteral("تعذّر فتح مكتبة الأدعية. أعد تشغيل التطبيق ثم افتحها"); }
 QString deleteConfirmTitle() { return QStringLiteral("حذف نهائي"); }
 QString deleteConfirmText(const QString& t) { return QStringLiteral("حذف «") + t + QStringLiteral("» نهائياً من هذا الجهاز؟"); }
 QString deleteConfirmYes() { return QStringLiteral("نعم، احذف"); }

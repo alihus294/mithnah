@@ -158,6 +158,8 @@ private slots:
                                                                                f.store->items(CustomTab::Ziyarat),
                                                                                f.store->items(CustomTab::Taqibat)}))
                                     .object();
+        // The INPUT (export-v2.json) is what the old app wrote and is never edited. The expected store is what THIS store makes of it: a source the file carries is kept
+        // byte for byte (the old «مضاف من القائم» stays on the two items that have it), and an item without one gets defaultCustomSource(), «مضاف من المسجد» since lane S1 (row 12.1).
         const QJsonObject want = QJsonDocument::fromJson(fixture("export-v2.expected-store.json")).object();
         QVERIFY(!want.isEmpty());
         QCOMPARE(got, want);
