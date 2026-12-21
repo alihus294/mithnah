@@ -1772,7 +1772,7 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(fake.installs, 1);
     }
-    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// Each of the six lines about a waiting update (ruling 725 added the sixth) is read whole, with the status above it and the button where there is one, at every text size
     /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
     void theUpdateLinesFitAtEveryTextSize() {
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
@@ -1790,7 +1790,7 @@ private slots:
                 QCOMPARE(s->size(), size);
                 s->setTab(Tab::Advanced);
                 using W = UpdateStatus::Wait;
-                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff, W::NotHere}) {   // NotHere: ruling 725
                     s->focusRow(QStringLiteral("update.install"));
                     fake.st.wait = W::None;
                     fake.set(UpdateStatus::Phase::Ready);
@@ -1804,7 +1804,7 @@ private slots:
                         QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
                     }
                     const QRect button = s->rowRect(QStringLiteral("update.install"));
-                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer || wait == W::NotHere);
                     if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
                 }
                 // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
