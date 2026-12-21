@@ -114,7 +114,10 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
     p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
     text::TextStyle st = style(look, designPx, enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
-    drawLine(p, r.adjusted(look.px(8), 0, -look.px(8), 0), label, st);
+    // row 26: centred by the label's own ink, not by the policy line box (whose room for stacked marks put the letters low in the button)
+    const InkSpan span = inkSpan(look, designPx, QStringList{label});
+    const int top = r.top() + (r.height() - span.height()) / 2;
+    drawInkLine(p, QRect(r.left() + look.px(8), top, r.width() - 2 * look.px(8), span.height()), label, st, span);
     p->restore();
 }
 
