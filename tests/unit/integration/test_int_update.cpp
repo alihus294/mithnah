@@ -1880,7 +1880,9 @@ private slots:
     }
 
     /// Ruling 862: a request saved by a process that could install is not touched by a later one that cannot: not restored, so not dropped (here by an
-    /// unset clock in that process) nor rewritten (an "install now" from a stale screen). Under the launcher again, it stands as it was told.
+    /// unset clock in that process). Under the launcher again, it stands as it was told.
+    /// The "install now" pressed in that process never reaches takeArm: the screen showed NotHere (hold None) and the clock is Unset, so installNow takes
+    /// nothing; the guard in takeArm is exercised by noRequestIsTakenWhereNothingCanInstall.
     /// Before the change: the process without the launcher restores it, and its first tick drops it (clock_unset); the third start has no request.
     void aProcessThatCannotInstallLeavesASavedRequest() {
         QTemporaryDir root;
