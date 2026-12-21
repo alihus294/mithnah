@@ -121,6 +121,7 @@ jobs:
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
             tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/check_link_cycles.py tools/ci/glossary_lint.py
           sh -n tools/ci/ctest-tz.sh
+          python3 -m py_compile tools/ci/failed_test_lines.py
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
           python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py tools/ci/check_clock_set.py
@@ -215,7 +216,8 @@ jobs:
       # hardened, and this repeat stays as its evidence. One pass is about 5 s here, so 30 passes stay well under 5 minutes.
       - name: 'test_remote_flood repeated - ctest --repeat until-fail:30 (ruling 364)'
         timeout-minutes: 8
-        run: ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure -V
+        # row 65 of 1.0.4: on a failure the FAIL!/XPASS/QFATAL/Loc: lines of the failed test's log follow the (long) -V output; ctest's exit code is kept
+        run: ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure -V || { rc=$?; python3 tools/ci/failed_test_lines.py build/test-logs; exit "$rc"; }
 
       - name: No platform libm in core/prayer (GNU nm on the ELF archives) + negative control
         run: bash tools/ci/nolibm_check.sh build
@@ -275,7 +277,7 @@ jobs:
       # 51-53 s in run 49587536374, so 5 passes are about 4.5 minutes; 8 leaves room for one slow pass.
       - name: 'test_remote_flood repeated under ASan - ctest --repeat until-fail:5 (ruling 376)'
         timeout-minutes: 8
-        run: ctest --test-dir build-asan -R '^test_remote_flood$' --repeat until-fail:5 --output-on-failure -V
+        run: ctest --test-dir build-asan -R '^test_remote_flood$' --repeat until-fail:5 --output-on-failure -V || { rc=$?; python3 tools/ci/failed_test_lines.py build-asan/test-logs; exit "$rc"; }
 
   # Ruling 186: the region profile is a build option. This job builds the najaf profile (compile and unit tests only: no installer, no stage, no acceptance)
   # to prove the switch works: the generated defaults are Najaf's, the profile gate (test_config_profiles) passes for the option it was built with, and every
@@ -595,11 +597,12 @@ jobs:
           ctest --test-dir build --output-on-failure -V
           if ($LASTEXITCODE) { exit 1 }
 
+      # Row 65 of 1.0.4: only the FAIL!/XPASS/QFATAL lines of each failed test and the Loc: line after each (tools/ci/failed_test_lines.py), so one grep of the log finds them.
       - name: Failed tests - the reason, from the per-test log files
         if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
         shell: pwsh
         run: |
-          Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
+          python tools/ci/failed_test_lines.py build/test-logs
 
       # Ruling 364: the hardened test_remote_flood, repeated as its standing evidence. One pass is about 7 s on this runner, so 30 passes are
       # about 3.5 minutes. Like the ctest step it must not hide the later steps: the job's last steps fail it.
@@ -612,7 +615,7 @@ jobs:
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
           ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure -V
-          if ($LASTEXITCODE) { exit 1 }
+          if ($LASTEXITCODE) { python tools/ci/failed_test_lines.py build/test-logs; exit 1 }
 
       - name: Collect smoke-test outputs
         if: always()
@@ -1259,11 +1262,12 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       # The same as in the windows job: QtTest's console output does not reach ctest on this runner, so without it a failure names no line.
+      # Row 65 of 1.0.4: only the FAIL!/XPASS/QFATAL lines of each failed test and the Loc: line after each (tools/ci/failed_test_lines.py), so one grep of the log finds them.
       - name: Failed tests - the reason, from the per-test log files
         if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
         shell: pwsh
         run: |
-          Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
+          python tools/ci/failed_test_lines.py build/test-logs
 
       - name: 'test_update_package ran its keyed branch (ruling 317) - "MITHNAH-KEYED-BRANCH: keyed" in its output'
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
