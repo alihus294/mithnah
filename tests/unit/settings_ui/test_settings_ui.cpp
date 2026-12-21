@@ -746,6 +746,31 @@ private slots:
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
     }
 
+    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 4 design px) in `primary`
+    /// along its bottom edge (6.14:1 against the strip), on the selected tab only; the gold border stays the focus mark alone (ruling 207).
+    void theSelectedTabHasABarAlongItsBottomEdge() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        for (int t = 0; t < kTabCount; ++t) {
+            s->setTab(static_cast<Tab>(t));
+            const QImage img = s->grab().toImage();
+            const QColor bar = f.rt->host().theme.palette().primary;
+            for (int i = 0; i < kTabCount; ++i) {
+                const QRect r = s->tabRect(static_cast<Tab>(i));
+                QVERIFY(!r.isEmpty());
+                int onBar = 0;
+                const int y = r.bottom() - 1;   // inside the bar's rows, whatever its height (at least 3)
+                for (int x = r.left() + r.width() / 4; x < r.right() - r.width() / 4; ++x) {
+                    const QRgb px = img.pixel(x, y);
+                    if (std::abs(qRed(px) - bar.red()) <= 3 && std::abs(qGreen(px) - bar.green()) <= 3 && std::abs(qBlue(px) - bar.blue()) <= 3) ++onBar;
+                }
+                if (i == t) QVERIFY2(onBar >= r.width() / 2 - 2, qPrintable(QStringLiteral("tab %1 selected: %2 bar pixels").arg(i).arg(onBar)));
+                else QVERIFY2(onBar == 0, qPrintable(QStringLiteral("tab %1 not selected (tab %2 is): %3 bar pixels").arg(i).arg(t).arg(onBar)));
+            }
+        }
+    }
+
     void noPinMeansNoPrompt() {
         SettingsFixture f;
         f.startSettings();
