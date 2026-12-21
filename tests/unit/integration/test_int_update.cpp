@@ -2194,6 +2194,50 @@ private slots:
         QVERIFY2(lines.first().contains(QStringLiteral("operator request ended result=") + word), qPrintable(lines.first()));
     }
 
+    /// Critical-reviewer, U5 minor 1: a last-result.txt that could not be deleted is read again at every start. The same file, already applied (the ledger
+    /// already records it), does not end a request saved after it, and writes no "ended" line; else row 56 fails silently on such a PC. The late
+    /// "confirmed" of the running version (ruling 689: the launcher may write it after the app has looked) counts as read once its version has run here.
+    /// Before the change (0fd33a1): every re-read forgets the request and writes the line.
+    void aResultReadAgainLeavesTheRequest_data() {
+        QTest::addColumn<QByteArray>("last");
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("rejected, count 1, recorded") << result("rejected", "2.0.0", "staging.hash_mismatch", 1) << QStringLiteral("rejected");
+        QTest::newRow("postponed, count 1, recorded") << result("postponed", "2.0.0", "build_interrupted", 1) << QStringLiteral("postponed");
+        QTest::newRow("base mismatch, recorded") << result("base-mismatch", "2.0.0", "staging.base_mismatch") << QStringLiteral("base");
+        QTest::newRow("rolled back 1.5.0, recorded") << result("rolled-back", "1.5.0", "trial.crash") << QStringLiteral("rolled");
+        QTest::newRow("confirmed 1.0.0, which has run here") << result("confirmed", "1.0.0", "-") << QStringLiteral("confirmed");
+    }
+    void aResultReadAgainLeavesTheRequest() {
+        QFETCH(QByteArray, last);
+        QFETCH(QString, kind);
+        QTemporaryDir root, logs;
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
+        UpdateLedger l;   // what the first reading of the file wrote
+        l.version = QStringLiteral("2.0.0");
+        l.lastVersion = QStringLiteral("1.0.0");
+        if (kind == QLatin1String("rejected")) l.discards = 1;
+        if (kind == QLatin1String("postponed")) l.buildsCut = 1;
+        if (kind == QLatin1String("base")) l.fullOnly = true;
+        if (kind == QLatin1String("rolled")) l.failedVersion = QStringLiteral("1.5.0");
+        ledgerOnDisk(root, l);
+        requestOnDisk(root, QStringLiteral("2.0.0"), QStringLiteral("none"));   // asked for in the run after that reading
+        Start s(root);
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.lastResult(last);   // the same file: it could not be deleted
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(ledgerJson(root).value(QStringLiteral("requestVersion")).toString(), QStringLiteral("2.0.0"));
+        QVERIFY(logLines(logs.path(), "operator request ended").isEmpty());
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // the request still stands
+    }
+
     /// Guard (row 56): a saved request whose hold cannot be read is not restored (the reading errs towards "no request"). Green before and after.
     void aRequestWithAnUnreadableHoldIsNotRestored() {
         QTemporaryDir root;
