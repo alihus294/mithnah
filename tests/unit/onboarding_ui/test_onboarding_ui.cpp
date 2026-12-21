@@ -640,7 +640,27 @@ private slots:
             const theme::Metrics m = f.rt->host().theme.metrics(size);
             const text::LaidText laid = text::layoutText(o->error(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), msg.width());
             QVERIFY2(msg.height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is inside its box")));
+            boxesFollowTheLayout(o, where);
         }
+        // the typed-number errors take the same path (the longer 1.0.4 hint makes the line above the boxes give way for them too), and typing
+        // clears the error and brings the line back: the boxes move with the drawing each time
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("99"));
+        o->lngEdit()->setText(QStringLiteral("44.3"));
+        o->submitCoords();
+        QVERIFY(!o->error().isEmpty());
+        boxesFollowTheLayout(o, QStringLiteral("latitude out of range"));
+        o->latEdit()->setText(QStringLiteral("32"));
+        QVERIFY(o->error().isEmpty());
+        boxesFollowTheLayout(o, QStringLiteral("after typing"));
+    }
+
+    // Each box sits inside the rectangle the painter draws its frame in (the widgets are placed by layoutWidgets, the frames by computeLayout).
+    static void boxesFollowTheLayout(LocationOverlay* o, const QString& where) {
+        const QLineEdit* boxes[3] = {o->latEdit(), o->lngEdit(), o->nameEdit()};
+        for (int i = 0; i < 3; ++i)
+            QVERIFY2(o->coordFieldRect(i).contains(boxes[i]->geometry()),
+                     qPrintable(where + QStringLiteral(": box %1 inside its frame").arg(i)));
     }
 
     // Ruling 199: whatever the profile lists, at 1280x720 the search box and the first row of the village tiles (which holds the profile's

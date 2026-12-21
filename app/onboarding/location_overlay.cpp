@@ -99,10 +99,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
     connect(lng_, &QLineEdit::returnPressed, this, [this] { name_->setFocus(); });
     connect(name_, &QLineEdit::returnPressed, this, [this] { submitCoords(); });
     for (QLineEdit* e : {lat_, lng_, name_}) connect(e, &QLineEdit::textChanged, this, [this] {
-        if (!error_.isEmpty()) {
-            error_.clear();
-            update();
-        }
+        if (!error_.isEmpty()) setError(QString());
     });
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { layoutWidgets(); update(); });
     // the first run is answered elsewhere (a phone, an import): nothing is left to ask
@@ -436,9 +433,8 @@ void LocationOverlay::regionYes() {
     if (stage_ != Stage::Region) return;
     const common::Status s = confirmDefaultLocation(host_.config, host_.clock);
     if (!s.ok()) {
-        error_ = str(Str::SaveFailed);
+        setError(str(Str::SaveFailed));
         host_.errors().show(s.error(), host_.config.config().supportContact);
-        update();
         return;
     }
     finish();
@@ -477,6 +473,14 @@ void LocationOverlay::showCoords() {
     setStage(Stage::Coords);
 }
 
+// The one way the message changes: the line above the coordinates gives way to an error, or comes back without one (computeLayout), so the
+// three boxes are placed again with the drawing; setting error_ alone would leave them where the old layout had them.
+void LocationOverlay::setError(const QString& message) {
+    error_ = message;
+    layoutWidgets();
+    update();
+}
+
 void LocationOverlay::submitCoords() {
     if (stage_ != Stage::Coords) return;
     // a pin copied from a map app may be pasted into the first box (ruling 192): the numbers it holds fill both boxes
@@ -487,18 +491,17 @@ void LocationOverlay::submitCoords() {
             lng_->setText(text::toArabicIndic(QString::number(pasted.value().lng, 'f', 6)).replace(QLatin1Char('.'), QChar(0x066B)));
         } else if (pasted.error().code != "geo.no_coordinates" && pasted.error().code != "geo.empty") {
             // a short link, a short plus code, out of range, too long: said as it is, with what to copy instead (UX-D1: the title and the hint; the person mends it here)
-            error_ = shell::ErrorPresenter::panelText(pasted.error().code, shell::ErrorPresenter::Help::OnTheSpot, QString());
+            setError(shell::ErrorPresenter::panelText(pasted.error().code, shell::ErrorPresenter::Help::OnTheSpot, QString()));
             lat_->setFocus();
-            update();
             return;
         }
     }
     const auto lat = parseLatitude(lat_->text());
-    if (!lat) { error_ = str(Str::ErrLat); lat_->setFocus(); update(); return; }
+    if (!lat) { setError(str(Str::ErrLat)); lat_->setFocus(); return; }
     const auto lng = parseLongitude(lng_->text());
-    if (!lng) { error_ = str(Str::ErrLng); lng_->setFocus(); update(); return; }
+    if (!lng) { setError(str(Str::ErrLng)); lng_->setFocus(); return; }
     const QString name = name_->text().trimmed();
-    if (name.size() > config::kMaxLocationName) { error_ = str(Str::ErrName); name_->setFocus(); update(); return; }
+    if (name.size() > config::kMaxLocationName) { setError(str(Str::ErrName)); name_->setFocus(); return; }
     lat_->setText(arabicDigitsShown(lat_->text()));   // the boxes show «٫» and Arabic-Indic digits whichever style was typed or pasted
     lng_->setText(arabicDigitsShown(lng_->text()));
     City point;
@@ -526,9 +529,8 @@ void LocationOverlay::skipYes() {
     if (stage_ != Stage::SkipConfirm) return;
     const common::Status s = skipOnboarding(host_.config);
     if (!s.ok()) {
-        error_ = str(Str::SaveFailed);
+        setError(str(Str::SaveFailed));
         host_.errors().show(s.error(), host_.config.config().supportContact);
-        update();
         return;
     }
     finish();
@@ -554,9 +556,8 @@ void LocationOverlay::save(const LocationChoice& choice) {
     const common::Status s = applyLocation(host_.config, host_.clock, choice, first,
                                               first && hub_ && !pendingFromProfile_ ? hub_->regions() : nullptr);
     if (!s.ok()) {
-        error_ = str(Str::SaveFailed);
+        setError(str(Str::SaveFailed));
         host_.errors().show(s.error(), host_.config.config().supportContact);
-        update();
         return;
     }
     finish();

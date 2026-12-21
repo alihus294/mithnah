@@ -136,6 +136,7 @@ private:
     };
     Layout computeLayout() const;
     void layoutWidgets();
+    void setError(const QString& message);   // sets the message and places the boxes again (the line above them may give way)
     void setStage(Stage s);
     void rebuildKeys();
     void rebuildItems();
