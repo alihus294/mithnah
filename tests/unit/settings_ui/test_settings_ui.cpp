@@ -1885,6 +1885,28 @@ private slots:
         QCOMPARE(fake.installs, 1);   // the second one, with the button in view, installs
     }
 
+    /// Ruling 855 Q7, a guard: only the install button looks before it acts. An Enter on «افحص الآن» out of view still checks at once (a check blanks nothing).
+    void enterOnCheckNowOutOfViewStillChecks() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.action");
+        s->focusRow(button);
+        s->grab();
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list: the button keeps the focus and is away
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(button)), "the button is out of view: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+    }
+
     /// 1.0.4 row 38 (the direction is the code's, ruling 855 Q6): a row that appears ABOVE the update panel moves the panel down the list without changing the
     /// panel itself, so the paint must not take it for the panel's lines growing and must not pull the list back to them. Here the first change made on the
     /// settings gives the undo list its first line and the «تراجع عن آخر تغيير» button (undo.item.1 and undo.last above the update header), with the wheel at the top.

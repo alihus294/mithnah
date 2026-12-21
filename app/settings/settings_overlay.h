@@ -152,6 +152,8 @@ private:
     /// What ensureFocusVisible brings into view: the focused row, or for the update's button its line (with the button that may stand under it), in the list's own
     /// coordinates (no scroll); null when the focus is on no row.
     QRect followedArea(const Layout& l, const QVector<Row>& rows) const;
+    /// followedArea as the paint compares it: the same height, the top counted from the top of the `update.status` row (null where there is no such area).
+    QRect followedShape(const Layout& l, const QVector<Row>& rows) const;
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
     /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
@@ -165,7 +167,8 @@ private:
     /// day (a date line goes or comes). A change of any of them moves the buttons under the pointer.
     int timeScreenKey() const;
     bool moreLiesBelow(const Layout& l) const { return l.contentHeight > l.viewport.height(); }
-    /// Enter / Space on a button that confirms a time and that is not fully in view: scrolls to it and does nothing else (true = handled).
+    /// Enter / Space on a button that confirms a time (answersTime) or installs the update (seenBeforeEnter) and that is not fully in view: scrolls to it and
+    /// does nothing else (true = handled). The update's «افحص الآن» is not one of them: a check blanks nothing (ruling 855 Q7).
     bool scrolledToAnswer();
     /// The index of the row that has the focus; -1: none. While the update's button that had it is away (a check is running, the line about
     /// what the update waits for stands in its place, or the other button came) the update's line keeps the place: the list does not jump to its
@@ -199,7 +202,7 @@ private:
     bool timeChanged_ = false;
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
-    QRect followedArea_;           ///< the update's lines the list last followed (paintEvent): the list follows them again only when they, or the viewport, changed
+    QRect followedShape_;          ///< the update's lines the list last followed, by their height and their top from the status line (paintEvent): the list follows them again only when they, or the viewport, changed
     int followedViewportHeight_ = -1;
     shell::KeyMap keys_;
     QTimer stepTimer_;

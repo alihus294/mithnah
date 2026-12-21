@@ -468,7 +468,7 @@ bool SettingsOverlay::scrolledToAnswer() {
     const QVector<Row>& rows = view.rows;
     bool answers = false;
     for (const Row& r : rows)
-        if (r.id == focusId_ && r.answersTime) answers = true;
+        if (r.id == focusId_ && (r.answersTime || r.seenBeforeEnter)) answers = true;
     if (!answers) return false;
     const Layout& l = view.l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
@@ -1071,6 +1071,17 @@ QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) c
     return r;
 }
 
+QRect SettingsOverlay::followedShape(const Layout& l, const QVector<Row>& rows) const {
+    QRect r = followedArea(l, rows);
+    if (r.isNull()) return r;
+    // The top is counted from the top of the update's status line: a row that comes in (or goes) above the update panel moves the whole panel down (up) the
+    // list and changes neither the height nor this top, so it does not bring the list back; a line of the panel that wraps, or the wait line that takes the
+    // button's place, changes one of them and does (1.0.4 row 38).
+    for (int i = 0; i < rows.size() && i < l.rows.size(); ++i)
+        if (rows[i].id == QLatin1String("update.status")) return r.translated(0, -l.rows[i].rect.top());
+    return r;
+}
+
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     if (const QRect r = followedArea(l, rows); !r.isNull()) {
@@ -1096,9 +1107,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     // view at every text size. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
     // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
     const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
-    const QRect area = onUpdate ? followedArea(l, rows) : QRect();
-    const bool updateMoved = onUpdate && (area != followedArea_ || l.viewport.height() != followedViewportHeight_);
-    followedArea_ = area;
+    const QRect shape = onUpdate ? followedShape(l, rows) : QRect();
+    const bool updateMoved = onUpdate && (shape != followedShape_ || l.viewport.height() != followedViewportHeight_);
+    followedShape_ = shape;
     followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
     if (focusId_ != focusSeen_ || updateMoved) {
         ensureFocusVisible(l, rows);

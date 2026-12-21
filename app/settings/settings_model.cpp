@@ -848,7 +848,10 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
     if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
         if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
-        if (asked.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+        if (asked.isEmpty()) {
+            action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+            out.last().seenBeforeEnter = true;   // an install blanks the wall for about a minute: never from a key press on a button that is not in view (1.0.4 row 39)
+        }
         else info(QStringLiteral("update.wait"), QString(), QString(), asked);
     }
 }
