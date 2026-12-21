@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "text/text_layout.h"
 #include "text/text_style.h"
@@ -372,17 +373,21 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
         // three runs placed left to right as the digits read (B14): hours, colon, minutes; no space characters inside the string (they would reorder the
         // digit runs at the paragraph's RTL level, and ١٠:٠٠ would show as 00:10)
         const int at = s.clockTime.indexOf(QLatin1Char(':'));
-        QVector<Run> runs;
+        std::vector<Run> runs;   // Run holds a text::LaidText, which moves and never copies: a std::vector, filled by moves (QVector would copy on growth)
+        runs.reserve(3);
         QStringList texts;
         if (at > 0 && at < s.clockTime.size() - 1) {
             const QColor colon = colon_ == ClockColon::SpacedDim ? withAlpha(pal.accentText, 0.7) : pal.textPrimary;
             texts << s.clockTime.left(at) << QStringLiteral(":") << s.clockTime.mid(at + 1);
-            runs << shape(texts[0], TextRole::Clock, px, pal.textPrimary) << shape(texts[1], TextRole::Clock, px, colon) << shape(texts[2], TextRole::Clock, px, pal.textPrimary);
+            runs.push_back(shape(texts[0], TextRole::Clock, px, pal.textPrimary));
+            runs.push_back(shape(texts[1], TextRole::Clock, px, colon));
+            runs.push_back(shape(texts[2], TextRole::Clock, px, pal.textPrimary));
         } else {
             texts << s.clockTime;
-            runs << shape(s.clockTime, TextRole::Clock, px, pal.textPrimary);
+            runs.push_back(shape(s.clockTime, TextRole::Clock, px, pal.textPrimary));
         }
-        const double space = runs.size() == 3 ? kColonSpaceEm * px : 0.0;
+        const int count = static_cast<int>(runs.size());
+        const double space = count == 3 ? kColonSpaceEm * px : 0.0;
         double total = 0;
         for (const Run& r : runs) total += r.w;
         total += 2 * space;
@@ -402,13 +407,13 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
             note(s.clockSuffix, suffix.laid.inkBounds(0).translated(tl), L.clock);
             x += suffix.w + gap;
         }
-        for (int i = 0; i < runs.size(); ++i) {
-            const Run& r = runs[i];
+        for (int i = 0; i < count; ++i) {
+            const Run& r = runs[static_cast<std::size_t>(i)];
             const QPointF tl(x - r.inset, base - r.laid.geometry().baseline());
             r.laid.paint(p, tl);
             const QRectF ink = r.laid.inkBounds(0).translated(tl);
             note(texts[i], ink, L.clock);
-            if (runs.size() == 3) clockRuns_ << ink;
+            if (count == 3) clockRuns_ << ink;
             x += r.w + space;
         }
     }
@@ -561,14 +566,19 @@ void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L,
     p->setRenderHint(QPainter::Antialiasing, true);
     // M-G2 D3: every cell has the same boxes, the name's band over the time's, with the cell's padding left over split between them; the five names share one
     // size (the smallest any of them needs, as the two dates do) and the five times another, from one reference fit of «٠٠:٠٠» and its suffix
+    // The boxes are sized once, from the first cell: the layout makes the five cells equal (one width cw, the row's height; wall_layout.cpp, "prayer cells").
     const QRectF first = L.cells[0].adjusted(10 * unit_, 14 * unit_, -10 * unit_, -14 * unit_);
     const double nameBand = designOf(TextRole::CellName) * roleSpec(TextRole::CellName).bandEm() * unit_;
     const double timeBand = designOf(TextRole::CellTime) * roleSpec(TextRole::CellTime).bandEm() * unit_;
-    const double nameH = std::min(first.height(), nameBand + std::max(0.0, first.height() - nameBand - timeBand) / 2);
+    const double spare = first.height() - nameBand - timeBand;
+    // the layout reserves both bands (and 12 design px more), so `spare` is not negative; if a cell were ever shorter than both, the time keeps its band
+    // and the name takes what is left (B8: the times first)
+    const double nameH = spare >= 0 ? nameBand + spare / 2 : std::max(0.0, first.height() - timeBand);
+    const bool names = nameH >= 4;   // drawLine's own limit for a box: below it the names are left out rather than drawn out of their box
     int namePx = 1000;
     bool suffixed = false;
     for (int i = 0; i < n; ++i) {
-        if (!s.cells[i].name.isEmpty()) namePx = std::min(namePx, fitPx(s.cells[i].name, TextRole::CellName, first.width(), nameH, 1.0));
+        if (names && !s.cells[i].name.isEmpty()) namePx = std::min(namePx, fitPx(s.cells[i].name, TextRole::CellName, first.width(), nameH, 1.0));
         suffixed = suffixed || !s.cells[i].suffix.isEmpty();
     }
     const int timePx = referenceCellPx(QRectF(first.left(), first.top() + nameH, first.width(), first.height() - nameH), suffixed);
@@ -592,7 +602,7 @@ void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L,
         const QRectF inner = cell.adjusted(10 * unit_, 14 * unit_, -10 * unit_, -14 * unit_);
         const QRectF nameBox(inner.left(), inner.top(), inner.width(), nameH);
         const QRectF timeBox(inner.left(), inner.top() + nameH, inner.width(), inner.height() - nameH);
-        if (!c.name.isEmpty()) {
+        if (names && !c.name.isEmpty()) {
             const Run r = shape(c.name, TextRole::CellName, namePx, c.next ? pal.accentBrightText : pal.textSecondary);
             recordPx(TextRole::CellName, namePx);
             const double left = nameBox.center().x() - r.w / 2.0;
