@@ -58,6 +58,7 @@ Moment WallController::moment() {
         m.wall = r.wall;
         m.offsetSeconds = r.zoneOffsetSeconds;
         m.warnings = r.warnings;
+        m.tied = r.tied;
         ctx_.zone = &time_->zone();
     } else {
         const common::ClockReading r = osClock_.read();

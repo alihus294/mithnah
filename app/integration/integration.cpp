@@ -100,6 +100,7 @@ void Integration::install(shell::RuntimeOptions& options) {
         pinWaitTimer_.stop();
         securityTimer_.stop();
         host_ = nullptr;    // a firewall step or USB scan still running answers into nothing
+        power_.reset();     // its destructor takes the filter out of the application
         phone_.reset();
         todaysDua_.reset();
     };
@@ -145,6 +146,14 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     host.setBuildTime(buildTime);
     makeTimeSource(host.config.config().zone);
     host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
+    // Windows' sleep and wake hold the judgement of a set clock (M-J plan 2.3); before a time source exists there is no pair to hold. One line
+    // each in the log, beside the jump line of TimeHub, so that support reads what the wall knew.
+    power_ = std::make_unique<shell::PowerEvents>([this, h](shell::PowerEvents::Event e) {
+        const bool resume = e == shell::PowerEvents::Event::Resume;
+        h->logger.warning(QStringLiteral("time"), resume ? QStringLiteral("event=power.resume") : QStringLiteral("event=power.suspend"));
+        if (time::TimeSource* source = timeSource()) source->powerEvent(resume ? time::TimeSource::PowerEvent::Resume : time::TimeSource::PowerEvent::Suspend);
+    });
+    qApp->installNativeEventFilter(power_.get());
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();

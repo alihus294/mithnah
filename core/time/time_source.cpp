@@ -170,6 +170,7 @@ void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int6
         if (absurd(*s.tiedMs)) {   // a step of centuries under a phone's time: not absorbed; said in the log through lastJump() (the app's jump line)
             jump.outcome = ClockJump::Outcome::NotAbsorbed;
             lastJump_ = jump;
+            if (jumpObserver_) jumpObserver_(jump);
             return;
         }
         s.correctionMs = *s.tiedMs - s.zoneDiffMs.value_or(0);
@@ -190,6 +191,7 @@ void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int6
         jump.outcome = ClockJump::Outcome::Logged;
     }
     lastJump_ = jump;
+    if (jumpObserver_) jumpObserver_(jump);
 }
 
 TimeReading TimeSource::evaluate(const ClockReading& r) const {

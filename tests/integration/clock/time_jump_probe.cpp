@@ -48,23 +48,12 @@ char letter(time::TimeTrust t) {
     return '?';
 }
 
-const char* outcomeName(time::ClockJump::Outcome o) {
-    switch (o) {
-        case time::ClockJump::Outcome::Absorbed: return "Absorbed";
-        case time::ClockJump::Outcome::AbsorbedAsked: return "AbsorbedAsked";
-        case time::ClockJump::Outcome::Asked: return "Asked";
-        case time::ClockJump::Outcome::NotAbsorbed: return "NotAbsorbed";
-        case time::ClockJump::Outcome::Logged: return "Logged";
-    }
-    return "?";
-}
-
 /// A J line for a judgement `source` has made since the last one printed.
 void printJump(std::ostream& out, std::int64_t mono, const char* wall, const time::TimeSource& source, std::uint64_t* printed) {
     const std::optional<time::ClockJump>& j = source.lastJump();
     if (!j || j->number == *printed) return;
     *printed = j->number;
-    out << "J " << mono << ' ' << wall << ' ' << outcomeName(j->outcome) << ' ' << j->stepMs << ' ' << j->number << std::endl;
+    out << "J " << mono << ' ' << wall << ' ' << time::outcomeName(j->outcome) << ' ' << j->stepMs << ' ' << j->number << std::endl;
 }
 
 }  // namespace

@@ -53,6 +53,7 @@
 #include "time/zone.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 namespace mithnah::time {
@@ -272,6 +273,18 @@ struct ClockJump {
     std::uint64_t number = 0;  ///< 1 for the first in this run
 };
 
+/// The name of an outcome as the app's log and the Phase 0 probe write it (tools/ci/check_clock_set.py reads the same names).
+constexpr const char* outcomeName(ClockJump::Outcome o) {
+    switch (o) {
+        case ClockJump::Outcome::Absorbed: return "Absorbed";
+        case ClockJump::Outcome::AbsorbedAsked: return "AbsorbedAsked";
+        case ClockJump::Outcome::Asked: return "Asked";
+        case ClockJump::Outcome::NotAbsorbed: return "NotAbsorbed";
+        case ClockJump::Outcome::Logged: return "Logged";
+    }
+    return "?";
+}
+
 enum class ProposalOutcome {
     IgnoredSmall,          ///< |phone - wall| < 2 minutes and the time is not in Doubt: nothing to do
     RejectedBeforeBuild,   ///< phone time earlier than the build time: the phone clock is wrong
@@ -346,6 +359,8 @@ public:
     void powerEvent(PowerEvent event);
     /// The last set clock that was judged in this run.
     const std::optional<ClockJump>& lastJump() const { return lastJump_; }
+    /// Called once for each set clock judged, from the reading that judged it (the app writes it to its log: integration/time_hub.cpp). Empty: none.
+    void setJumpObserver(std::function<void(const ClockJump&)> observer) { jumpObserver_ = std::move(observer); }
 
 private:
     struct Derived {
@@ -433,6 +448,7 @@ private:
     bool suspendSeen_ = false;   ///< a power event came; see powerEvent()
     bool resumeSeen_ = false;    ///< a Resume came: the next pair ends suspendSeen_
     std::optional<ClockJump> lastJump_;
+    std::function<void(const ClockJump&)> jumpObserver_;
     std::uint64_t nextProposalId_ = 1;
 };
 

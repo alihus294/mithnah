@@ -29,7 +29,7 @@ Verdicts, each on a line of its own:
                      Absorbed. Plain: Asked from 10 minutes, Logged under it. Each J's step is the set's, within STEP_MS.
   MEASURED, PASS exit 0.
 Only PRINTED, never judged (Phase 0 measures them for the plan's open questions): the time since boot and the unbiased interrupt time against the
-monotonic clock across each set, the window messages seen, and for a v1 probe (1.0.3's TimeSource) what each wall showed after each set.
+monotonic clock across each set, the window messages seen, and for a v1 probe (1.0.3's TimeSource) what each wall showed after each set: a v1 probe is NOT MEASURED, never a pass.
 Exit 2: a file cannot be read or is not what it says it is.
 """
 import os
@@ -151,6 +151,8 @@ def judge(samples, messages, version, readings, jumps, marks):
 
     if version < 2:
         lines.append('probe v1 (the TimeSource of 1.0.3): its walls are printed, not judged')
+        # the steps were measured, the walls were not: no MEASURED PASS for the release (review of fix round 1)
+        unmeasured.append('the probe is v1: its walls are not judged, so this run measured the steps only')
         for wall, col in (('plain', 2), ('tied', 4)):
             lines.append('probe %s: trust %s at the end' % (wall, readings[-1][col]))
     elif not unmeasured:

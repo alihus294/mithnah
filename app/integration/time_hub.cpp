@@ -24,6 +24,14 @@ time::TimeSource* TimeHub::create(const QString& tzDir, const QString& zone) {
         return nullptr;
     }
     source_ = std::make_unique<time::TimeSource>(osClock_, std::move(rules.value()), buildTime_, store_);
+    // Every set clock judged is one line (M-J plan 2.4): what the wall did with it, by its outcome's name, NotAbsorbed included. A warning on purpose:
+    // the app's log keeps warnings and above only.
+    source_->setJumpObserver([this](const time::ClockJump& j) {
+        logger_.warning(QStringLiteral("time"), QStringLiteral("event=time.jump outcome=%1 step_ms=%2 number=%3")
+                                                    .arg(QLatin1String(time::outcomeName(j.outcome)))
+                                                    .arg(qlonglong(j.stepMs))
+                                                    .arg(qulonglong(j.number)));
+    });
     startSaving();
     return source_.get();
 }
