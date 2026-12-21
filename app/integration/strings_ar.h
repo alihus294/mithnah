@@ -26,7 +26,9 @@ QString usbUpdateTitle(const QString& version);
 /// (update_controller.h insidePrayerWindow: 10 minutes before to 30 after a prayer) it waits until after the prayer.
 /// R9 (ruling 567): with the clock unset nobody but the person can tell whether it is prayer time, and «نعم» installs at once; with a time that the
 /// restart loses, the body adds that it must be set again.
-QString usbUpdateBody(bool insidePrayerWindow = false, update::ClockHold clock = update::ClockHold::None);
+/// Ruling 725 (855 Q8): `installsHere` false (started without the launcher): the promise clause says it does not install until the app is opened from its
+/// shortcut, and the rest of the body stands; the clock's variants do not apply, as nothing installs here.
+QString usbUpdateBody(bool insidePrayerWindow = false, update::ClockHold clock = update::ClockHold::None, bool installsHere = true);
 QString usbResetTitle();
 /// Ruling 635(a): what «نعم» removes. A store that cannot be used is deleted whole, with every pairing (core/security resetPinFromUsb), so that
 /// body never says that the phones stay.
@@ -41,6 +43,7 @@ enum class UsbStaged {
     AtOnce,     ///< the question said that the clock is unset, and nothing holds the installation back
     ClockLost,  ///< the question promised a quiet moment and the clock has been lost since: the request is dropped (rulings 700, 705)
     TimeNotKept,   ///< the same, when a restart would lose the time shown and the question did not say so (ruling 751)
+    NotHere,    ///< this process cannot install: started without the launcher (ruling 725, 855 Q8)
 };
 QString usbStagedHint(UsbStaged then = UsbStaged::Quiet);
 /// The location a phone proposed (phase 7 ruling 193): the card's heading when the phone gave no name and no city is within 50 km, and the
