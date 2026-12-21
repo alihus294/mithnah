@@ -26,9 +26,6 @@ QString eventKindWiladah();               // ولادة
 QString eventKindEid();                   // عيد
 QString eventKindOther();                 // مناسبة
 QString upcomingEventLabel();             // المناسبة القادمة
-QString today();                          // اليوم
-QString tomorrow();                       // غداً
-QString afterDays(int days);              // بعد N يوم
 
 QString defaultLocationWarning();         // موقع افتراضي — لضبط موقع مسجدك افتح «القائمة» ثم «الإعدادات» أو اضغط F3 (UX-A13, ruling 858 point 1: the route for a mouse, and the key)
 QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)

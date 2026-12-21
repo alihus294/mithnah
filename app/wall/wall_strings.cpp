@@ -1,5 +1,5 @@
 #include "wall/wall_strings.h"
-
+#include "common/count_text.h"   // (no blank line: the glossary lint's exemption of G11 is keyed on line 14 of this file)
 #include "text/arabic_digits.h"
 
 namespace mithnah::wall::strings {
@@ -32,9 +32,6 @@ QString eventKindWiladah() { return QStringLiteral("ولادة"); }
 QString eventKindEid() { return QStringLiteral("عيد"); }
 QString eventKindOther() { return QStringLiteral("مناسبة"); }
 QString upcomingEventLabel() { return QStringLiteral("المناسبة القادمة"); }
-QString today() { return QStringLiteral("اليوم"); }
-QString tomorrow() { return QStringLiteral("غداً"); }
-QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicIndicNumber(days) + QStringLiteral(" يوم"); }
 
 QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — لضبط موقع مسجدك افتح «القائمة» ثم «الإعدادات» أو اضغط F3"); }
 QString timeTabName() { return QStringLiteral("الوقت"); }
@@ -81,7 +78,7 @@ QStringList all() {
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
-        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile() << updateDone() << updateRolledBack()
+        << eventKindOther() << upcomingEventLabel() << common::dayCountText(0) << common::dayCountText(1) << common::dayCountText(2) << common::dayCountText(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile() << updateDone() << updateRolledBack()
         << timeZoneWarning() << clockDoubtWarning() << clockUnsetWarning() << clockUnsetSentence() << timeUnconfirmed() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);

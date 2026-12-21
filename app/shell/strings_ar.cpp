@@ -1,5 +1,5 @@
 #include "shell/strings_ar.h"
-
+#include "common/count_text.h"   // (no blank line: the glossary lint's exemption of G31 is keyed on line 23 of this file)
 #include "text/arabic_digits.h"
 
 namespace mithnah::shell::strings {
@@ -32,7 +32,7 @@ QString wrongPinAttemptsLeft(int attemptsLeft) {
     return QStringLiteral("المحاولات المتبقية: ") + text::arabicIndicNumber(attemptsLeft);
 }
 QString lockedForMinutes(int minutes) {
-    return QStringLiteral("انتظر ") + text::arabicIndicNumber(minutes) + QStringLiteral(" دقيقة ثم حاول من جديد");
+    return QStringLiteral("انتظر ") + common::minutesText(minutes) + QStringLiteral(" ثم حاول مرة أخرى");   // G39, and the number agrees with its noun (row 6.8; G48's helper)
 }
 QString pinCheckAgain() { return QStringLiteral("لم يكتمل التحقق، أدخل الرقم السري مرة أخرى"); }
 QString pinCheckBusy() { return QStringLiteral("هناك تحقق آخر جارٍ، انتظر لحظة"); }
@@ -54,7 +54,7 @@ QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
-            quitPinStop(), pinHelp(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
+            quitPinStop(), pinHelp(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(1), lockedForMinutes(2), lockedForMinutes(5), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
             supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 

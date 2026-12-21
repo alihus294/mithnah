@@ -21,6 +21,8 @@ READERS = [
     "tools/protocol/validate.mjs",                         # ajv on the schema
     "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
     "tests/unit/app_shell/test_app_error_toast.cpp",       # the wall's error toast: the reading-time rule the phone follows (UX-C12)
+    "tests/unit/common/test_common_count_text.cpp",        # the wall's day-count formatter (G48, section dayCount)
+    "tests/unit/wall/test_wall_format.cpp",                # the wall's own label for it (daysLabel)
 ]
 
 

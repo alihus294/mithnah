@@ -996,6 +996,16 @@ private slots:
     }
     /// The Enter that asks to stop the app, or that answers "no", says nothing to the screen that comes next.
     /// Before the change: the second dialog, whose default is "no", is closed by the same held key.
+    /// Row 6.8 and G39: the wait of the PIN lock says «حاول مرة أخرى» and the number agrees with its noun (G48's helper).
+    void theLockMessageAgreesTheMinutesAndSaysTryAgain() {
+        QCOMPARE(strings::lockedForMinutes(1), QStringLiteral("انتظر دقيقة واحدة ثم حاول مرة أخرى"));
+        QCOMPARE(strings::lockedForMinutes(2), QStringLiteral("انتظر دقيقتين ثم حاول مرة أخرى"));
+        QCOMPARE(strings::lockedForMinutes(5), QStringLiteral("انتظر ٥ دقائق ثم حاول مرة أخرى"));
+        QCOMPARE(strings::lockedForMinutes(10), QStringLiteral("انتظر ١٠ دقائق ثم حاول مرة أخرى"));
+        QCOMPARE(strings::lockedForMinutes(11), QStringLiteral("انتظر ١١ دقيقة ثم حاول مرة أخرى"));
+        QCOMPARE(strings::lockedForMinutes(15), QStringLiteral("انتظر ١٥ دقيقة ثم حاول مرة أخرى"));
+    }
+
     void aHeldEnterAnswersTheQuitDialogOnce() {
         ShellFixture f;
         f.start();
