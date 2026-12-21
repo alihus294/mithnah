@@ -29,7 +29,8 @@ namespace {
 bool sameInput(const LayoutInput& a, const LayoutInput& b) {
     return a.size == b.size && a.textScale == b.textScale && a.bannerVisible == b.bannerVisible && a.hasLogo == b.hasLogo &&
            a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.restoreIncomplete == b.restoreIncomplete && a.updateNotice == b.updateNotice && a.securityFile == b.securityFile && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
-           a.hasEvent == b.hasEvent && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext;
+           a.hasEvent == b.hasEvent && a.eventToday == b.eventToday && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext &&
+           a.clockMinDesignPx == b.clockMinDesignPx && a.clockEmergencyDesignPx == b.clockEmergencyDesignPx;   // eventToday: ruling 864 (6)
 }
 }  // namespace
 
