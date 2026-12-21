@@ -115,7 +115,9 @@ void UpdateController::setPhase(Phase phase, const std::string& error) {
 settings::UpdateStatus::Wait UpdateController::waitNow() const {
     using Wait = settings::UpdateStatus::Wait;
     if (status_.phase != Phase::Ready || exiting_) return Wait::None;
-    if (!d_.installsHere || !d_.installsHere() || !d_.quietNow || !d_.activity) return Wait::None;
+    // Ruling 725: a process that cannot install (no launcher) says so before every other reason, asked for or not; no hook wired: no such line
+    if (d_.installsHere && !d_.installsHere()) return Wait::NotHere;
+    if (!d_.installsHere || !d_.quietNow || !d_.activity) return Wait::None;
     const auto in = d_.quietNow();
     if (!in) return Wait::None;
     if (!operatorArm_) {   // R9: nobody has asked yet, and it does not go by itself

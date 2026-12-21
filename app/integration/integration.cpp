@@ -634,7 +634,7 @@ void Integration::askAboutUsb(UsbFindings found) {
         const auto body = [this, told] {
             if (!updates_) return strings::usbUpdateBody();
             *told = updates_->clockHold();
-            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
+            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told, launcher_->underLauncher());   // ruling 725 (855 Q8)
         };
         questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
                                [told] { return *told == update::ClockHold::Unset; }, false};
@@ -818,6 +818,7 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     const bool unset = now == update::ClockHold::Unset;
     strings::UsbStaged then = unset && free ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet;
     if (!requestStands(told, now)) then = unset ? strings::UsbStaged::ClockLost : strings::UsbStaged::TimeNotKept;   // the «نعم» has been dropped
+    if (!launcher_->underLauncher()) then = strings::UsbStaged::NotHere;   // ruling 725 (855 Q8): nothing installs in this process
     t.hint = strings::usbStagedHint(then);
     t.durationMs = 15000;
     h->toasts().post(t);

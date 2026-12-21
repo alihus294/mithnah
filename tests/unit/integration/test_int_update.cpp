@@ -2319,8 +2319,8 @@ private slots:
         QTest::newRow("the tracker") << true << false << true << false << int(W::AfterPrayer);
         QTest::newRow("near a prayer, and a slideshow") << true << true << false << true << int(W::AfterPrayer);
         QTest::newRow("a slideshow") << true << false << false << true << int(W::None);
-        QTest::newRow("no launcher") << false << false << false << false << int(W::None);
-        QTest::newRow("no launcher, near a prayer") << false << true << false << false << int(W::None);
+        QTest::newRow("no launcher") << false << false << false << false << int(W::NotHere);   // ruling 725 (before: None)
+        QTest::newRow("no launcher, near a prayer") << false << true << false << false << int(W::NotHere);
     }
     void installNowSaysWhatItWaitsFor() {
         using W = settings::UpdateStatus::Wait;
@@ -2340,16 +2340,17 @@ private slots:
         if (nearPrayer) s.prayers = {s.wallNow()};
         s.make().start();
         s.settle();
-        QCOMPARE(int(s.c->status().wait), int(W::None));   // not asked for yet
+        const int before = launcher ? int(W::None) : int(W::NotHere);   // ruling 725: without the launcher it says so before anything is asked
+        QCOMPARE(int(s.c->status().wait), before);   // not asked for yet
         int changes = 0;
         QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&changes] { ++changes; });
         s.c->installNow();
         QCOMPARE(int(s.c->status().wait), wait);
-        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);
+        QCOMPARE(changes, wait == before ? 0 : 1);
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         s.c->tick();
         QCOMPARE(int(s.c->status().wait), wait);
-        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);   // the same answer is not news
+        QCOMPARE(changes, wait == before ? 0 : 1);   // the same answer is not news
         QVERIFY(s.exits.empty());
         s.launcher = true;
         s.holder.clear();
@@ -2576,7 +2577,7 @@ private slots:
         s.hold = update::ClockHold::Unset;
         s.launcher = false;
         s.c->tick();
-        QCOMPARE(wait(), int(W::None));
+        QCOMPARE(wait(), int(W::NotHere));   // ruling 725: it says it cannot install here (before: None)
         s.launcher = true;
         s.holder = QStringLiteral("settings");
         s.c->tick();
@@ -2865,9 +2866,9 @@ private slots:
         s.hold = update::ClockHold::None;
         s.c->tick();
         QCOMPARE(wait(), int(W::AutoOff));
-        s.launcher = false;   // nothing can be installed here, so the button is not recommended
+        s.launcher = false;   // nothing can be installed here: ruling 725 says so and offers no button (before: None)
         s.c->tick();
-        QCOMPARE(wait(), int(W::None));
+        QCOMPARE(wait(), int(W::NotHere));
         s.launcher = true;
         s.holder = QStringLiteral("slideshow");
         s.c->installNow();    // asked for: as before
