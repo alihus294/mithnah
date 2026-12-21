@@ -549,21 +549,27 @@ private slots:
         time::TimeSource* source = a.integration->timeSource();
         QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{kNow + 25 * 60000}).id).ok());
         check(true, "tz_mismatch");                                           // a phone's time: right whatever the zone (item 70)
-        a.clock.setUtc(common::UtcMs{1230768000000LL});                       // 2009: Unset
-        a.wall().tick();
-        const QJsonObject unset = dashboardNow(a);
-        QCOMPARE(unset.value(QStringLiteral("countdown")).toBool(true), false);
-        QCOMPARE(unset.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
-        QCOMPARE(unset.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("reason")).toString(), QStringLiteral("clock_unset"));
-        QVERIFY2(schemaProblems(unset).isEmpty(), qPrintable(schemaProblems(unset).join(' ')));
-        // no prayer data: "Auto" without the region table (the wall's own rule)
+        // the same function without the app, every trust: Unset says clock_unset whatever the data; no data ("Auto" without the region table) no_data
         config::Config c = config::defaultConfig();
         c.method = QStringLiteral("Auto");
         const wall::WallData noData;
-        DashboardInputs in;
-        in.config = &c;
-        in.data = &noData;
-        const QJsonObject none = phoneDashboard(in).value(QStringLiteral("prayer")).toObject();
+        namespace T = mithnah::time;
+        const auto dash = [&](unsigned bits, bool tied) {
+            DashboardInputs in;
+            in.config = &c;
+            in.data = &noData;
+            in.now.warnings = bits;
+            in.now.tied = tied;
+            return phoneDashboard(in);
+        };
+        QCOMPARE(dash(T::kTimeWarningNone, false).value(QStringLiteral("countdown")).toBool(), true);
+        QCOMPARE(dash(T::kTimeWarningOsOffsetDisagrees, false).value(QStringLiteral("countdown")).toBool(), false);
+        QCOMPARE(dash(T::kTimeWarningOsOffsetDisagrees, true).value(QStringLiteral("countdown")).toBool(), true);
+        QCOMPARE(dash(T::kTimeWarningCorrectionUnconfirmed, true).value(QStringLiteral("countdown")).toBool(), false);
+        const QJsonObject unset = dash(T::kTimeWarningBeforeBuild, true);
+        QCOMPARE(unset.value(QStringLiteral("countdown")).toBool(true), false);
+        QCOMPARE(unset.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("reason")).toString(), QStringLiteral("clock_unset"));
+        const QJsonObject none = dash(T::kTimeWarningNone, false).value(QStringLiteral("prayer")).toObject();
         QCOMPARE(none.value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
         QCOMPARE(none.value(QStringLiteral("reason")).toString(), QStringLiteral("no_data"));
     }
@@ -575,8 +581,10 @@ private slots:
         App a(full_.path(), data.path());
         QVERIFY(phoneOf(a));
         QVERIFY(a.rt->config().update([](config::Config& c) {
-            c.location.lat = 78.22;   // Longyearbyen
+            c.location.lat = 78.22;   // Longyearbyen: polar night from late October to mid February (kNow is 12 December)
             c.location.lng = 15.65;
+            c.zone = QStringLiteral("Europe/Oslo");                 // as the Tromso row of thePhoneAndTheWallAgreeThroughTheYear
+            c.method = QStringLiteral("MoonsightingCommittee");
         }).ok());
         a.wall().tick();
         QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::UnavailableHere);
