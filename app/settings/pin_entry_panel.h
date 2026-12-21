@@ -51,6 +51,8 @@ public:
     QRect cardRect() const { return computeLayout().card; }
     /// The parts of the card in this widget's coordinates (tests: each stays whole inside the window and the pieces do not overlap).
     QRect messageRect() const { const Layout l = computeLayout(); return l.message.translated(l.card.topLeft()); }
+    /// The message as it is drawn now: all of it, or what is left when its paragraphs have given way under the keypad (tests; row 30 of 1.0.4).
+    QString messageShown() const { return computeLayout().messageText; }
     QRect padRect() const { const Layout l = computeLayout(); return l.pad.translated(l.card.topLeft()); }
     QRect primaryButton() const { const Layout l = computeLayout(); return l.primary.translated(l.card.topLeft()); }
     QRect cancelButton() const { const Layout l = computeLayout(); return l.secondary.translated(l.card.topLeft()); }
