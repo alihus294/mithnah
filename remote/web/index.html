@@ -83,11 +83,11 @@
           <button id="ss-first" class="btn" type="button">الأول</button>
           <button id="ss-last" class="btn" type="button">الأخير</button>
         </div>
-        <div class="row">
+        <div class="row row--fit">
           <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
           <button id="ss-goto" class="btn" type="button">انتقال</button>
         </div>
-        <div class="row">
+        <div class="row row--fit">
           <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
           <button id="ss-close" class="btn btn--danger" type="button">إغلاق العرض</button>
         </div>
@@ -160,7 +160,7 @@
         <h2>الموقع</h2>
         <div id="set-loc" class="big">—</div>
         <label for="city-q" class="label">ابحث عن مدينة</label>
-        <div class="row">
+        <div class="row row--field">
           <input id="city-q" class="input" type="search" autocomplete="off" maxlength="60" placeholder="اسم المدينة">
           <button id="city-search" class="btn" type="button">بحث</button>
         </div>
@@ -169,7 +169,7 @@
         <details id="coords-box" class="details">
           <summary>إدخال الإحداثيات يدوياً</summary>
           <label for="coord-paste" class="label">الصق موقعاً نسخته من خرائط الجوال</label>
-          <div class="row">
+          <div class="row row--field">
             <input id="coord-paste" class="input" type="text" dir="ltr" autocomplete="off" maxlength="512" placeholder="٢٥٫٣٦، ٤٩٫٥٨">
             <button id="coord-read" class="btn" type="button">قراءة</button>
           </div>
@@ -186,7 +186,7 @@
         </div>
         <div id="far-box" class="far" hidden>
           <div id="far-text"></div>
-          <div class="row">
+          <div class="row row--fit">
             <button id="far-yes" class="btn btn--danger" type="button">نعم، غيّر الموقع</button>
             <button id="far-no" class="btn" type="button">لا، أبقِ الموقع</button>
           </div>
