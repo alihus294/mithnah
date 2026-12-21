@@ -2221,7 +2221,7 @@ private slots:
             ts.powerEvent(TimeSource::PowerEvent::Resume);
             const TimeReading r = ts.read();
             QCOMPARE(r.utc.ms, before.utc.ms + 3 * common::kMsPerDay);
-            QCOMPARE(r.wall.date.day, before.wall.date.day + 3);
+            QVERIFY(r.wall.date == common::addDays(before.wall.date, 3));   // the new day shows (CivilDate: y, m, d)
             QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
             QVERIFY(!ts.lastJump());
         }
