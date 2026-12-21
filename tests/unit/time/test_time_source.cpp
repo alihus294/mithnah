@@ -1532,9 +1532,13 @@ private slots:
             QCOMPARE(diff, std::int64_t(0));
             clock.setUtc(at(2010, 7, 1, 0, 0));
             clock.setOsOffsetSeconds(14400);
-            // the set clock itself (M-J plan 2.4): a plain wall shows the date for what it is; a phone's time is kept for this run
+            // the set clock itself (M-J plan 2.4): a plain wall shows the date for what it is (Unset); a phone's time is kept for this run, and under
+            // it Windows' +4 against Baghdad's +3 is the zone's warning, as in theZonesNeverMoveATimeOfThisRunOnly (rulings 597, 633; f4c913d1). What
+            // "says nothing about the zones" means here: no zone is tracked, no mark, no zone question (below).
             const TimeReading dead = ts.read();
-            QVERIFY(trustOf(dead.warnings) == (phone ? TimeTrust::Trusted : TimeTrust::Unset));
+            QVERIFY2(trustOf(dead.warnings) == (phone ? TimeTrust::Zone : TimeTrust::Unset),
+                     qPrintable(QStringLiteral("phone=%1 trust=%2 (0 Trusted, 1 Zone, 2 Doubt, 3 Unset) warnings=%3")
+                                    .arg(phone).arg(int(trustOf(dead.warnings))).arg(dead.warnings)));
             QCOMPARE(dead.lostAtRestart, phone);
             QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(0));
             clock.setUtc(at(2027, 3, 1, 12, 5));
