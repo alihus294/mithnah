@@ -49,7 +49,7 @@ QString tasbihPhraseFallback(int order) {
 }
 QString tasbihProgress() { return QStringLiteral("ثم التسبيح"); }
 
-QString helpTitle() { return QStringLiteral("تتبّع الركعات"); }
+QString helpTitle() { return QStringLiteral("متابعة الصلاة"); }
 QString keyNext() { return QStringLiteral("الركعة التالية"); }
 QString keyPrev() { return QStringLiteral("الركعة السابقة"); }
 QString keyReset() { return QStringLiteral("العودة إلى الركعة الأولى"); }
