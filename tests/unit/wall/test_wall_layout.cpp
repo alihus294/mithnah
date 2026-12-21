@@ -127,9 +127,10 @@ private slots:
         QVERIFY(checked > 1000);
     }
 
-    /// The restore warning is a row of its own: above the default-location and clock warnings, below the location line, and with every
-    /// row present at once nothing overlaps or leaves the frame (ruling 84).
-    void theRestoreWarningIsTheTopmostWarningRow() {
+    /// The masthead's rows in their order (ruling 84 for the shared row; ruling 834 for the time's row, "the room's", first; ruling 859 B2): the
+    /// location line, the time warning, the shared notice row (the restore warning here), the default-location warning, the dates. Each is a row of
+    /// its own, and with every row present at once nothing overlaps or leaves the frame.
+    void theTimeRowIsAboveTheSharedNoticeRow() {
         int checked = 0;
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
             for (double scale : {1.0, 1.25, 1.5})
@@ -146,10 +147,15 @@ private slots:
                         const WallLayout L = computeLayout(in);
                         const QString why = QStringLiteral("%1x%2 scale %3 banner %4 logo %5").arg(sz.width()).arg(sz.height()).arg(scale).arg(banner).arg(logo);
                         QVERIFY2(!L.restoreWarning.isEmpty() && !L.defaultWarning.isEmpty() && !L.timeWarning.isEmpty(), qPrintable(why));
-                        QVERIFY2(L.location.bottom() <= L.restoreWarning.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.location.bottom() <= L.timeWarning.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.timeWarning.bottom() <= L.restoreWarning.top() + 0.01, qPrintable(why));
                         QVERIFY2(L.restoreWarning.bottom() <= L.defaultWarning.top() + 0.01, qPrintable(why));
-                        QVERIFY2(L.defaultWarning.bottom() <= L.timeWarning.top() + 0.01, qPrintable(why));
-                        QVERIFY2(L.timeWarning.bottom() <= L.dates.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.defaultWarning.bottom() <= L.dates.top() + 0.01, qPrintable(why));
+                        // adjacent: one row gap between neighbours, nothing else in between
+                        const double gapPx = L.restoreWarning.top() - L.timeWarning.bottom();
+                        QVERIFY2(gapPx > 0 && std::abs((L.defaultWarning.top() - L.restoreWarning.bottom()) - gapPx) < 0.01 &&
+                                     std::abs((L.dates.top() - L.defaultWarning.bottom()) - gapPx) < 0.01 && std::abs((L.timeWarning.top() - L.location.bottom()) - gapPx) < 0.01,
+                                 qPrintable(why));
                         const QVector<QRectF> zones = L.zones();
                         for (int i = 0; i < zones.size(); ++i) {
                             QVERIFY2(L.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside").arg(i)));
@@ -192,7 +198,7 @@ private slots:
                             QVERIFY2(b.restoreWarning == r.restoreWarning && b.clock == r.clock && b.dates == r.dates, qPrintable(why));   // both due: still one row
                             QVERIFY2(u.location.bottom() <= u.restoreWarning.top() + 0.01 && u.restoreWarning.bottom() <= u.dates.top() + 0.01, qPrintable(why));
                             if (base.defaultLocationWarning) QVERIFY2(u.restoreWarning.bottom() <= u.defaultWarning.top() + 0.01, qPrintable(why));
-                            if (base.timeWarning) QVERIFY2(u.restoreWarning.bottom() <= u.timeWarning.top() + 0.01, qPrintable(why));
+                            if (base.timeWarning) QVERIFY2(u.timeWarning.bottom() <= u.restoreWarning.top() + 0.01, qPrintable(why));   // the time's row above (ruling 834)
                             const QVector<QRectF> zones = u.zones();
                             for (int i = 0; i < zones.size(); ++i) {
                                 QVERIFY2(u.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside").arg(i)));
@@ -229,7 +235,7 @@ private slots:
                             const WallLayout r = computeLayout(restore), s = computeLayout(security), a = computeLayout(all);
                             QVERIFY2(!s.restoreWarning.isEmpty() && s.restoreWarning == r.restoreWarning, qPrintable(why));
                             QVERIFY2(a.restoreWarning == r.restoreWarning && a.clock == r.clock && a.dates == r.dates, qPrintable(why));   // three due: still one row
-                            if (base.timeWarning) QVERIFY2(!s.timeWarning.isEmpty() && s.restoreWarning.bottom() <= s.timeWarning.top() + 0.01, qPrintable(why));
+                            if (base.timeWarning) QVERIFY2(!s.timeWarning.isEmpty() && s.timeWarning.bottom() <= s.restoreWarning.top() + 0.01, qPrintable(why));   // the time's row above (ruling 834)
                             const QVector<QRectF> zones = s.zones();
                             for (int i = 0; i < zones.size(); ++i) {
                                 QVERIFY2(s.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside").arg(i)));

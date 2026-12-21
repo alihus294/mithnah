@@ -102,9 +102,10 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     L.starStart = QRectF(L.masthead.left() + ruleW + 16 * u, L.masthead.center().y() - starBox / 2, starBox, starBox);
     L.starEnd = QRectF(L.masthead.right() - ruleW - 16 * u - starBox, L.masthead.center().y() - starBox / 2, starBox, starBox);
     if (in.hasLocation) L.location = row(headSide, rowHeight(TextRole::Location, 8));
+    // the time's row first, since it is the room's (ruling 834, 859 B2); then the one shared notice row (ruling 84); the default location last
+    if (in.timeWarning) L.timeWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.restoreWarning || in.updateNotice || in.securityFile) L.restoreWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.defaultLocationWarning) L.defaultWarning = row(headSide, rowHeight(TextRole::Warning, 8));
-    if (in.timeWarning) L.timeWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     L.dates = row(headSide, rowHeight(TextRole::Dates, 12));
     const double topEnd = y;
 

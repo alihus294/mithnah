@@ -48,7 +48,7 @@ struct LayoutInput {
     bool bannerVisible = false;      ///< the announcement banner is on screen (one predicate for layout and paint)
     bool hasLogo = false;
     bool hasLocation = true;
-    bool restoreWarning = false;     ///< the settings were restored, or the restore is incomplete: the topmost warning row
+    bool restoreWarning = false;     ///< the settings were restored, or the restore is incomplete: the shared notice row, below the time's row (ruling 834)
     bool restoreIncomplete = false;  ///< the row's text is the "run it again" one (no change of geometry)
     bool updateNotice = false;       ///< the last update's note (D8): it takes the same row as the restore warning, so a second notice never adds one
     bool securityFile = false;       ///< the security file cannot be read (UX-B6): the same row again, never a second one
