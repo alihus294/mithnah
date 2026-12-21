@@ -14,7 +14,8 @@ struct Label {
     const char* ar;
 };
 
-// Byte-for-byte from src/main/prayer-times/index.js (FIELD_LABELS_AR, PRAYER_LABELS_AR, FEATURE_LABELS_AR); the old
+// From src/main/prayer-times/index.js (FIELD_LABELS_AR, PRAYER_LABELS_AR, FEATURE_LABELS_AR), byte for byte except the ten labels that ruling 858
+// (lane S1, rows 11.1-11.10) put into the glossary's words; test_config_undo.cpp lists those ten with their old text. The old
 // `hijriShift` label matched no key and is gone (its field, the global offset, is replaced by hijriCorrection).
 // The entries marked "new" are labels for fields the old table did not diff (spec-domain defect 19) or did not have.
 const Label kLabels[] = {
