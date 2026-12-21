@@ -141,9 +141,9 @@ QRectF WallPainter::drawLine(QPainter* p, const QString& s, TextRole role, const
 // ---- background -------------------------------------------------------------------------------------------------------------
 
 void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const theme::Palette& pal) {
-    const QString key = QStringLiteral("%1x%2|%3|%4|%5|%6|%7")
+    const QString key = QStringLiteral("%1x%2|%3|%4|%5|%6|%7|%8")
                             .arg(L.size.width()).arg(L.size.height()).arg(pal.bgBase.name(), rectKey(L.clockZone), rectKey(L.masthead), rectKey(L.tileBand))
-                            .arg(static_cast<int>(L.corners[1].isEmpty()));
+                            .arg(static_cast<int>(L.corners[1].isEmpty())).arg(static_cast<int>(L.unavailable.isEmpty()));
     if (!background_.isNull() && key == backgroundKey_) return;
     background_ = QPixmap(L.size);
     QPainter p(&background_);
@@ -180,9 +180,12 @@ void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const 
         p.setPen(Qt::NoPen);
         p.setBrush(halo);
         p.drawEllipse(c, rad, rad);
-        const double mh = L.clockZone.height();
-        const double mw = std::min(L.clockZone.width() * 0.5, mh * 0.78);
-        ornament::mihrab(&p, QRectF(c.x() - mw / 2, L.clockZone.top(), mw, mh), withAlpha(pal.accent, 0.40));
+        // the arch is not drawn behind the sentence that says the prayers are not available: text does not stand on a drawn line (row 22, ruling 772)
+        if (L.unavailable.isEmpty()) {
+            const double mh = L.clockZone.height();
+            const double mw = std::min(L.clockZone.width() * 0.5, mh * 0.78);
+            ornament::mihrab(&p, QRectF(c.x() - mw / 2, L.clockZone.top(), mw, mh), withAlpha(pal.accent, 0.40));
+        }
     }
     // the masthead's rules and stars
     ornament::fadingRule(&p, L.ruleStart, withAlpha(pal.accent, 0.7), false);
