@@ -27,6 +27,19 @@ constexpr const char* kKeptPackage = "staged.mup";   ///< the last package stage
 
 QString versionText(const Version& v) { return QString::fromStdString(versionToString(v)); }
 
+/// The launcher's word for a result, as last-result.txt writes it (core/update/staging.cpp, readApplyResult).
+QString resultWord(update::ApplyResult::Kind k) {
+    using K = update::ApplyResult::Kind;
+    switch (k) {
+        case K::Confirmed: return QStringLiteral("confirmed");
+        case K::RolledBack: return QStringLiteral("rolled-back");
+        case K::Rejected: return QStringLiteral("rejected");
+        case K::BaseMismatch: return QStringLiteral("base-mismatch");
+        case K::Postponed: return QStringLiteral("postponed");
+    }
+    return QStringLiteral("-");
+}
+
 /// An error of the package itself (not of this PC, the network or the version policy): the file is deleted and counted.
 bool isBadPackage(const std::string& code) {
     return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
@@ -215,7 +228,10 @@ void UpdateController::start() {
     bool trialOver = false;   // the launcher has confirmed this very version
     const auto result = update::readApplyResult(d_.updateDir);
     if (result) {
+        const QString asked = ledger_.requestVersion;
         action = applyResult(ledger_, *result, d_.installed);
+        // Ruling 861: a request the result ends says so, so that support can tell why an asked install did not come
+        if (!asked.isEmpty() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request ended result=%1").arg(resultWord(result->kind)));
         trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only
