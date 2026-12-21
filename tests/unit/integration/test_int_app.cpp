@@ -958,7 +958,8 @@ private slots:
         const time::TimeReading now = a.integration->timeSource()->read();
         const QString windowsRow = s->model()->findRow(QStringLiteral("time.windowsclock"))->value;   // findRow: valid until the next call
         const QString wallRow = s->model()->findRow(QStringLiteral("time.clock"))->value;
-        QCOMPARE(windowsRow, s->model()->clockTimeText(now.osWall));
+        QVERIFY(now.windowsWall);   // the row is built from it (what the wall would show after «وقت ويندوز صحيح»)
+        QCOMPARE(windowsRow, s->model()->clockTimeText(*now.windowsWall));
         QCOMPARE(wallRow, s->model()->clockTimeText(now.wall));
         QVERIFY(windowsRow != wallRow);
     }
