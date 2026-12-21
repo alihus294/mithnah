@@ -229,6 +229,7 @@ private:
     bool drawnBefore_ = false;        ///< the row was drawn at the last look: an interval counts only when it was drawn at both ends
     update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
+    QString refusedLogged_;       ///< ruling 689: the last "not offered" line written; a repeat is not written again
     bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
     std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night
     std::atomic<bool> cancel_{false};

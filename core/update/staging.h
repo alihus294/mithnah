@@ -22,6 +22,7 @@
 #include <QString>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "common/result.h"
@@ -60,6 +61,11 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
 /// The staged update, if any (nothing when update\staging is absent). A staging\ without a readable descriptor header is an error
 /// (errors::kIo); the launcher refuses such a directory too.
 common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir);
+
+/// Ruling 689: the staged update as the launcher would take it. Nothing (and `refused` says why: "not_newer" or "bad_version") when the staged
+/// version is not strictly newer than `installed` or is in update\bad-versions.txt (launcher/README.md section 3 refuses both); staging\ is left as it
+/// is (ruling 855 Q3: the app gains no write path into staging\, the launcher throws it away at its next start). Errors as readStaged.
+common::Result<std::optional<StagedUpdate>> readStagedFor(const QString& updateDir, const Version& installed, std::string* refused = nullptr);
 
 /// Removes staging.tmp\ and staging\.
 common::Result<void> clearStaging(const QString& updateDir);

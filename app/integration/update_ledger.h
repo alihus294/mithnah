@@ -50,6 +50,12 @@ struct UpdateLedger {
     /// When the update now waiting was staged, by the wall's time (for the 48 h grace); -1: unknown, only the night window then (ruling 626).
     /// 1.0.2 and older wrote Windows' own clock here: the controller ignores a value that cannot be true.
     std::int64_t stagedAtMs = -1;
+    /// Ruling 672: the version the stamp was taken for. The stamp counts only for that version on the disk; empty: the stamp counts for none.
+    /// 1.0.3 and older do not write it (stampVersionMissing): the controller takes `version` for it only when that is the version staged at the start,
+    /// else the stamp is dropped, so the reading errs only towards "no grace" (ruling 855).
+    QString stagedVersion;
+    /// Set by parseLedger alone: the file had no "stagedVersion" key (1.0.3 and older). Not written, not compared.
+    bool stampVersionMissing = false;
     QString lastVersion;        ///< the version that last reached UpdateController::start(); empty: not known (1.0.2 and older do not write it)
     QString failedVersion;      ///< the version that was rolled back here, until that one or a newer one runs; empty: none
     UpdateNotice notice = UpdateNotice::None;
@@ -62,7 +68,8 @@ struct UpdateLedger {
     bool needsAttention() const { return stopArming() || stopStaging(); }
     bool operator==(const UpdateLedger& o) const {
         return version == o.version && buildsCut == o.buildsCut && discards == o.discards && badDownloads == o.badDownloads && fullOnly == o.fullOnly &&
-               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && lastVersion == o.lastVersion && failedVersion == o.failedVersion &&
+               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && stagedVersion == o.stagedVersion && lastVersion == o.lastVersion &&
+               failedVersion == o.failedVersion &&
                notice == o.notice && noticeMinutes == o.noticeMinutes;
     }
 };
@@ -79,6 +86,8 @@ enum class ResultAction {
 };
 
 /// Applies one last-result.txt to the ledger. `installed` runs now: that it, or an older version, was rolled back is old news and changes nothing.
+/// A confirmation or a rollback ends only what is about its own version or an older one (ruling 689): the counts and the stamp of a newer version,
+/// staged before the result was read, stay.
 ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result, const Version& installed);
 /// `installed` runs now. `known`: there was a ledger; without one this is a first install, and nothing is announced. A newer version than the last
 /// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)

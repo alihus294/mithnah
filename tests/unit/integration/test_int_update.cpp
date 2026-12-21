@@ -1170,6 +1170,7 @@ private slots:
         s.settle();
         QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
         ledger.stagedAtMs = expected;
+        ledger.stagedVersion = expected >= 0 ? QStringLiteral("2.0.0") : QString();   // ruling 672: a stamp names its version, and no stamp none
         QVERIFY(s.c->ledger() == ledger);
         QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
     }
@@ -1285,6 +1286,26 @@ private slots:
         const QStringList lines = logLines(logs.path(), "not offered");
         QCOMPARE(lines.size(), 1);
         QVERIFY2(lines.first().contains(staged + QStringLiteral(" not offered: ") + why), qPrintable(lines.first()));
+    }
+
+    /// Ruling 672: the stamp's version is written and read back; a 1.0.3 file (no key) says so, and a value that is not a version reads as none.
+    void theStampsVersionIsKeptInTheLedger() {
+        UpdateLedger l;
+        l.version = QStringLiteral("2.0.0");
+        l.stagedAtMs = 1797200000000LL;
+        l.stagedVersion = QStringLiteral("2.0.0");
+        const auto back = parseLedger(renderLedger(l));
+        QVERIFY(back.has_value());
+        QVERIFY(*back == l);
+        QVERIFY(!back->stampVersionMissing);
+        QJsonObject old = QJsonDocument::fromJson(renderLedger(l)).object();
+        old.remove(QStringLiteral("stagedVersion"));
+        const auto of103 = parseLedger(QJsonDocument(old).toJson());
+        QVERIFY(of103.has_value() && of103->stampVersionMissing && of103->stagedVersion.isEmpty());
+        QCOMPARE(of103->stagedAtMs, l.stagedAtMs);
+        const auto odd = parseLedger(withKey(renderLedger(l), "stagedVersion", QStringLiteral("../2")));
+        QVERIFY(odd.has_value() && !odd->stampVersionMissing && odd->stagedVersion.isEmpty());
+        QVERIFY(read102(renderLedger(l)).has_value());   // a rolled-back wall still reads it
     }
 
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
@@ -2615,10 +2636,11 @@ private slots:
         QVERIFY(read.has_value());
         QCOMPARE(int(read->notice), int(UpdateNotice::Updated));
         QCOMPARE(read->noticeMinutes, 600);
-        QStringList keys = QJsonDocument::fromJson(renderLedger(*read)).object().keys();   // the keys it writes are the keys it wrote: no new one
+        // the keys it writes are the keys it wrote, and the one 1.0.4 adds (ruling 672: the stamp's version; ruling 855: format 1 kept, keys only added)
+        QStringList keys = QJsonDocument::fromJson(renderLedger(*read)).object().keys();
         keys.sort();
         QCOMPARE(keys, (QStringList{"badDownloads", "buildsCut", "discards", "failedVersion", "format", "fullOnly", "lastArmNight", "lastVersion", "notice",
-                                    "noticeMinutes", "stagedAtMs", "version"}));
+                                    "noticeMinutes", "stagedAtMs", "stagedVersion", "version"}));
         QVERIFY(read102(onDisk).has_value());
     }
 

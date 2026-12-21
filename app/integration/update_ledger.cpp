@@ -23,13 +23,41 @@ void switchTo(UpdateLedger& l, const QString& version) {
     l.fullOnly = false;
 }
 
+void forgetStamp(UpdateLedger& l) {
+    l.stagedAtMs = -1;
+    l.stagedVersion.clear();
+}
+
 void clearCounts(UpdateLedger& l) {
     l.version.clear();
     l.buildsCut = 0;
     l.discards = 0;
     l.badDownloads = 0;
     l.fullOnly = false;
-    l.stagedAtMs = -1;
+    forgetStamp(l);
+}
+
+/// `text` names a version newer than `than`.
+bool newerThan(const QString& text, const Version& than) {
+    Version v;
+    return parseVersion(text.toStdString(), &v) && compareVersions(v, than) > 0;
+}
+
+/// Ruling 689: a result about `version` (confirmed, rolled back) ends what is about that version or an older one. The counts and the stamp of a
+/// newer version, staged in the run before this result was read, are kept. A result without a version clears all, as before.
+void endUpTo(UpdateLedger& l, const QString& version) {
+    Version done;
+    if (!parseVersion(version.toStdString(), &done)) {
+        clearCounts(l);
+        return;
+    }
+    if (!newerThan(l.stagedVersion, done)) forgetStamp(l);
+    if (newerThan(l.version, done)) return;
+    l.version.clear();
+    l.buildsCut = 0;
+    l.discards = 0;
+    l.badDownloads = 0;
+    l.fullOnly = false;
 }
 
 void announce(UpdateLedger& l, UpdateNotice notice) {
@@ -82,12 +110,12 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r, const Ve
     const QString version = r.version == QLatin1String("unknown") ? l.version : r.version;
     switch (r.kind) {
         case K::Confirmed:
-            clearCounts(l);
+            endUpTo(l, r.version);
             return ResultAction::Updated;
         case K::RolledBack: {
             Version rolledBack;   // a file left over from an earlier failure never marks the version that runs as failed
             if (parseVersion(r.version.toStdString(), &rolledBack) && compareVersions(installed, rolledBack) >= 0) return ResultAction::None;
-            clearCounts(l);   // the launcher keeps it in bad-versions.txt; nothing of ours is about it any more
+            endUpTo(l, r.version);   // the launcher keeps it in bad-versions.txt; nothing of ours is about it any more
             // once per version: a last-result.txt that could not be deleted is read again at the next start. The notice takes the place of whatever
             // the ledger held, which the launcher has put back to what it was before the new version ran.
             if (r.version != l.failedVersion) {
@@ -100,12 +128,12 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r, const Ve
             if (r.count <= 0) return ResultAction::None;
             switchTo(l, version);
             l.discards = r.count;
-            l.stagedAtMs = -1;
+            forgetStamp(l);   // staging\ is gone
             return l.stopStaging() ? ResultAction::NeedsAttention : ResultAction::StageAgain;
         case K::BaseMismatch:
             switchTo(l, version);
             l.fullOnly = true;
-            l.stagedAtMs = -1;
+            forgetStamp(l);   // staging\ is gone
             return l.stopStaging() ? ResultAction::NeedsAttention : ResultAction::TakeFull;
         case K::Postponed:
             switchTo(l, version);
@@ -141,6 +169,7 @@ QByteArray renderLedger(const UpdateLedger& l) {
                         {QStringLiteral("fullOnly"), l.fullOnly},
                         {QStringLiteral("lastArmNight"), static_cast<qint64>(l.lastArmNight)},
                         {QStringLiteral("stagedAtMs"), static_cast<qint64>(l.stagedAtMs)},
+                        {QStringLiteral("stagedVersion"), l.stagedVersion},
                         {QStringLiteral("lastVersion"), l.lastVersion},
                         {QStringLiteral("failedVersion"), l.failedVersion},
                         {QStringLiteral("notice"), noticeName(l.notice)},
@@ -163,6 +192,8 @@ std::optional<UpdateLedger> parseLedger(const QByteArray& bytes) {
     l.fullOnly = o.value(QStringLiteral("fullOnly")).toBool();
     l.lastArmNight = static_cast<std::int64_t>(o.value(QStringLiteral("lastArmNight")).toDouble(-1));
     l.stagedAtMs = static_cast<std::int64_t>(o.value(QStringLiteral("stagedAtMs")).toDouble(-1));
+    l.stampVersionMissing = !o.contains(QStringLiteral("stagedVersion"));
+    l.stagedVersion = versionOrNothing(o.value(QStringLiteral("stagedVersion")));
     l.lastVersion = versionOrNothing(o.value(QStringLiteral("lastVersion")));
     l.failedVersion = versionOrNothing(o.value(QStringLiteral("failedVersion")));
     const int minutes = std::clamp(o.value(QStringLiteral("noticeMinutes")).toInt(), 0, kNoticeMinutes);

@@ -144,9 +144,19 @@ void UpdateController::saveShownTime() {
 
 void UpdateController::readStaged() {
     const std::optional<QString> before = stagedVersion_;
-    const auto r = update::readStaged(d_.updateDir);
+    // Ruling 689: a staged version the launcher would refuse (not newer than this one, or barred) is not offered and not armed; staging\ stays as it
+    // is (ruling 855 Q3), the launcher throws it away at its next start. Said once per run and version.
+    std::string refused;
+    const auto r = update::readStagedFor(d_.updateDir, d_.installed, &refused);
     stagedVersion_.reset();
     if (r.ok() && r.value()) stagedVersion_ = versionText(r.value()->version);
+    if (!refused.empty()) {
+        const auto raw = update::readStaged(d_.updateDir);
+        const QString line = QStringLiteral("staged %1 not offered: %2")
+                                 .arg(raw.ok() && raw.value() ? versionText(raw.value()->version) : QStringLiteral("-"), QString::fromStdString(refused));
+        if (line != refusedLogged_ && d_.logger) d_.logger->warning(QStringLiteral("update"), line);
+        refusedLogged_ = line;
+    }
     if (stagedVersion_ != before) lastWait_.clear();   // ruling 433: a package staged or discarded: its wait is logged afresh
 }
 
@@ -174,6 +184,15 @@ void UpdateController::start() {
         }
     }
     const UpdateLedger onDisk = ledger_;
+    readStaged();
+    // Ruling 672 for a ledger of 1.0.3 or older, whose stamp names no version: it was taken with `version` (update_controller.cpp of 1.0.3, the Staged
+    // outcome writes both in one save), so it is that version's only while that version is the one staged now. Anything else, a newer version renamed
+    // onto staging\ before the ledger was saved included, drops the stamp: the reading errs only towards "no grace" (ruling 855).
+    if (ledger_.stampVersionMissing) {
+        ledger_.stampVersionMissing = false;
+        if (ledger_.stagedAtMs >= 0 && stagedVersion_ && *stagedVersion_ == ledger_.version) ledger_.stagedVersion = ledger_.version;
+        else ledger_.stagedAtMs = -1;
+    }
     noteRunning(ledger_, d_.installed, known);   // before the result: a rollback has the last word
     ResultAction action = ResultAction::None;
     bool trialOver = false;   // the launcher has confirmed this very version
@@ -476,7 +495,9 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
         case K::Staged: {
             // Ruling 659: the feed offers the waiting version again at every start and every day, and it is staged again (which repairs a damaged
             // staging\ before the launcher meets it). That is not a new wait: else a wall switched off every night never reaches 48 hours.
-            const bool again = stagedVersion_ && *stagedVersion_ == out.version;   // what was staged until now, not the ledger's version
+            // Ruling 672: "again" is the version the stamp was taken for, kept in the ledger, so that a restart (and a power cut before the save) does not
+            // hand one version's stamp to another.
+            const bool again = !out.version.isEmpty() && ledger_.stagedVersion == out.version;
             readStaged();
             lastWait_.clear();   // ruling 433: the same version staged again logs its wait again
             if (ledger_.version != out.version) {
@@ -485,8 +506,12 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 ledger_.fullOnly = false;
             }
             const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626; nothing in Doubt and Unset
-            if (!again) ledger_.stagedAtMs = stamp ? stamp->ms : -1;
-            else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
+            if (!again) {
+                ledger_.stagedAtMs = stamp ? stamp->ms : -1;
+                ledger_.stagedVersion = stamp ? out.version : QString();
+            } else if (stamp && !stampCanBeTrue(*stamp)) {
+                ledger_.stagedAtMs = stamp->ms;
+            }
             if (byOperator) {
                 operatorRetry(ledger_);
                 // While the clock is held only an explicit yes is a request: «نعم» to the stick, or the install button. "Check now" prepares the
@@ -603,7 +628,8 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
     // Rulings 642, 655: nor while the present time is in Doubt or Unset (a lost correction puts `now` on another clock than the stamp).
     const bool counts = d_.graceNow && d_.graceNow().has_value();
-    if (counts && stampCanBeTrue(in->now)) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    // Ruling 672: and only the stamp of the version that is staged now.
+    if (counts && stampCanBeTrue(in->now) && ledger_.stagedVersion == *stagedVersion_) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
@@ -614,7 +640,8 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     ledger_.lastArmNight = night;
     save();
     if (!lastSaveOk_) return;
-    const auto armed = update::armStagedUpdate(d_.updateDir, d_.osClock ? *d_.osClock : common::systemClock(), d_.uptimeMs ? d_.uptimeMs() : 0);
+    const auto armed =
+        update::armStagedUpdate(d_.updateDir, d_.osClock ? *d_.osClock : common::systemClock(), d_.uptimeMs ? d_.uptimeMs() : 0, d_.installed);
     if (!armed.ok()) {
         if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("not armed: %1").arg(QString::fromStdString(armed.error().code)));
         return;

@@ -134,6 +134,19 @@ common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir)
     return std::optional<StagedUpdate>{StagedUpdate{v, QFileInfo(staged).absoluteFilePath()}};
 }
 
+common::Result<std::optional<StagedUpdate>> readStagedFor(const QString& updateDir, const Version& installed, std::string* refused) {
+    auto staged = readStaged(updateDir);
+    if (!staged.ok() || !staged.value()) return staged;
+    const Version& v = staged.value()->version;
+    const char* why = nullptr;
+    if (compareVersions(v, installed) <= 0) why = "not_newer";
+    for (const Version& bad : readBadVersions(updateDir))
+        if (!why && compareVersions(v, bad) == 0) why = "bad_version";
+    if (!why) return staged;
+    if (refused) *refused = why;
+    return std::optional<StagedUpdate>{};
+}
+
 std::vector<Version> readBadVersions(const QString& updateDir) {
     std::vector<Version> out;
     QFile f(QDir(updateDir).filePath(QLatin1String(kBadVersionsFile)));

@@ -595,6 +595,35 @@ private slots:
         QVERIFY(!readStaged(root.path()).ok());
     }
 
+    // Ruling 689: the staged update as the launcher would take it. Not newer than the installed version, or barred: nothing, with the reason, and
+    // staging\ is not touched (ruling 855 Q3). A malformed descriptor stays an error.
+    void readStagedForFiltersWhatTheLauncherRefuses() {
+        QTemporaryDir root;
+        const QByteArray descriptor = "mithnah-staging 1\nversion 1.2.0\n";
+        writeTreeFile(root.path(), "staging/staging.txt", descriptor);
+        std::string why;
+        auto r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && r.value().has_value());
+        QVERIFY(why.empty());
+        for (const Version installed : {Version{1, 2, 0}, Version{1, 3, 0}}) {
+            why.clear();
+            r = readStagedFor(root.path(), installed, &why);
+            QVERIFY(r.ok() && !r.value().has_value());
+            QCOMPARE(why, std::string("not_newer"));
+        }
+        writeTreeFile(root.path(), "bad-versions.txt", "mithnah-bad-versions 1\n1.2.0\n");
+        why.clear();
+        r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && !r.value().has_value());
+        QCOMPARE(why, std::string("bad_version"));
+        QCOMPARE(readAll(root.filePath("staging/staging.txt")), descriptor);   // left as it was
+        writeTreeFile(root.path(), "staging/staging.txt", "garbage");
+        QVERIFY(!readStagedFor(root.path(), Version{1, 1, 0}).ok());
+        QVERIFY(QFile::remove(root.filePath("staging/staging.txt")) && QDir(root.filePath("staging")).removeRecursively());
+        r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && !r.value().has_value());
+    }
+
     void badVersionsFromLauncher() {
         QTemporaryDir root;
         QVERIFY(readBadVersions(root.path()).empty());
