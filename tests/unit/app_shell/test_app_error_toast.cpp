@@ -14,6 +14,7 @@
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "shell/error_presenter.h"
+#include "shell/floating_menu.h"
 #include "storage/file_ops.h"
 #include "shell/strings_ar.h"
 #include "shell/toast_host.h"
@@ -207,6 +208,31 @@ private slots:
                 host.dismissCurrent();
             }
         }
+    }
+
+    /// Row 20, B (ruling 859 B3): the toast keeps clear of the «القائمة» pill: at every window and text size its left edge is at or right of the pill's right edge
+    /// plus 16 design px (a width cap, centred as before), so the pill's word is never covered. Every catalogue error, the longest toasts there are.
+    void theToastKeepsClearOfTheMenuPill() {
+        for (const QSize window : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768)})
+            for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+                theme::ThemeController theme;
+                theme.setTextSize(size);
+                QWidget parent;
+                parent.resize(window);
+                parent.show();
+                ToastHost host(&theme, &parent);
+                ErrorPresenter presenter(&host);
+                const QRect pill = menuPillRect(window);
+                const int clear = pill.right() + 1 + static_cast<int>(theme::Metrics(window).px(16));
+                for (const errors::Entry& e : errors::allEntries()) {
+                    presenter.show(e.code, QString());
+                    QVERIFY2(host.geometry().left() >= clear && !host.geometry().intersects(pill),
+                             qPrintable(QStringLiteral("%1x%2 %3 %4: toast from x %5, the pill ends at %6").arg(window.width()).arg(window.height()).arg(size)
+                                            .arg(QString::fromStdString(e.code)).arg(host.geometry().left()).arg(pill.right())));
+                    QVERIFY(parent.rect().contains(host.geometry()));
+                    host.dismissCurrent();
+                }
+            }
     }
 
     /// UX-D1: an error inside a panel says the catalogue's title, then its hint, then (only where the person cannot mend it) the toast's own footer: the support
