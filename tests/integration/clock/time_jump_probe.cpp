@@ -4,6 +4,8 @@
 //
 // One line per reading:  R <monotonic ms> <utc ms> <plain trust> <plain shown utc ms> <tied trust> <tied shown utc ms>
 //   trust               T Trusted, Z Zone, D Doubt, U Unset (trustOf(), core/time/time_source.h)
+// One line per set clock a wall judged (v2, M-J plan Phase 1):  J <monotonic ms> <plain|tied> <outcome> <step ms> <number>
+//   outcome             Absorbed, AbsorbedAsked, Asked or Logged (ClockJump::Outcome); the step as TimeSource::lastJump() gives it
 //
 //   time_jump_probe.exe --tz DIR --out FILE [--zone NAME] [--interval-ms N] [--max-seconds N]
 //     --tz            the zone rules (content/tz of the checkout)
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <string>
 
 #include "common/clock.h"
@@ -43,6 +46,24 @@ char letter(time::TimeTrust t) {
         case time::TimeTrust::Unset: return 'U';
     }
     return '?';
+}
+
+const char* outcomeName(time::ClockJump::Outcome o) {
+    switch (o) {
+        case time::ClockJump::Outcome::Absorbed: return "Absorbed";
+        case time::ClockJump::Outcome::AbsorbedAsked: return "AbsorbedAsked";
+        case time::ClockJump::Outcome::Asked: return "Asked";
+        case time::ClockJump::Outcome::Logged: return "Logged";
+    }
+    return "?";
+}
+
+/// A J line for a judgement `source` has made since the last one printed.
+void printJump(std::ostream& out, std::int64_t mono, const char* wall, const time::TimeSource& source, std::uint64_t* printed) {
+    const std::optional<time::ClockJump>& j = source.lastJump();
+    if (!j || j->number == *printed) return;
+    *printed = j->number;
+    out << "J " << mono << ' ' << wall << ' ' << outcomeName(j->outcome) << ' ' << j->stepMs << ' ' << j->number << std::endl;
 }
 
 }  // namespace
@@ -96,15 +117,18 @@ int main(int argc, char** argv) {
         std::cerr << "time_jump_probe: the tied wall could not be confirmed\n";
         return 3;
     }
-    out << "# time_jump_probe v1" << std::endl;
+    out << "# time_jump_probe v2" << std::endl;
 
     const std::int64_t endMs = clock.monotonicMs() + static_cast<std::int64_t>(maxSeconds) * 1000;
+    std::uint64_t plainPrinted = 0, tiedPrinted = 0;
     for (;;) {
         const time::TimeReading p = plain.read();
         const time::TimeReading t = tied.read();
         const std::int64_t mono = clock.monotonicMs();
         out << "R " << mono << ' ' << clock.nowUtc().ms << ' ' << letter(time::trustOf(p.warnings)) << ' ' << p.utc.ms << ' '
             << letter(time::trustOf(t.warnings)) << ' ' << t.utc.ms << std::endl;
+        printJump(out, mono, "plain", plain, &plainPrinted);
+        printJump(out, mono, "tied", tied, &tiedPrinted);
         if (mono >= endMs) break;
         QCoreApplication::processEvents();
         QThread::msleep(static_cast<unsigned long>(intervalMs));

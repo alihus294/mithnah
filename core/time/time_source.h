@@ -27,6 +27,23 @@
 // needs one (remote/server) takes it from here and never writes the number again. They run on Clock::monotonicMs(), never on the OS clock, which is
 // the thing being corrected: setting Windows forward or back neither ends nor prolongs them. A confirmed proposal sets the wall to the phone's
 // time plus the time that has passed since (what the panel shows), wherever Windows' clock went meanwhile.
+//
+// A set clock (M-J plan, ruling 854). Between two readings of one run, step = Windows' UTC moved - monotonicMs() moved. The monotonic clock is a lower
+// bound of the real time (it may stop in a sleep, never run fast), so:
+//   step <= -2 min                       judged, asleep or not
+//   step >= +2 min                       judged unless suspended: a power event said so (powerEvent), or sinceBootMs() ran 2 min or more ahead of
+//                                        monotonicMs() (a gain across a sleep is the hardware clock's word, and nothing on the PC knows better)
+//   step >= +2 min, the earlier reading had Windows' own time before the build    not judged: leaving Unset (the time service or the operator
+//                                        repairs a dead battery's date), as 1.0.3 did
+//   |step| < 2 min                       not judged (ruling 12)
+// What a judged step does:
+//   tied, not perRun                     absorbed: the wall does not move (ruling 591). Silent after a plain set; asked (Doubt) when a power event
+//                                        or the ticks say a sleep came between. If Windows' own time is before the build after it, the tie holds for
+//                                        this run only (ruling 546).
+//   plain or old                         10 min or more: the question (Doubt); under 10 min only TimeSource::lastJump() records it. The wall
+//                                        follows Windows either way.
+//   perRun                               ended by ruling 613, as before.
+// The proposal timers are not touched (ruling 554). A clock that is not real time (Clock::judgesJumps()) has no pair judged.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
 
@@ -116,6 +133,9 @@ public:
     /// cannot be written, or nothing has been saved on this PC yet (ruling 732), with the next flush. It confirms nothing and cannot fail. A store whose
     /// file is not read yet ignores it. Pure on purpose: a store that did nothing would lose the question of a changed zone.
     virtual void keep(const SavedTime& time, bool atOnce) = 0;
+    /// The mosque's place was corrected and the wall moved back with it (item 69): the stamp moves back to `t` (never forward), on the disk before
+    /// this returns when a file exists; otherwise with the next flush. Pure on purpose: a stamp left ahead would ask about a time nobody set.
+    virtual void moveLastSeenBack(common::UtcMs t) = 0;
     /// The operator confirmed the time `now`, kept as `time`: both are on the disk, in ONE write, before this returns, so they can never disagree
     /// after a power cut. On failure nothing changes, and the question stays up.
     virtual common::Status confirmTime(const SavedTime& time, common::UtcMs now) = 0;
@@ -146,6 +166,11 @@ public:
     }
     void endPerRun() override {
         if (saved_.perRun) reload();
+    }
+    void moveLastSeenBack(common::UtcMs t) override {
+        if (lastSeen_ && t >= *lastSeen_) return;
+        lastSeen_ = t;
+        ++lastSeenWrites;
     }
     /// What the next start of the app would find (the file store's rule).
     void reload() { saved_ = afterReload(saved_); }
@@ -182,6 +207,18 @@ constexpr TimeTrust trustOf(unsigned warnings) {
     return warnings != kTimeWarningNone ? TimeTrust::Zone : TimeTrust::Trusted;
 }
 
+/// Whether the wall counts down to the next prayer (item 70; ruling 549): a confirmed time, or a phone's time that is kept under a zone warning (the
+/// time is right; only Windows' zone is not the mosque's). Never in Doubt or Unset.
+constexpr bool countsDown(TimeTrust trust, bool tied) {
+    switch (trust) {
+        case TimeTrust::Trusted: return true;
+        case TimeTrust::Zone: return tied;
+        case TimeTrust::Doubt:
+        case TimeTrust::Unset: return false;
+    }
+    return false;
+}
+
 /// The question that is up, for the screen that asks it (ruling 602). One at a time; README.md in this folder says what to show for each.
 enum class TimeQuestion {
     None,          ///< nothing to ask (a zone warning alone is not a question: only Windows can fix it)
@@ -211,6 +248,22 @@ struct TimeReading {
     /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`, and when
     /// Windows' UTC may have moved since the change: after a restart, or once somebody has set the clock (ruling 676).
     std::optional<common::CivilDateTime> wallBeforeChange;
+    /// The time shown is a phone's time that is kept (SavedTime::tiedMs): not for this run only, not held in memory only, and with Windows' own time after
+    /// the build. Nobody's zone moves it, so a zone warning says nothing against it (countsDown()).
+    bool tied = false;
+};
+
+/// A set clock that was judged (the table at the top of this file), for the log.
+struct ClockJump {
+    enum class Outcome {
+        Absorbed,        ///< under a phone's time: the wall did not move, nothing asked
+        AbsorbedAsked,   ///< the same, with the question: a sleep came between
+        Asked,           ///< a plain wall moved 10 minutes or more: the question
+        Logged,          ///< a plain wall moved less than 10 minutes, or the earlier reading was in a time of this run only
+    };
+    std::int64_t stepMs = 0;   ///< Windows' UTC against the monotonic clock: positive forward
+    Outcome outcome = Outcome::Logged;
+    std::uint64_t number = 0;  ///< 1 for the first in this run
 };
 
 enum class ProposalOutcome {
@@ -239,6 +292,8 @@ public:
     static constexpr std::int64_t kDeclineQuietUntrustedMs = common::kMsPerMinute;    // ... 1 min when the reading was not Trusted (ruling 377, R11)
     static constexpr std::int64_t kLastSeenWriteIntervalMs = 10 * common::kMsPerMinute;
     static constexpr std::int64_t kLastSeenToleranceMs = 10 * common::kMsPerMinute;   // small OS clock steps back are not a dead CMOS
+    static constexpr std::int64_t kPlainJumpAsksMs = 10 * common::kMsPerMinute;      // a plain wall is asked about from here (ruling 854, D2)
+    static constexpr std::int64_t kSuspendTicksMs = 2 * common::kMsPerMinute;        // sinceBootMs() ahead of monotonicMs() by this: a sleep
 
     /// `buildTime`: when this binary was built (supplied by the app from build metadata). `clock` and `store` must outlive this.
     TimeSource(const common::Clock& clock, Zone zone, common::UtcMs buildTime, TimeStore& store);
@@ -247,8 +302,9 @@ public:
     TimeReading read();
 
     /// The mosque's zone changed (settings). A tied time stays what it is. It raises no question about a zone and leaves no mark: the place was
-    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain wall that moves backwards with it can
-    /// still be asked about, as earlier than the last-seen stamp.
+    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain or old wall that moves backwards with
+    /// it moves the last-seen stamp back as far (never below the build, never forward; item 69), so it is not asked about for that; a stamp that was
+    /// ahead for another reason (a clock set back before) still is.
     void setZone(Zone zone);
     const Zone& zone() const { return zone_; }
 
@@ -278,6 +334,13 @@ public:
     common::Status useWindowsTime();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
+    /// The PC is going to sleep, or has woken (the app's WM_POWERBROADCAST filter). Either sets the suspend flag: no forward step is judged while it is
+    /// up. It ends after the first pair of readings judged after a Resume; a Suspend alone never ends it.
+    enum class PowerEvent { Suspend, Resume };
+    void powerEvent(PowerEvent event);
+    /// The last set clock that was judged in this run.
+    const std::optional<ClockJump>& lastJump() const { return lastJump_; }
+
 private:
     struct Derived {
         common::UtcMs osDerivedUtc;  // UTC from the OS wall fields, without correction
@@ -298,6 +361,8 @@ private:
     /// or double in the mosque's zone, and the difference looks changed without anybody's doing. A start, or a correction of the place, within hours of
     /// the switch can then ask needlessly: up to 5 hours, the further the two zones are apart the longer.
     void trackZones(const common::ClockReading& r, bool clockSet);
+    /// The judgement of a set clock (the table at the top of this file), after ruling 613's endPerRun(). `wasPerRun`: the time in force before it.
+    void judgeJump(const common::ClockReading& r, std::int64_t stepMs, std::int64_t ticksAheadMs, bool earlierBeforeBuild, bool wasPerRun);
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
     /// Ties the wall to Windows' UTC so that it shows `now` at `r`. Whether it holds for this run only (perRun) follows from Windows' own time,
@@ -337,7 +402,9 @@ private:
     struct LastRead {
         common::UtcMs utc;
         std::int64_t monotonicMs = 0;
+        std::int64_t sinceBootMs = 0;
         int osOffsetSeconds = 0;
+        bool beforeBuild = false;   ///< Windows' own time was before the build
     };
     std::optional<LastRead> lastRead_;
     /// Windows' zone has changed since a reading: its offset moved otherwise than the mosque's did between the two instants, both by Windows' own clock.
@@ -357,6 +424,9 @@ private:
     bool beforeChangeKnown_ = false;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
+    bool suspendSeen_ = false;   ///< a power event came; see powerEvent()
+    bool resumeSeen_ = false;    ///< a Resume came: the next pair ends suspendSeen_
+    std::optional<ClockJump> lastJump_;
     std::uint64_t nextProposalId_ = 1;
 };
 

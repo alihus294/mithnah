@@ -30,6 +30,9 @@ public:
     explicit ShiftedClock(const time::Zone& zone) : zone_(zone) {}
     common::ClockReading read() const override;
     std::int64_t monotonicMs() const override { return (frozenAt_ ? *frozenAt_ : common::Clock::monotonicMs()) + monoShiftMs_; }
+    /// The test host is about the protocol: shiftOsOnly() sets Windows' clock under a pending question (ruling 554), and the wall's own judgement of a
+    /// set clock (M-J plan 2.4) is tested in core/time and the app's integration tests, not here. With it the host behaves as 1.0.3's did.
+    bool judgesJumps() const override { return false; }
     void advance(qint64 ms) { shiftMs_ += ms; monoShiftMs_ += ms; }
     /// Somebody sets Windows' clock: the OS time moves, the monotonic time does not.
     void shiftOsOnly(qint64 ms) { shiftMs_ += ms; }
