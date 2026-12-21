@@ -2007,14 +2007,16 @@ private slots:
     /// log line; the ledger forgets it.
     /// Before the change: no request is saved, so no line says it was dropped.
     void aRequestDoesNotOutliveItsVersion_data() {
-        QTest::addColumn<bool>("another");
+        QTest::addColumn<QString>("then");
         QTest::addColumn<QString>("why");
-        QTest::newRow("2.1.0 staged meanwhile") << true << QStringLiteral("another version staged (2.1.0)");
-        QTest::newRow("staging\\ thrown away") << false << QStringLiteral("nothing staged");
+        QTest::newRow("2.1.0 staged meanwhile") << QStringLiteral("another") << QStringLiteral("another version staged (2.1.0)");
+        QTest::newRow("staging\\ thrown away") << QStringLiteral("gone") << QStringLiteral("nothing staged");
+        // critical-reviewer minor on U5: a staged version the launcher would refuse is there, only not offered. Before: "nothing staged"
+        QTest::newRow("2.0.0 barred meanwhile") << QStringLiteral("barred") << QStringLiteral("not offered (bad_version)");
     }
     void aRequestDoesNotOutliveItsVersion() {
         using W = settings::UpdateStatus::Wait;
-        QFETCH(bool, another);
+        QFETCH(QString, then);
         QFETCH(QString, why);
         QTemporaryDir root, logs;
         {
@@ -2034,8 +2036,9 @@ private slots:
         QVERIFY(logger.open().ok());
         Start s(root);
         s.logger = &logger;
-        if (another) s.stage("2.1.0");
-        else QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());
+        if (then == QLatin1String("another")) s.stage("2.1.0");
+        else if (then == QLatin1String("gone")) QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());
+        else write(s.updateDir() + QStringLiteral("/bad-versions.txt"), "mithnah-bad-versions 1\n2.0.0\n");
         s.hour = 14;
         s.make().start();
         s.settle();
