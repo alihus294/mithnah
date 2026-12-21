@@ -495,6 +495,41 @@ private slots:
         QCOMPARE(pixelsOfColour(img, pair, pal.accentBright), 0);
     }
 
+    /// M-G2 row 22 (addendum section 4.2, ruling 772): text does not stand on a drawn line. When the prayers are not available, the sentence that says so sits in the
+    /// clock zone, so the mihrab's arch is not drawn behind it (the halo stays). Seen against the same layout with the sentence's box taken away: the arch then
+    /// comes back, so the two pictures differ outside the sentence's box too, where only the arch can be.
+    void theArchIsNotDrawnBehindTheUnavailableSentence() {
+        config::Config cfg = walltest::najafConfig();
+        cfg.location.lat = 78.2;   // no prayer times at this latitude (the scene "unavailable")
+        cfg.location.lng = 15.6;
+        const WallState s = computeWall(walltest::contextFor(cfg), walltest::momentAt(walltest::baghdadUtc(2027, 6, 21, 12, 0))).state;
+        QVERIFY(s.prayers != PrayerAvailability::Available);
+        const QSize size(1366, 768);
+        const WallLayout L = computeLayout(layoutInputFor(s, size, 1.25, false, false));
+        QVERIFY(!L.unavailable.isEmpty());
+        WallLayout bare = L;
+        bare.unavailable = QRectF();   // nothing to say there: the arch is drawn as on any wall
+        auto paint = [&](const WallLayout& layout) {
+            WallPainter painter;
+            QImage img(size, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::black);
+            QPainter p(&img);
+            painter.paint(&p, s, layout, theme::paletteFor(s.occasion), 1.25, BannerFrame());
+            p.end();
+            return img;
+        };
+        const QImage with = paint(L), without = paint(bare);
+        const QRect zone = L.clockZone.toAlignedRect(), sentence = L.unavailable.adjusted(-24, -24, 24, 24).toAlignedRect();
+        int differ = 0;
+        for (int y = zone.top(); y <= zone.bottom(); ++y)
+            for (int x = zone.left(); x <= zone.right(); ++x) {
+                if (sentence.contains(x, y)) continue;
+                const QRgb a = with.pixel(x, y), b = without.pixel(x, y);
+                if (std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b))}) > 24) ++differ;
+            }
+        QVERIFY2(differ >= 50, qPrintable(QStringLiteral("%1 pixels of the arch differ outside the sentence's box").arg(differ)));
+    }
+
     /// The same through the model, as it ships: a note with the logo, the banner and the default location, and a clock that is trusted.
     void theLastUpdateRowOfTheModelIsReadable() {
         for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack})

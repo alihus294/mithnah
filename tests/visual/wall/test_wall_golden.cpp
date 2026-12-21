@@ -128,6 +128,29 @@ private slots:
         QCOMPARE(sizes.value(QStringLiteral("security-file-crowded")), 3);
     }
 
+    /// M-G2 row 25 and B15 (addendum section 5.2): notice-shahadah is a shahadah day with the default-location row and the security file's row; menu-faded is R4's
+    /// corner (stage 7) with the faded pill over it, where the night cell reaches under the pill's top edge. Three sizes each.
+    void theMenuAndNoticeScenesAreWhatTheirNamesSay() {
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extraScenes()) {
+            const bool notice = sc.name == QLatin1String("notice-shahadah"), menu = sc.name == QLatin1String("menu-faded");
+            if (!notice && !menu) continue;
+            ++sizes[sc.name];
+            QVERIFY(sc.goldenSize.isValid());
+            QVERIFY2(sc.state.occasion == theme::Occasion::Shahadah && sc.state.hasEvent && sc.state.event.today, qPrintable(sc.name));
+            QVERIFY2(sc.state.defaultLocation && sc.state.securityFile, qPrintable(sc.name));
+            const wall::WallLayout L = wall::computeLayout(wall::layoutInputFor(sc.state, sc.goldenSize, sc.textScale, sc.banner, sc.logo));
+            QVERIFY(!L.restoreWarning.isEmpty() && !L.defaultWarning.isEmpty());
+            if (menu) {
+                QVERIFY(sc.state.timeWarning != wall::TimeWarning::None && sc.banner && sc.logo && sc.textScale == 1.5);
+                QVERIFY2(L.crowded && L.stage == 7, qPrintable(QStringLiteral("%1 stage %2").arg(sc.name).arg(L.stage)));
+                QVERIFY2(!L.cells.isEmpty() && L.cells.last().intersects(L.menuPill), "the night cell reaches under the pill");
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("notice-shahadah")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("menu-faded")), 3);
+    }
+
     void goldens_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("scene");
