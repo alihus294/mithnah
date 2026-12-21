@@ -119,7 +119,7 @@ jobs:
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
-          python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py
+          python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py tools/ci/check_clock_set.py
           sh -n tools/ci/goldens.sh
           sh -n tools/ci/goldens_inner.sh
           sh -n tools/ci/goldens_check_logs.sh
@@ -1059,6 +1059,24 @@ jobs:
             !out-ci/timedate-front/data/**
           if-no-files-found: warn
 
+      - name: 'Collect the set clock probes for the clock-set job (M-J plan, Phase 0) - clock_watch.exe and time_jump_probe.exe with Qt5Core.dll and the MinGW runtime they load (test tools, never shipped)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $dir = (New-Item -ItemType Directory -Force out-clock-tools).FullName
+          Copy-Item build/tests/integration/clock/clock_watch.exe, build/tests/integration/clock/time_jump_probe.exe $dir
+          Copy-Item "$env:QT_ROOT_DIR\bin\Qt5Core.dll" $dir
+          foreach ($dll in 'libgcc_s_dw2-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') { Copy-Item (Join-Path $env:MINGW_BIN $dll) $dir }
+          Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
+
+      - name: Upload the set clock probes (test tools, never shipped)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: clock-tools
+          path: out-clock-tools/
+          if-no-files-found: error
+
       - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -1262,6 +1280,91 @@ jobs:
           }
           if ($rc) { throw "test_update_package failed (exit $rc)" }
           'test_update_package ran the keyed branch, accepted the package signed with the compiled-in key, refused the test-key copy, and passed'
+
+  clock-set:
+    # M-J plan, Phase 0 (ruling 854): what a running process sees when Windows' clock is set, on a runner of its own, so that setting the clock can
+    # disturb no other measurement (the windows job's start gates and cold starts). The time service is stopped, the clock is set +5 min, -5 min,
+    # +30 s and +12 min with Set-Date while clock_watch.exe (every clock a detector could compare, and the window messages) and time_jump_probe.exe
+    # (the real TimeSource, plain and tied) run, and each set is read back twice before it counts: a set the runner put back (the host's time sync)
+    # is NOT MEASURED, which is not a pass. The clock and the time service are put back in `finally`. tools/ci/check_clock_set.py judges.
+    # Never in the rehearsal (ruling 259): rehearsal.yml has no such job, and must not get one. No continue-on-error.
+    runs-on: windows-2022
+    needs: windows
+    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Download the set clock probes built by the windows job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: clock-tools
+          path: clock-tools
+
+      - name: 'Set the clock while the probes run (Set-Date +5 min, -5 min, +30 s, +12 min; w32time stopped; each set read back twice; clock and service restored in finally) - judged by tools/ci/check_clock_set.py'
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force out-clock-set).FullName
+          $watch = Join-Path $out 'watch.txt'; $probe = Join-Path $out 'probe.txt'; $marks = Join-Path $out 'marks.json'
+          $tz = (Resolve-Path content/tz).Path
+          $exeDir = (Resolve-Path clock-tools).Path
+          $env:PATH = "$exeDir;$env:PATH"
+          # The scale everything is judged on: the UTC at the start plus a stopwatch (the performance counter), which no Set-Date moves.
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $start = [DateTimeOffset]::UtcNow
+          function Expected([long]$setSoFar) { $start.AddMilliseconds($sw.Elapsed.TotalMilliseconds + $setSoFar) }
+          function OffMs([DateTimeOffset]$want) { [long][Math]::Abs(([DateTimeOffset]::UtcNow - $want).TotalMilliseconds) }
+          $service = Get-Service w32time -ErrorAction SilentlyContinue
+          $wasRunning = $service -and $service.Status -eq 'Running'
+          $sets = @(300000, -300000, 30000, 720000)
+          $done = @(); $total = 0; $procs = @(); $restored = $false; $restoreOff = -1; $failed = $null
+          try {
+            if ($wasRunning) { Stop-Service w32time -Force }
+            $procs += Start-Process -FilePath (Join-Path $exeDir 'clock_watch.exe') -ArgumentList @('--out', $watch, '--interval-ms', '100', '--max-seconds', '120') -PassThru -NoNewWindow
+            $procs += Start-Process -FilePath (Join-Path $exeDir 'time_jump_probe.exe') -ArgumentList @('--tz', $tz, '--out', $probe, '--interval-ms', '100', '--max-seconds', '120') -PassThru -NoNewWindow
+            Start-Sleep -Seconds 3
+            foreach ($p in $procs) { if ($p.HasExited) { throw "$($p.ProcessName) exited with code $($p.ExitCode) before the first set" } }
+            foreach ($ms in $sets) {
+              $m = [ordered]@{ adjust_ms = $ms; set_exit = 0; held = $false; seen_off_ms = -1; later_off_ms = -1 }
+              try { Set-Date -Adjust ([TimeSpan]::FromMilliseconds($ms)) -ErrorAction Stop | Out-Null } catch { $m.set_exit = 1; "Set-Date $ms ms: $($_.Exception.Message)" }
+              if ($m.set_exit -eq 0) { $total += $ms }
+              $m.seen_off_ms = OffMs (Expected $total)
+              Start-Sleep -Seconds 4
+              $m.later_off_ms = OffMs (Expected $total)
+              $m.held = $m.set_exit -eq 0 -and $m.seen_off_ms -le 3000 -and $m.later_off_ms -le 3000
+              "set $ms ms: read back $($m.seen_off_ms) ms off, 4 s later $($m.later_off_ms) ms off, held: $($m.held)"
+              $done += $m
+              Start-Sleep -Seconds 4
+            }
+            Start-Sleep -Seconds 2
+          } catch {
+            $failed = "the measurement did not run to its end: $($_.Exception.Message)"
+          } finally {
+            foreach ($p in $procs) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+            try { Set-Date -Date (Expected 0).UtcDateTime.ToLocalTime() -ErrorAction Stop | Out-Null } catch { "putting the clock back failed: $($_.Exception.Message)" }
+            $restoreOff = OffMs (Expected 0)
+            $restored = $restoreOff -le 3000
+            if ($wasRunning) { Start-Service w32time -ErrorAction SilentlyContinue; & w32tm /resync /nowait | Out-Null }
+            "clock put back: $restoreOff ms off the stopwatch's time; w32time running before: $wasRunning, now: $((Get-Service w32time -ErrorAction SilentlyContinue).Status)"
+          }
+          [ordered]@{ sets = $done; restored = $restored; restore_off_ms = $restoreOff } | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 $marks
+          if ($failed) { throw $failed }
+          python tools/ci/check_clock_set.py --watch $watch --probe $probe --marks $marks | Tee-Object -FilePath (Join-Path $out 'verdict.txt')
+          $rc = $LASTEXITCODE
+          "### Set clock on the runner (M-J plan, Phase 0)`n`n" + '```' + "`n" + ((Get-Content (Join-Path $out 'verdict.txt')) -join "`n") + "`n" + '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($rc -eq 3) { throw 'check_clock_set.py: NOT MEASURED (exit code 3): the runner put a set back, or its clock moved by itself; this is not a pass' }
+          if ($rc) { throw "check_clock_set.py: exit code $rc (the CLOCK-SET lines above say what failed)" }
+
+      - name: Upload the set clock evidence (samples, readings, marks, verdict)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: clock-set
+          path: out-clock-set/
+          if-no-files-found: warn
 
   acceptance:
     # Wave 4 (ruling 115): the real installer, launcher and app on Windows, stage by stage (tests/acceptance/acceptance.py). Each stage is its own step
