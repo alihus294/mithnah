@@ -98,6 +98,7 @@ LayoutKnobs everyYieldButTheTimes(const LayoutInput& in, double setting) {
     k.r = setting;
     k.tile = false;
     k.event = in.eventToday;   // an upcoming strip has yielded; today's never does
+    k.pillRoom = false;        // the pill's room went first of all (ruling 864)
     k.gap = 5;
     k.nextPad = 18;
     k.softFloorScale = 1;
@@ -431,6 +432,7 @@ private slots:
                 k.s = kLowestTextScale;
                 k.r = c.scale;
                 k.tile = false;
+                k.pillRoom = false;   // given up before the tile band (ruling 864)
                 k.softFloorScale = 1;
                 QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
             }
@@ -465,6 +467,7 @@ private slots:
             const double datesDesign = (L.dates.height() / L.unit - 12) / dates.bandEm();   // read from the geometry, not from a flag
             if (datesDesign < 30 - 1e-3) {   // below the dates' soft floor
                 ++crossed;
+                QVERIFY2(L.timesScale <= timesFloorScale(c.scale) + kEps, qPrintable(why + QStringLiteral(" the soft floors were crossed before the times reached their floor")));
                 QVERIFY2(softFloorCorner(c), qPrintable(why + QStringLiteral(" dates at %1 design px outside R4's corner").arg(datesDesign)));
                 QVERIFY2(datesDesign >= 30 * kLowestTextScale - 1e-3, qPrintable(why + QStringLiteral(" dates below today's lowest size")));
                 LayoutKnobs k = everyYieldButTheTimes(in, c.scale);
