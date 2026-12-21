@@ -26,7 +26,7 @@ const Entry kTable[] = {
     {Str::Am, "ص"},
     {Str::Pm, "م"},
     {Str::KeySwitch, "التبديل بين الزرين"},
-    {Str::KeyChoose, "تنفيذ الزر المحدد"},
+    {Str::KeyChoose, "تنفيذ الزر المحدّد"},
 };
 
 }  // namespace

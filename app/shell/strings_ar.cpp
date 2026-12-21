@@ -12,19 +12,19 @@ QString menuFavourites() { return QStringLiteral("الأدعية المفضّل�
 QString menuTracker() { return QStringLiteral("متابعة الصلاة"); }
 QString menuPairing() { return QStringLiteral("إقران الجوال"); }
 QString menuHelp() { return QStringLiteral("المساعدة"); }
-QString menuKeyOpen() { return QStringLiteral("القائمة (إقران الجوال، الإيقاف وغيرهما)"); }
+QString menuKeyOpen() { return QStringLiteral("القائمة (إقران الجوال، إيقاف التطبيق وغيرهما)"); }
 QString menuKeyPrev() { return QStringLiteral("الخيار السابق في القائمة"); }
 QString menuKeyNext() { return QStringLiteral("الخيار التالي في القائمة"); }
-QString menuKeyChoose() { return QStringLiteral("فتح الخيار المحدد"); }
-QString menuQuit() { return QStringLiteral("إغلاق التطبيق"); }
+QString menuKeyChoose() { return QStringLiteral("فتح الخيار المحدّد"); }
+QString menuQuit() { return QStringLiteral("إيقاف التطبيق"); }
 
-QString quitConfirmTitle() { return QStringLiteral("إغلاق التطبيق"); }
+QString quitConfirmTitle() { return QStringLiteral("إيقاف التطبيق"); }
 QString quitConfirmText() { return QStringLiteral("هل تريد إيقاف التطبيق؟"); }
 QString quitConfirmYes() { return QStringLiteral("نعم، إيقاف"); }
 QString quitPinTitle() { return QStringLiteral("قفل التطبيق"); }
 QString quitPinText() { return QStringLiteral("أدخل الرقم السري لإيقاف التطبيق"); }
 QString quitPinHint() { return QStringLiteral("٤ إلى ٨ أرقام"); }
-QString quitPinStop() { return QStringLiteral("إيقاف"); }
+QString quitPinStop() { return QStringLiteral("إيقاف التطبيق"); }
 QString pinHelp() { return QStringLiteral("نسيت الرقم السري؟"); }
 QString cancel() { return QStringLiteral("إلغاء"); }
 QString tryAgain() { return QStringLiteral("حاول مرة أخرى"); }

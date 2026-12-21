@@ -32,7 +32,7 @@ QString zoneValue(const QString& zoneId, const QString& tzDir, common::UtcMs now
 
 QString zoneLine(const QString& zoneId, const QString& tzDir, common::UtcMs now) {
     const QString v = zoneValue(zoneId, tzDir, now);
-    return v.isEmpty() ? QString() : QStringLiteral("التوقيت: ") + v;
+    return v.isEmpty() ? QString() : QStringLiteral("المنطقة الزمنية: ") + v;
 }
 
 QString coordinatesText(double lat, double lng) {
