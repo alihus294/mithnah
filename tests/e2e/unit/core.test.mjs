@@ -212,13 +212,17 @@ test('prayer unavailable: the page gives each pair of fields the notice remote/p
   const s = VECTORS.prayerUnavailable;
   assert.equal(C.PRAYER_UNSET, s.unset);
   for (const r of s.rows) {
-    const got = C.prayerNotice({ status: r.status }, r.clockWarning);
+    const prayer = r.reason ? { status: r.status, reason: r.reason } : { status: r.status };   // a row without reason: a wall of 1.0.3 or older
+    const got = C.prayerNotice(prayer, r.clockWarning);
     const want = r.notice === 'unset' ? s.unset : r.notice === 'generic' ? C.PRAYER_UNAVAILABLE : '';
     assert.equal(got, want, r.name);
   }
   assert.equal(C.prayerNotice(undefined, 'clock_behind'), '');
   // the state the three effects hang on: unavailable together with clock_behind
-  for (const r of s.rows) assert.equal(C.clockUnknown({ prayer: { status: r.status }, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  for (const r of s.rows) {
+    const prayer = r.reason ? { status: r.status, reason: r.reason } : { status: r.status };
+    assert.equal(C.clockUnknown({ prayer, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  }
   assert.equal(C.clockUnknown(undefined), false);
 });
 
@@ -236,7 +240,10 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   assert.match(app, /onTap\('warn', function \(\) \{\s*var d = data\.dashboard;\s*if \(d && d\.clockWarning === 'clock_behind'\) showTimeCard\(\);\s*else switchTab\('set'\);/, 'only clock_behind goes to the card; a zone warning opens the tab as before');
   assert.match(app, /var timeCardGuard = C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/, 'the banner guard only ignores a double tap');
   assert.match(app, /if \(timeCardGuard\.tooSoon\(\)\) return;/, 'the second tap of a double tap does not press the button');
-  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
+  for (const r of s.rows) {   // ruling 709: both values; from 1.0.4 the wall's countdown field decides where it is sent (item 70)
+    const d = 'countdownField' in r ? { clockWarning: r.clockWarning, countdown: r.countdownField } : { clockWarning: r.clockWarning };
+    assert.equal(C.timeUncertain(d), r.countdown === 'uncertain', r.name);
+  }
   assert.equal(C.timeUncertain(undefined), false);
 });
 

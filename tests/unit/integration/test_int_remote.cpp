@@ -526,6 +526,65 @@ private slots:
         }
     }
 
+    /// Ruling 854 D7 (item 70, ruling 695): the dashboard says whether the wall counts down, from the wall's own countsDown(), and why the times are
+    /// unavailable. v stays 1; the page falls back on clockWarning for a wall that sends neither (1.0.3).
+    void theDashboardSaysWhetherTheWallCountsDownAndWhyNoTimes() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const auto check = [&](bool countdown, const char* warning) {
+            a.wall().tick();
+            const QJsonObject d = dashboardNow(a);
+            QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
+            QVERIFY(d.value(QStringLiteral("countdown")).isBool());
+            QCOMPARE(d.value(QStringLiteral("countdown")).toBool(), countdown);
+            QCOMPARE(d.value(QStringLiteral("clockWarning")).toString(), QLatin1String(warning));
+            QCOMPARE(a.wall().state().countdown != wall::strings::timeUnconfirmed(), countdown);   // the phone and the wall say the same
+        };
+        check(true, "none");
+        QVERIFY(!dashboardNow(a).value(QStringLiteral("prayer")).toObject().contains(QStringLiteral("reason")));
+        a.clock.setOsOffsetSeconds(a.clock.read().osOffsetSeconds + 3600);   // Windows' zone is not the mosque's
+        check(false, "tz_mismatch");                                          // a plain wall: off by the zone's difference
+        time::TimeSource* source = a.integration->timeSource();
+        QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{kNow + 25 * 60000}).id).ok());
+        check(true, "tz_mismatch");                                           // a phone's time: right whatever the zone (item 70)
+        a.clock.setUtc(common::UtcMs{1230768000000LL});                       // 2009: Unset
+        a.wall().tick();
+        const QJsonObject unset = dashboardNow(a);
+        QCOMPARE(unset.value(QStringLiteral("countdown")).toBool(true), false);
+        QCOMPARE(unset.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
+        QCOMPARE(unset.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("reason")).toString(), QStringLiteral("clock_unset"));
+        QVERIFY2(schemaProblems(unset).isEmpty(), qPrintable(schemaProblems(unset).join(' ')));
+        // no prayer data: "Auto" without the region table (the wall's own rule)
+        config::Config c = config::defaultConfig();
+        c.method = QStringLiteral("Auto");
+        const wall::WallData noData;
+        DashboardInputs in;
+        in.config = &c;
+        in.data = &noData;
+        const QJsonObject none = phoneDashboard(in).value(QStringLiteral("prayer")).toObject();
+        QCOMPARE(none.value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
+        QCOMPARE(none.value(QStringLiteral("reason")).toString(), QStringLiteral("no_data"));
+    }
+
+    /// The same field for a place where the sun does not rise in December (the polar guard): not_here, and the wall says the same thing.
+    void aPlaceWithoutPrayerTimesSaysNotHere() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        QVERIFY(a.rt->config().update([](config::Config& c) {
+            c.location.lat = 78.22;   // Longyearbyen
+            c.location.lng = 15.65;
+        }).ok());
+        a.wall().tick();
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::UnavailableHere);
+        const QJsonObject d = dashboardNow(a);
+        QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
+        QCOMPARE(d.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("reason")).toString(), QStringLiteral("not_here"));
+    }
+
     /// Ruling 624: while the clock is not set the phone gets no prayer times, as the wall shows none. In Doubt, and with another zone, it keeps them.
     void thePhoneGetsNoPrayerTimesWhileTheClockIsUnset() {
         QTemporaryDir data;
