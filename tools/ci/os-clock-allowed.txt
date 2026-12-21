@@ -6,7 +6,7 @@
 app/shell/app_runtime.h | raw | 3 | the option and the member: the runtime owns the raw clock and the wall's clock over it
 app/shell/app_runtime.cpp | raw | 7 | chooses the system's clock and hands it to the stores, the logger and the host
 app/shell/feature_host.h | raw | 3 | carries both clocks to the features
-app/shell/wall_clock.h | raw | 4 | the input of the wall's clock
+app/shell/wall_clock.h | raw | 6 | the input of the wall's clock; the time since boot and whether jumps are judged are passed through (M-J plan 2.2)
 app/shell/wall_clock.cpp | raw | 1 | the input of the wall's clock; the fallback without a time source
 app/integration/time_hub.h | raw | 2 | the input of the one time source: fed with the wall's clock it would add a confirmed correction twice (B15)
 app/integration/time_hub.cpp | raw | 3 | the input of the one time source (B15)

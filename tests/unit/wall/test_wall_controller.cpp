@@ -12,6 +12,7 @@
 #include "storage/memory_file_ops.h"
 #include "theme/theme_controller.h"
 #include "time/time_source.h"
+#include "wall/wall_strings.h"
 #include "wall/wall_controller.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_format.h"
@@ -508,6 +509,22 @@ private slots:
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());
         QCOMPARE(QString::fromStdString(shared.zone().name()), QStringLiteral("America/New_York"));
         QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
+    }
+
+    /// Item 70 through the controller (M-J plan 2.8, Phase 2): the reading's `tied` reaches the model, so a phone's time under a zone warning is
+    /// counted down to, with the warning row up; the same wall without the phone's time is not.
+    void aPhoneTimeUnderAZoneWarningIsCountedDownOnTheWall() {
+        for (const bool phone : {true, false}) {
+            Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
+            time::MemoryTimeStore store;
+            time::TimeSource shared(rig.clock, baghdad(), common::UtcMs{1767225600000LL}, store);
+            if (phone) QVERIFY(shared.confirmProposal(shared.proposeFromPhone(baghdadUtc(2027, 3, 15, 10, 30, 0)).id).ok());
+            rig.clock.setOsOffsetSeconds(14400);   // Windows' zone is not the mosque's
+            auto c = rig.make(&shared);
+            c->start();
+            QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
+            QCOMPARE(c->state().countdown == strings::timeUnconfirmed(), !phone);
+        }
     }
 
     void theThemeFollowsTheDayAtMaghrib() {

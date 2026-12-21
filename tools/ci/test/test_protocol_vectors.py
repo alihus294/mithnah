@@ -139,13 +139,23 @@ class PrayerUnavailable(unittest.TestCase):
         for r in s["rows"]:
             self.assertIn(r["status"], ("ok", "unavailable"), r["name"])
             self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])   # the schema's enum
-            unset = (r["status"], r["clockWarning"]) == ("unavailable", "clock_behind")
+            # 1.0.4 (ruling 854 D7): `reason` decides where the wall sends it (required while unavailable, absent while ok); without it, the pair (1.0.3 and older)
+            if "reason" in r:
+                self.assertEqual(r["status"], "unavailable", r["name"])
+                self.assertIn(r["reason"], ("clock_unset", "not_here", "no_data"), r["name"])   # the schema's enum
+                unset = r["reason"] == "clock_unset"
+                if unset:
+                    self.assertEqual(r["clockWarning"], "clock_behind", r["name"])   # only an Unset wall says clock_unset, and Unset is a clock_behind
+            else:
+                unset = (r["status"], r["clockWarning"]) == ("unavailable", "clock_behind")
             self.assertEqual(r["notice"], "unset" if unset else ("none" if r["status"] == "ok" else "generic"), r["name"])
             # Ruling 681: the wall empties today's events and the upcoming ones only under Unset (l103-phase2); the same pair from a far-north mosque in Doubt (ruling 695) leaves them
             # as sent. The page's effects (Hijri hidden and disabled, the sentence) hang on the pair alone, never on the arrays (ruling 695: no meaning on an empty `upcoming`).
             if unset:
                 self.assertIn(r["cause"], ("unset", "doubt"), r["name"])
             self.assertEqual(r["eventsToday"], "empty" if unset and r["cause"] == "unset" else "as sent", r["name"])
+            if r.get("reason") == "clock_unset":
+                self.assertEqual(r["cause"], "unset", r["name"])
             self.assertEqual(r["upcoming"], r["eventsToday"], r["name"])
             self.assertEqual((r["hijriDate"], r["hijriCorrection"]), ("hidden", "disabled") if unset else ("shown", "enabled"), r["name"])
         self.assertFalse(re.search(r"[0-9\u0660-\u0669]", s["unset"]), "no digits in the sentence")
@@ -161,14 +171,33 @@ class ClockDoubt(unittest.TestCase):
         s = load()["clockDoubt"]
         for r in s["rows"]:
             self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])
-            doubt = r["clockWarning"] != "none"   # ruling 709: every value of the warning, as the wall does
+            # 1.0.4 (ruling 854 D7, item 70): the wall's countdown field decides where it is sent; without it, every value of the warning (ruling 709)
+            if "countdownField" in r:
+                self.assertIsInstance(r["countdownField"], bool, r["name"])
+                doubt = not r["countdownField"]
+                if r["clockWarning"] == "clock_behind":
+                    self.assertTrue(doubt, r["name"])   # countsDown is never true in Doubt or Unset
+            else:
+                doubt = r["clockWarning"] != "none"
             self.assertEqual((r["countdown"], r["highlight"]), ("uncertain", "none") if doubt else ("ticking", "next"), r["name"])
             self.assertEqual(r["banner"], {"none": "hidden", "clock_behind": "doubt", "tz_mismatch": "zone"}[r["clockWarning"]], r["name"])
         self.assertEqual({r["clockWarning"] for r in s["rows"]}, {"none", "tz_mismatch", "clock_behind"})
+        # item 70: both answers under a zone warning are rows, and both forms of every warning (with and without the field)
+        self.assertEqual({r.get("countdownField") for r in s["rows"] if r["clockWarning"] == "tz_mismatch"}, {None, True, False})
         self.assertNotIn("متأخرة", s["banner"])                    # ruling 697: the direction is not claimed
         self.assertNotIn("حاسوب", s["banner"])
         self.assertIn("«" + s["bannerTarget"] + "»", s["banner"])   # ruling 801: the banner names the card a tap opens
         self.assertNotIn("لاقتراح", s["banner"])                    # and promises no proposal: the tap sends none
+
+    def test_the_wall_and_the_schema_name_the_same_fields(self):
+        with open(SCHEMA, encoding="utf-8") as f:
+            dash = json.load(f)["$defs"]["Dashboard"]
+        self.assertEqual(dash["properties"]["countdown"], {"type": "boolean"})
+        self.assertIn("countdown", dash["required"])
+        reason = dash["properties"]["prayer"]["properties"]["reason"]
+        self.assertEqual(reason["enum"], ["clock_unset", "not_here", "no_data"])
+        reasons = {r["reason"] for r in load()["prayerUnavailable"]["rows"] if "reason" in r}
+        self.assertEqual(reasons, set(reason["enum"]))
 
 
 class DayCount(unittest.TestCase):

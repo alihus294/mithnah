@@ -17,6 +17,7 @@
         "tz": "Asia/Riyadh",
         "serverTimeUtcMs": 1765440000000,
         "clockWarning": "none",
+        "countdown": true,
         "prayer": {
           "status": "ok",
           "date": "2025-12-11",

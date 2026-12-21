@@ -75,6 +75,33 @@ private slots:
         QVERIFY2(b - a >= 15 && b - a < 60000, qPrintable(QString::number(qlonglong(b - a))));
     }
 
+    // M-J plan 2.2: the clock since boot moves with time passing, and a sleep moves each clock only as told.
+    void fakeClockSleepsAsTold() {
+        FakeClock c(UtcMs{1700000000000});
+        QCOMPARE(c.sinceBootMs(), c.monotonicMs());
+        QVERIFY(c.judgesJumps());
+        c.advanceMs(1000);
+        QCOMPARE(c.sinceBootMs(), std::int64_t(1000));
+        c.setUtc(UtcMs{1700000000000});   // somebody sets the clock: neither notices
+        QCOMPARE(c.sinceBootMs(), std::int64_t(1000));
+        c.sleepMs(60000, false, true);    // the performance counter stopped, the ticks went on
+        QCOMPARE(c.nowUtc().ms, 1700000060000LL);
+        QCOMPARE(c.monotonicMs(), std::int64_t(1000));
+        QCOMPARE(c.sinceBootMs(), std::int64_t(61000));
+        c.sleepMs(1000, true, false);
+        QCOMPARE(c.monotonicMs(), std::int64_t(2000));
+        QCOMPARE(c.sinceBootMs(), std::int64_t(61000));
+        c.sleepMs(-5, true, true);        // nothing
+        QCOMPARE(c.nowUtc().ms, 1700000061000LL);
+        c.setJudgesJumps(false);
+        QVERIFY(!c.judgesJumps());
+        // the real one counts at least as far as the monotonic clock (a lower bound of real time)
+        const std::int64_t b0 = systemClock().sinceBootMs(), m0 = systemClock().monotonicMs();
+        QTest::qSleep(20);
+        QVERIFY(systemClock().sinceBootMs() - b0 >= systemClock().monotonicMs() - m0 - 50);   // GetTickCount64 moves in steps of about 16 ms
+        QVERIFY(systemClock().judgesJumps());
+    }
+
     void systemClockIsInternallyConsistent() {
         const ClockReading r = systemClock().read();
         // wall = utc + offset exactly, from one instant.

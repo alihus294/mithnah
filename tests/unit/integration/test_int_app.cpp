@@ -26,6 +26,7 @@
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
 #include "shell/overlay_manager.h"
+#include "shell/power_events.h"
 #include "wall/prayer_instants.h"
 #include "wall/wall_strings.h"
 #include "settings/restore_marker.h"
@@ -77,6 +78,14 @@ private slots:
         copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), full_.path() + QStringLiteral("/tz"));
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
     }
+
+    /// The app as shipped judges a set clock (ruling 859 A(3)); the fixture leaves it off unless a test turns it on (M-J plan, the record of Phase 1).
+    static App::Options judging() {
+        App::Options o = App::defaults();
+        o.judgesJumps = true;
+        return o;
+    }
+    static QString appLog(const QTemporaryDir& data) { return QString::fromUtf8(readAll(data.filePath(QStringLiteral("logs/mithnah.log")))); }
 
     /// A phone's time is confirmed at the wall.
     static void confirmTime(App& a, std::int64_t utcMs) {
@@ -873,10 +882,10 @@ private slots:
         QTRY_VERIFY(a.integration->phone() != nullptr);   // and the phones find the wall without a restart
     }
 
-    void healthyOnceWithEverythingInPlace() {
+    void healthyOnceWithEverythingInPlace() {   // an ordinary run, with the judgement of a set clock on as the shipped app has it (M-J Phase 2)
         QTemporaryDir data;
         seedConfig(data.path());
-        App a(full_.path(), data.path());
+        App a(full_.path(), data.path(), judging());
         QCOMPARE(a.launcher->healthy, 0);   // nothing is painted yet
         QCOMPARE(a.integration->health()->missing().first(), QStringLiteral("first_paint"));
         QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, 20000);
@@ -886,6 +895,100 @@ private slots:
         QVERIFY(a.rt->config().update([](config::Config& c) { c.hideAsr = true; }).ok());
         QTest::qWait(100);
         QCOMPARE(a.launcher->healthy, 1);
+    }
+
+    // --- M-J plan Phase 2: a set clock in the running app (judgesJumps on) -------------------------------------------------------------------
+
+    /// Row 3 in the app: Windows set 3 hours forward under a plain wall is asked, and the jump is one line in the log.
+    void aSetClockWhileTheWallRunsIsAskedAndLogged() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path(), judging());
+        QVERIFY(a.settled());
+        a.wall().tick();
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);
+        a.clock.setUtc(common::UtcMs{kNow + 3 * 3600000LL});
+        a.wall().tick();
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
+        QVERIFY(a.integration->timeSource()->lastJump());
+        QTRY_VERIFY(appLog(data).contains(QLatin1String("event=time.jump outcome=Asked step_ms=10800000 number=1")));
+    }
+
+    /// Row 20: health does not depend on the trust. A set clock during the 60 s trial of an update, under a plain wall (Doubt) and under a phone's
+    /// time (absorbed), still lets the app report healthy, so the update is not rolled back for it.
+    void aJumpDuringTheTrialStillTurnsHealthy() {
+        for (const bool tied : {false, true}) {
+            QTemporaryDir data;
+            seedConfig(data.path());
+            App a(full_.path(), data.path(), judging());
+            QCOMPARE(a.launcher->healthy, 0);   // on trial: nothing reported yet
+            if (tied) confirmTime(a, kNow + 25 * 60000);
+            a.clock.setUtc(common::UtcMs{kNow + 3 * 3600000LL});
+            a.wall().tick();
+            QVERIFY(a.integration->timeSource()->lastJump());
+            QCOMPARE(a.launcher->healthy, 0);
+            QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, 20000);
+            QCOMPARE(a.wall().state().timeWarning, tied ? wall::TimeWarning::None : wall::TimeWarning::ClockDoubt);
+        }
+    }
+
+    /// Row 4 and D1 ii on the screen: under a phone's time the set is absorbed (the wall does not move, nothing asked), and «الوقت» shows Windows'
+    /// time beside the wall's with «وقت ويندوز صحيح»: the screen of 1.0.3 for two times that differ, no new words.
+    void anAbsorbedSetShowsWindowsTimeOnTheTimeTab() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path(), judging());
+        QVERIFY(a.settled());
+        confirmTime(a, kNow + 25 * 60000);
+        a.wall().tick();
+        const QString before = a.wall().state().clockTime;
+        a.clock.setUtc(common::UtcMs{kNow + 3 * 3600000LL});
+        a.wall().tick();
+        QCOMPARE(a.wall().state().clockTime, before);
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);
+        QVERIFY(a.integration->timeSource()->lastJump()->outcome == time::ClockJump::Outcome::Absorbed);
+        QTRY_VERIFY(appLog(data).contains(QLatin1String("event=time.jump outcome=Absorbed step_ms=10800000 number=1")));
+        const QString id = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(openScreen(a, id));
+        auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
+        QVERIFY(s);
+        s->setTab(settings::Tab::Time);
+        for (const char* row : {"time.clock", "time.windowsclock", "time.confirm", "time.windows"}) QVERIFY2(s->model()->findRow(QString::fromLatin1(row)), row);
+        // the 25-minute tie showed both clocks before the set too: what the set changed is the Windows row, which now carries Windows' new time,
+        // three hours on, while the wall's row keeps the wall's time
+        const time::TimeReading now = a.integration->timeSource()->read();
+        const QString windowsRow = s->model()->findRow(QStringLiteral("time.windowsclock"))->value;   // findRow: valid until the next call
+        const QString wallRow = s->model()->findRow(QStringLiteral("time.clock"))->value;
+        QVERIFY(now.windowsWall);   // the row is built from it (what the wall would show after «وقت ويندوز صحيح»)
+        QCOMPARE(windowsRow, s->model()->clockTimeText(*now.windowsWall));
+        QCOMPARE(wallRow, s->model()->clockTimeText(now.wall));
+        QVERIFY(windowsRow != wallRow);
+    }
+
+    /// Rows 10 and 10b in the app: the integration installs the power filter; Windows' sleep message holds the judgement until the pair after the
+    /// resume, and a set after that is judged again.
+    void aSleepWindowsReportsIsNoSetClock() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path(), judging());
+        QVERIFY(a.settled());
+        a.wall().tick();
+        shell::PowerEvents* power = a.integration->powerEvents();
+        QVERIFY(power);
+        power->onPowerBroadcast(shell::PowerEvents::kApmSuspend);
+        a.clock.setUtc(common::UtcMs{kNow + 3 * 3600000LL});   // three hours asleep, and neither counter of this clock saw it: only the message knows
+        power->onPowerBroadcast(shell::PowerEvents::kApmResumeAutomatic);
+        a.wall().tick();
+        QVERIFY(!a.integration->timeSource()->lastJump());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);
+        a.clock.advanceMs(60000);
+        a.wall().tick();
+        a.clock.setUtc(common::plusMs(a.clock.nowUtc(), 3600000));
+        a.wall().tick();
+        QVERIFY(a.integration->timeSource()->lastJump());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
+        QTRY_VERIFY(appLog(data).contains(QLatin1String("event=power.suspend")));
+        QVERIFY(appLog(data).contains(QLatin1String("event=power.resume")));
     }
 
     void neverHealthyWithAPartMissing_data() {

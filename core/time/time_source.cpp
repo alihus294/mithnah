@@ -49,7 +49,16 @@ void TimeSource::setZone(Zone zone) {
     const ClockReading r = readClock();
     SavedTime s = store_.saved();
     const std::int64_t before = zoneDiffMs(r);
+    const UtcMs shownBefore = shownUtc(savedTime(), r);
     zone_ = std::move(zone);
+    // Item 69: the place was corrected and the wall moved back with it (a plain or old time; a tied one does not move). The stamp moves back as far,
+    // never below the build and never forward, whatever is saved: else the right time would look earlier than a time already shown.
+    const std::int64_t moved = common::diffMs(shownUtc(savedTime(), r), shownBefore);
+    if (const std::optional<UtcMs> seen = storedLastSeen(); moved < 0 && seen) {
+        UtcMs back = common::plusMs(*seen, moved);
+        if (back < buildTime_) back = buildTime_;
+        if (back < *seen) store_.moveLastSeenBack(back);
+    }
     if (!s.zoneDiffMs || absurd(s) || !zonesTracked(s)) return;
     *s.zoneDiffMs += zoneDiffMs(r) - before;
     if (s.tiedMs) s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
@@ -118,17 +127,71 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
 ClockReading TimeSource::readClock() {
     const ClockReading r = clock_.read();
     const std::int64_t monotonicMs = clock_.monotonicMs();
+    const std::int64_t sinceBootMs = clock_.sinceBootMs();
     bool clockSet = false;
+    std::int64_t moved = 0;
     if (lastRead_) {
-        const std::int64_t moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
+        moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
         clockSet = moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs;
         // Before the build too, unless the clock was set in between: the rules for that other year say nothing about Windows' zone.
         if (!clockSet && windowsZoneMoved(lastRead_->utc, lastRead_->osOffsetSeconds, r)) windowsZoneChanged_ = true;
     }
+    const bool wasPerRun = store_.saved().perRun;
     if (clockSet) store_.endPerRun();
-    lastRead_ = LastRead{r.utc, monotonicMs, r.osOffsetSeconds};
+    if (lastRead_) {
+        const std::int64_t ticksAhead = (sinceBootMs - lastRead_->sinceBootMs) - (monotonicMs - lastRead_->monotonicMs);
+        const bool endsSuspend = resumeSeen_;   // a Resume that came before this pair: this is the first pair judged after it
+        if (clockSet && clock_.judgesJumps()) judgeJump(r, moved, ticksAhead, lastRead_->beforeBuild, wasPerRun);
+        if (endsSuspend) suspendSeen_ = resumeSeen_ = false;
+    }
+    lastRead_ = LastRead{r.utc, monotonicMs, sinceBootMs, r.osOffsetSeconds, deriveFromOs(r).osDerivedUtc < buildTime_};
     trackZones(r, clockSet);
     return r;
+}
+
+void TimeSource::powerEvent(PowerEvent event) {
+    suspendSeen_ = true;
+    if (event == PowerEvent::Resume) resumeSeen_ = true;
+}
+
+void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int64_t ticksAheadMs, bool earlierBeforeBuild, bool wasPerRun) {
+    // A backward step with the ticks apart is a suspend too, whatever the flag says: it is judged all the same, and asked.
+    const bool suspended = suspendSeen_ || ticksAheadMs >= kSuspendTicksMs;
+    const bool asked = suspendSeen_ || ticksAheadMs >= kSuspendTicksMs || ticksAheadMs <= -kSuspendTicksMs;   // silent only after a plain set
+    if (stepMs > 0 && (suspended || earlierBeforeBuild)) return;   // a gain across a sleep; leaving Unset
+    if (wasPerRun) return;                                         // ended by ruling 613 above, as before
+    SavedTime s = store_.saved();
+    if (absurd(s)) return;
+    ClockJump jump;
+    jump.stepMs = stepMs;
+    jump.number = lastJump_ ? lastJump_->number + 1 : 1;
+    if (s.tiedMs) {
+        *s.tiedMs -= stepMs;
+        if (absurd(*s.tiedMs)) {   // a step of centuries under a phone's time: not absorbed; said in the log through lastJump() (the app's jump line)
+            jump.outcome = ClockJump::Outcome::NotAbsorbed;
+            lastJump_ = jump;
+            if (jumpObserver_) jumpObserver_(jump);
+            return;
+        }
+        s.correctionMs = *s.tiedMs - s.zoneDiffMs.value_or(0);
+        if (asked) s.unconfirmed = true;
+        if (deriveFromOs(r).osDerivedUtc < buildTime_) {   // ruling 546: it now holds for this run only, and leaves no mark (ruling 633)
+            s.perRun = true;
+            s.askNextStart = false;
+        }
+        jump.outcome = asked ? ClockJump::Outcome::AbsorbedAsked : ClockJump::Outcome::Absorbed;
+        store_.keep(s, true);
+        store_.jumpJudged();
+    } else if (stepMs >= kPlainJumpAsksMs || stepMs <= -kPlainJumpAsksMs) {
+        s.unconfirmed = true;
+        jump.outcome = ClockJump::Outcome::Asked;
+        store_.keep(s, true);
+        store_.jumpJudged();
+    } else {
+        jump.outcome = ClockJump::Outcome::Logged;
+    }
+    lastJump_ = jump;
+    if (jumpObserver_) jumpObserver_(jump);
 }
 
 TimeReading TimeSource::evaluate(const ClockReading& r) const {
@@ -143,6 +206,7 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     // What is held for this run only is gone at the next start, which then shows Windows' own wall fields. Compared as times, not by the size of the
     // correction: what counts is whether the wall would change (ruling 603).
     out.lostAtRestart = store_.onlyThisRun() && out.utc != d.osDerivedUtc;
+    out.tied = saved.tiedMs.has_value() && !store_.onlyThisRun() && d.osDerivedUtc >= buildTime_;
     out.zoneOffsetSeconds = zone_.offsetSecondsAt(out.utc);
     out.wall = zone_.wallAt(out.utc);
 

@@ -99,6 +99,22 @@ private slots:
         QCOMPARE(counter.n, 0);
     }
 
+    // Ruling 859 A(3): the clock the shipped app builds judges set clocks. RuntimeOptions without an osClock is what main() passes (only the
+    // acceptance build's --test-clock-speed replaces it, with a clock that judges none); the time source reads host().osClock, the wall host().clock.
+    // The test fixtures that turn it off are listed in docs/rebuild/phase8/M-J-PLAN.md.
+    void theShippedAppsClockJudgesSetClocks() {
+        QTemporaryDir dir;
+        shell::RuntimeOptions o;
+        QVERIFY(o.osClock == nullptr);
+        o.dataDir = dir.path();
+        o.secrets.pinIterations = 100;
+        shell::AppRuntime rt(std::move(o));
+        rt.start();
+        QVERIFY(&rt.host().osClock == &common::systemClock());
+        QVERIFY(rt.host().osClock.judgesJumps());
+        QVERIFY(rt.host().clock.judgesJumps());
+    }
+
     void featuresPlugIntoTheShellThroughTheTable() {
         g_featureCalls = 0;
         ShellFixture f;
