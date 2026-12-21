@@ -100,7 +100,7 @@ const char* customTabKey(CustomTab tab) {
     return "duas";
 }
 
-QString defaultCustomSource() { return QStringLiteral("مضاف من القائم"); }
+QString defaultCustomSource() { return QStringLiteral("مضاف من المسجد"); }
 
 common::Status validateCustomItem(const CustomItem& item) {
     if (!isWellFormedUtf16(item.id) || !isWellFormedUtf16(item.title) || !isWellFormedUtf16(item.source)
