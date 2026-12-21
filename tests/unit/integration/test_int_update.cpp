@@ -1310,6 +1310,7 @@ private slots:
         const QStringList lines = logLines(logs.path(), "not offered");
         QCOMPARE(lines.size(), 1);
         QVERIFY2(lines.first().contains(staged + QStringLiteral(" not offered: ") + why), qPrintable(lines.first()));
+        s.c.reset();   // before the logger it writes to
     }
 
     /// Ruling 672: the stamp's version is written and read back; a 1.0.3 file (no key) says so, and a value that is not a version reads as none.
@@ -1422,6 +1423,7 @@ private slots:
         QCOMPARE(lines.size(), 1);
         QVERIFY2(lines.first().contains(QStringLiteral("installed=1.0.0 offered=2.0.0 result=staged")) && lines.first().contains(QStringLiteral("again=verified")),
                  qPrintable(lines.first()));
+        s.c.reset();   // before the logger it writes to
     }
     /// Ruling 659's last sentence: the operator's "check now" keeps today's behaviour and stages afresh, also over an intact staging\. A guard.
     void checkNowStagesAfresh() {
@@ -1507,6 +1509,7 @@ private slots:
         QCOMPARE(lines.size(), 1);
         QVERIFY2(lines.first().contains(QStringLiteral("staged 2.0.0 damaged")), qPrintable(lines.first()));
         QVERIFY(!logLines(logs.path(), "event=update.check").first().contains(QStringLiteral("again=verified")));
+        s.c.reset();   // before the logger it writes to
     }
 
     /// Ruling 857, the case that made the rule strict: 1.0.3 moved `version` to 3.0.0 (a bad download of it) and left 2.0.0's stamp of 49 hours ago.
@@ -1635,6 +1638,7 @@ private slots:
         QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::None));   // the button again: nobody asked for 2.1.0
         s.c->tick();
         QVERIFY(s.exits.empty());   // 14:30, no grace for 2.1.0: the scheduled rules only
+        s.c.reset();   // before the logger it writes to
     }
 
     /// Ruling 855 Q4: while a request stands for 2.0.0, the automatic check does not put 3.0.0 in its place, although it is newer; the request installs
@@ -1684,11 +1688,13 @@ private slots:
             s.c->tick();
             QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
             QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
+            s.c.reset();   // before the logger it writes to
             return;
         }
         QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
         QCOMPARE(dropped.size(), 1);
         QVERIFY2(dropped.first().contains(QStringLiteral("another version staged (3.0.0)")), qPrintable(dropped.first()));
+        s.c.reset();
     }
 
     /// Guard (row 57): with no request standing, a newer version from the feed replaces the staged one, as before.
