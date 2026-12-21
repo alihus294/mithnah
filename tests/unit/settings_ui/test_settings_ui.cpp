@@ -1407,9 +1407,9 @@ private slots:
         QVERIFY2(f.cfg().config().onboardingCompleted, "an import never sends the wall back to the first-run screen");
     }
 
-    /// Ruling 824(c), the real case. Qt writes the keys of an object sorted, so a REAL export is config, custom, exportedAt, favourites, format, formatVersion: the name of
-    /// the format lies after the whole config object (far past the first kilobyte) and almost at the end. A cut after the "format" key is told apart (the whole file is
-    /// searched); a cut before it names nothing of ours and stays kImportInvalid. That second case is the honest limit of this signal (a 1.0.5 note, see importConfig).
+    /// Ruling 824(c) and ruling 861, the real case. Qt writes the keys of an object sorted, so a REAL export is config, custom, exportedAt, favourites, format, formatVersion:
+    /// the name of the format lies after the whole config object and almost at the end, so a cut at 30, 60 or 90 % has usually lost it. What stays is the shape: the file opens with
+    /// the "config" member and the parse fails at the end of the bytes. A file with a spoiled byte in the middle fails in the middle, and is no cut.
     void aRealExportCutShortIsToldApartFromAFileThatNeverWasOne() {
         SettingsFixture f;
         f.startSettings();
@@ -1420,22 +1420,29 @@ private slots:
         const auto r = m.exportConfig(out.path());
         QVERIFY2(r.ok(), "export failed");
         const QByteArray whole = readAll(r.value());
-        const int at = whole.indexOf("\"mithnah.config-export\"");
-        QVERIFY2(at > 1024, "in a real export the format name is past the first kilobyte");
-        QTemporaryDir cutDir;
-        auto cutAt = [&](int size) {
-            const QString file = cutDir.path() + QLatin1Char('/') + QString::number(size) + QStringLiteral(".json");
+        QVERIFY2(whole.indexOf("\"mithnah.config-export\"") > 1024, "in a real export the format name is past the first kilobyte");
+        QTemporaryDir dir;
+        auto write = [&dir](const QByteArray& bytes, const QString& name) {
+            const QString file = dir.path() + QLatin1Char('/') + name;
             QFile fh(file);
             fh.open(QIODevice::WriteOnly);
-            fh.write(whole.left(size));
+            fh.write(bytes);
             return file;
         };
-        const int afterFormat = at + 30;
-        QVERIFY(afterFormat < whole.size());
-        QVERIFY(QJsonDocument::fromJson(readAll(cutAt(afterFormat))).isNull());
-        QCOMPARE(m.importConfig(cutAt(afterFormat)).error().code, std::string(codes::kImportCutShort));
-        QCOMPARE(m.importConfig(cutAt(whole.size() * 6 / 10)).error().code, std::string(at < whole.size() * 6 / 10 ? codes::kImportCutShort : codes::kImportInvalid));
-        QCOMPARE(m.importConfig(cutAt(at - 20)).error().code, std::string(codes::kImportInvalid));   // cut before the key: nothing says it is ours
+        for (const int percent : {30, 60, 90}) {
+            const QByteArray cut = whole.left(whole.size() * percent / 100);
+            QVERIFY(QJsonDocument::fromJson(cut).isNull());
+            QCOMPARE(m.importConfig(write(cut, QString::number(percent) + QStringLiteral(".json"))).error().code, std::string(codes::kImportCutShort));
+        }
+        // one byte spoiled in the middle of the whole file: «الملف ليس نسخة احتياطية صالحة», not «ناقصة»
+        QByteArray spoiled = whole;
+        const int key = spoiled.indexOf("\"mosqueName\"");
+        QVERIFY(key > 0 && key < spoiled.size() / 2);
+        spoiled[key] = '#';
+        QVERIFY(QJsonDocument::fromJson(spoiled).isNull());
+        QCOMPARE(m.importConfig(write(spoiled, QStringLiteral("spoiled.json"))).error().code, std::string(codes::kImportInvalid));
+        // the whole file imports
+        QVERIFY(m.importConfig(write(whole, QStringLiteral("whole.json"))).ok());
     }
 
     void importRefusesBadFilesAndNewerSchemas() {
@@ -1459,8 +1466,14 @@ private slots:
         QCOMPARE(m.importConfig(write("cut3.json", "{\"format\": \"other.thing\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportInvalid));
         // the name is searched in the whole file, not its first kilobyte: a real export writes "format" after the whole config object
         QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportCutShort));
-        // a cut before the "format key" names nothing of ours: kImportInvalid (telling it apart is a 1.0.5 note)
-        QCOMPARE(m.importConfig(write("cut5.json", "{\"config\": {\"mosqueName\": \"x\", \"loca")).error().code, std::string(codes::kImportInvalid));
+        // ruling 861: a cut before the "format" key is told by its shape: it opens with the "config" member (the keys are sorted, config comes first) and stops at its end
+        QCOMPARE(m.importConfig(write("cut5.json", "{\"config\": {\"mosqueName\": \"x\", \"loca")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut6.json", "\xEF\xBB\xBF \n{ \"config\" : { \"mosqueName\": \"x\",")).error().code, std::string(codes::kImportCutShort));   // a BOM and spaces do not matter
+        // a foreign file cut short, or one whose "config" is not the opening member, never was ours
+        QCOMPARE(m.importConfig(write("cut7.json", "{\"a\":[1,2,3")).error().code, std::string(codes::kImportInvalid));
+        QCOMPARE(m.importConfig(write("cut8.json", "{\"settings\": {\"config\": 1, \"x\": \"ab")).error().code, std::string(codes::kImportInvalid));
+        // a spoiled byte in the middle of a file that is not cut is no cut (the error is not at its end), the name of the format in it or not
+        QCOMPARE(m.importConfig(write("spoil.json", "{\"config\": {\"a\": 1, #\"b\": 2}, \"format\": \"mithnah.config-export\", \"formatVersion\": 1, \"custom\": {}, \"exportedAt\": \"2026-01-01\"}")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
         // a bare config object of the current schema is accepted
