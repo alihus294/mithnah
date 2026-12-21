@@ -1106,7 +1106,7 @@ QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
             bottom = std::min(bottom, end);
         }
     }
-    if (bottom < top) return l.viewport;   // nothing whole would be left: the view as it is
+    if (bottom <= top) return l.viewport;   // nothing whole would be left (at most a gap between two rows): the view as it is
     clip.setTop(top);
     clip.setBottom(bottom);
     return clip;

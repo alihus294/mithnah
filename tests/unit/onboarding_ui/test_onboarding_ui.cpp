@@ -644,8 +644,7 @@ private slots:
         }
         // the typed-number errors take the same path (the longer 1.0.4 hint makes the line above the boxes give way for them too), and typing
         // clears the error and brings the line back: the boxes move with the drawing each time
-        o->showCoords();
-        o->latEdit()->setText(QStringLiteral("99"));
+        o->latEdit()->setText(QStringLiteral("99"));   // still on the coordinates stage after the loop
         o->lngEdit()->setText(QStringLiteral("44.3"));
         o->submitCoords();
         QVERIFY(!o->error().isEmpty());

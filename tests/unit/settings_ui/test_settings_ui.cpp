@@ -834,6 +834,7 @@ private slots:
                 }
             }
         qInfo("%d tabs scrolled, %d sentences start on a whole line at the clip", scrolled, cut);
+        QVERIFY2(scrolled > 0, "no tab scrolled far enough to move the clip's top: the checks above tested nothing");
     }
 
     void noPinMeansNoPrompt() {
