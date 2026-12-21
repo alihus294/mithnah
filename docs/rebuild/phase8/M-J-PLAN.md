@@ -65,9 +65,11 @@ For each pair of readings p→n in one run:
 - A backward step with `Δb − Δm ≥ 2 min` is a suspend whatever `S` says.
 - Leaving Unset (ruling 854): the time service correcting a PC with a dead battery at boot, or the operator repairing the date, is a forward step
   whose earlier reading was before the build. It is not judged, on a plain wall as ruling 854 says, and on a tied wall for the same reason: a tie that
-  is not per-run with Windows before the build comes only from a file read after a dead battery, the reading is in Doubt already (`afterReload`, a
-  correction of a day or more), and following Windows when it is repaired gives back the relation that was confirmed. A per-run tie still ends by
-  ruling 613's comparison, unchanged. The result is exactly 1.0.3's.
+  is not per-run with Windows before the build comes only from a file read after a dead battery, and a tie keeps its relation to Windows' own time
+  whatever date Windows says, so following Windows when it is repaired gives back the relation that was confirmed. Whether the reading is in Doubt
+  meanwhile is `afterReload`'s rule, not this one: a tie of a day or more is marked unconfirmed (`kDoubtCorrectionMs`, `time_source.h`), a smaller
+  tie is not, and its wall is Unset while Windows is before the build and Trusted once it is repaired (`leavingUnsetIsNotAJump`, the 5-minute case).
+  A per-run tie still ends by ruling 613's comparison, unchanged. The result is exactly 1.0.3's.
 
 ### 2.4 What a judged jump does, by the saved form
 In `readClock()`, after ruling 613's `endPerRun()` (which keeps its own rule: any move of 2 minutes or more, either way):
@@ -103,7 +105,10 @@ wall. Each is one write with the stamp.
   kept equal to `utcOffsetMs − zoneDiffMs` (ruling 597).
 - Written at once where a `time.json` exists; on a PC that has saved nothing, with the hourly flush (ruling 732, D8).
 - A store whose file is not read yet ignores `keep`, and is in Doubt already (`correctionUnconfirmed()` while the load is pending). When the file is
-  read later, a correction other than the one in use keeps the question (`file_time_store.h`, "main unreadable"). Never silent.
+  read later, a correction other than the one in use keeps the question (`file_time_store.h`, "main unreadable"); so does a set clock judged
+  meanwhile, which `TimeSource` tells the store with `TimeStore::jumpJudged()`. That signal is the jump's own, not every `keep` of a time already
+  unconfirmed: on a plain wall the set changes nothing kept, and the zone tracking keeps the unconfirmed time of the failed read again on its own,
+  which must not ask after every transient read failure (row 26, plain; `aFileReadLateWithoutAJumpAsksNothingMore`). Never silent.
 
 ### 2.7 Item 69: the stamp follows a corrected place
 In `setZone()`, before its early return: `d` = what the time shown moved by at one reading. If `d < 0` and a stamp exists, the stamp moves by `d`,
@@ -167,7 +172,7 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 | 24 | a forward step across a suspend, or a hardware clock that lost part of a sleep | every | not judged | named: ruling 594's line widened to "or asleep" |
 | 25 | a jump on a PC that has saved nothing | plain | Doubt in memory, nothing written; on the disk at the hourly flush | `aJumpOnAPcWithNothingSavedWritesNothing` (int_time_store); named: a power cut inside that hour (the wall then follows Windows, as 1.0.3) |
 | 25b | a jump where a `time.json` exists | every | on the disk before the reading returns | `aJumpIsOnTheDiskAtOnceWhereATimeJsonExists` (int_time_store) |
-| 26 | a jump before the file could be read | every | Doubt, and asked when it is read | `aJumpBeforeTheFileIsReadStaysAsked` (int_time_store) |
+| 26 | a jump before the file could be read | every | Doubt, and asked when it is read | `aJumpBeforeTheFileIsReadStaysAsked` (int_time_store; tied and plain, with and without last-good), and its control `aFileReadLateWithoutAJumpAsksNothingMore` |
 | 27 | an absorbed tie that cannot be written, then a power cut | tied | the next start shows Windows plus the old tie | named (the shape of ruling 614); a tie of a day or more still asks (ruling 378) |
 | 28 | the drift a tied wall keeps after absorbing a time-service step | tied | the wall stays as right as the phone was, plus the drift | named (D5), the cure by hand «وقت ويندوز صحيح» |
 | 29 | rollback after a jump | tied, plain | 1.0.3's reader and 1.0.2's fixture show the same time, or ask | `aJumpIsReadTheSameByTheOlderReaders` (int_time_store) |
@@ -179,6 +184,17 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 Count (checked by script against the test files, Phase 1 build): 40 rows (with the lettered ones). Green in Phase 1: 31. Green in Phase 2: 1 (row 20). Named: 8 (rows 8, 19, 21, 22, 23, 24, 27, 28); row 25 is
 green and also has a named line.
 
+**The record of Phase 1 (ruling 859 A).**
+- The eight named rows go to `RESIDUAL-RISKS` with the code (ruling 781), in Phase 2's docs commit: 8, 19 (in the words of ruling 855), 21, 22, 23,
+  24 (with its cause: a gain across a sleep is the hardware clock's word), 27, 28 (with its cause: the drift a tied wall keeps, and across a sleep the
+  step it cannot tell from the hardware clock's).
+- `Clock::judgesJumps()` is pinned on for the shipped app (`theShippedAppsClockJudgesSetClocks`, test_app_runtime: `RuntimeOptions` without an
+  `osClock` builds on `systemClock()`, and both the raw clock and the wall's judge) and for `systemClock()` (`fakeClockSleepsAsTold`). Off, by
+  design: the acceptance build's `ScaledClock` (`theClockRunsFaster` pins it) and the test host's `ShiftedClock`.
+- Off for Phase 1, in test fixtures only, to be turned on in Phase 2 where a test moves the clock on purpose: `tests/unit/integration/app_fixture.h`
+  (`App::Options::judgesJumps`, default false), `tests/unit/app_shell/shell_fixture.h` (the constructor), `tests/unit/wall/wall_rig.h` (the
+  `Rig` constructor). The list still off at the gate is written here when Phase 2 ends.
+
 ---
 
 ## 4. Phases
@@ -188,7 +204,11 @@ monotonic time, `GetTickCount64`, `QueryUnbiasedInterruptTime`, UTC and the offs
 `tests/integration/clock/time_jump_probe.cpp` runs the real `TimeSource` over a memory store, plain and tied, and prints a verdict per reading. The job
 stops the time service, sets the clock +5 min, −5 min, +30 s and +12 min with `Set-Date` while both run, checks that each set held before judging
 (otherwise NOT MEASURED, which is not a pass), and restores the clock and the time service in `finally`. `tools/ci/check_clock_set.py` judges, with a
-self-test. No `continue-on-error`; never in the rehearsal (ruling 259). What only a real PC shows (sleep 10 min, hibernation overnight, the power
+self-test. No `continue-on-error`; never in the rehearsal (ruling 259). Ruling 859 A(6), 580's pattern: NOT MEASURED prints its verdict line and the
+job exits 0; MEASURED FAIL fails it; the job uploads `clock-set-verdict.json` (artifact `clock-set-verdict`), and `release.yml` runs
+`check_clock_set.py find` after the start gates: one successful ci run of exactly the SHA of record must carry a MEASURED PASS of its own run and
+attempt. If no run can ever hold a set, that goes to the director with the log, and the evidence is then the fake-clock tests and the real PC,
+said so in the record. What only a real PC shows (sleep 10 min, hibernation overnight, the power
 pulled while hibernated, on Windows 7 and 10 or 11) is written in the handover as an offer to the owner (O1), not asked now. Phase 1 does not wait for it.
 
 **Phase 1 (core, items 68 and 69, and 70's function; critical-builder, critical-reviewer). Holds the release.** `core/common/clock` (`sinceBootMs`,
@@ -199,6 +219,9 @@ the stamp shift before the early return of `setZone`), `core/time/file_time_stor
 **Phase 2 (app; critical-builder for the power events and the integration). Holds the release.** `app/shell/power_events`
 (the native filter calling `powerEvent`), installed once by the integration; the jump in the log; `wall_model.cpp` from `countsDown`; the «الوقت» screen after an absorption (D1 ii); `test_int_app`: a jump while the wall runs, during the trial, during a
 pending proposal through the real server.
+Phase 2 conditions (review of Phase 1, ruling 859): the power filter must deliver a Resume after a cancelled or failed sleep too (a
+`PBT_APMSUSPEND` without its resume would leave `S` up and no forward set judged until the next Resume, `theSuspendFlagLivesUntilThePairAfterTheResume`);
+its `test_int_app` tests turn `judgesJumps` on, the trial and the pending proposal included (M2, M5).
 
 **Phase 3 (items 70 and 71 on the wire; rides).** Schema, `phone_dashboard.cpp`, `core.js`, the mock wall, testhost, examples and vectors in one commit.
 
