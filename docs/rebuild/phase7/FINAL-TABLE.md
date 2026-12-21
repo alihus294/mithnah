@@ -1047,7 +1047,7 @@ State of the tree at `5d90bb5c`, the tip of `l104-int`, read against the 112 row
 
 **Count: 112 rows, 63 CLOSED, 40 MOVED, 9 RODE.** The numbered rows are 75: 37 CLOSED, 29 MOVED, 9 RODE; the M1 sub-ids are 30: 19 CLOSED, 11 MOVED; M2 to M8 are 7, all CLOSED. Three rows changed state after the first read: row 13 was read as not done and is CLOSED by `3ae1fb78` (ruling 838, in 1.0.3; the reviewer refuted the first reading); row 21 (the goldens) is CLOSED, regenerated once in `5d90bb5c` (ruling 872); row 63 is CLOSED with the record line below. Rows 14, 15, 17, 19, 23 and 75 ride (ruling 873; row 19 is lane D's), and so do rows 61, 62 and 74.
 
-**Phone-label fit round (F6, D1, F14, F15, E1): in progress, ruling 873 (1).** The result is filled in here by the main session: what is green, and what ships with a RESIDUAL-RISKS line and goes to lane W.
+**Phone-label fit round (F6, D1, F14, F15, E1): all green, ruling 873 (1), commit d8a96a6b.** Fixed by layout (stacking rows, wrapping inside buttons, `min-width: fit-content`, the goto and field rows no longer widen the page, `.sr-only` margin removed); `tests/e2e/specs/fit.spec.mjs` proves each at 320 and 360 px, 100 % and 200 % text, Chromium and WebKit. F14/F15 fit by wrapping (the armed text takes three lines), so 858 point 7's fallback is not taken: 858 conditions it on "does not fit" and names no line count. Reviewer: APPROVED. Nothing goes to lane W from this round; the residual is "not tried on a real phone" (RESIDUAL-RISKS).
 
 **Row 63, record line.** The cold app gate measured medians of 5725, 2709 and 3057 ms against the bound of 10000 ms, in three runs (50696044827 on `l104-int`, 50694931677 and 50693140599; one was flagged noisy). The 9278 ms of the noisy 1.0.3 run (50620529846) was not reproduced. This is the gate-record sentence that ruling 851 point 2 asks for; the watch item closes with it.
 
@@ -1167,6 +1167,8 @@ State of the tree at `5d90bb5c`, the tip of `l104-int`, read against the 112 row
 | M8 | M8: the glossary lint fails on any hit | CLOSED | a780b101 (ruling 872, lane L) | closed in 1.0.4 |
 
 #### Moved to 1.0.5, each with the ruling that moved it
+
+- The fit round's review minors (ruling 873 (1), d8a96a6b): `fit.spec.mjs` repeats the body's 20 px instead of reading it; `scrollW <= clientW` has no +1 tolerance; no spec guards the `.sr-only` change (`expectNoSidewaysScroll` allows 1 px); the coordinates `.row--field` inside the closed `<details>` and the goto row have no named fit assertion; `waitOutTwoTapGap` is imported unused; `.row--field` now splits space 4:1, so the city button is wider at every width (not clipped, unrecorded before).
 
 Every row marked MOVED or RODE above is a 1.0.5 line, with the ruling in its row: lane D (rows 32 to 37, with UX-A6 and UX-A12, ruling 872), lane W (rows 40, 41, 43 to 53, UX-C17 to UX-C19, and F16's element, ruling 872), rows 28 and 29 of lane C (872), rows 59, 60, 64, 66 and 67 of lane T (872), rows 20, 22 (the card half), 26 and UX-B16 (rulings 870 rule 8, 871), UX-A7, UX-A8, UX-D23 and the size part of UX-B18 (856), the full guide inside the installer for UX-A1 (863), row 76 (853), and rows 14, 15, 17, 19, 23, 61, 62, 74 and 75 (873). The lines below are the ones that have no row.
 
