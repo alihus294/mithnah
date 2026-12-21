@@ -132,6 +132,8 @@ export class MockWall {
     this.clockFormat = '12';
     this.clockWarning = 'none';
     this.prayerStatus = 'ok';
+    this.countdown = null;       // 1.0.4's dashboard.countdown; null: as a wall without a phone's time (true only with no warning)
+    this.prayerReason = null;    // 1.0.4's prayer.reason while unavailable; null: clock_unset under clock_behind, else no_data
   }
 
   get url() { return `http://${this.host}:${this.port}/`; }
@@ -208,7 +210,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty', 'countdown', 'prayerReason']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -498,10 +500,11 @@ export class MockWall {
     };
     const prayer = this.prayerStatus === 'ok'
       ? { status: 'ok', date: '2026-12-12', times, next: { name: 'asr', ...times.asr } }
-      : { status: 'unavailable', date: '2026-12-12', next: null };
+      : { status: 'unavailable', date: '2026-12-12', next: null, reason: this.prayerReason || (this.clockWarning === 'clock_behind' ? 'clock_unset' : 'no_data') };
+    const countdown = typeof this.countdown === 'boolean' ? this.countdown : this.clockWarning === 'none';
     return {
       mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: 'الشيخ أحمد' },
-      clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning,
+      clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning, countdown,
       prayer, hijri: this.hijri,
       eventsToday: this.eventsEmpty ? [] : [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
       upcoming: this.eventsEmpty ? [] : [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],

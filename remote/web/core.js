@@ -307,6 +307,8 @@
    * sends to the location. remote/protocol/vectors.json `prayerUnavailable` pins the rows, all three effects together.
    * KNOWN OVERLAP (ruling 695, accepted for 1.0.3): a far-north mosque in Doubt sends the same pair, so its Hijri date, which may be right, is hidden and its correction disabled too;
    * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
+   * From 1.0.4 the wall says why in `prayer.reason` (ruling 854 D7): only `clock_unset` has the three effects; `not_here` and `no_data` keep the older sentence and hide nothing,
+   * so the overlap ends on a 1.0.4 wall. Without the field (1.0.3 and older) the pair decides, as above.
    */
   var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
   /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
@@ -317,7 +319,8 @@
    * page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer, as the wall does (app/wall/wall_model.cpp).
    * Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. The
    * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (rulings 697, 801: it names the card «ضبط الوقت», which a tap on the banner brings into view; the tap proposes nothing), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
-   * (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)
+   * From 1.0.4 the wall sends `countdown` (item 70; rulings 695, 854 D7), its own countsDown(): the page counts down and highlights exactly when it is true (so a phone's
+   * time under a zone warning counts down, as the wall does), and falls back on clockWarning only when the field is absent (a wall of 1.0.3 or older). The banners stay on clockWarning.
    */
   var TIME_UNCERTAIN = 'الوقت غير مؤكد';
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».';
@@ -346,14 +349,22 @@
       }
     };
   }
-  function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
-  function clockUnknown(dashboard) {
-    return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
+  function timeUncertain(dashboard) {
+    if (!dashboard) return false;
+    if (typeof dashboard.countdown === 'boolean') return !dashboard.countdown;   // 1.0.4: the wall's own countsDown()
+    return dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch';
   }
-  /** '' while there are times; else the sentence for the cause. */
+  /** Is the unavailable state the wall's unknown time? 1.0.4 says so in `prayer.reason`; an older wall only by the pair (the overlap of ruling 695). */
+  function unsetCause(prayer, clockWarning) {
+    if (!prayer || prayer.status !== 'unavailable') return false;
+    if (typeof prayer.reason === 'string') return prayer.reason === 'clock_unset';
+    return clockWarning === 'clock_behind';
+  }
+  function clockUnknown(dashboard) { return !!dashboard && unsetCause(dashboard.prayer, dashboard.clockWarning); }
+  /** '' while there are times; else the sentence for the cause (`not_here` and `no_data` keep the older sentence). */
   function prayerNotice(prayer, clockWarning) {
     if (!prayer || prayer.status !== 'unavailable') return '';
-    return clockWarning === 'clock_behind' ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
+    return unsetCause(prayer, clockWarning) ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
   }
 
   /**
