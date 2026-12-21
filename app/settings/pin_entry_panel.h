@@ -51,6 +51,8 @@ public:
     QRect cardRect() const { return computeLayout().card; }
     /// The parts of the card in this widget's coordinates (tests: each stays whole inside the window and the pieces do not overlap).
     QRect messageRect() const { const Layout l = computeLayout(); return l.message.translated(l.card.topLeft()); }
+    /// The message as it is drawn now: all of it, or what is left when its paragraphs have given way under the keypad (tests; row 30 of 1.0.4).
+    QString messageShown() const { return computeLayout().messageText; }
     QRect padRect() const { const Layout l = computeLayout(); return l.pad.translated(l.card.topLeft()); }
     QRect primaryButton() const { const Layout l = computeLayout(); return l.primary.translated(l.card.topLeft()); }
     QRect cancelButton() const { const Layout l = computeLayout(); return l.secondary.translated(l.card.topLeft()); }
@@ -79,12 +81,14 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
-        QString messageText;   ///< what is drawn in `message`: all of it, or its first paragraph (the title with the attempts left) when the hint has given way
+        QString messageText;   ///< what is drawn in `message`: all of it, or what is left when its paragraphs give way (shell::ErrorPresenter::panelTextGivingWay)
     };
-    /// What stays and what gives way, in the order of ruling 814: `digitsLine` is «٤ إلى ٨ أرقام», `body` the prompt, `messageHint` the paragraphs of the message after the
-    /// first; `idle` lays the panel out with no message at all (the keypad's height the pictures were approved with).
+    /// What stays and what gives way, in the order of ruling 814: `digitsLine` is «٤ إلى ٨ أرقام», `body` the prompt, `messageDropped` how many paragraphs of the
+    /// message after the first have gone (from the second on, so the line of whom to call goes last: row 30 of 1.0.4); `idle` lays the panel out with no message at
+    /// all (the keypad's height the pictures were approved with).
     struct Shown {
-        bool digitsLine = true, body = true, messageHint = true, idle = false;
+        bool digitsLine = true, body = true, idle = false;
+        int messageDropped = 0;
     };
     Layout computeLayout() const;
     Layout layoutWith(const Shown& shown) const;

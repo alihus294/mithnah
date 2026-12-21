@@ -1,5 +1,7 @@
 #include "shell/error_presenter.h"
 
+#include <QStringList>
+
 #include <algorithm>
 
 #include "errors/catalogue.h"
@@ -51,6 +53,15 @@ QString ErrorPresenter::panelText(const std::string& code, Help help, const QStr
         if (!footer.isEmpty()) out += QLatin1Char('\n') + footer;
     }
     return out;
+}
+
+QString ErrorPresenter::panelTextGivingWay(const QString& text, int dropped) {
+    if (dropped <= 0) return text;
+    const QStringList parts = text.split(QLatin1Char('\n'));
+    if (dropped >= parts.size() - 1) return parts.first();
+    QStringList kept{parts.first()};
+    for (int i = 1 + dropped; i < parts.size(); ++i) kept << parts.at(i);
+    return kept.join(QLatin1Char('\n'));
 }
 
 ToastSpec ErrorPresenter::specFor(const std::string& code, int durationMs, const QString& supportContact) {

@@ -67,6 +67,8 @@ public:
     /// The card and its parts in this widget's coordinates (tests: each stays whole inside the window).
     QRect cardRect() const { return computeLayout().card; }
     QRect messageRect() const { const Layout l = computeLayout(); return l.message.translated(l.card.topLeft()); }
+    /// The message as it is drawn now: all of it, or what is left when its paragraphs have given way under the keypad (tests; row 30 of 1.0.4).
+    QString messageShown() const { return computeLayout().messageText; }
     QRect padRect() const { const Layout l = computeLayout(); return l.pad.translated(l.card.topLeft()); }
     QRect primaryButton() const { const Layout l = computeLayout(); return l.primary.translated(l.card.topLeft()); }
     QRect cancelButton() const { const Layout l = computeLayout(); return l.secondary.translated(l.card.topLeft()); }
@@ -92,12 +94,14 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
-        QString messageText;   ///< what is drawn in `message`: all of it, or its first paragraph when the hint has given way
+        QString messageText;   ///< what is drawn in `message`: all of it, or what is left when its paragraphs give way (ErrorPresenter::panelTextGivingWay)
     };
-    /// What stays and what gives way (ruling 814), the same as the gate's panel (settings::PinEntryPanel): the digits line, the prompt, the hint of the error;
-    /// `idle` lays the dialog out with no message (the keypad's height the pictures were approved with).
+    /// What stays and what gives way (ruling 814), the same as the gate's panel (settings::PinEntryPanel): the digits line, the prompt, then the paragraphs of the
+    /// message after the first, from the second on (`messageDropped`; the line of whom to call goes last: row 30 of 1.0.4); `idle` lays the dialog out with no
+    /// message (the keypad's height the pictures were approved with).
     struct Shown {
-        bool digitsLine = true, body = true, messageHint = true, idle = false;
+        bool digitsLine = true, body = true, idle = false;
+        int messageDropped = 0;
     };
     Layout computeLayout() const;
     Layout layoutWith(const Shown& shown) const;

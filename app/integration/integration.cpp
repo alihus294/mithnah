@@ -706,7 +706,10 @@ void Integration::queuePinQuestion(bool first) {
         *shownUsable = h->secrets.pinState() != security::PinState::Unavailable;
         return strings::usbResetBody(*shownUsable);
     };
-    const Question q{strings::usbResetTitle(), body, [this, shownUsable] { resetPinFromUsb(*shownUsable); }, nullptr, true};
+    // ruling 759 (row 27 of 1.0.4, seen in 797): the body that says every phone's pairing goes warns, so that question opens on «لا»; read right after the
+    // body (askNext), so the text and the focus are of one reading of the store (as ruling 763 for the clock)
+    const auto opensOnNo = [shownUsable] { return !*shownUsable; };
+    const Question q{strings::usbResetTitle(), body, [this, shownUsable] { resetPinFromUsb(*shownUsable); }, opensOnNo, true};
     if (first) questions_.prepend(q);
     else questions_.append(q);
 }

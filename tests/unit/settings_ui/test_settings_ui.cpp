@@ -3778,6 +3778,68 @@ private slots:
         }
     }
 
+    /// Row 30 of 1.0.4 (ruling 844): storage.corrupt (1005) and config.migration_failed (6008) have a hint that asks nothing, so their instruction is the line of
+    /// whom to call. Under the keypad, where the whole message does not fit, the hint and the support code give way first and the title and that line stay: at
+    /// every window and text size the message box holds at least the title and the call line, the keys are never smaller than idle (ruling 814) and the card
+    /// stays in the window. With a short written contact and with none («اتصل بمن ثبّت الجهاز.»).
+    /// Before the change the panel fell from the whole message straight to its title, and the call line went with the hint.
+    void underTheKeypadTheCallLineOutlastsTheHint() {
+        for (const char* code : {storage::kErrCorrupt, "config.migration_failed"}) {
+            for (const QString& contact : {QString(), QStringLiteral("055 123 4567")}) {
+                SettingsFixture f;
+                f.startSettings();
+                QVERIFY(f.cfg().update([contact](config::Config& c) { c.supportContact = contact; }).ok());
+                QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                PinEntryPanel* panel = s->gatePanel();
+                QVERIFY(panel);
+                QVERIFY(panel->mode() == PinEntryPanel::Mode::Entry);
+                security::PinResult failed;
+                failed.outcome = security::PinOutcome::StorageError;
+                failed.code = code;
+                const QString said = messageForPinResult(failed, contact);
+                const QString call = shell::ErrorPresenter::contactLine(contact, false);
+                QVERIFY2(!call.isEmpty() && said.endsWith(QStringLiteral("\n") + call), qPrintable(said));   // the call line is the last paragraph (ErrorPresenter::panelText)
+                const QString kept = errors::describe(code).title + QLatin1Char('\n') + call;
+                QHash<QString, int> idlePad;
+                panel->setMessage(QString());
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        f.win().resize(size);
+                        s->resize(size);
+                        idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), panel->padRect().height());
+                    }
+                }
+                panel->setMessage(said);
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        f.win().resize(size);
+                        s->resize(size);
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        const QString where = QStringLiteral("%1 contact '%2' %3").arg(QLatin1String(code), contact, key);
+                        const theme::Metrics m = f.rt->host().theme.metrics(size);
+                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                        QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the title and the call line are in the box")));
+                        const QRect card = panel->cardRect();
+                        QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card), qPrintable(where));
+                        QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->padRect().top(), qPrintable(where));
+                        QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                        if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large")) {
+                            // the case of the row: the whole message does not fit here, and what is drawn keeps the call line and lets the hint go
+                            const QString drawn = panel->messageShown();
+                            QVERIFY2(drawn != said, qPrintable(where + QStringLiteral(": nothing gave way")));
+                            QVERIFY2(drawn.contains(call), qPrintable(where + QStringLiteral(": ") + drawn));
+                            QVERIFY2(!drawn.contains(errors::describe(code).hint), qPrintable(where + QStringLiteral(": ") + drawn));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Ruling 807: the sentence under «نعم» that says what is still wrong is chosen by the level of trustOf for the old date, and by the zone bit for the zone: the date
     /// before the build wins when both stand together. The same words as before the level moved to trustOf.
     void theTimeStillWrongSentenceFollowsTheLevelAndTheZoneBit() {

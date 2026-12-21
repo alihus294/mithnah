@@ -56,6 +56,14 @@ public:
     /// The text has '\n' between its paragraphs; every screen draws it through text::layoutText, which splits there.
     enum class Help { OnTheSpot, CallSupport };
     static QString panelText(const std::string& code, Help help, const QString& supportContact, const QString& titleExtra = QString());
+    /// Row 30 of 1.0.4 (ruling 844, within 814's order): what is left of a panel text whose lines give way under a keypad, with `dropped` paragraphs gone. The
+    /// title (the first paragraph) stays; the paragraphs after it go from the second on, so the last one goes last: under CallSupport it is the line of whom to call,
+    /// the one instruction of an entry whose hint asks nothing (storage.corrupt, config.migration_failed). `dropped` <= 0: the whole text; from the count of
+    /// paragraphs after the title on: the title alone. A text of one or two paragraphs therefore gives way exactly as before (whole, then the title).
+    /// The shape it relies on (title first, the line of whom to call last, no line break inside a paragraph) is panelText's, pinned by a test.
+    static QString panelTextGivingWay(const QString& text, int dropped);
+    /// The paragraphs of a panel text after the title: the largest `dropped` that panelTextGivingWay takes.
+    static int panelParagraphsAfterTitle(const QString& text) { return static_cast<int>(text.count(QLatin1Char('\n'))); }
 
     /// The problem is gone (a retry worked): removes its toast if it is the visible one.
     void recovered(const std::string& code) { toasts_->dismiss(QString::fromStdString(code)); }

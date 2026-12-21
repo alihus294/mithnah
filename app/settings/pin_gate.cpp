@@ -30,8 +30,9 @@ QString messageForPinResult(const security::PinResult& r, const QString& support
         // a PIN of the wrong shape and «no PIN to remove» are the person's to mend, at the keypad: the title and the hint (as above)
         case PinOutcome::BadFormat:
         case PinOutcome::NotSet: return shell::ErrorPresenter::panelText(r.code, Help::OnTheSpot, supportContact);
-        // a store that cannot save or answer: the title, the hint, the support code and whom to call (ruling 651). Under a keypad the panel drops them from the end when
-        // the window has no room for them, down to the title (ruling 814); storage.transient has none, by its code (ErrorPresenter::panelText)
+        // a store that cannot save or answer: the title, the hint, the support code and whom to call (ruling 651). Under a keypad, when the window has no room for them,
+        // the hint goes first, then the support code, then whom to call, down to the title (ruling 814; row 30 of 1.0.4, ErrorPresenter::panelTextGivingWay);
+        // storage.transient has no support lines, by its code (ErrorPresenter::panelText)
         default: return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact);
     }
 }

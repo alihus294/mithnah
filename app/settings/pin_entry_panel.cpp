@@ -10,6 +10,7 @@
 #include "security/pin.h"
 #include "settings/kit.h"
 #include "settings/strings_ar.h"
+#include "shell/error_presenter.h"
 #include "shell/paint_util.h"
 #include "shell/strings_ar.h"
 
@@ -121,8 +122,9 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     // UX-D1: the message under the prompt holds the title (with the attempts left) AND the hint of an error, and for a store that cannot answer the support code
     // and whom to call, so it can be several lines. The card must stay whole in the window and the keys of the keypad never get smaller than they are in the idle
     // panel (ruling 814: at x-large on 1280x720 they are already the smallest in the app). What gives way, in this order: (1) the line «٤ إلى ٨ أرقام»; (2) the
-    // prompt; (3) the hint of the error (the paragraphs after the first). The title with the attempts left stays. Where there is no keypad (a store that cannot
-    // answer) the message is whole and only (1) and (2) give way.
+    // prompt; (3) the hint of the error and the support code (the paragraphs after the first, from the second on; row 30 of 1.0.4: the line of whom to call is the
+    // last of them to go). The title with the attempts left stays. Where there is no keypad (a store that cannot answer) the message is whole and only (1) and (2)
+    // give way.
     const bool entry = mode_ == Mode::Entry;
     Shown idle;
     idle.idle = true;
@@ -137,7 +139,13 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     s.body = false;
     l = layoutWith(s);
     if (fits(l) || !entry) return l;
-    s.messageHint = false;
+    // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone
+    const int after = shell::ErrorPresenter::panelParagraphsAfterTitle(message_);
+    for (s.messageDropped = 1; s.messageDropped < after; ++s.messageDropped) {
+        l = layoutWith(s);
+        if (fits(l)) return l;
+    }
+    s.messageDropped = std::max(1, after);
     return layoutWith(s);
 }
 
@@ -158,7 +166,7 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     place(&l.title, title_, theme::type::kTitle);
     place(&l.body, shown.body ? text_ : QString(), theme::type::kBody);
     place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), theme::type::kSmall);
-    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    l.messageText = shown.idle ? QString() : shell::ErrorPresenter::panelTextGivingWay(message_, shown.messageDropped);
     place(&l.message, l.messageText, theme::type::kSmall);
     y += pad / 2;
     const int bh = look.px(110);

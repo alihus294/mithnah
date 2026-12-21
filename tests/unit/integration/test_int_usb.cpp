@@ -620,11 +620,12 @@ private slots:
         pastTheGuard(prompt(a));
         key(a, Qt::Key_Return);
         QTRY_VERIFY(prompt(a) && prompt(a)->body() == strings::usbResetBody(false));
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::No);   // asked again with the body that says the phones go: on «لا» (ruling 759; row 27)
         QVERIFY(QFile::exists(data.filePath(QStringLiteral("secrets.json"))));
         QVERIFY(toastKey(a) != QLatin1String("pin-reset"));
         files.busy = false;
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
         QCOMPARE(a.rt->secrets().devices().size(), 1);
@@ -647,7 +648,7 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
         QTRY_VERIFY(logOf(data.path()).contains("usb pin reset: ok, phones removed"));
@@ -804,7 +805,7 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
         QVERIFY2(!a.wall().state().securityFile, "the row is gone when the toast is there");
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
@@ -1200,7 +1201,7 @@ private slots:
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
     }
@@ -1236,11 +1237,48 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body().contains(QStringLiteral("الجوالات المقترنة")), usable);   // the promise
         QCOMPARE(prompt(a)->body(), body);
+        QCOMPARE(prompt(a)->focusNow() == UsbPrompt::Focus::No, !usable);   // ruling 759: a body that warns of the pairings does not open on «نعم» (row 27)
         pastTheGuard(prompt(a));
-        key(a, Qt::Key_Return);
+        pressYes(a);   // where the body says every pairing goes it opens on «لا» (ruling 759; row 27)
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
         QCOMPARE(a.rt->secrets().devices().size(), usable ? 1 : 0);   // as the body said
+    }
+    /// Row 27 of 1.0.4 (rulings 759, 797): the reset question whose body says that every pairing goes opens with the border on «لا». Enter past the
+    /// guard answers «لا» there and removes nothing; asked again, the right arrow brings the border to «نعم» and then Enter removes.
+    /// Before the change every reset question opened on «نعم», and the first Enter deleted the file with every pairing.
+    void theResetThatRemovesEveryPairingOpensOnNo() {
+        const QByteArray damaged("{ not json");
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("secrets.json")), damaged);
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::No);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QTRY_VERIFY(logOf(data.path()).contains("usb pin question: no"));
+        QCOMPARE(readAll(data.filePath(QStringLiteral("secrets.json"))), damaged);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        QVERIFY(toastKey(a) != QLatin1String("pin-reset"));
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::No);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Right);
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
     }
     /// Without a PIN the marker means nothing: no question.
     void noPinNoQuestion() {
@@ -1356,7 +1394,8 @@ private slots:
             theme.setTextSize(textSize);
             for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                 for (const auto& t : texts) {
-                    const bool opensOnNo = t.second == strings::usbUpdateBody(false, update::ClockHold::Unset);
+                    // rulings 759, 763: the two bodies that warn open on «لا» (the unset clock; the reset that removes every pairing, row 27)
+                    const bool opensOnNo = t.second == strings::usbUpdateBody(false, update::ClockHold::Unset) || t.second == strings::usbResetBody(false);
                     UsbPrompt p(&theme, t.first, t.second, opensOnNo ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes);
                     p.resize(size);
                     const QString what = textSize + QLatin1Char(' ') + QString::number(size.width());

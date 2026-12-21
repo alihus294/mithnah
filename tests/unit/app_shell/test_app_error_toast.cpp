@@ -240,6 +240,53 @@ private slots:
         QCOMPARE(ErrorPresenter::panelText("nope.unknown", ErrorPresenter::Help::OnTheSpot, QString()), errors::describe("unknown").title + QLatin1Char('\n') + errors::describe("unknown").hint);
     }
 
+    /// Row 30 of 1.0.4: the paragraphs a panel lets give way under a keypad (ErrorPresenter::panelTextGivingWay) rest on this shape of panelText: the title is
+    /// the first paragraph, the line of whom to call the last one wherever there is one, and no paragraph holds a line break of its own. Passes before row 30's change:
+    /// it pins what the change relies on.
+    void aPanelTextEndsWithTheLineOfWhomToCall() {
+        for (const QString& contact : {QString(), QStringLiteral("055 123 4567")}) {
+            for (const errors::Entry& e : errors::allEntries()) {
+                const QString what = QString::fromStdString(e.code) + QStringLiteral(" '") + contact + QLatin1Char('\'');
+                const QString call = ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, contact);
+                const QStringList parts = call.split(QLatin1Char('\n'));
+                QVERIFY2(parts.first() == e.title && !e.title.contains(QLatin1Char('\n')) && !e.hint.contains(QLatin1Char('\n')), qPrintable(what));
+                const QString line = ErrorPresenter::contactLine(contact, e.needsNoAction);
+                QVERIFY2(!line.contains(QLatin1Char('\n')), qPrintable(what));
+                if (e.code != storage::kErrTransient && !line.isEmpty()) QVERIFY2(parts.last() == line, qPrintable(what));
+            }
+        }
+    }
+
+    /// Row 30 of 1.0.4: panelTextGivingWay and panelParagraphsAfterTitle on their own: the title stays, the paragraphs after it go from the second on, the last one
+    /// goes last, and `dropped` at or below 0 is the whole text, at or past the count the title alone.
+    void aPanelTextGivesWayFromTheSecondParagraph() {
+        const QString t1 = QStringLiteral("t"), t2 = QStringLiteral("t\nh"), t3 = QStringLiteral("t\nh\nc"), t4 = QStringLiteral("t\nh\nc\nl");
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(QString()), 0);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t1), 0);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t2), 1);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t3), 2);
+        QCOMPARE(ErrorPresenter::panelParagraphsAfterTitle(t4), 3);
+        for (const int dropped : {-1, 0, 1, 2, 5}) {
+            QCOMPARE(ErrorPresenter::panelTextGivingWay(QString(), dropped), QString());
+            QCOMPARE(ErrorPresenter::panelTextGivingWay(t1, dropped), t1);
+        }
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, -1), t2);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 0), t2);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 1), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t2, 2), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, -1), t3);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 0), t3);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 1), QStringLiteral("t\nc"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 2), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t3, 3), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, -1), t4);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 0), t4);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 1), QStringLiteral("t\nc\nl"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 2), QStringLiteral("t\nl"));
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 3), t1);
+        QCOMPARE(ErrorPresenter::panelTextGivingWay(t4, 9), t1);
+    }
+
     /// Every panel text, at its longest (title, hint, support code, whom to call), is drawn with glyphs the UI font has.
     void thePanelTextsHaveTheirGlyphs() {
         for (const errors::Entry& e : errors::allEntries())
