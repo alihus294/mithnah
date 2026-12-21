@@ -1407,6 +1407,37 @@ private slots:
         QVERIFY2(f.cfg().config().onboardingCompleted, "an import never sends the wall back to the first-run screen");
     }
 
+    /// Ruling 824(c), the real case. Qt writes the keys of an object sorted, so a REAL export is config, custom, exportedAt, favourites, format, formatVersion: the name of
+    /// the format lies after the whole config object (far past the first kilobyte) and almost at the end. A cut after the "format" key is told apart (the whole file is
+    /// searched); a cut before it names nothing of ours and stays kImportInvalid. That second case is the honest limit of this signal (a 1.0.5 note, see importConfig).
+    void aRealExportCutShortIsToldApartFromAFileThatNeverWasOne() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("مسجد التصدير")).ok());
+        QTemporaryDir out;
+        const auto r = m.exportConfig(out.path());
+        QVERIFY2(r.ok(), "export failed");
+        const QByteArray whole = readAll(r.value());
+        const int at = whole.indexOf("\"mithnah.config-export\"");
+        QVERIFY2(at > 1024, "in a real export the format name is past the first kilobyte");
+        QTemporaryDir cutDir;
+        auto cutAt = [&](int size) {
+            const QString file = cutDir.path() + QLatin1Char('/') + QString::number(size) + QStringLiteral(".json");
+            QFile fh(file);
+            fh.open(QIODevice::WriteOnly);
+            fh.write(whole.left(size));
+            return file;
+        };
+        const int afterFormat = at + 30;
+        QVERIFY(afterFormat < whole.size());
+        QVERIFY(QJsonDocument::fromJson(readAll(cutAt(afterFormat))).isNull());
+        QCOMPARE(m.importConfig(cutAt(afterFormat)).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(cutAt(whole.size() * 6 / 10)).error().code, std::string(at < whole.size() * 6 / 10 ? codes::kImportCutShort : codes::kImportInvalid));
+        QCOMPARE(m.importConfig(cutAt(at - 20)).error().code, std::string(codes::kImportInvalid));   // cut before the key: nothing says it is ours
+    }
+
     void importRefusesBadFilesAndNewerSchemas() {
         SettingsFixture f;
         f.startSettings();
@@ -1426,7 +1457,10 @@ private slots:
         QCOMPARE(m.importConfig(write("cut1.json", "{\"format\": \"mithnah.config-backup\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportCutShort));
         QCOMPARE(m.importConfig(write("cut2.json", "{\"format\": \"mithnah.config-export\", \"schemaVersion\": 3, \"conf")).error().code, std::string(codes::kImportCutShort));
         QCOMPARE(m.importConfig(write("cut3.json", "{\"format\": \"other.thing\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportInvalid));
-        QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportInvalid));   // the name is past the first kilobyte
+        // the name is searched in the whole file, not its first kilobyte: a real export writes "format" after the whole config object
+        QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportCutShort));
+        // a cut before the "format key" names nothing of ours: kImportInvalid (telling it apart is a 1.0.5 note)
+        QCOMPARE(m.importConfig(write("cut5.json", "{\"config\": {\"mosqueName\": \"x\", \"loca")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
         // a bare config object of the current schema is accepted
@@ -1536,6 +1570,25 @@ private slots:
         d = qobject_cast<ListDialog*>(f.ov().top());
         d->choose(1);  // yes
         QCOMPARE(f.secrets().devices().size(), 0);
+    }
+
+    /// Ruling 858 point 8: the toast after a revoke says what the phone says, with the device's name (taken before the revoke; a telephone number in it keeps its order).
+    void revokeToastNamesTheDeviceAsItWasBeforeTheRevoke() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("جوال 055 123 4567");
+        const QString id = f.secrets().addDevice(typed).value().info.id;
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("device:") + id);
+        auto* d = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->choose(1);   // yes
+        QCOMPARE(f.secrets().devices().size(), 0);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, str(Str::RevokeDone).arg(text::keepPhoneNumbers(typed)));
+        QVERIFY2(t->title.startsWith(QStringLiteral("أُلغي إقران الجوال «")) && t->title.contains(QStringLiteral("\u202d055 123 4567\u202c")), qPrintable(t->title));
     }
 
     // ---- diagnostics -------------------------------------------------------------------------------------------------------------------

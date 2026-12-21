@@ -1063,9 +1063,11 @@ common::Status SettingsModel::importConfig(const QString& file) {
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
         if (fileSize > config::kMaxFileBytes) return fail(codes::kImportTooBig, "import file too large");
-        // Ruling 824(c): a file the parse refuses but whose first kilobyte still names this app's own format was written by the app and cut short; any other file never was one.
-        const QByteArray head = bytes.left(1024);
-        if (head.contains("mithnah.config-backup") || head.contains("mithnah.config-export")) return fail(codes::kImportCutShort, "a backup of this app that was cut short");
+        // Ruling 824(c): a file the parse refuses but that still names this app's own format was written by the app and cut short; any other file never was one.
+        // The whole buffer is searched, not its head: Qt writes the keys of an object sorted, so in a real export "format" comes AFTER the whole config object
+        // (config, custom, exportedAt, favourites, format) and lies far past the first kilobyte. A cut before the "format" key is therefore still kImportInvalid;
+        // telling that case apart is a 1.0.5 note (it would need a second signal, such as the object's other own keys), not something decided here.
+        if (bytes.contains("\"mithnah.config-backup\"") || bytes.contains("\"mithnah.config-export\"")) return fail(codes::kImportCutShort, "a backup of this app that was cut short");
         return fail(codes::kImportInvalid, "not a JSON object");
     }
     QJsonObject cfg = doc.object();
