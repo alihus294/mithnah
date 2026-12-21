@@ -1308,6 +1308,38 @@ private slots:
         QVERIFY(read102(renderLedger(l)).has_value());   // a rolled-back wall still reads it
     }
 
+    /// Ruling 857 (1): a 1.0.3 stamp dropped at the start (the ledger named 3.0.0, a bad download of it, while 2.0.0 was staged) is not lost for good:
+    /// the next staging of 2.0.0 takes a stamp from that moment, and 49 hours later the update goes at 14:30. No stamp existed in between, so ruling 659's
+    /// "never replaced by a worse one" is not touched.
+    /// On d27ff87: red (the old stamp is kept for 2.0.0 and the start's QCOMPARE of the stamp fails). Green from 9fdc6c7 on.
+    void aDroppedStampComesBackWithTheNextStaging() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage("2.0.0");
+        UpdateLedger old;
+        old.version = QStringLiteral("3.0.0");
+        old.badDownloads = 1;
+        old.lastVersion = QStringLiteral("1.0.0");
+        old.stagedAtMs = now.ms - 49 * kHour;
+        ledgerOnDisk(root, old);   // the form 1.0.3 writes: no key for the stamp's version
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->ledger().stagedAtMs, now.ms);
+        QCOMPARE(s.c->ledger().stagedVersion, QStringLiteral("2.0.0"));
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.clock.advanceMs(49 * kHour);
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+    }
+
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
     /// A guard: red if a version already staged were not staged again.
     void aDamagedStagingIsPutRightAtTheNextStart() {
