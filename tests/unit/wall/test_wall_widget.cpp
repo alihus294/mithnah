@@ -389,6 +389,26 @@ private slots:
         QVERIFY2(rec.rects.isEmpty(), "nothing repaints once the banner is gone");
     }
 
+    /// Ruling 864 (6), M-G2 D5: an upcoming strip that yielded its room yesterday (the banner and a notice row at 720p hide it, stage 3) is back on the event's
+    /// own day. The day changes no row, so only eventToday tells the widget to lay the wall out again (sameInput).
+    void aStripHiddenYesterdayIsBackOnItsDay() {
+        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), bannerConfig(0));   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
+        f.controller->setRestoreWarning(true);
+        settle();
+        const WallState& before = f.controller->state();
+        QVERIFY2(before.hasEvent && !before.event.today, qPrintable(before.event.title));
+        QVERIFY(f.widget->banner().visible());
+        QVERIFY2(f.widget->layout().eventStrip.isEmpty() && f.widget->layout().eventHidden, "the upcoming strip yields its room");
+        f.rig.clock.setUtc(baghdadUtc(2027, 1, 3, 10, 0, 0));
+        f.controller->tick();
+        settle();
+        const WallState& on = f.controller->state();
+        QVERIFY2(on.hasEvent && on.event.today, qPrintable(on.event.title));
+        QVERIFY2(!f.widget->layout().eventStrip.isEmpty() && !f.widget->layout().eventHidden, "the strip is back on its day");
+        const WallLayout fresh = computeLayout(layoutInputFor(on, f.widget->size(), f.rig.theme.textScale(), f.widget->banner().visible(), f.widget->hasLogo()));
+        QVERIFY(f.widget->layout().eventStrip == fresh.eventStrip && f.widget->layout().clock == fresh.clock);   // the widget's layout is not a stale one
+    }
+
     void theCloseButtonDismissesUntilTheTextChanges() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));
         QVERIFY(f.widget->banner().visible());
