@@ -82,7 +82,9 @@ struct WallLayout {
     /// `restoreWarning` is the masthead's one shared notice row: a restore warning, else the last update's note (WallState noticeRowFor).
     QRectF location, restoreWarning, defaultWarning, timeWarning, dates;
     QRectF logo;
-    QRectF corners[4];         ///< top-left, top-right, bottom-left, bottom-right; an empty rect when the logo takes the top-right one
+    QRectF corners[4];         ///< top-left, top-right, bottom-left, bottom-right; the top-right one is empty when the logo takes it, the bottom-left one
+                               ///< always (the menu pill's corner, B15)
+    QRectF menuPill;           ///< the shell's menu pill («القائمة»): a zone the wall's text keeps clear of (B15)
     QRectF clockZone, clock;
     QRectF nextBlock, nextLabel, countdown, nextPair, unavailable;
     QRectF eventStrip;

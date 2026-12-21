@@ -45,7 +45,7 @@ RoleSpec roleSpec(TextRole role) {
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
-    for (const QRectF& r : {banner, mastheadTitle, location, restoreWarning, defaultWarning, timeWarning, dates, logo, clockZone, eventStrip, prayerRow, salawat})
+    for (const QRectF& r : {banner, mastheadTitle, location, restoreWarning, defaultWarning, timeWarning, dates, logo, clockZone, eventStrip, prayerRow, salawat, menuPill})
         if (!r.isEmpty()) out.push_back(r);
     return out;
 }
@@ -113,11 +113,18 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     //      puts it top-LEFT over the other ornament: a defect of the old app, not a rule to copy) ----
     if (in.hasLogo) L.logo = QRectF(W - 56 * u - 132 * u, logoTop, 132 * u, 132 * u);
 
-    // ---- bottom, upwards: salawat, prayer row + tile band, event strip ----
+    // ---- the menu pill owns the bottom-left corner (B15): the shell's widget, 280 x 96 design px at space::k5 from the left and bottom edges in
+    //      whole pixels, as FloatingMenu::relayout places it (floating_menu.cpp). Mirrored here until Phase 1C's shell::menuPillRect replaces it. ----
+    const theme::Metrics metrics(in.size);
+    const int pillW = static_cast<int>(metrics.px(280)), pillH = static_cast<int>(metrics.px(96)), pillMargin = static_cast<int>(metrics.px(theme::space::k5));
+    L.menuPill = QRectF(pillMargin, H - pillH - pillMargin, pillW, pillH);
+
+    // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred) ----
     double yb = H - 56 * u;
     const double salawatH = rowHeight(TextRole::Salawat, 10) * u;
-    L.salawat = QRectF(sideCorner, yb - salawatH, W - 2 * sideCorner, salawatH);
-    yb = L.salawat.top() - gap;
+    const double salawatSide = std::max(sideCorner, L.menuPill.right() + 16 * u);
+    L.salawat = QRectF(salawatSide, yb - salawatH, W - 2 * salawatSide, salawatH);
+    yb = std::min(L.salawat.top(), L.menuPill.top()) - gap;   // the rows above end above both
     if (in.prayersAvailable) {
         const RoleSpec time = roleSpec(TextRole::CellTime);
         const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 40) * u;
@@ -172,11 +179,11 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         for (int i = 0; i < L.cellCount; ++i) L.cells.push_back(QRectF(L.prayerRow.right() - (i + 1) * cw - i * cellGap, L.prayerRow.top(), cw, L.prayerRow.height()));
     }
 
-    // ---- corner ornaments (78 design px), the top-right one yields to the logo ----
+    // ---- corner ornaments (78 design px), the top-right one yields to the logo, the bottom-left one to the menu pill (B15) ----
     const double c = 78 * u, off = 44 * u;
     L.corners[0] = QRectF(off, off, c, c);
     L.corners[1] = in.hasLogo ? QRectF() : QRectF(W - off - c, off, c, c);
-    L.corners[2] = QRectF(off, H - off - c, c, c);
+    L.corners[2] = QRectF();
     L.corners[3] = QRectF(W - off - c, H - off - c, c, c);
     return L;
 }
