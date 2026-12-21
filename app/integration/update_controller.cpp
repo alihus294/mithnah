@@ -163,11 +163,18 @@ void UpdateController::readStaged() {
 
 void UpdateController::dropArmOfAnotherVersion() {
     if (!operatorArm_ || !stagedVersion_ || *stagedVersion_ == armVersion_) return;
-    operatorArm_ = false;
     if (d_.logger)
         d_.logger->warning(QStringLiteral("update"),
                            QStringLiteral("operator request dropped %1: another version staged (%2)").arg(armVersion_.isEmpty() ? QStringLiteral("-") : armVersion_, *stagedVersion_));
+    endRequest();
+}
+
+void UpdateController::endRequest() {
+    operatorArm_ = false;
     armVersion_.clear();
+    if (ledger_.requestVersion.isEmpty()) return;
+    ledger_.forgetRequest();
+    save();
 }
 
 // Rulings 231c, 432, 433: support must see why a staged update has not gone yet. armIfQuiet runs every minute, so a line is written only when
@@ -216,6 +223,21 @@ void UpdateController::start() {
                                                           .arg(result->version, result->reason)
                                                           .arg(result->count)
                                                           .arg(static_cast<int>(action)));
+    }
+    // Row 56 (rulings 717, 855 Q1): a request saved by an earlier run stands again for its version only (applyResult has ended it if the launcher
+    // answered). Its hold is judged at the first tick (dropOutlivedArm), its quiet moment as a fresh one's.
+    if (!ledger_.requestVersion.isEmpty()) {
+        if (stagedVersion_ && *stagedVersion_ == ledger_.requestVersion) {
+            operatorArm_ = true;
+            armVersion_ = ledger_.requestVersion;
+            armToldUnder_ = ledger_.requestHold;
+        } else {
+            if (d_.logger)
+                d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: %2")
+                                                                 .arg(ledger_.requestVersion,
+                                                                      stagedVersion_ ? QStringLiteral("another version staged (%1)").arg(*stagedVersion_) : QStringLiteral("nothing staged")));
+            ledger_.forgetRequest();
+        }
     }
     noticeSaved_ = ledger_.notice == onDisk.notice && ledger_.noticeMinutes == onDisk.noticeMinutes;
     // a first run writes nothing (the ledger comes with the first update, and names this version then)
@@ -312,6 +334,11 @@ void UpdateController::takeArm(update::ClockHold told) {
     operatorArm_ = true;
     armToldUnder_ = told;
     armVersion_ = stagedVersion_.value_or(QString());   // ruling 752: the version on the screen when he asked
+    // Row 56: kept in the ledger, so that a restart before the quiet moment does not lose it (a request naming no version is not kept)
+    const UpdateLedger before = ledger_;
+    ledger_.requestVersion = armVersion_;
+    ledger_.requestHold = armVersion_.isEmpty() ? update::ClockHold::None : told;
+    if (!(ledger_ == before)) save();
     dropOutlivedArm();   // the clock may have gone while the package was checked, or since the settings showed it
 }
 
@@ -319,11 +346,11 @@ void UpdateController::dropOutlivedArm() {
     if (!operatorArm_) return;
     const update::ClockHold now = clockHold();
     if (requestStands(armToldUnder_, now)) return;
-    operatorArm_ = false;
     const QString why = now == update::ClockHold::Unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart");
     if (d_.logger)
         d_.logger->warning(QStringLiteral("update"),
                            QStringLiteral("operator request dropped %1: %2, it was made before the screen said so").arg(stagedVersion_.value_or(QString()), why));
+    endRequest();
 }
 
 void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {
@@ -707,8 +734,10 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
         if (byOperator && !operatorArm_) return;   // dropped by readStaged
     }
     lastWait_.clear();
-    // the night first: a start that comes back without applying must not arm again tonight
+    // the night first: a start that comes back without applying must not arm again tonight. Row 56: and the request is consumed in the same durable
+    // save, so that it never arms again after a failed or postponed apply (it bypasses the one-arming-per-night rule and stopArming).
     ledger_.lastArmNight = night;
+    ledger_.forgetRequest();
     save();
     if (!lastSaveOk_) return;
     const auto armed =

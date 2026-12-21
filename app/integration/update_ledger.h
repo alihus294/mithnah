@@ -25,6 +25,7 @@
 #include <optional>
 
 #include "mithnah/version.h"
+#include "update/quiet_time.h"
 #include "update/staging.h"
 
 namespace mithnah::integration {
@@ -56,6 +57,16 @@ struct UpdateLedger {
     QString stagedVersion;
     /// Set by parseLedger alone: the file had no "stagedVersion" key (1.0.3 and older). Not written, not compared.
     bool stampVersionMissing = false;
+    /// Row 56 (rulings 717, 751): the operator's request to install ("install now", the stick's «نعم», "check now"), for this staged version only;
+    /// empty: none. Consumed in the save before the launcher's marker is written, and ended by any result of the launcher, so that a request never
+    /// bypasses the back-off (rulings 65, 89). 1.0.3 and older do not read it: the request is lost there, the safe direction.
+    QString requestVersion;
+    /// The clock's hold the operator was told when he asked (ruling 751); judged again at the first tick after a restart (requestStands).
+    update::ClockHold requestHold = update::ClockHold::None;
+    void forgetRequest() {
+        requestVersion.clear();
+        requestHold = update::ClockHold::None;
+    }
     QString lastVersion;        ///< the version that last reached UpdateController::start(); empty: not known (1.0.2 and older do not write it)
     QString failedVersion;      ///< the version that was rolled back here, until that one or a newer one runs; empty: none
     UpdateNotice notice = UpdateNotice::None;
@@ -68,7 +79,8 @@ struct UpdateLedger {
     bool needsAttention() const { return stopArming() || stopStaging(); }
     bool operator==(const UpdateLedger& o) const {
         return version == o.version && buildsCut == o.buildsCut && discards == o.discards && badDownloads == o.badDownloads && fullOnly == o.fullOnly &&
-               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && stagedVersion == o.stagedVersion && lastVersion == o.lastVersion &&
+               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && stagedVersion == o.stagedVersion && requestVersion == o.requestVersion &&
+               requestHold == o.requestHold && lastVersion == o.lastVersion &&
                failedVersion == o.failedVersion &&
                notice == o.notice && noticeMinutes == o.noticeMinutes;
     }

@@ -192,6 +192,8 @@ private:
     void dropOutlivedArm();
     /// Ruling 752: ends a request given for another version than the one staged now, with a log line; the button is offered again.
     void dropArmOfAnotherVersion();
+    /// Ends the request, in memory and in the ledger (row 56), with a save when the ledger held one.
+    void endRequest();
     settings::UpdateStatus::Wait waitNow() const;
     /// Puts waitNow() into the status; changed() when it is another one.
     void refreshWait();
