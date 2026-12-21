@@ -36,9 +36,9 @@ QString today() { return QStringLiteral("اليوم"); }
 QString tomorrow() { return QStringLiteral("غداً"); }
 QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicIndicNumber(days) + QStringLiteral(" يوم"); }
 
-QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — اضغط F3 لضبط موقع مسجدك"); }
+QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — لضبط موقع مسجدك افتح «القائمة» ثم «الإعدادات» أو اضغط F3"); }
 QString timeTabName() { return QStringLiteral("الوقت"); }
-QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعيدوها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
+QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعدها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 // UX-B6, ruling 817: the security file (the glossary's name) cannot be read. In every state in which the row shows, F3 opens the PIN prompt (a store that cannot be
 // read keeps the gate shut, never open: PinGate::probe), and that prompt offers «نسيت الرقم السري؟» (strings_ar pinHelp), so the row names that button by its label.
@@ -57,9 +57,9 @@ QString clockUnsetWarning() {
 }
 QString clockUnsetSentence() { return QStringLiteral("أوقات الصلاة تظهر بعد ضبط وقت الجهاز"); }
 QString timeUnconfirmed() { return QStringLiteral("الوقت غير مؤكد"); }
-QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت البرنامج أو اتصل بالدعم"); }
-QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّروا الموقع من الإعدادات (F3)"); }
-QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة. اتصلوا بالدعم"); }
+QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت التطبيق أو اتصل بالدعم"); }
+QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّر الموقع من الإعدادات (F3)"); }
+QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة. اتصل بالدعم"); }
 QString salawat() { return QStringLiteral("اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّد"); }
 QString dismissAnnouncement() { return QStringLiteral("إخفاء الإعلان"); }
 

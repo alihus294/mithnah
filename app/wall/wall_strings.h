@@ -30,7 +30,7 @@ QString today();                          // اليوم
 QString tomorrow();                       // غداً
 QString afterDays(int days);              // بعد N يوم
 
-QString defaultLocationWarning();         // موقع افتراضي — اضغط F3 لضبط موقع مسجدك
+QString defaultLocationWarning();         // موقع افتراضي — لضبط موقع مسجدك افتح «القائمة» ثم «الإعدادات» أو اضغط F3 (UX-A13, ruling 858 point 1: the route for a mouse, and the key)
 QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)
 QString restoreIncomplete();             // a backup restore was cut off: open the settings and run it again (same wording as settings::restoreIncompleteNotice())
 QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
