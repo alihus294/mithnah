@@ -239,18 +239,18 @@ private slots:
                     kit::drawButton(&p, look, r, label, kit::ButtonKind::Primary, false, true, theme::type::kBody);
                     p.end();
                     const QRect inner = r.adjusted(look.px(10), 6, -look.px(10), -6);   // clear of the border and its rounded corners
+                    const QColor fill(img.pixel(inner.topLeft()));                     // the button's own fill, read from the picture
                     int top = -1, bottom = -1;
                     for (int y = inner.top(); y <= inner.bottom(); ++y)
                         for (int x = inner.left(); x <= inner.right(); ++x) {
                             const QRgb px = img.pixel(x, y);
-                            const QColor fill = look.pal.primaryDeep;
                             if (std::max({std::abs(qRed(px) - fill.red()), std::abs(qGreen(px) - fill.green()), std::abs(qBlue(px) - fill.blue())}) > 64) {
                                 if (top < 0) top = y;
                                 bottom = y;
                                 break;
                             }
                         }
-                    QVERIFY2(top >= 0, qPrintable(label));
+                    QVERIFY2(top >= 0 && bottom - top < inner.height() - 4, qPrintable(label));   // ink found, and not the whole button
                     const double inkMiddle = (top + bottom + 1) / 2.0, boxMiddle = r.top() + r.height() / 2.0;
                     QVERIFY2(std::abs(inkMiddle - boxMiddle) <= 1.0, qPrintable(QStringLiteral("%1 %2x%3 «%4»: ink %5..%6, button %7..%8")
                                                                                  .arg(QLatin1String(textSize)).arg(window.width()).arg(window.height()).arg(label)
@@ -789,7 +789,22 @@ private slots:
                     s->setTab(static_cast<Tab>(t));
                     if (!s->moreLiesBelow()) continue;
                     const QRect clip = s->listClip();
-                    QVERIFY(clip.top() == s->rowsViewport().top() && clip.bottom() <= s->rowsViewport().bottom() && clip.height() > 0);
+                    const QRect view = s->rowsViewport();
+                    QVERIFY(clip.top() == view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);
+                    if (clip.bottom() < view.bottom()) {   // what the owner sees: nothing of a row is painted below the clip, and nothing there can be pressed
+                        const QImage img = s->grab().toImage();
+                        const QRect band(view.left() + 12, clip.bottom() + 1, view.width() - 24, view.bottom() - clip.bottom());   // clear of the scroll mark at the left edge
+                        const QRgb ground = img.pixel(band.right(), band.top());
+                        int painted = 0;
+                        for (int y = band.top(); y <= band.bottom(); ++y)
+                            for (int x = band.left(); x <= band.right(); ++x)
+                                if (img.pixel(x, y) != ground) ++painted;
+                        QVERIFY2(painted == 0, qPrintable(QStringLiteral("%1x%2 %3 tab %4: %5 pixels painted below the clip").arg(size.width()).arg(size.height())
+                                                              .arg(QLatin1String(textSize)).arg(t).arg(painted)));
+                        const QString before = s->focusedRowId();
+                        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, band.center());
+                        QCOMPARE(s->focusedRowId(), before);
+                    }
                     for (const SettingsOverlay::RowReport& r : s->rowReports()) {
                         if (r.rect.top() > clip.bottom() || r.rect.bottom() <= clip.bottom()) continue;   // wholly below the clip, or wholly in it
                         if (r.rect.top() <= clip.top()) continue;                                           // a row taller than the view: nothing better

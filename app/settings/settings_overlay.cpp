@@ -1170,7 +1170,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             const int bar = std::max(3, look.px(4));
             const QRect t = l.tabs[i].adjusted(3, 0, -3, 0);
             const int inset = look.px(theme::radius::kMd);   // clear of the rounded corners
-            p.fillRect(QRect(t.left() + inset / 2, t.bottom() - bar + 1, t.width() - inset, bar), look.pal.primary);
+            p.fillRect(QRect(t.left() + inset, t.bottom() - bar + 1, t.width() - 2 * inset, bar), look.pal.primary);
         }
     }
 
@@ -1274,7 +1274,7 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
-    if (!l.viewport.contains(e->pos())) return;
+    if (!listClip(view, look).contains(e->pos())) return;   // a row left for the scroll (rows 16 and 18) is not painted, so it is not pressed either
     const QPoint pt(e->pos().x() - l.viewport.left(), e->pos().y() - l.viewport.top() + scroll_);
     for (const RowGeom& g : l.rows) {
         if (!g.rect.contains(pt)) continue;
