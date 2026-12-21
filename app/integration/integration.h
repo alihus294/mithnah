@@ -180,7 +180,8 @@ private:
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
     /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
-    /// `opensOnNo` is read right after it, so the text and the focus are of one reading of the clock (ruling 763); none: it opens on «نعم».
+    /// `opensOnNo` is read right after it, so the text and the focus are of one reading (of the clock, ruling 763; of the security file for the PIN
+    /// question, ruling 759); none: it opens on «نعم».
     struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; bool pin; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
