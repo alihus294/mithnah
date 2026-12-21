@@ -310,6 +310,7 @@ QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
         if (r.kind == RowKind::Info && r.label.isEmpty()) {
             const int textW = view.l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
             rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+            rep.linePitch = std::max(1, kit::linePitch(look, 28));
         }
         out.push_back(rep);
     }
@@ -1070,6 +1071,33 @@ QRect SettingsOverlay::rowsViewport() const {
     return currentView(look).l.viewport;
 }
 
+QRect SettingsOverlay::listClip() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return listClip(currentView(look), look);
+}
+
+QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
+    const Layout& l = view.l;
+    QRect clip = l.viewport;
+    if (!moreLiesBelow(l)) return clip;
+    // rows 16 and 18: the list ends on a whole line, never through letters (the scroll mark says more lies below)
+    for (const RowGeom& g : l.rows) {
+        const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+        if (r.top() > l.viewport.bottom() || r.bottom() <= l.viewport.bottom()) continue;   // wholly below the view, or wholly in it
+        if (r.top() <= l.viewport.top()) break;                                               // a row taller than the view: its edge is the best there is
+        const Row& row = view.rows[g.index];
+        int end = r.top() - 1;   // a row is not cut: it is left for the scroll
+        if (row.kind == RowKind::Info && row.label.isEmpty()) {   // a wrapped sentence (drawn from r.top() + 4) ends after its last whole line
+            const int pitch = std::max(1, kit::linePitch(look, 28));
+            const int whole = (l.viewport.bottom() + 1 - (r.top() + 4)) / pitch;
+            if (whole > 0) end = r.top() + 4 + whole * pitch - 1;
+        }
+        clip.setBottom(std::max(l.viewport.top(), end));
+        break;
+    }
+    return clip;
+}
+
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
 
 QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) const {
@@ -1147,7 +1175,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     }
 
     p.save();
-    p.setClipRect(l.viewport);
+    p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const int pad = look.px(kRowInset);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];

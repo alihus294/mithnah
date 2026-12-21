@@ -53,6 +53,9 @@ public:
     QRect tabRect(Tab tab) const;
     /// The area the rows are drawn in (widget coordinates). For tests.
     QRect rowsViewport() const;
+    /// What the list is clipped to as painted now: the viewport, or, where the list goes on below it, the viewport ending on a whole line (rows 16 and 18): a row
+    /// that would be cut is left for the scroll, and a wrapped sentence ends after its last whole line.
+    QRect listClip() const;
     void setTab(Tab tab);
     QString focusedRowId() const { return focusId_; }
     void focusRow(const QString& rowId);
@@ -77,6 +80,7 @@ public:
         RowKind kind = RowKind::Info;
         QRect rect;
         int lines = 1;
+        int linePitch = 0;   ///< a wrapped sentence (an information row with no label): the pitch of its lines, drawn from rect.top() + 4; 0 for other rows
     };
     QVector<RowReport> rowReports() const;
     /// One Clock row in one pass, in the overlay's coordinates: its rectangle; the box of each of its three lines and the bounding box of the ink of that line drawn alone
@@ -139,6 +143,7 @@ private:
         Layout l;
     };
     View currentView(const kit::Look& look) const;
+    QRect listClip(const View& view, const kit::Look& look) const;
     /// The rows of the tab at a given fit level, with the stepper that is being dragged showing its pending value.
     QVector<Row> rowsAt(int level) const;
     /// `fit` is the level of the time tab's form (fitLevel()); -1 = the one that fits now.
