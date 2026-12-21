@@ -15,7 +15,7 @@ namespace mithnah::wall {
 struct PrayerCell {
     QString key;     ///< fajr sunrise dhuhr maghrib midnight
     QString name;
-    QString time;    ///< "٠٥:١٢ ص" or "--:--" (until Phase 3 draws `digits` and `suffix` and nothing reads it)
+    QString time;    ///< "٠٥:١٢ ص" or "--:--": the whole time (the model's tests read it; the painter draws `digits` and `suffix`, and this only if `digits` is empty)
     QString digits;  ///< "٠٥:١٢" or "--:--": the run the five cells share one size for (M-G2 D3)
     QString suffix;  ///< "ص" / "م" with the 12 h clock, drawn as its own run at 0.6 of the digits (rule R7); empty with 24 h and with no time
     bool next = false;
