@@ -259,6 +259,23 @@ QByteArray withKey(const QByteArray& ledger, const char* key, const QString& val
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
 
+/// The ledger on disk as a JSON object (empty: no file). Read by hand, so that a test compiles against a ledger that does not know a key yet.
+QJsonObject ledgerJson(const QTemporaryDir& root) {
+    return QJsonDocument::fromJson(update::test::readAll(root.filePath(QStringLiteral("data/update-state.json")))).object();
+}
+/// The ledger on disk holds an operator's request (row 56): written by hand, as above.
+void requestOnDisk(const QTemporaryDir& root, const QString& version, const QString& hold) {
+    QJsonObject o = ledgerJson(root);
+    o.insert(QStringLiteral("requestVersion"), version);
+    o.insert(QStringLiteral("requestHold"), hold);
+    write(root.filePath(QStringLiteral("data/update-state.json")), QJsonDocument(o).toJson(QJsonDocument::Indented));
+}
+/// The ledger on disk says that no request stands: the key is there (1.0.4 writes it) and empty.
+bool noRequestOnDisk(const QTemporaryDir& root) {
+    const QJsonObject o = ledgerJson(root);
+    return o.contains(QStringLiteral("requestVersion")) && o.value(QStringLiteral("requestVersion")).toString().isEmpty();
+}
+
 /// What 1.0.2's parseLedger makes of a file (app/integration/update_ledger.cpp at the tag v1.0.2, transcribed: eight keys and "format"; nothing else is looked
 /// at, so a key it does not know is no reason to refuse). A rolled-back wall reads the ledger of the new version with this.
 struct Ledger102 {
@@ -1785,6 +1802,277 @@ private slots:
         QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
     }
 
+    // ---- Row 56 (rulings 717, 751, 855 Q1 Q2): the operator's request is kept in the ledger, and consumed before the exit ----
+
+    /// Row 56: "install now" (or the stick's «نعم») at 14:00 waits for the prayer; the PC is switched off and on. The request is in the ledger, the settings
+    /// say again what it waits for (not the button), and it installs once the prayer is over.
+    /// Before the change (b5a4683 and later): the request lives in memory only; after the restart the button is back and nothing installs before the night.
+    void aRequestSurvivesARestart_data() {
+        QTest::addColumn<bool>("stick");
+        QTest::newRow("install now") << false;
+        QTest::newRow("the stick's yes") << true;
+    }
+    void aRequestSurvivesARestart() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, stick);
+        QTemporaryDir root, usb;
+        {
+            Start s(root);
+            s.trusted = update::test::trustA();
+            s.hour = 14;
+            s.prayers = {s.wallNow()};
+            if (!stick) s.stage("2.0.0");
+            s.make().start();
+            s.settle();
+            if (stick) s.c->stageFromUsb(package(usb, QStringLiteral("stick.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"));
+            else s.c->installNow();
+            s.settle();
+            QVERIFY(s.exits.empty());
+            QCOMPARE(int(s.c->status().wait), int(W::AfterPrayer));
+        }
+        const QJsonObject saved = ledgerJson(root);
+        QCOMPARE(saved.value(QStringLiteral("requestVersion")).toString(), QStringLiteral("2.0.0"));
+        QCOMPARE(saved.value(QStringLiteral("requestHold")).toString(), QStringLiteral("none"));
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(int(s.c->status().wait), int(W::AfterPrayer));   // the line he was shown before, not the button
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
+        QVERIFY(noRequestOnDisk(root));   // consumed in the save before the exit
+    }
+
+    /// Row 56, the danger it must not bring back: a request bypasses the one-arming-per-night rule and the stop after three cut builds. So it is consumed
+    /// in the same durable save that comes before the marker; a launcher that could not build brings the app back to the scheduled rules only.
+    /// Before the change the key is not written at all (the test is red on that; the no-exit part holds today, as the request is never saved).
+    void aRequestIsConsumedBeforeTheExit() {
+        QTemporaryDir root;
+        {
+            Start s(root);
+            s.stage("2.0.0");
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            s.c->installNow();
+            QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        }
+        QVERIFY2(noRequestOnDisk(root), QJsonDocument(ledgerJson(root)).toJson().constData());
+        QFile::remove(root.filePath(QStringLiteral("update/armed")));   // the launcher could not build it, and started the app again
+        Start s(root);
+        s.lastResult(result("postponed", "2.0.0", "build_interrupted", 1));
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+    }
+
+    /// Row 56 with ruling 752: a saved request is for its version. Another version staged before the restart, or none, drops it at the start, with a
+    /// log line; the ledger forgets it.
+    /// Before the change: no request is saved, so no line says it was dropped.
+    void aRequestDoesNotOutliveItsVersion_data() {
+        QTest::addColumn<bool>("another");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("2.1.0 staged meanwhile") << true << QStringLiteral("another version staged (2.1.0)");
+        QTest::newRow("staging\\ thrown away") << false << QStringLiteral("nothing staged");
+    }
+    void aRequestDoesNotOutliveItsVersion() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, another);
+        QFETCH(QString, why);
+        QTemporaryDir root, logs;
+        {
+            Start s(root);
+            s.stage("2.0.0");
+            s.hour = 14;
+            s.prayers = {s.wallNow()};
+            s.make().start();
+            s.settle();
+            s.c->installNow();
+            QVERIFY(s.exits.empty());
+        }
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
+        Start s(root);
+        s.logger = &logger;
+        if (another) s.stage("2.1.0");
+        else QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(int(s.c->status().wait), int(W::None));
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        const QStringList lines = logLines(logs.path(), "operator request dropped");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(QStringLiteral("operator request dropped 2.0.0: ") + why), qPrintable(lines.first()));
+        QVERIFY(noRequestOnDisk(root));
+    }
+
+    /// Rulings 751 and 855 Q2: a request made while the screen said the time would not survive the restart is saved with that hold. After the restart the
+    /// clock is unset: the request is dropped with its line. Or the clock comes back clean: then it stands, and installs.
+    /// Before the change: nothing is saved; no line, and the clean row does not install (14:30, the scheduled rules).
+    void aRequestMadeUnderAPhoneTimeDiesWithTheTime_data() {
+        QTest::addColumn<bool>("clean");
+        QTest::newRow("the clock unset after the restart") << false;
+        QTest::newRow("the clock back clean") << true;
+    }
+    void aRequestMadeUnderAPhoneTimeDiesWithTheTime() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, clean);
+        QTemporaryDir root, logs;
+        {
+            Start s(root);
+            s.stage("2.0.0");
+            s.hour = 14;
+            s.hold = update::ClockHold::LostAtRestart;
+            s.prayers = {s.wallNow()};
+            s.make().start();
+            s.settle();
+            QCOMPARE(int(s.c->status().wait), int(W::ClockLostAtRestart));
+            s.c->installNow();
+            QVERIFY(s.exits.empty());
+            QCOMPARE(int(s.c->status().wait), int(W::AfterPrayer));
+        }
+        QCOMPARE(ledgerJson(root).value(QStringLiteral("requestHold")).toString(), QStringLiteral("lost"));
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
+        Start s(root);
+        s.logger = &logger;
+        s.hour = 14;
+        if (!clean) {
+            s.hold = update::ClockHold::Unset;
+            s.timeTrusted = false;
+        }
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        if (clean) {
+            QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+            return;
+        }
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        QCOMPARE(int(s.c->status().wait), int(W::ClockUnset));
+        QCOMPARE(logLines(logs.path(), "operator request dropped 2.0.0: clock_unset").size(), 1);
+        QVERIFY(noRequestOnDisk(root));
+    }
+
+    /// Ruling 855 Q1: a saved request has no time limit, and a restored one passes every check a fresh one passes: row 54's filter (a version the
+    /// launcher would refuse), the clock's hold, a prayer, the screen held by the settings.
+    /// Before the change: nothing is restored; the rows that install once the check clears stay without an exit.
+    void aRestoredRequestPassesEveryCheck_data() {
+        QTest::addColumn<QString>("check");
+        QTest::newRow("row 54's filter") << QStringLiteral("filter");
+        QTest::newRow("the clock's hold") << QStringLiteral("hold");
+        QTest::newRow("a prayer") << QStringLiteral("prayer");
+        QTest::newRow("the settings open") << QStringLiteral("screen");
+    }
+    void aRestoredRequestPassesEveryCheck() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(QString, check);
+        QTemporaryDir root;
+        {
+            Start s(root);
+            s.stage("2.0.0");
+            s.hour = 14;
+            s.prayers = {s.wallNow()};
+            s.make().start();
+            s.settle();
+            s.c->installNow();
+            QVERIFY(s.exits.empty());
+        }
+        Start s(root);
+        s.hour = 14;
+        s.clock.advanceMs(3LL * 24 * 3600 * 1000);   // days later: no time limit (Q1)
+        if (check == QLatin1String("filter")) write(s.updateDir() + QStringLiteral("/bad-versions.txt"), "mithnah-bad-versions 1\n2.0.0\n");
+        if (check == QLatin1String("hold")) {
+            s.hold = update::ClockHold::Unset;
+            s.timeTrusted = false;
+        }
+        if (check == QLatin1String("prayer")) s.prayers = {s.wallNow()};
+        if (check == QLatin1String("screen")) s.holder = QStringLiteral("settings");
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        if (check == QLatin1String("filter") || check == QLatin1String("hold")) {
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QVERIFY(noRequestOnDisk(root));
+            return;
+        }
+        QCOMPARE(int(s.c->status().wait), int(check == QLatin1String("prayer") ? W::AfterPrayer : W::CloseSettings));
+        s.prayers.clear();
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+    }
+
+    /// Row 56: any result of the launcher ends a saved request (the version it was for is done, gone, or has been tried). Postponed included: the request
+    /// was consumed when it armed, and a request left over must not bypass the back-off (rulings 65, 89).
+    /// Before the change: the key is not written (the start saves the ledger for the result without it).
+    void anApplyResultEndsTheRequest_data() {
+        QTest::addColumn<QByteArray>("last");
+        QTest::newRow("confirmed") << result("confirmed", "2.0.0", "-");
+        QTest::newRow("rolled back") << result("rolled-back", "2.0.0", "trial.crash");
+        QTest::newRow("rejected") << result("rejected", "2.0.0", "staging.hash_mismatch", 1);
+        QTest::newRow("base mismatch") << result("base-mismatch", "2.0.0", "staging.base_mismatch");
+        QTest::newRow("postponed") << result("postponed", "2.0.0", "build_interrupted", 1);
+    }
+    void anApplyResultEndsTheRequest() {
+        QFETCH(QByteArray, last);
+        QTemporaryDir root;
+        UpdateLedger l;
+        l.version = QStringLiteral("2.0.0");
+        ledgerOnDisk(root, l);
+        requestOnDisk(root, QStringLiteral("2.0.0"), QStringLiteral("none"));
+        Start s(root);
+        s.stage("2.0.0");
+        s.lastResult(last);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY2(noRequestOnDisk(root), QJsonDocument(ledgerJson(root)).toJson().constData());
+    }
+
+    /// Guard (row 56): a saved request whose hold cannot be read is not restored (the reading errs towards "no request"). Green before and after.
+    void aRequestWithAnUnreadableHoldIsNotRestored() {
+        QTemporaryDir root;
+        UpdateLedger l;
+        l.version = QStringLiteral("2.0.0");
+        ledgerOnDisk(root, l);
+        requestOnDisk(root, QStringLiteral("2.0.0"), QStringLiteral("maybe"));
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+    }
+
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
     /// A guard: red if a version already staged were not staged again.
     void aDamagedStagingIsPutRightAtTheNextStart() {
@@ -3113,11 +3401,12 @@ private slots:
         QVERIFY(read.has_value());
         QCOMPARE(int(read->notice), int(UpdateNotice::Updated));
         QCOMPARE(read->noticeMinutes, 600);
-        // the keys it writes are the keys it wrote, and the one 1.0.4 adds (ruling 672: the stamp's version; ruling 855: format 1 kept, keys only added)
+        // the keys it writes are the keys it wrote, and the ones 1.0.4 adds (ruling 672: the stamp's version; row 56: the operator's request; ruling 855:
+        // format 1 kept, keys only added)
         QStringList keys = QJsonDocument::fromJson(renderLedger(*read)).object().keys();
         keys.sort();
         QCOMPARE(keys, (QStringList{"badDownloads", "buildsCut", "discards", "failedVersion", "format", "fullOnly", "lastArmNight", "lastVersion", "notice",
-                                    "noticeMinutes", "stagedAtMs", "stagedVersion", "version"}));
+                                    "noticeMinutes", "requestHold", "requestVersion", "stagedAtMs", "stagedVersion", "version"}));
         QVERIFY(read102(onDisk).has_value());
     }
 
