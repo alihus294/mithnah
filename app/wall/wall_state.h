@@ -15,9 +15,13 @@ namespace mithnah::wall {
 struct PrayerCell {
     QString key;     ///< fajr sunrise dhuhr maghrib midnight
     QString name;
-    QString time;    ///< "٠٥:١٢ ص" or "--:--"
+    QString time;    ///< "٠٥:١٢ ص" or "--:--" (until Phase 3 draws `digits` and `suffix` and nothing reads it)
+    QString digits;  ///< "٠٥:١٢" or "--:--": the run the five cells share one size for (M-G2 D3)
+    QString suffix;  ///< "ص" / "م" with the 12 h clock, drawn as its own run at 0.6 of the digits (rule R7); empty with 24 h and with no time
     bool next = false;
-    bool operator==(const PrayerCell& o) const { return key == o.key && name == o.name && time == o.time && next == o.next; }
+    bool operator==(const PrayerCell& o) const {
+        return key == o.key && name == o.name && time == o.time && digits == o.digits && suffix == o.suffix && next == o.next;
+    }
     bool operator!=(const PrayerCell& o) const { return !(*this == o); }
 };
 
@@ -83,6 +87,7 @@ struct WallState {
     QString clockSuffix;
     QPoint drift;                 ///< design px, burn-in protection (applies to the whole clock zone)
     bool hasNext = false;
+    QString nextLabel;            ///< the line above the next block (B16: it names a time, not a prayer, for sunrise and midnight); set and cleared with nextName
     QString nextName;
     QString nextTime;
     QString countdown;            ///< "بعد ٣ ساعة و ٢٥ دقيقة"
