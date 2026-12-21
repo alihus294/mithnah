@@ -117,7 +117,7 @@ private slots:
                 dim.colon = wall::WallPainter::ClockColon::SpacedDim;
                 save(QStringLiteral("5-colon") + at, sheet({{QStringLiteral("Q5: plain"), render(*zeros, sz)}, {QStringLiteral("Q5: dim"), render(dim, sz)}}, sz));
             }
-            // 6 next and shahadah: B16's two times (Q4), B13's text tokens on the red day, row 25's notice colours
+            // 6 next and shahadah: B16's two times (wording in 1.0.5 with Q4, ruling 871 A), B13's text tokens on the red day, row 25's notice colours
             QVector<Panel> six;
             for (const QString& name : {QStringLiteral("next-sunrise"), QStringLiteral("next-midnight"), QStringLiteral("notice-shahadah")})
                 if (const Scene* s = find(extra, name, sz)) six << Panel{name, render(*s, sz)};

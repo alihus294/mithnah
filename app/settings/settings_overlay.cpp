@@ -1166,7 +1166,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
         p.drawRoundedRect(l.tabs[i].adjusted(3, 0, -3, 0), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
         kit::drawLine(&p, l.tabs[i], str(tabLabel(static_cast<Tab>(i))), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
-        if (sel) {   // D21: the fill alone is 1.63:1 against the strip; a bar in `primary` along the bottom edge (6.14:1) tells the selected tab (over the label, so a descender never breaks it)
+        if (sel) {   // D21: the fill alone is 1.63:1 against the strip; a bar in `primary` along the bottom edge (6.14:1 against bgSurface, 3.77:1 against its own primaryDeep fill) tells the selected tab (over the label, so a descender never breaks it)
             const int bar = std::max(3, look.px(4));
             const QRect t = l.tabs[i].adjusted(3, 0, -3, 0);
             const int inset = look.px(theme::radius::kMd);   // clear of the rounded corners

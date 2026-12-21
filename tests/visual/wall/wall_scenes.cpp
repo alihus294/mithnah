@@ -179,7 +179,7 @@ QVector<Scene> extraScenes() {
         }
     }
     // M-G2 B16 (addendum section 5.2): the next block names a time that is not a prayer: between fajr and sunrise (sunrise next), and between maghrib and the
-    // night's middle (midnight next). The label is the model's (WallState::nextLabel), whatever wording it carries.
+    // night's middle (midnight next). The label is the model's (WallState::nextLabel); in 1.0.4 it is always «الصلاة القادمة» (B16 moved to 1.0.5, ruling 871 A), so these scenes cover the block's place only.
     for (const QSize& size : goldenSizes()) {
         Scene s = scene(QStringLiteral("next-sunrise"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 5, 40));
         s.goldenSize = size;
