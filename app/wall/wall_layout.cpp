@@ -45,8 +45,9 @@ RoleSpec roleSpec(TextRole role) {
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
-    for (const QRectF& r : {banner, mastheadTitle, location, restoreWarning, defaultWarning, timeWarning, dates, logo, clockZone, eventStrip, prayerRow, salawat, menuPill})
+    for (const QRectF& r : {banner, mastheadTitle, location, restoreWarning, defaultWarning, timeWarning, dates, logo, clockZone, eventStrip, prayerRow, salawat})
         if (!r.isEmpty()) out.push_back(r);
+    if (pillRoom && !menuPill.isEmpty()) out.push_back(menuPill);   // where its room is given up it lies over the corner (ruling 864)
     return out;
 }
 
@@ -119,12 +120,14 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const int pillW = static_cast<int>(metrics.px(280)), pillH = static_cast<int>(metrics.px(96)), pillMargin = static_cast<int>(metrics.px(theme::space::k5));
     L.menuPill = QRectF(pillMargin, H - pillH - pillMargin, pillW, pillH);
 
-    // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred) ----
+    // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
+    //      width only, no cost in height); the rows above keep clear of the pill only while its room is kept (the first room given up, ruling 864) ----
     double yb = H - 56 * u;
     const double salawatH = rowHeight(TextRole::Salawat, 10) * u;
     const double salawatSide = std::max(sideCorner, L.menuPill.right() + 16 * u);
     L.salawat = QRectF(salawatSide, yb - salawatH, W - 2 * salawatSide, salawatH);
-    yb = std::min(L.salawat.top(), L.menuPill.top()) - gap;   // the rows above end above both
+    L.pillRoom = k.pillRoom;
+    yb = (k.pillRoom ? std::min(L.salawat.top(), L.menuPill.top()) : L.salawat.top()) - gap;   // the rows above end above both, or above the salawat
     if (in.prayersAvailable) {
         const RoleSpec time = roleSpec(TextRole::CellTime);
         const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 40) * u;
@@ -239,6 +242,9 @@ WallLayout computeLayout(const LayoutInput& in) {
     // 0: the targets; the clock takes the flexible area down to clockMin
     WallLayout L = layoutAt(in, k);
     if (fitsMin(L)) return atStage(L, 0);
+    // the room kept for the menu pill is the first thing given up, before any stage that shrinks the clock, lets the five times yield or hides
+    // the strip: B15 is a rider and does not move rules R1-R3 (ruling 864). From here the pill lies over the corner as in 1.0.3.
+    k.pillRoom = false;
     // 1: the tile band
     k.tile = false;
     L = layoutAt(in, k);

@@ -100,12 +100,14 @@ struct WallLayout {
 };
 
 /// One point of the ladder: the knobs a layout is computed at (M-G2 section 3). `gap` is the row gap and `nextPad` the next block's padding, in
-/// design px; `tile` and `event` say whether the tile band and the event strip keep their room.
+/// design px; `tile` and `event` say whether the tile band and the event strip keep their room, `pillRoom` whether the rows keep clear of the
+/// menu pill.
 struct LayoutKnobs {
     double s = 1.25;
     double r = 1.25;
     bool tile = true;
     bool event = true;
+    bool pillRoom = true;
     double gap = 8;
     double nextPad = 36;
     double softFloorScale = 1;
