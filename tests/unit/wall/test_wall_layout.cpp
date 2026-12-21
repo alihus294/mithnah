@@ -5,6 +5,7 @@
 // on its own day never yield.
 #include <QtTest>
 
+#include "shell/floating_menu.h"
 #include "wall/wall_layout.h"
 
 using namespace mithnah;
@@ -570,6 +571,8 @@ private slots:
             const QString why = describe(c);
             const double u = L.unit, W = c.size.width(), H = c.size.height();
             QVERIFY2(!L.menuPill.isEmpty() && L.corners[2].isEmpty(), qPrintable(why));
+            // Phase 1C (ruling 864 point 3): the layout's pill IS the shell's rectangle, from the one function; there is no second copy of 280 x 96 at space::k5 here
+            QVERIFY2(L.menuPill == QRectF(shell::menuPillRect(c.size)), qPrintable(why));
             // where the shell puts it (floating_menu.cpp relayout): 280 x 96 design px, 24 from the left and bottom edges, in whole pixels
             QVERIFY2(std::abs(L.menuPill.left() - int(24 * u)) < 1.01 && std::abs(L.menuPill.bottom() - (H - int(24 * u))) < 1.01 && L.menuPill.right() < W / 2, qPrintable(why));
             QVERIFY2(L.zones().contains(L.menuPill) == L.pillRoom, qPrintable(why));
@@ -581,6 +584,22 @@ private slots:
             QVERIFY2(L.salawat.left() >= L.menuPill.right() + 16 * u - 0.01, qPrintable(why));
             QVERIFY2(std::abs(L.salawat.left() - (W - L.salawat.right())) < 0.01, qPrintable(why));
         }
+    }
+
+    /// B13 (addendum section 2, the fourth backdrop of the contrast test in test_app_theme): the next prayer's label is drawn on the wall's gradient under the
+    /// halo, and the unit test samples that gradient from 0.35 H down. This holds the premise instead of assuming it: the label's centre is at 0.35 H or lower
+    /// on every wall that has one (at least about 0.37 H at the default scale even with no location row). RED, if it fails, means the premise is wrong and
+    /// the contrast test's range must start higher; it is not a layout defect.
+    void theNextLabelSitsBelowThirtyFivePercentOfTheHeight() {
+        int labels = 0;
+        for (const Case& c : cases()) {
+            const WallLayout L = computeLayout(inputOf(c));
+            if (L.nextLabel.isEmpty()) continue;
+            ++labels;
+            const double at = L.nextLabel.center().y() / c.size.height();
+            QVERIFY2(at >= 0.35, qPrintable(describe(c) + QStringLiteral(": the label's centre is at %1 H").arg(at)));
+        }
+        QVERIFY2(labels > 0, "no wall has a next-prayer label: the test would prove nothing");
     }
 
     /// Ruling 864: the pill's room is the first thing the ladder gives up, before the tile band and so before any stage that shrinks the clock, lets

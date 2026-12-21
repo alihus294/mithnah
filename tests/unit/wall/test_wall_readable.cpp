@@ -296,8 +296,9 @@ private slots:
         QCOMPARE(said.at(1), strings::defaultLocationWarning());
     }
 
-    /// UX-B6: the «!» of the triangle can be seen on its fill, in every look of the wall (the accent changes with the occasion). The fill is the bright accent; the mark
-    /// inside it must be far darker than it (the accent on the bright accent was about 1.26:1: invisible from across a hall).
+    /// UX-B6: the «!» of the triangle can be seen on its fill, in every look of the wall. Row 25 (M-G2): the fill is the fixed `noticeText` token, the same in all four
+    /// looks (it used to be the occasion's bright accent, which on a shahadah day is 1.57:1 against the danger red); the mark inside it must be far darker than it (the
+    /// accent on the bright accent was about 1.26:1: invisible from across a hall). RED until the token exists (and then until the painter reads it).
     void theSecurityFileTrianglesMarkIsFarDarkerThanItsFillInEveryLook() {
         const QSize size(1280, 720);
         for (theme::Occasion occasion : {theme::Occasion::Normal, theme::Occasion::Shahadah, theme::Occasion::Wiladah, theme::Occasion::Eid})
@@ -320,7 +321,7 @@ private slots:
                 QVERIFY2(!row.isEmpty(), qPrintable(why));
                 const auto lum = [](QRgb c) { return 0.2126 * qRed(c) + 0.7152 * qGreen(c) + 0.0722 * qBlue(c); };
                 const auto isFill = [&](QRgb c) {
-                    return std::abs(qRed(c) - pal.accentBright.red()) <= 3 && std::abs(qGreen(c) - pal.accentBright.green()) <= 3 && std::abs(qBlue(c) - pal.accentBright.blue()) <= 3;
+                    return std::abs(qRed(c) - pal.noticeText.red()) <= 3 && std::abs(qGreen(c) - pal.noticeText.green()) <= 3 && std::abs(qBlue(c) - pal.noticeText.blue()) <= 3;
                 };
                 // the triangle is the start (right) end of the row: the bright accent's right-most pixel is its corner; the text is further left, past the gap
                 int right = -1;
@@ -338,9 +339,39 @@ private slots:
                     if (l < 0 || r - l < 6) continue;   // the apex and the base's rows with nothing inside
                     for (int x = l + 2; x <= r - 2; ++x) darkest = std::min(darkest, lum(img.pixel(x, y)));
                 }
-                const double fill = lum(pal.accentBright.rgb());
+                const double fill = lum(pal.noticeText.rgb());
                 QVERIFY2(darkest < fill * 0.5, qPrintable(why + QStringLiteral(": the mark is %1 against a fill of %2").arg(darkest).arg(fill)));
             }
+    }
+
+    /// Row 25: the notice's warning colour does not follow the occasion. In all four looks the security-file row and the default-location line are drawn in the one
+    /// fixed `noticeText` (its triangle's fill and both texts), and none of the occasion's own bright accent is in either row where it differs (shahadah's #c77474 sat
+    /// 1.57:1 from the danger red). Red today: the rows are drawn in `accentBright` / `accent`.
+    void theNoticeRowsDoNotFollowTheOccasion() {
+        const QSize size(1280, 720);
+        for (theme::Occasion occasion : {theme::Occasion::Normal, theme::Occasion::Shahadah, theme::Occasion::Wiladah, theme::Occasion::Eid}) {
+            const theme::Palette& pal = theme::paletteFor(occasion);
+            WallState s = crowded(TimeWarning::None);
+            s.restoreWarning = false;
+            s.securityFile = true;
+            s.defaultLocation = true;
+            const WallLayout layout = computeLayout(layoutInputFor(s, size, 1.0, false, true));
+            WallPainter painter;
+            QImage img(size, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::black);
+            QPainter p(&img);
+            BannerFrame frame;
+            painter.paint(&p, s, layout, pal, 1.0, frame);
+            p.end();
+            const QString why = QStringLiteral("look %1").arg(int(occasion));
+            for (const QRectF& rowF : {layout.restoreWarning, layout.defaultWarning}) {
+                const QRect row = rowF.toAlignedRect().intersected(QRect(QPoint(0, 0), size));
+                QVERIFY2(!row.isEmpty(), qPrintable(why));
+                QVERIFY2(pixelsOfColour(img, row, pal.noticeText, 3) >= 20, qPrintable(why + QStringLiteral(": the fixed notice colour is in the row")));
+                if (pal.accentBright != pal.noticeText) QCOMPARE(pixelsOfColour(img, row, pal.accentBright, 3), 0);
+                if (pal.accent != pal.noticeFill) QCOMPARE(pixelsOfColour(img, row, pal.accent, 3), 0);
+            }
+        }
     }
 
     /// UX-B6: the row alone (the only line of the warning role): its own size, its colour, its place in the order. The warning colour (the default-location line's),
@@ -359,7 +390,7 @@ private slots:
             const theme::Palette pal = theme.palette();
             const NoteImages i = paintNote(size, scale, s, false, true, [](WallState& st) { st.securityFile = false; });
             QVERIFY(differingIn(i.with, i.without, i.row) > 0);
-            QVERIFY2(inkNearerTo(i.with, i.without, i.row, pal.accentBright) >= 20, "the warning colour is in the row");
+            QVERIFY2(inkNearerTo(i.with, i.without, i.row, pal.noticeText) >= 20, "the warning colour is in the row");
             QCOMPARE(drawnWarnings(size, scale, s, false, true), QStringList{strings::securityFile()});   // its own sentence
             QCOMPARE(pixelsOfColour(i.with, i.row, pal.dangerText), 0);
             QCOMPARE(pixelsOfColour(i.with, i.row, pal.danger), 0);
