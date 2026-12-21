@@ -1080,21 +1080,35 @@ QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
     const Layout& l = view.l;
     QRect clip = l.viewport;
     if (!moreLiesBelow(l)) return clip;
-    // rows 16 and 18: the list ends on a whole line, never through letters (the scroll mark says more lies below)
+    // rows 16 and 18: the list starts and ends on a whole line, never through letters (the scroll mark says more lies above or below). A row cut by an edge
+    // of the view is left for the scroll; a wrapped sentence (drawn from r.top() + 4) keeps its whole lines. Never the focused row, nor a row taller than the view.
+    const int pitch = std::max(1, kit::linePitch(look, 28));
+    int top = l.viewport.top(), bottom = l.viewport.bottom();
     for (const RowGeom& g : l.rows) {
         const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
-        if (r.top() > l.viewport.bottom() || r.bottom() <= l.viewport.bottom()) continue;   // wholly below the view, or wholly in it
-        if (r.top() <= l.viewport.top()) break;                                               // a row taller than the view: its edge is the best there is
         const Row& row = view.rows[g.index];
-        int end = r.top() - 1;   // a row is not cut: it is left for the scroll
-        if (row.kind == RowKind::Info && row.label.isEmpty()) {   // a wrapped sentence (drawn from r.top() + 4) ends after its last whole line
-            const int pitch = std::max(1, kit::linePitch(look, 28));
-            const int whole = (l.viewport.bottom() + 1 - (r.top() + 4)) / pitch;
-            if (whole > 0) end = r.top() + 4 + whole * pitch - 1;
+        const bool sentence = row.kind == RowKind::Info && row.label.isEmpty();
+        if (row.id == focusId_ || (r.top() <= l.viewport.top() && r.bottom() >= l.viewport.bottom())) continue;
+        if (r.top() < l.viewport.top() && r.bottom() >= l.viewport.top()) {   // cut by the top
+            int start = r.bottom() + 1;
+            if (sentence) {
+                const int first = r.top() + 4, k = (l.viewport.top() - first + pitch - 1) / pitch;   // the first whole line at or under the edge
+                if (first + (k + 1) * pitch <= r.bottom() + 1) start = first + k * pitch;
+            }
+            top = std::max(top, start);
         }
-        clip.setBottom(std::max(l.viewport.top(), end));
-        break;
+        if (r.top() <= l.viewport.bottom() && r.bottom() > l.viewport.bottom()) {   // cut by the bottom
+            int end = r.top() - 1;
+            if (sentence) {
+                const int whole = (l.viewport.bottom() + 1 - (r.top() + 4)) / pitch;
+                if (whole > 0) end = r.top() + 4 + whole * pitch - 1;
+            }
+            bottom = std::min(bottom, end);
+        }
     }
+    if (bottom < top) return l.viewport;   // nothing whole would be left: the view as it is
+    clip.setTop(top);
+    clip.setBottom(bottom);
     return clip;
 }
 
