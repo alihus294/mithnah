@@ -1833,6 +1833,93 @@ private slots:
         QCOMPARE(int(s.c->status().wait), int(W::NotHere));
     }
 
+    /// Ruling 862: where nothing can install (no launcher) no request is taken or saved, by any path. Under the launcher afterwards, the staged version
+    /// goes by the scheduled rules: not at 14:00, at the night window.
+    /// Before the change (c5607b1): the request is saved, and the next start under the launcher installs it at 14:00, "at the opening" (855 Q8 refused that).
+    void noRequestIsTakenWhereNothingCanInstall_data() {
+        QTest::addColumn<QString>("by");
+        QTest::newRow("the stick's yes") << QStringLiteral("stick");
+        QTest::newRow("check now") << QStringLiteral("check");
+        QTest::newRow("install now from a stale screen") << QStringLiteral("install");
+    }
+    void noRequestIsTakenWhereNothingCanInstall() {
+        QFETCH(QString, by);
+        QTemporaryDir root, web, usb;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        {
+            Start s(root);
+            s.launcher = false;
+            s.trusted = update::test::trustA();
+            if (by == QLatin1String("check")) {
+                connectTo(s, site);
+                s.autoOn = false;
+            }
+            if (by == QLatin1String("install")) s.stage("2.0.0");
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            if (by == QLatin1String("stick")) s.c->stageFromUsb(package(usb, QStringLiteral("stick.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"));
+            else if (by == QLatin1String("check")) s.c->checkNow();
+            else s.c->installNow();
+            s.settle();
+            QVERIFY(s.c->staged());
+            QVERIFY(s.exits.empty());
+        }
+        QVERIFY2(ledgerJson(root).value(QStringLiteral("requestVersion")).toString().isEmpty(), QJsonDocument(ledgerJson(root)).toJson().constData());
+        Start s(root);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // not at the opening
+        QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::None));   // the button: nobody has asked here
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // the scheduled rules
+    }
+
+    /// Ruling 862: a request saved by a process that could install is not touched by a later one that cannot: not restored, so not dropped (here by an
+    /// unset clock in that process) nor rewritten (an "install now" from a stale screen). Under the launcher again, it stands as it was told.
+    /// Before the change: the process without the launcher restores it, and its first tick drops it (clock_unset); the third start has no request.
+    void aProcessThatCannotInstallLeavesASavedRequest() {
+        QTemporaryDir root;
+        {
+            Start s(root);
+            s.stage("2.0.0");
+            s.hour = 14;
+            s.hold = update::ClockHold::LostAtRestart;
+            s.prayers = {s.wallNow()};
+            s.make().start();
+            s.settle();
+            s.c->installNow();
+            QVERIFY(s.exits.empty());
+        }
+        const QByteArray saved = update::test::readAll(root.filePath(QStringLiteral("data/update-state.json")));
+        QCOMPARE(ledgerJson(root).value(QStringLiteral("requestHold")).toString(), QStringLiteral("lost"));
+        {
+            Start s(root);
+            s.launcher = false;
+            s.hour = 14;
+            s.hold = update::ClockHold::Unset;
+            s.timeTrusted = false;
+            s.make().start();
+            s.settle();
+            QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::NotHere));
+            s.c->installNow();
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+        }
+        QCOMPARE(update::test::readAll(root.filePath(QStringLiteral("data/update-state.json"))), saved);
+        Start s(root);
+        s.hour = 14;
+        s.hold = update::ClockHold::LostAtRestart;
+        s.make().start();
+        s.settle();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // it was told under that hold, and stands (ruling 751)
+    }
+
     // ---- Row 56 (rulings 717, 751, 855 Q1 Q2): the operator's request is kept in the ledger, and consumed before the exit ----
 
     /// Row 56: "install now" (or the stick's «نعم») at 14:00 waits for the prayer; the PC is switched off and on. The request is in the ledger, the settings
