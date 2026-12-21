@@ -168,7 +168,7 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 | 18 | a jump while a phone's question is pending | every | the proposal keeps its own rules; the quiet window is not touched (ruling 554) | `aJumpLeavesAPendingProposalToItsOwnRules`, `theQuietWindowEndsOnTimeWhateverHappensToWindowsClock` |
 | 18b | the phone sets the time (a confirmed proposal) | every | not a jump: Windows' UTC did not move | `aConfirmedPhoneTimeIsNotAJump` |
 | 19 | a forward jump into 02:00-03:30 | plain | Doubt; a scheduled update may still apply (as 1.0.3 under Doubt) | named (D6), the question to lane U |
-| 20 | a jump during the 60 s trial of an update | every | health does not depend on the trust | Phase 2: `aJumpDuringTheTrialStillTurnsHealthy` (`test_int_app`) |
+| 20 | a jump during the 60 s trial of an update | every | health does not depend on the trust | `aJumpDuringTheTrialStillTurnsHealthy` (`test_int_app`, plain and tied; Phase 2) |
 | 21 | UTC moved forward while Windows was off | every | not detectable | named: the ruling 601 line, as it stands |
 | 22 | a wrong time confirmed at the wall | every | not detectable by design | named: the ruling 601 line, as it stands |
 | 23 | Windows set while the app was not running | every | no pair: the stamp catches a large backward move only | named: the ruling 601 line, narrowed to this |
@@ -197,6 +197,26 @@ green and also has a named line.
 - Off for Phase 1, in test fixtures only, to be turned on in Phase 2 where a test moves the clock on purpose: `tests/unit/integration/app_fixture.h`
   (`App::Options::judgesJumps`, default false), `tests/unit/app_shell/shell_fixture.h` (the constructor), `tests/unit/wall/wall_rig.h` (the
   `Rig` constructor). The list still off at the gate is written here when Phase 2 ends.
+
+**The record of Phase 2.**
+- Built: `app/shell/power_events` (installed by `Integration::onFeaturesReady` with the time source, removed at shutdown; a Resume of its own
+  2 minutes after a Suspend with no resume message), the jump line `event=time.jump outcome=<name> step_ms=<n> number=<n>` from `TimeHub` through
+  `TimeSource::setJumpObserver` and `outcomeName()` (every outcome, `NotAbsorbed` included), `event=power.suspend` / `event=power.resume`, and
+  `computeWall` counting down by `countsDown(trustOf, tied)` from `Moment::tied` (item 70 on the wall). The «الوقت» screen needed no change: two
+  times that differ under a trusted time already show both with «وقت ويندوز صحيح».
+- In the running app with the judgement on (`test_int_app`): `aSetClockWhileTheWallRunsIsAskedAndLogged` (row 3), `aJumpDuringTheTrialStillTurnsHealthy`
+  (row 20), `anAbsorbedSetShowsWindowsTimeOnTheTimeTab` (rows 2 and 4, D1 ii on the screen), `aSleepWindowsReportsIsNoSetClock` (rows 10 and 10b
+  through the filter), and the ordinary run `healthyOnceWithEverythingInPlace`; through the real server (`test_int_remote`):
+  `aSetClockLeavesAPendingPhoneTimeToItsOwnRules` (row 18). Item 70 on the wall: `aPhoneTimeUnderAZoneWarningCountsDown` (test_wall_model) and
+  `aPhoneTimeUnderAZoneWarningIsCountedDownOnTheWall` (test_wall_controller). The filter itself: `test_power_events`.
+- **Off at the gate, in test fixtures only:** `App::Options::judgesJumps` (default false; on in the six tests above that take `judging()` or set it);
+  `ShellFixture` (the shell's own tests move the date as time passing); the wall's `Rig` (the same, for the wall's tests). Off by design: the
+  acceptance build's `ScaledClock` and the test host's `ShiftedClock`. On: `systemClock()` and every app built from `RuntimeOptions` without an
+  `osClock` (`theShippedAppsClockJudgesSetClocks`).
+- The eight named rows are in `RESIDUAL-RISKS` section ط (rows 8, 19 in 855's words, 21 to 23 as one line, 24 with the sleep cause and the PCs that
+  send no sleep message, 27, 28 with the sleep cause), with row 25's named line. Phase 4 still narrows the ruling 601 line of section ح.
+- Not in Phase 2: D7 (`prayer.reason`, `dashboard.countdown`) is Phase 3's, which rides (ruling 854); the page's reading of `prayer.reason` may
+  need sentences, which the words lane owns.
 
 ---
 
