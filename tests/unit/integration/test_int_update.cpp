@@ -198,6 +198,7 @@ struct BadDisk final : storage::FileOps {
     QString where = QStringLiteral("/staging.tmp/");
     common::Result<QByteArray> readAll(const QString& p) override { return real.readAll(p); }
     common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        if (p.contains(where)) ++created;
         if (failures > 0 && p.contains(where)) {
             --failures;
             return common::Error{storage::kErrNoSpace, "no space"};
@@ -215,6 +216,7 @@ struct BadDisk final : storage::FileOps {
     void pause(int ms) override { real.pause(ms); }
     storage::FileOps& real = storage::platformFileOps();
     int replaced = 0;   ///< how many times a file whose path ends in `where` was written (the file itself, not its last-good copy)
+    int created = 0;    ///< how many files were made whose path holds `where` (a failed attempt counts too)
 };
 
 /// Every file under `dir`, by its path.
@@ -1338,6 +1340,136 @@ private slots:
         s.clock.advanceMs(49 * kHour);
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+    }
+
+    // ---- Rulings 668, 659 and 855 (Q10): "not staging again" in 1.0.4 ----
+
+    /// The feed offers the waiting version again at the next start: what lies in staging\ is checked against the signed manifest of the kept package
+    /// (every file hashed, the descriptor byte for byte, nothing more) and, being intact, is not written again. The log keeps "result=staged" (the
+    /// rehearsal reads it) and says "again=verified". The stamp stays (ruling 659).
+    /// Before the change (d27ff87): stagePackage extracts the package into staging.tmp\ again (files are made there) and renames it.
+    void theSameVersionOfferedAgainIsNotWrittenAgain() {
+        QTemporaryDir root, web, logs;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const QString staging = root.filePath(QStringLiteral("update/staging"));
+        std::int64_t stamp = -1;
+        {
+            Start s(root);
+            connectTo(s, site);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            stamp = s.c->ledger().stagedAtMs;
+            QVERIFY(stamp >= 0);
+        }
+        const QMap<QString, QByteArray> before = tree(staging);
+        QVERIFY(before.size() >= 2);
+        BadDisk counting;   // no failures: it only counts the files made under staging.tmp\
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        Start s(root);
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        connectTo(s, site);
+        s.ops = &counting;
+        s.clock.advanceMs(24 * kHour);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(counting.created, 0);
+        QVERIFY(!QFile::exists(root.filePath(QStringLiteral("update/staging.tmp"))));
+        QVERIFY(tree(staging) == before);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->ledger().stagedAtMs, stamp);
+        const QStringList lines = logLines(logs.path(), "event=update.check");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(QStringLiteral("installed=1.0.0 offered=2.0.0 result=staged")) && lines.first().contains(QStringLiteral("again=verified")),
+                 qPrintable(lines.first()));
+    }
+    /// Ruling 659's last sentence: the operator's "check now" keeps today's behaviour and stages afresh, also over an intact staging\. A guard.
+    void checkNowStagesAfresh() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        { Start s(root); connectTo(s, site); s.hour = 14; s.make().start(); s.settle(); }
+        BadDisk counting;
+        Start s(root);
+        connectTo(s, site);
+        s.ops = &counting;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        const int automatic = counting.created;
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(site.checks(), 3);
+        QVERIFY(counting.created > automatic);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+    }
+    /// Ruling 659 (b): whatever is wrong in staging\ is noticed by the check and staged afresh from the kept package, and the stamp of the version stays.
+    /// The log names the check that failed. Each row damages one thing after the first start.
+    /// Before the change (d27ff87): staged afresh as well (the rewrite at every start), but no line says it was damaged.
+    void aDamagedStagingIsNoticedAndStagedAfresh_data() {
+        QTest::addColumn<QString>("damage");
+        QTest::newRow("a byte of a staged file") << QStringLiteral("byte");
+        QTest::newRow("a staged file gone") << QStringLiteral("gone");
+        QTest::newRow("the descriptor changed") << QStringLiteral("descriptor");
+        QTest::newRow("a file the manifest does not list") << QStringLiteral("extra");
+    }
+    void aDamagedStagingIsNoticedAndStagedAfresh() {
+        QFETCH(QString, damage);
+        QTemporaryDir root, web, logs;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const QString staging = root.filePath(QStringLiteral("update/staging"));
+        const QString exe = staging + QStringLiteral("/files/mithnah.exe");
+        std::int64_t stamp = -1;
+        QMap<QString, QByteArray> good;
+        {
+            Start s(root);
+            connectTo(s, site);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            stamp = s.c->ledger().stagedAtMs;
+            good = tree(staging);
+        }
+        if (damage == QLatin1String("byte")) {
+            QByteArray b = update::test::readAll(exe);
+            b[0] = static_cast<char>(b[0] ^ 1);
+            write(exe, b);
+        } else if (damage == QLatin1String("gone")) {
+            QVERIFY(QFile::remove(exe));
+        } else if (damage == QLatin1String("descriptor")) {
+            QByteArray d = update::test::readAll(staging + QStringLiteral("/staging.txt"));
+            const int at = d.indexOf("file ") + 5;
+            d[at] = d[at] == '0' ? '1' : '0';   // one hex digit of the first hash
+            write(staging + QStringLiteral("/staging.txt"), d);
+        } else {
+            write(staging + QStringLiteral("/files/extra.dll"), "not in the manifest");
+        }
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        Start s(root);
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        connectTo(s, site);
+        s.clock.advanceMs(kHour);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QVERIFY(tree(staging) == good);
+        QCOMPARE(s.c->ledger().stagedAtMs, stamp);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        const QStringList lines = logLines(logs.path(), "staged afresh");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(QStringLiteral("staged 2.0.0 damaged")), qPrintable(lines.first()));
+        QVERIFY(!logLines(logs.path(), "event=update.check").first().contains(QStringLiteral("again=verified")));
     }
 
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
