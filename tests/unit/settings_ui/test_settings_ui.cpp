@@ -753,7 +753,7 @@ private slots:
                     if (!s->moreLiesBelow()) continue;
                     const QRect clip = s->listClip();
                     const QRect view = s->rowsViewport();
-                    QVERIFY(clip.top() == view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);
+                    QVERIFY(clip.top() >= view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);   // the top edge has its own test
                     if (clip.bottom() < view.bottom()) {   // what the owner sees: nothing of a row is painted below the clip, and nothing there can be pressed
                         const QImage img = s->grab().toImage();
                         const QRect band(view.left() + 12, clip.bottom() + 1, view.width() - 24, view.bottom() - clip.bottom());   // clear of the scroll mark at the left edge
