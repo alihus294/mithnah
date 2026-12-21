@@ -875,8 +875,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         openPinFlow(PinFlow::Kind::Clear);
     } else if (rowId.startsWith(QLatin1String("device:"))) {
         const QString id = rowId.mid(7);
-        confirm(str(Str::RevokeTitle), str(Str::RevokeText).arg(model_.deviceName(id)), str(Str::RevokeYes), true,
-                [this, id] { report(model_.revokeDevice(id), str(Str::RevokeDone)); });
+        // The name is taken before the revoke (the device is gone from the list afterwards); the toast says it the way the phone does (ruling 858 point 8).
+        const QString name = text::keepPhoneNumbers(model_.deviceName(id));
+        confirm(str(Str::RevokeTitle), str(Str::RevokeText).arg(name), str(Str::RevokeYes), true,
+                [this, id, name] { report(model_.revokeDevice(id), str(Str::RevokeDone).arg(name)); });
     } else if (rowId == QLatin1String("undo.last")) {
         report(model_.undo(), str(Str::UndoDone));
     } else if (rowId == QLatin1String("backup.export")) {

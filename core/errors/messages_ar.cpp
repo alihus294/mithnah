@@ -180,7 +180,7 @@ std::vector<Entry> buildEntries() {
     add("security.device_unknown", 7012, QStringLiteral("هذا الجهاز غير موجود في القائمة"),
         QStringLiteral("حدّث القائمة وحاول مرة أخرى."));
     add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى اقترانه"),
-        QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
+        QStringLiteral("افتح «القائمة» ثم «إقران الجوال»، وأقرن الجوال من جديد."));
     add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرقم السري مرة أخرى"),
         QStringLiteral("تغيّرت حالة الرقم السري أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
     addNoAction("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرقم السري. انتظر لحظة"),

@@ -137,7 +137,7 @@ const Entry kTable[] = {
     {Str::RevokeTitle, "إلغاء الاقتران"},
     {Str::RevokeText, "هل تريد إلغاء اقتران «%1»؟ لن يستطيع التحكم حتى تقرنه من جديد."},
     {Str::RevokeYes, "نعم، إلغاء الاقتران"},
-    {Str::RevokeDone, "تم إلغاء الاقتران"},
+    {Str::RevokeDone, "أُلغي إقران الجوال «%1»"},
     {Str::UndoHeader, "آخر التغييرات"},
     {Str::UndoNone, "لا توجد تغييرات للتراجع عنها"},
     {Str::UndoLast, "تراجع عن آخر تغيير"},
@@ -271,7 +271,7 @@ const Entry kTable[] = {
     // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
     {Str::TimeTenMinutes, "عشر دقائق"},
     {Str::TimeMoved, "تغيّرت الشاشة قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر."},   // wherever the guard refuses a press (ruling 734): one sentence
-    {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الهاتف»، ثم وافق على الاقتراح هنا."},
+    {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الجوال»، ثم وافق على الاقتراح هنا."},
     {Str::TimeStepZone, "لتصحيح المنطقة الزمنية: افتح ضبط التاريخ والوقت، ثم غيّر المنطقة الزمنية إلى منطقة المسجد."},
     {Str::TimeOpen, "افتح ضبط التاريخ والوقت في ويندوز"},
     {Str::TimeOpenNote, "إن لم تفتح النافذة فاضغط زر ويندوز في لوحة المفاتيح، واكتب «التاريخ والوقت»، واضغط زر الإدخال (Enter). وقد يطلب ويندوز «نعم» أو كلمة سر المدير."},

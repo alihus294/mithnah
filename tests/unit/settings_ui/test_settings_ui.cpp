@@ -4704,7 +4704,7 @@ private slots:
         QVERIFY(rowNamed(rows, "time.clock")->label != rowNamed(rows, "time.windowsclock")->label);
     }
 
-    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الهاتف»), and the zone step
+    // Ruling 685: the steps name the phone page's own button as it is on the page (remote/web/index.html: «اقتراح وقت هذا الجوال»), and the zone step
     // quotes no Windows button.
     void theStepsNameTheRealButtonOfThePhonePageAndQuoteNoWindowsButton() {
         // the label is read from the phone page itself, not typed here a second time: when the page's button is renamed this test says so

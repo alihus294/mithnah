@@ -169,6 +169,34 @@ class ClockDoubt(unittest.TestCase):
         self.assertNotIn("لاقتراح", s["banner"])                    # and promises no proposal: the tap sends none
 
 
+class DayCount(unittest.TestCase):
+    """G48 (rulings 458, 466): the day-count line is one rule for the wall (common::dayCountText) and the phone page; this recomputes every row."""
+
+    @staticmethod
+    def text(n):
+        if n <= 0:
+            return "اليوم"
+        if n == 1:
+            return "غداً"
+        if n == 2:
+            return "بعد يومين"
+        r = n % 100 if n >= 100 else n
+        word = "يوم" if r <= 2 else ("أيام" if r <= 10 else "يوماً")
+        return "بعد " + str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")) + " " + word
+
+    def test_rows(self):
+        rows = load()["dayCount"]["vectors"]
+        for v in rows:
+            self.assertEqual(v["text"], self.text(v["n"]), v["name"])
+        ns = {v["n"] for v in rows}
+        # every branch of the rule, both sides of every edge (GLOSSARY.md lists the same rows)
+        self.assertTrue({-1, 0, 1, 2, 3, 10, 11, 99, 100, 101, 102, 103, 110, 111, 199, 200, 202, 354} <= ns)
+        for v in rows:
+            self.assertNotRegex(v["text"], r"[0-9]", v["name"])         # Eastern Arabic digits only
+            self.assertNotIn("يومًا", v["text"], v["name"])            # R-TAN: the tanween on the alef, never the phone's old order
+            self.assertNotIn("غدًا", v["text"], v["name"])
+
+
 class SchemaAnnotation(unittest.TestCase):
     """Ruling 558, P1: the announcement bound is annotated in the schema ($comment, enforced by nothing) and the annotation names real vector rows."""
 
