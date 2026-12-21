@@ -6,8 +6,9 @@
 // Resume by itself kResumeAfterMs after the Suspend (the timer of a PC that did sleep fires at the wake, which is a Resume anyway); a resume message
 // in time stops it. Without that, the flag would stay up and no forward set would be judged until the next sleep (review of Phase 1, ruling 859).
 //
-// Not heard: a PC with modern standby that sends no WM_POWERBROADCAST to a desktop window (Windows 8 and later, some tablets). The ticks of
-// TimeSource (sinceBootMs ahead of the monotonic time) still see a sleep there; the gap is named in RESIDUAL-RISKS with row 24.
+// Not measured: whether a PC with modern standby (Windows 8 and later, some tablets) sends WM_POWERBROADCAST to a desktop window at all, and
+// whether real Windows delivers it to this app's window on sleep (CI is offscreen; the owner's PC, handover). If it does not, the ticks of
+// TimeSource (sinceBootMs ahead of the monotonic time) are what still see a sleep; the gap is named in RESIDUAL-RISKS with row 24.
 #pragma once
 
 #include <QAbstractNativeEventFilter>

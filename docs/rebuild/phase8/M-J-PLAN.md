@@ -214,9 +214,16 @@ green and also has a named line.
   acceptance build's `ScaledClock` and the test host's `ShiftedClock`. On: `systemClock()` and every app built from `RuntimeOptions` without an
   `osClock` (`theShippedAppsClockJudgesSetClocks`).
 - The eight named rows are in `RESIDUAL-RISKS` section ط (rows 8, 19 in 855's words, 21 to 23 as one line, 24 with the sleep cause and the PCs that
-  send no sleep message, 27, 28 with the sleep cause), with row 25's named line. Phase 4 still narrows the ruling 601 line of section ح.
-- Not in Phase 2: D7 (`prayer.reason`, `dashboard.countdown`) is Phase 3's, which rides (ruling 854); the page's reading of `prayer.reason` may
-  need sentences, which the words lane owns.
+  may send no sleep message (not measured), 27, 28 with the sleep cause), with row 25's named line. Phase 4 still narrows the ruling 601 line of section ح.
+- D7, built in Phase 2 as the coordinator asked (ruling 859; the plan had it as Phase 3's): `dashboard.countdown` (required, the wall's own
+  `countsDown()`) and `prayer.reason` (`clock_unset` | `not_here` | `no_data`, required while unavailable, forbidden while ok), `v` stays 1. The page
+  uses both and falls back on `clockWarning` and the pair for a 1.0.3 wall. No new sentence: `not_here` and `no_data` keep the existing sentence
+  that sends to the location, and only `clock_unset` hides the Hijri date (the overlap of ruling 695 ends on a 1.0.4 wall). Tests: the vectors
+  `clockDoubt` and `prayerUnavailable` (both forms of every row, read by `core.test.mjs`, the mock wall and `test_protocol_vectors.py`), five new
+  invalid examples, `test_int_remote` `theDashboardSaysWhetherTheWallCountsDownAndWhyNoTimes` and `aPlaceWithoutPrayerTimesSaysNotHere`, and
+  `home.spec` (item 70 on the phone; the far-north mosque in Doubt).
+- The native half of the filter on Windows: `theWindowsMessageIsReadOnceFromTheWindowProcedure` (the windows job only). Whether real Windows sends
+  the message to the app's window on sleep, and on a PC with modern standby at all, is not measured; it is the owner's to see (handover).
 
 ---
 
