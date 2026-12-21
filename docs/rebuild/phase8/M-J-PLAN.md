@@ -153,7 +153,7 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 | 12b | the same, 10 min or more | plain | Doubt (2 to 10 min: logged, as row 3) | `aClockBehindAfterAResumeAsksAndIsNotSilent` |
 | 12c | a backward step with the ticks apart and no event | tied | a suspend: absorbed and Doubt | `aBackwardStepWithTheTicksApartIsASuspendWhateverTheFlagSays` |
 | 13 | the hardware clock reset while the PC was off or hibernated (dead battery) | every | Unset (before the build) or Doubt (the stamp), as 1.0.3; with the app running, row 12 | `deadCmosPowerCutBeforeFlushIsNotSilent` (int_time_store), row 12's test |
-| 14 | the hardware clock reset to a firmware date after the build | every | Doubt through the stamp, as 1.0.3 | `aDeadBatteryAfterARestartWarnsAndKeepsTheStamp` (int_time_store) |
+| 14 | the hardware clock reset to a firmware date after the build | every | Doubt through the stamp, as 1.0.3 | `aDeadBatteryAfterARestartWarnsAndKeepsTheStamp` (int_time_store; its last part, a set to 2009 within the run, is now row 7's Unset then asked) |
 | 15 | Windows' zone changed | every | not a jump; the zone rules of 1.0.3 | `aZoneChangeIsNotAJump` |
 | 16 | a switch of summer time | every | not a jump | `aSummerTimeSwitchIsNotAJump` |
 | 17 | the clock and the zone set together | plain | one question | `aClockAndZoneSetTogetherAskOnce` |
@@ -176,7 +176,7 @@ plays no part in the instants. `wall_model.cpp` (Phase 2) and `phone_dashboard.c
 | 32 | item 69: a corrected place moves a plain wall back | plain | no question; the stamp follows | `aCorrectedPlaceThatMovesAPlainWallBackAsksNothing`, `aCorrectedPlaceNeverMovesTheStampForward`, `aCorrectedPlaceLeavesAnEarlierBackSetAsked`, `aCorrectedPlaceWithNothingSavedStillShiftsTheStamp`; on the disk: `theStampShiftIsOnDiskBeforeSetZoneReturns` (int_time_store) |
 | 33 | item 70: a phone's time under a zone warning | tied | counts down | `aPhoneTimeUnderAZoneWarningCountsDown`, `aPlainWallUnderAZoneWarningDoesNot`, `aPerRunPhoneTimeUnderAZoneWarningDoesNot` |
 
-Count: 39 rows (with the lettered ones). Green in Phase 1: 30. Green in Phase 2: 1 (row 20). Named: 8 (rows 8, 19, 21, 22, 23, 24, 27, 28); row 25 is
+Count (checked by script against the test files, Phase 1 build): 40 rows (with the lettered ones). Green in Phase 1: 31. Green in Phase 2: 1 (row 20). Named: 8 (rows 8, 19, 21, 22, 23, 24, 27, 28); row 25 is
 green and also has a named line.
 
 ---
