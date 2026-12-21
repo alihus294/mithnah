@@ -1352,11 +1352,20 @@ jobs:
           }
           [ordered]@{ sets = $done; restored = $restored; restore_off_ms = $restoreOff } | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 $marks
           if ($failed) { throw $failed }
-          python tools/ci/check_clock_set.py --watch $watch --probe $probe --marks $marks | Tee-Object -FilePath (Join-Path $out 'verdict.txt')
+          # ruling 859 A(6), 580's pattern: NOT MEASURED exits 0 with its verdict line (the job is green, the release is not: release.yml needs a
+          # MEASURED PASS of this SHA in clock-set-verdict); MEASURED FAIL exits 1, a file that cannot be judged 2
+          $verdictJson = New-Item -ItemType Directory -Force out-clock-set-verdict
+          python tools/ci/check_clock_set.py --watch $watch --probe $probe --marks $marks --verdict-out (Join-Path $verdictJson.FullName 'clock-set-verdict.json') --sha $env:GITHUB_SHA --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT | Tee-Object -FilePath (Join-Path $out 'verdict.txt')
           $rc = $LASTEXITCODE
           "### Set clock on the runner (M-J plan, Phase 0)`n`n" + '```' + "`n" + ((Get-Content (Join-Path $out 'verdict.txt')) -join "`n") + "`n" + '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-          if ($rc -eq 3) { throw 'check_clock_set.py: NOT MEASURED (exit code 3): the runner put a set back, or its clock moved by itself; this is not a pass' }
           if ($rc) { throw "check_clock_set.py: exit code $rc (the CLOCK-SET lines above say what failed)" }
+
+      - name: Upload the clock-set verdict that release.yml reads (tools/ci/check_clock_set.py find)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: clock-set-verdict
+          path: out-clock-set-verdict/clock-set-verdict.json
+          if-no-files-found: error
 
       - name: Upload the set clock evidence (samples, readings, marks, verdict)
         if: always()

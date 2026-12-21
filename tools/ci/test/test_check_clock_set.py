@@ -48,7 +48,7 @@ def run(sets=SETS, seen=None, extra=None, version=2, outcomes=OUTCOME, held=None
     return '\n'.join(watch) + '\n', '\n'.join(probe) + '\n', json.dumps(marks)
 
 
-def verdict(files):
+def verdict(files, with_json=False):
     with tempfile.TemporaryDirectory() as d:
         paths = []
         for name, text in zip(('watch.txt', 'probe.txt', 'marks.json'), files):
@@ -57,31 +57,43 @@ def verdict(files):
                 f.write(text)
             paths.append(p)
         out = io.StringIO()
+        vpath = os.path.join(d, 'clock-set-verdict.json')
+        args = ['--watch', paths[0], '--probe', paths[1], '--marks', paths[2], '--verdict-out', vpath, '--sha', SHA, '--run-id', '7', '--attempt', '1']
         with contextlib.redirect_stdout(out):
-            rc = C.main(['--watch', paths[0], '--probe', paths[1], '--marks', paths[2]])
-        return rc, out.getvalue()
+            rc = C.main(args)
+        if not with_json:
+            return rc, out.getvalue()
+        with open(vpath, encoding='utf-8') as f:
+            return rc, out.getvalue(), json.load(f)
+
+
+SHA = 'a' * 40
 
 
 class TestCheckClockSet(unittest.TestCase):
     def test_a_run_as_planned_passes(self):
         rc, out = verdict(run())
         self.assertEqual(rc, 0, out)
-        self.assertIn('CLOCK-SET: PASS', out)
+        self.assertIn('CLOCK-SET: MEASURED, PASS', out)
 
     def test_a_v1_probe_is_printed_not_judged(self):
         rc, out = verdict(run(version=1))
         self.assertEqual(rc, 0, out)
         self.assertIn('probe v1', out)
 
+    # ruling 859 A(6): NOT MEASURED does not fail the job; it is no pass either, and the release refuses it
     def test_a_set_that_did_not_hold_is_not_measured(self):
-        rc, out = verdict(run(held=[True, False, True, True]))
-        self.assertEqual(rc, 3, out)
-        self.assertIn('NOT MEASURED', out)
-        self.assertNotIn('PASS', out)
+        rc, out, v = verdict(run(held=[True, False, True, True]), with_json=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('CLOCK-SET: NOT MEASURED', out)
+        self.assertNotIn('MEASURED, PASS', out)
+        self.assertEqual(v['result'], 'not_measured')
+        self.assertTrue(C.release_judge(json.dumps(v).encode(), SHA, '7', '1'))
 
     def test_a_step_nobody_made_is_not_measured(self):
-        rc, out = verdict(run(extra=(5, 40_000)))
-        self.assertEqual(rc, 3, out)
+        rc, out, v = verdict(run(extra=(5, 40_000)), with_json=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(v['result'], 'not_measured')
 
     def test_a_set_seen_at_another_size_fails(self):
         rc, out = verdict(run(seen=[5 * MIN, -5 * MIN, 30_000, 9 * MIN]))
@@ -112,6 +124,64 @@ class TestCheckClockSet(unittest.TestCase):
         wrong = {'plain': OUTCOME['plain'], 'tied': {}}
         rc, out = verdict(run(outcomes=wrong))
         self.assertEqual(rc, 1, out)
+
+    def test_a_measured_pass_is_released_and_a_fail_is_not(self):
+        rc, out, v = verdict(run(), with_json=True)
+        self.assertEqual((rc, v['result'], v['sha'], v['run_id'], v['run_attempt']), (0, 'pass', SHA, '7', '1'))
+        self.assertEqual(C.release_judge(json.dumps(v).encode(), SHA, '7', '1'), [])
+        rc, out, f = verdict(run(restored=False), with_json=True)
+        self.assertEqual((rc, f['result']), (1, 'fail'))
+        self.assertTrue(C.release_judge(json.dumps(f).encode(), SHA, '7', '1'))
+
+    def test_the_release_refuses_another_sha_run_attempt_or_line(self):
+        _, _, v = verdict(run(), with_json=True)
+        raw = json.dumps(v).encode()
+        self.assertTrue(C.release_judge(raw, 'b' * 40, '7', '1'))
+        self.assertTrue(C.release_judge(raw, SHA, '8', '1'))
+        self.assertTrue(C.release_judge(raw, SHA, '7', '2'))
+        self.assertTrue(C.release_judge(json.dumps(dict(v, line='CLOCK-SET: NOT MEASURED')).encode(), SHA, '7', '1'))
+        self.assertTrue(C.release_judge(json.dumps(dict(v, schema=2)).encode(), SHA, '7', '1'))
+        self.assertTrue(C.release_judge(b'not json', SHA, '7', '1'))
+
+    def test_the_release_finds_a_measured_pass_through_the_start_gates_search(self):
+        import zipfile
+        _, _, v = verdict(run(), with_json=True)
+
+        def zipped(obj):
+            b = io.BytesIO()
+            with zipfile.ZipFile(b, 'w') as z:
+                z.writestr('clock-set-verdict.json', json.dumps(obj))
+            return b.getvalue()
+
+        class Fake:
+            def __init__(self, verdict_obj):
+                self.v = verdict_obj
+
+            def list_runs(self, sha, status='success'):
+                return [{'id': 7, 'run_attempt': 1, 'head_sha': sha, 'conclusion': 'success'}] if status == 'success' else []
+
+            def list_artifacts(self, run_id):
+                return [{'id': 70, 'name': 'clock-set-verdict', 'expired': False}]
+
+            def download(self, artifact_id):
+                return zipped(self.v)
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(C.main(['find', '--repo', 'o/n', '--sha', SHA], fetcher=Fake(v)), 0)
+            self.assertEqual(C.main(['find', '--repo', 'o/n', '--sha', SHA], fetcher=Fake(dict(v, result='not_measured'))), 1)
+
+    def test_the_workflows_wire_the_verdict_as_580_does(self):
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        with open(os.path.join(repo, '.github', 'workflows', 'ci.yml'), encoding='utf-8') as f:
+            ci = f.read()
+        with open(os.path.join(repo, '.github', 'workflows', 'release.yml'), encoding='utf-8') as f:
+            rel = f.read()
+        job = ci[ci.index('\n  clock-set:'):ci.index('\n  acceptance:')]
+        self.assertIn('--verdict-out', job)
+        self.assertIn('name: clock-set-verdict', job)
+        self.assertNotIn('$rc -eq 3', job)   # NOT MEASURED no longer fails the job (ruling 859 A(6))
+        self.assertIn('python tools/ci/check_clock_set.py find --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" || exit 1', rel)
+        self.assertLess(rel.index('check_start_gates.py find'), rel.index('check_clock_set.py find'))
 
     def test_broken_files_cannot_be_judged(self):
         w, p, m = run()

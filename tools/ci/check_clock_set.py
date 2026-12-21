@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Judgement of the set clock measurement (M-J plan, Phase 0; ci job `clock-set`). Standard library only.
 
-  check_clock_set.py --watch FILE --probe FILE --marks FILE
+  check_clock_set.py --watch FILE --probe FILE --marks FILE [--verdict-out PATH --sha SHA --run-id ID --attempt N]
+      Judges one run of the job. With --verdict-out it also writes clock-set-verdict.json for the release check (schema 1: sha, run_id,
+      run_attempt, result pass|fail|not_measured, line).
+  check_clock_set.py find --repo OWNER/NAME --sha SHA [--workflow ci.yml]
+  check_clock_set.py file --verdict PATH --sha SHA --run-id ID --attempt N
+      The release check (ruling 859 A(6), ruling 580's pattern, through tools/ci/check_start_gates.py's search): at least one successful ci run
+      of exactly SHA carries a clock-set-verdict whose result is a MEASURED PASS of that run and attempt. It fails closed.
 
 FILE of --watch is what tests/integration/clock/clock_watch.cpp wrote while the job set Windows' clock with `Set-Date` (the time service stopped):
 `S <monotonic ms> <ticks ms> <unbiased ms> <utc ms> <offset s>` per sample and `M <monotonic ms> <utc ms> <name> <wParam>` per window message.
@@ -14,17 +20,19 @@ nothing (the time service, the host's time sync) put it back before it was judge
 
 Verdicts, each on a line of its own:
   NOT MEASURED   a set that did not hold, or a step in UTC against the monotonic clock that the job did not make: the runner's clock moved by
-                 itself, so the measurement says nothing. It is not a pass (exit 3).
+                 itself, so the measurement says nothing. It is not a pass, and not a failure of the job either (ruling 859 A(6), 580's pattern):
+                 exit 0 with the verdict line; the release then refuses this run, since it needs a MEASURED PASS.
   FAIL           what was measured is wrong (exit 1):
                    - the watch does not show each set as ONE step of UTC against the monotonic clock, of the size set (within STEP_MS);
                    - the clock was not restored;
                    - a v2 probe: a judged set clock that is not what M-J plan 2.4 says, or one that is missing. |step| < 2 min: nothing judged. Tied:
                      Absorbed. Plain: Asked from 10 minutes, Logged under it. Each J's step is the set's, within STEP_MS.
-  PASS           exit 0.
+  MEASURED, PASS exit 0.
 Only PRINTED, never judged (Phase 0 measures them for the plan's open questions): the time since boot and the unbiased interrupt time against the
 monotonic clock across each set, the window messages seen, and for a v1 probe (1.0.3's TimeSource) what each wall showed after each set.
 Exit 2: a file cannot be read or is not what it says it is.
 """
+import os
 import argparse
 import json
 import re
@@ -160,11 +168,88 @@ def judge(samples, messages, version, readings, jumps, marks):
     return lines, fails, unmeasured
 
 
-def main(argv=None):
+VERDICT_ARTIFACT = 'clock-set-verdict'
+VERDICT_MEMBER = 'clock-set-verdict.json'
+PASS_PREFIX = 'CLOCK-SET: MEASURED, PASS ('
+
+
+def release_judge(raw, sha, run_id, attempt):
+    """Reasons to refuse a clock-set verdict for the release; an empty list accepts it."""
+    try:
+        v = json.loads(raw.decode('utf-8-sig'))
+    except (UnicodeDecodeError, ValueError, AttributeError) as e:
+        return ['the verdict is not JSON (%s)' % e]
+    if not isinstance(v, dict):
+        return ['the verdict is not a JSON object']
+    why = []
+    if v.get('schema') != 1:
+        why.append('schema %r, not 1' % v.get('schema'))
+    if v.get('sha') != sha:
+        why.append('it is of %r, not of %s' % (v.get('sha'), sha))
+    if str(v.get('run_id')) != str(run_id) or str(v.get('run_attempt')) != str(attempt):
+        why.append('it is of run %r attempt %r, not of run %s attempt %s' % (v.get('run_id'), v.get('run_attempt'), run_id, attempt))
+    if v.get('result') != 'pass':
+        why.append('the clock-set job did not measure a pass (result %r)' % v.get('result'))
+    line = v.get('line')
+    if not isinstance(line, str) or not line.startswith(PASS_PREFIX):
+        why.append('its line is not a CLOCK-SET: MEASURED, PASS line')
+    return why
+
+
+def release_main(argv, fetcher=None):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_start_gates as G  # the search of ruling 580's check, with this verdict
+    ap = argparse.ArgumentParser(description='Release check of the clock-set measurement (fails closed).')
+    sub = ap.add_subparsers(dest='mode', required=True)
+    f = sub.add_parser('find')
+    f.add_argument('--repo', required=True)
+    f.add_argument('--sha', required=True)
+    f.add_argument('--workflow', default='ci.yml')
+    g = sub.add_parser('file')
+    g.add_argument('--verdict', required=True)
+    g.add_argument('--sha', required=True)
+    g.add_argument('--run-id', required=True)
+    g.add_argument('--attempt', required=True)
+    a = ap.parse_args(argv)
+    try:
+        if a.mode == 'file':
+            try:
+                with open(a.verdict, 'rb') as fh:
+                    reasons = release_judge(fh.read(G.MAX_BYTES + 1), a.sha, a.run_id, a.attempt)
+            except OSError as e:
+                reasons = ['the verdict file cannot be read: %s' % e]
+            ok = not reasons
+        else:
+            info = []
+            try:
+                ok, reasons = G.find(fetcher or G.GhFetcher(a.repo, a.workflow), a.sha, VERDICT_ARTIFACT, info, release_judge, VERDICT_MEMBER)
+            finally:
+                for line in info:
+                    print('clock-set info: %s' % line)
+    except Exception as e:   # anything unforeseen is a refusal, never a pass
+        ok, reasons = False, ['unexpected error: %s: %s' % (type(e).__name__, e)]
+    if ok:
+        print('clock-set: %s' % (reasons[0] if reasons else 'accepted: MEASURED, PASS'))
+        return 0
+    for r in reasons:
+        print('::error title=release::clock-set: %s' % r, file=sys.stderr)
+    print('::error title=release::the set clock measurement of %s is not verified: re-run the ci run of this SHA until its clock-set job says '
+          'CLOCK-SET: MEASURED, PASS; if no run can hold a set, that goes to the director with the log (ruling 859 A(6)).' % a.sha, file=sys.stderr)
+    return 1
+
+
+def main(argv=None, fetcher=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ('find', 'file'):
+        return release_main(argv, fetcher)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--watch', required=True)
     ap.add_argument('--probe', required=True)
     ap.add_argument('--marks', required=True)
+    ap.add_argument('--verdict-out')
+    ap.add_argument('--sha', default='')
+    ap.add_argument('--run-id', default='')
+    ap.add_argument('--attempt', default='')
     a = ap.parse_args(argv)
     try:
         with open(a.watch, encoding='utf-8') as f:
@@ -188,11 +273,17 @@ def main(argv=None):
     for u in unmeasured:
         print('CLOCK-SET: NOT MEASURED: %s' % u)
     if fails:
-        return 1
-    if unmeasured:
-        return 3
-    print('CLOCK-SET: PASS (%d sets, each seen as one step of its size%s)' % (len(marks['sets']), '' if version < 2 else ', each judged as M-J plan 2.4 says'))
-    return 0
+        result, line, rc = 'fail', 'CLOCK-SET: MEASURED, FAIL (%d problems)' % len(fails), 1
+    elif unmeasured:
+        result, line, rc = 'not_measured', 'CLOCK-SET: NOT MEASURED (not a pass: the release needs a MEASURED PASS of this SHA)', 0
+    else:
+        result, line, rc = 'pass', PASS_PREFIX + '%d sets, each seen as one step of its size%s)' % (
+            len(marks['sets']), '' if version < 2 else ', each judged as M-J plan 2.4 says'), 0
+    print(line)
+    if a.verdict_out:
+        with open(a.verdict_out, 'w', encoding='utf-8') as fh:
+            json.dump({'schema': 1, 'sha': a.sha, 'run_id': a.run_id, 'run_attempt': a.attempt, 'result': result, 'line': line}, fh)
+    return rc
 
 
 if __name__ == '__main__':
