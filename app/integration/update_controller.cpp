@@ -231,9 +231,17 @@ void UpdateController::start() {
     const auto result = update::readApplyResult(d_.updateDir);
     if (result) {
         const QString asked = ledger_.requestVersion;
+        const update::ClockHold askedUnder = ledger_.requestHold;
+        // A file that could not be deleted is read again at every start: already applied, it does not end a request saved after it (row 56)
+        const bool readBefore = resultAlreadyApplied(onDisk, *result);
         action = applyResult(ledger_, *result, d_.installed);
-        // Ruling 861: a request the result ends says so, so that support can tell why an asked install did not come
-        if (!asked.isEmpty() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request ended result=%1").arg(resultWord(result->kind)));
+        if (readBefore) {
+            ledger_.requestVersion = asked;
+            ledger_.requestHold = askedUnder;
+        } else if (!asked.isEmpty() && d_.logger) {
+            // Ruling 861: a request the result ends says so, so that support can tell why an asked install did not come
+            d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request ended result=%1").arg(resultWord(result->kind)));
+        }
         trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only

@@ -101,6 +101,11 @@ enum class ResultAction {
 /// A confirmation or a rollback ends only what is about its own version or an older one (ruling 689): the counts and the stamp of a newer version,
 /// staged before the result was read, stay.
 ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result, const Version& installed);
+/// `before` (the ledger as this start read it) already records `result`: it is a last-result.txt that could not be deleted, read again. Decided by what
+/// its first reading wrote: the count of its series (Rejected, Postponed build_interrupted), "full only" (BaseMismatch), the failed version (RolledBack),
+/// and for Confirmed the version that last ran here (a confirmation the launcher wrote after the app looked, ruling 689, is about a version that has run).
+/// Row 56: such a result does not end a request saved after it.
+bool resultAlreadyApplied(const UpdateLedger& before, const update::ApplyResult& result);
 /// `installed` runs now. `known`: there was a ledger; without one this is a first install, and nothing is announced. A newer version than the last
 /// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)
 /// is not. It does not wait for the launcher's "confirmed", which is mostly written after the app has looked for it.

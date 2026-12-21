@@ -154,6 +154,20 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r, const Ve
     return ResultAction::None;
 }
 
+bool resultAlreadyApplied(const UpdateLedger& l, const update::ApplyResult& r) {
+    using K = update::ApplyResult::Kind;
+    const QString version = r.version == QLatin1String("unknown") ? l.version : r.version;
+    switch (r.kind) {
+        case K::Confirmed: return !r.version.isEmpty() && l.lastVersion == r.version;
+        case K::RolledBack: return !r.version.isEmpty() && l.failedVersion == r.version;
+        case K::Rejected: return r.count > 0 && !version.isEmpty() && l.version == version && l.discards == r.count;
+        case K::BaseMismatch: return !version.isEmpty() && l.version == version && l.fullOnly;
+        case K::Postponed:
+            return r.reason == QLatin1String(update::kReasonBuildInterrupted) && !version.isEmpty() && l.version == version && l.buildsCut == r.count;
+    }
+    return false;
+}
+
 bool countBadDownload(UpdateLedger& l, const QString& version) {
     switchTo(l, version);
     ++l.badDownloads;
