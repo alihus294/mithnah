@@ -176,6 +176,8 @@ private:
         QString offered;        ///< the feed's version; empty when the feed was not read
         QString package;        ///< "delta" / "full" when one was downloaded
         std::string detail;     ///< the developer message of a skip or an error (never a URL with a secret: the feed URL is public)
+        bool verifiedAgain = false;   ///< rulings 668, 659: the version was already staged and staging\ was found intact (update::checkStaged): not rewritten
+        std::string damaged;          ///< ... or it was not intact: the check that failed, and the package was staged afresh
     };
     void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);

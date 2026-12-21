@@ -1,6 +1,7 @@
 #include "update/staging.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QThread>
@@ -132,6 +133,60 @@ common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir)
         return io("malformed staging.txt");
     }
     return std::optional<StagedUpdate>{StagedUpdate{v, QFileInfo(staged).absoluteFilePath()}};
+}
+
+StagedCheck checkStaged(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir) {
+    StagedCheck out;
+    VerifyContext full = ctx;
+    for (const Version& v : readBadVersions(updateDir)) full.badVersions.push_back(v);
+    const auto verified = verifyManifestOnly(mupPath, full);
+    if (!verified) {
+        out.why = "package " + verified.error().code;
+        return out;
+    }
+    const Manifest& m = verified.value().manifest;
+    const QDir staged(QDir(updateDir).filePath(QLatin1String(kStagingDir)));
+    QFile descriptor(staged.filePath(QLatin1String(kStagingDescriptor)));
+    const QByteArray want = renderStagingDescriptor(m);
+    if (!descriptor.open(QIODevice::ReadOnly) || descriptor.read(want.size() + 1) != want) {
+        out.why = "descriptor";
+        return out;
+    }
+    // staging\ itself: the descriptor and files\, nothing else
+    const QStringList top = staged.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString& name : top) {
+        if (name == QLatin1String(kStagingDescriptor) || name == QLatin1String(kStagedFilesDir)) continue;
+        out.why = "files";
+        return out;
+    }
+    // files\: exactly the manifest's "package" files
+    const QString filesDir = staged.filePath(QLatin1String(kStagedFilesDir));
+    QStringList wanted;
+    for (const ManifestFile& f : m.files)
+        if (f.source == FileSource::Package) wanted << f.path;
+    QStringList found;
+    QDirIterator it(filesDir, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+    while (it.hasNext()) found << QDir(filesDir).relativeFilePath(it.next());
+    wanted.sort();
+    found.sort();
+    if (found != wanted) {
+        out.why = "files";
+        return out;
+    }
+    for (const ManifestFile& f : m.files) {
+        if (f.source != FileSource::Package) continue;
+        if (ctx.cancel && ctx.cancel->load()) {
+            out.why = "cancelled";
+            return out;
+        }
+        const auto d = digestFile(filesDir + QLatin1Char('/') + f.path, ctx.cancel);
+        if (!d || d.value().size != f.size || !equalDigests(d.value().sha512, f.sha512)) {
+            out.why = "hash " + f.path.toStdString();
+            return out;
+        }
+    }
+    out.intact = true;
+    return out;
 }
 
 common::Result<std::optional<StagedUpdate>> readStagedFor(const QString& updateDir, const Version& installed, std::string* refused) {

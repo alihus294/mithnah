@@ -383,12 +383,35 @@ void UpdateController::check(bool byOperator) {
         o.allowLoopbackHttp = d.allowLoopbackHttp;
         o.cancel = cancel;
         Outcome staged;
+        // Rulings 668, 659, 855 Q10 ("not staging again"): the version staged now, as the launcher would take it (ruling 689), read here on the worker.
+        // Only an automatic check may keep it; "check now" stages afresh as before (ruling 659).
+        std::string damaged;
+        bool sameStaged = false;
+        if (!byOperator) {
+            const auto onDisk = update::readStagedFor(d.updateDir, d.installed);
+            sameStaged = onDisk.ok() && onDisk.value() && versionText(onDisk.value()->version) == newest;
+        }
         for (bool again = false;; again = true) {
             const auto got = update::downloadResumable(*client, target, o);
             if (!got.ok()) {
                 out.code = got.error().code;
                 out.detail = got.error().message;
                 return finish();
+            }
+            if (sameStaged && !again) {
+                update::VerifyContext ctx;
+                ctx.trusted = d.trusted;
+                ctx.installed = d.installed;
+                ctx.installedAppDir = d.appDir;
+                ctx.cancel = cancel;
+                const update::StagedCheck intact = update::checkStaged(target.finalPath, ctx, d.updateDir);
+                if (intact.intact) {
+                    staged.kind = Outcome::Kind::Staged;
+                    staged.version = newest;
+                    staged.verifiedAgain = true;
+                    break;
+                }
+                damaged = intact.why;
             }
             staged = stageWorker(target.finalPath, newest);
             // Ruling 669: a file kept from an earlier download that cannot be staged is fetched anew, once. Not for a delta that does not fit:
@@ -402,6 +425,7 @@ void UpdateController::check(bool byOperator) {
         staged.fromFeed = true;
         staged.offered = out.offered;
         staged.package = out.package;
+        staged.damaged = damaged;
         out = staged;
         finish();
     });
@@ -475,6 +499,7 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
                        .arg(byOperator ? QStringLiteral("operator") : QStringLiteral("auto"), versionText(d_.installed),
                             out.offered.isEmpty() ? QStringLiteral("-") : out.offered, result);
     if (!out.package.isEmpty()) line += QStringLiteral(" package=") + out.package;
+    if (out.verifiedAgain) line += QStringLiteral(" again=verified");   // after "result=staged": tools/ci/rehearsal.py staged_rx still matches
     if (!out.code.empty()) line += QStringLiteral(" code=") + QString::fromStdString(out.code);
     if (!out.detail.empty()) line += QStringLiteral(" why=\"") + QString::fromStdString(out.detail) + QLatin1Char('"');
     // warning, every outcome: the app log keeps warnings and above only (AppRuntime's logLevel), and this line is what support and the
@@ -485,6 +510,10 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
     logCheck(out, byOperator);
+    if (!out.damaged.empty() && d_.logger) {   // ruling 659 (b): a damaged staging\ is noticed and said; staged afresh, or why not
+        const QString what = out.kind == Outcome::Kind::Staged ? QStringLiteral("staged afresh") : QStringLiteral("not staged afresh: ") + QString::fromStdString(out.code);
+        d_.logger->warning(QStringLiteral("update"), QStringLiteral("staged %1 damaged: %2 (%3)").arg(out.version, what, QString::fromStdString(out.damaged)));
+    }
     bool lookOnline = false;
     using K = Outcome::Kind;
     switch (out.kind) {

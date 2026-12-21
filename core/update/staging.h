@@ -67,6 +67,17 @@ common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir)
 /// is (ruling 855 Q3: the app gains no write path into staging\, the launcher throws it away at its next start). Errors as readStaged.
 common::Result<std::optional<StagedUpdate>> readStagedFor(const QString& updateDir, const Version& installed, std::string* refused = nullptr);
 
+/// Rulings 668, 659 and 855 (Q10), "not staging again": does update\staging hold exactly what the signed manifest of `mupPath` describes? Every check
+/// before an install still runs: the package passes checks 1 to 6 (package.h verifyManifestOnly, with bad-versions.txt added as stagePackage adds it);
+/// staging.txt is byte for byte the descriptor of that manifest (never trusted alone: it is not signed); every "package" file under staging\files\ has
+/// the manifest's size and SHA-512; nothing else is under staging\files\, and staging\ holds nothing but staging.txt and files\. Reads only.
+/// `intact` false: `why` names the first check that failed ("package <code>", "descriptor", "files", "hash <path>", "cancelled"); stage afresh.
+struct StagedCheck {
+    bool intact = false;
+    std::string why;
+};
+StagedCheck checkStaged(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir);
+
 /// Removes staging.tmp\ and staging\.
 common::Result<void> clearStaging(const QString& updateDir);
 

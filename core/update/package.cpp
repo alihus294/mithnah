@@ -19,11 +19,15 @@ namespace {
 
 bool cancelled(const std::atomic<bool>* cancel) { return cancel && cancel->load(); }
 
-common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext& ctx, const QString* filesDir, storage::FileOps* files) {
-    ZipReader zip;
-    auto opened = zip.open(mupPath);
-    if (!opened) return opened.error();
+/// What checks 1 to 6 found: the verified manifest and, for check 7, the payload entries by manifest path (they point into the open zip).
+struct FirstSix {
+    VerifiedPackage verified;
+    QHash<QString, const ZipEntry*> payload;
+};
 
+/// Checks 1 to 6 of package.h on an open zip. The ONE place they are written: the full verification (run) and verifyManifestOnly both call it
+/// (ruling 855 Q10).
+common::Result<FirstSix> checksOneToSix(ZipReader& zip, const VerifyContext& ctx) {
     // 1. Structure and names.
     const ZipEntry* manifestEntry = nullptr;
     const ZipEntry* signatureEntry = nullptr;
@@ -108,6 +112,24 @@ common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext&
     }
     if (payload.size() != expected) return common::Error{errors::kPackageMismatch, "package holds files the manifest does not list"};
 
+    FirstSix out;
+    out.verified.manifest = m;
+    out.verified.manifestBytes = manifestBytes.value();
+    out.verified.signature = signature.value();
+    out.verified.keySlot = slot.value();
+    out.payload = payload;
+    return out;
+}
+
+common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext& ctx, const QString* filesDir, storage::FileOps* files) {
+    ZipReader zip;
+    auto opened = zip.open(mupPath);
+    if (!opened) return opened.error();
+    auto first = checksOneToSix(zip, ctx);
+    if (!first) return first.error();
+    const Manifest& m = first.value().verified.manifest;
+    const QHash<QString, const ZipEntry*>& payload = first.value().payload;
+
     // 7. Payload sizes and hashes.
     for (const ManifestFile& f : m.files) {
         if (f.source != FileSource::Package) continue;
@@ -139,17 +161,21 @@ common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext&
         if (!equalDigests(hash.result(), f.sha512)) return common::Error{errors::kHashMismatch, "SHA-512 differs: " + f.path.toStdString()};
     }
 
-    VerifiedPackage v;
-    v.manifest = parsed.value();
-    v.manifestBytes = manifestBytes.value();
-    v.signature = signature.value();
-    v.keySlot = slot.value();
-    return v;
+    return first.value().verified;
 }
 
 }  // namespace
 
 common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx) { return run(mupPath, ctx, nullptr, nullptr); }
+
+common::Result<VerifiedPackage> verifyManifestOnly(const QString& mupPath, const VerifyContext& ctx) {
+    ZipReader zip;
+    auto opened = zip.open(mupPath);
+    if (!opened) return opened.error();
+    auto first = checksOneToSix(zip, ctx);
+    if (!first) return first.error();
+    return first.value().verified;
+}
 
 common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir, storage::FileOps& files) {
     return run(mupPath, ctx, &filesDir, &files);
