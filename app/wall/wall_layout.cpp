@@ -59,6 +59,7 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     const double u = theme::Metrics(in.size).unit();
     L.unit = u;
     L.textScale = s;
+    L.timesScale = s;
     const double W = in.size.width(), H = in.size.height();
 
     L.frameOuter = QRectF(28 * u, 28 * u, W - 56 * u, H - 56 * u);
@@ -170,6 +171,14 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
 }
 
 }  // namespace
+
+double WallLayout::designPx(TextRole role) const {
+    return roleSpec(role).designAt(role == TextRole::CellTime ? timesScale : textScale, role == TextRole::CellTime ? 0.0 : softFloorScale);
+}
+
+WallLayout layoutWith(const LayoutInput& in, const LayoutKnobs& knobs) {
+    return layoutAt(in, knobs.s);   // the header's first commit: only s acts until the ladder lands
+}
 
 WallLayout computeLayout(const LayoutInput& in) {
     const double want = std::max(theme::kMinTextScale, std::min(theme::kMaxTextScale, in.textScale));
