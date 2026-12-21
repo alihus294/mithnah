@@ -1,6 +1,7 @@
 // The library screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
 #include <QFile>
 
+#include <cstdlib>
 #include <memory>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -324,6 +325,29 @@ private slots:
         QCOMPARE(lib()->selectedRow(), 0);
         f.key(Qt::Key_Up);
         QCOMPARE(lib()->selectedRow(), 0);
+    }
+    /// D19 (addendum section 4.1, proposal B): the selected row is filled with primaryDeep (its 3 px bright border stays the selection mark), so its star and page
+    /// count read at textSecondary (5.18:1); on the old primaryDim fill the muted page count was 2.26:1. No solid pixel of the muted colour is left in the row.
+    void theSelectedRowReadsOnItsFill() {
+        startWall();
+        openLib();
+        QCOMPARE(lib()->selectedRow(), 0);
+        const QImage img = lib()->grab().toImage();
+        const theme::Palette& pal = f.rt->host().theme.palette();
+        const QRect row = lib()->rowRect(0);
+        const auto sameColour = [](QRgb a, const QColor& b, int tol) {
+            return std::abs(qRed(a) - b.red()) <= tol && std::abs(qGreen(a) - b.green()) <= tol && std::abs(qBlue(a) - b.blue()) <= tol;
+        };
+        const QPoint fillAt(row.center().x(), row.top() + 3 + 8);   // under the 3 px border, above the line of text
+        QVERIFY2(sameColour(img.pixel(fillAt), pal.primaryDeep, 3), qPrintable(QColor(img.pixel(fillAt)).name()));
+        int muted = 0, secondary = 0;
+        for (int y = row.top() + 6; y < row.bottom() - 6; ++y)
+            for (int x = row.left() + 6; x < row.right() - 6; ++x) {
+                if (sameColour(img.pixel(x, y), pal.textMuted, 2)) ++muted;
+                if (sameColour(img.pixel(x, y), pal.textSecondary, 2)) ++secondary;
+            }
+        QCOMPARE(muted, 0);
+        QVERIFY2(secondary > 0, "the star or the page count in textSecondary");
     }
     void escClosesLibrary() {
         startWall();

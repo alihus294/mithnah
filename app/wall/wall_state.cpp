@@ -44,7 +44,7 @@ unsigned changedGroups(const WallState& a, const WallState& b) {
     if (a.hijri != b.hijri || a.gregorian != b.gregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix) g |= kGroupClock;
     if (a.drift != b.drift) g |= kGroupClock | kGroupNextBlock | kGroupCountdown;   // the whole clock zone moves
-    if (a.hasNext != b.hasNext || a.nextName != b.nextName || a.nextTime != b.nextTime) g |= kGroupNextBlock;
+    if (a.hasNext != b.hasNext || a.nextLabel != b.nextLabel || a.nextName != b.nextName || a.nextTime != b.nextTime) g |= kGroupNextBlock;
     if (a.countdown != b.countdown) g |= kGroupCountdown;
     if (a.prayers != b.prayers || a.cells != b.cells) g |= kGroupRow;
     if (a.hasEvent != b.hasEvent || !(a.event == b.event)) g |= kGroupEvent;
@@ -78,6 +78,7 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.updateNotice = s.updateNote != UpdateNote::None;   // the same row: it only exists, and never adds a second one
     in.securityFile = s.securityFile;                      // and so does this one (ruling 817)
     in.hasEvent = s.hasEvent;
+    in.eventToday = s.hasEvent && s.event.today;           // the strip is never hidden on the event's own day (M-G2 D5)
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.hasNext = s.hasNext;
     return in;

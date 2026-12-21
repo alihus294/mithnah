@@ -104,7 +104,15 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             PrayerCell c;
             c.key = QLatin1String(key);
             c.name = strings::prayerName(c.key);
-            c.time = t ? timeText(*t) : strings::noTime();
+            if (t) {
+                const common::CivilDateTime f = local(*t);
+                const ClockText split = clockText(f.hour, f.minute, s.twelveHour);   // the one split timeOfDayText joins (M-G2 D3)
+                c.digits = split.time;
+                c.suffix = split.suffix;
+                c.time = timeText(*t);
+            } else {
+                c.digits = c.time = strings::noTime();
+            }
             s.cells.push_back(c);
         };
         cell("fajr", d.fajr);
@@ -122,6 +130,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             s.hasNext = true;
             s.nextAtMs = next->at.ms;
             const QString key = QLatin1String(nextKey(next->name));
+            s.nextLabel = strings::nextPrayerLabel();   // B16 gives sunrise and midnight their own words in 1.0.5, with Q4 (ruling 871 A)
             s.nextName = strings::prayerName(key);
             s.nextTime = timeText(next->at);
             s.countdown = unsure ? strings::timeUnconfirmed() : strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);
@@ -170,6 +179,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         if (s.prayers != PrayerAvailability::NoData) s.prayers = PrayerAvailability::ClockUnset;
         s.cells.clear();
         s.hasNext = false;
+        s.nextLabel.clear();
         s.nextName.clear();
         s.nextTime.clear();
         s.countdown.clear();

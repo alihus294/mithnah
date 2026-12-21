@@ -29,7 +29,8 @@ namespace {
 bool sameInput(const LayoutInput& a, const LayoutInput& b) {
     return a.size == b.size && a.textScale == b.textScale && a.bannerVisible == b.bannerVisible && a.hasLogo == b.hasLogo &&
            a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.restoreIncomplete == b.restoreIncomplete && a.updateNotice == b.updateNotice && a.securityFile == b.securityFile && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
-           a.hasEvent == b.hasEvent && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext;
+           a.hasEvent == b.hasEvent && a.eventToday == b.eventToday && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext &&
+           a.clockMinDesignPx == b.clockMinDesignPx && a.clockEmergencyDesignPx == b.clockEmergencyDesignPx;   // eventToday: ruling 864 (6)
 }
 }  // namespace
 
@@ -144,7 +145,10 @@ void WallWidget::onState(unsigned groups) {
     if (groups & kGroupNextBlock) add(layout_.nextBlock.united(layout_.unavailable).translated(drift));
     if (groups & kGroupCountdown) add(layout_.countdown.translated(drift));
     // the highlighted cell's glow reaches 8 design px outside its cell and the cell's border half its width more: repaint a margin
-    if (groups & kGroupRow) add(layout_.prayerRow.adjusted(-16 * layout_.unit, -16 * layout_.unit, 16 * layout_.unit, 16 * layout_.unit));
+    if (groups & kGroupRow) {
+        const double halo = kRowHaloDesignPx * layout_.unit;
+        add(layout_.prayerRow.adjusted(-halo, -halo, halo, halo));
+    }
     if (groups & kGroupEvent) add(layout_.eventStrip);
     if (groups & kGroupClock && (groups & kGroupNextBlock) && (groups & kGroupCountdown)) add(layout_.clockZone);   // the zone moved
 }

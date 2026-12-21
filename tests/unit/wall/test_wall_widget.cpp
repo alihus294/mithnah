@@ -389,6 +389,53 @@ private slots:
         QVERIFY2(rec.rects.isEmpty(), "nothing repaints once the banner is gone");
     }
 
+    /// Ruling 864 (6), M-G2 D5: an upcoming strip that yielded its room yesterday (the banner and a notice row at 720p hide it, stage 3) is back on the event's
+    /// own day. The day changes no row, so only eventToday tells the widget to lay the wall out again (sameInput).
+    void aStripHiddenYesterdayIsBackOnItsDay() {
+        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), bannerConfig(0));   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
+        f.controller->setRestoreWarning(true);
+        settle();
+        const WallState& before = f.controller->state();
+        QVERIFY2(before.hasEvent && !before.event.today, qPrintable(before.event.title));
+        QVERIFY(f.widget->banner().visible());
+        QVERIFY2(f.widget->layout().eventStrip.isEmpty() && f.widget->layout().eventHidden, "the upcoming strip yields its room");
+        f.rig.clock.setUtc(baghdadUtc(2027, 1, 3, 10, 0, 0));
+        f.controller->tick();
+        settle();
+        const WallState& on = f.controller->state();
+        QVERIFY2(on.hasEvent && on.event.today, qPrintable(on.event.title));
+        QVERIFY2(!f.widget->layout().eventStrip.isEmpty() && !f.widget->layout().eventHidden, "the strip is back on its day");
+        const WallLayout fresh = computeLayout(layoutInputFor(on, f.widget->size(), f.rig.theme.textScale(), f.widget->banner().visible(), f.widget->hasLogo()));
+        QVERIFY(f.widget->layout().eventStrip == fresh.eventStrip && f.widget->layout().clock == fresh.clock);   // the widget's layout is not a stale one
+    }
+
+    /// Once the tile band has yielded (stage 1 on), the upcoming strip sits one gap above the five times, and the next cell's glow (8 design
+    /// px outside its cell) reaches into the strip's repaint margin. Repainting any one group's region alone must leave what a full paint shows:
+    /// the row is painted wherever its glow is inside the clip, not only where its cells are (the stale glow at maghrib, step 106).
+    void aGroupRepaintedAloneKeepsTheNextCellsGlow() {
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));   // the replay test's wall: banner, upcoming strip, 1280x720, large
+        const WallLayout& L = f.widget->layout();
+        QVERIFY2(L.tileBand.isEmpty() && !L.eventStrip.isEmpty(), "the tile band has yielded and the strip is shown");
+        bool next = false;
+        for (const PrayerCell& c : f.controller->state().cells) next = next || c.next;
+        QVERIFY(next);
+        QVERIFY2(L.prayerRow.top() - L.eventStrip.bottom() < 8 * L.unit + 3, "the glow reaches the strip's repaint margin");
+        Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
+        const QImage truth = shadow.full();
+        const QPointF drift(f.controller->state().drift.x() * L.unit, f.controller->state().drift.y() * L.unit);
+        const QVector<QPair<const char*, QRectF>> groups = {
+            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable).translated(drift)},
+            {"countdown", L.countdown.translated(drift)}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
+        for (const auto& g : groups) {
+            QImage canvas = truth;
+            shadow.paint(&canvas, QRegion(g.second.adjusted(-3, -3, 3, 3).toAlignedRect()));   // what WallWidget::onState asks for
+            QRect where;
+            const int stale = differingPixels(canvas, truth, &where, kStrongDiff);
+            QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 repainted alone: %2 stale pixels inside %3,%4 %5x%6")
+                                                .arg(QLatin1String(g.first)).arg(stale).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
+        }
+    }
+
     void theCloseButtonDismissesUntilTheTextChanges() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));
         QVERIFY(f.widget->banner().visible());

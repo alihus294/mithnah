@@ -310,6 +310,7 @@ QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
         if (r.kind == RowKind::Info && r.label.isEmpty()) {
             const int textW = view.l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
             rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+            rep.linePitch = std::max(1, kit::linePitch(look, 28));
         }
         out.push_back(rep);
     }
@@ -1049,6 +1050,12 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
     return l;
 }
 
+QRect SettingsOverlay::tabRect(Tab tab) const {
+    const kit::Look look(&host_.theme, window()->size());
+    const int i = static_cast<int>(tab);
+    return i >= 0 && i < kTabCount ? currentView(look).l.tabs[i] : QRect();
+}
+
 QRect SettingsOverlay::rowRect(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
     const View view = currentView(look);
@@ -1062,6 +1069,33 @@ QRect SettingsOverlay::rowRect(const QString& rowId) const {
 QRect SettingsOverlay::rowsViewport() const {
     const kit::Look look(&host_.theme, window()->size());
     return currentView(look).l.viewport;
+}
+
+QRect SettingsOverlay::listClip() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return listClip(currentView(look), look);
+}
+
+QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
+    const Layout& l = view.l;
+    QRect clip = l.viewport;
+    if (!moreLiesBelow(l)) return clip;
+    // rows 16 and 18: the list ends on a whole line, never through letters (the scroll mark says more lies below)
+    for (const RowGeom& g : l.rows) {
+        const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+        if (r.top() > l.viewport.bottom() || r.bottom() <= l.viewport.bottom()) continue;   // wholly below the view, or wholly in it
+        if (r.top() <= l.viewport.top()) break;                                               // a row taller than the view: its edge is the best there is
+        const Row& row = view.rows[g.index];
+        int end = r.top() - 1;   // a row is not cut: it is left for the scroll
+        if (row.kind == RowKind::Info && row.label.isEmpty()) {   // a wrapped sentence (drawn from r.top() + 4) ends after its last whole line
+            const int pitch = std::max(1, kit::linePitch(look, 28));
+            const int whole = (l.viewport.bottom() + 1 - (r.top() + 4)) / pitch;
+            if (whole > 0) end = r.top() + 4 + whole * pitch - 1;
+        }
+        clip.setBottom(std::max(l.viewport.top(), end));
+        break;
+    }
+    return clip;
 }
 
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
@@ -1127,15 +1161,21 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     for (int i = 0; i < kTabCount; ++i) {
         const bool sel = static_cast<int>(tab_) == i;
         p.setRenderHint(QPainter::Antialiasing);
-        // the selected tab is told by its fill; the gold border is the focus mark and belongs to the focused row alone (ruling 207's idea)
+        // the selected tab is told by its fill and the bar below (D21); the gold border is the focus mark and belongs to the focused row alone (ruling 207's idea)
         p.setPen(QPen(look.pal.hairline, 1));
         p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
         p.drawRoundedRect(l.tabs[i].adjusted(3, 0, -3, 0), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
         kit::drawLine(&p, l.tabs[i], str(tabLabel(static_cast<Tab>(i))), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
+        if (sel) {   // D21: the fill alone is 1.63:1 against the strip; a bar in `primary` along the bottom edge (6.14:1 against bgSurface, 3.77:1 against its own primaryDeep fill) tells the selected tab (over the label, so a descender never breaks it)
+            const int bar = std::max(3, look.px(4));
+            const QRect t = l.tabs[i].adjusted(3, 0, -3, 0);
+            const int inset = look.px(theme::radius::kMd);   // clear of the rounded corners
+            p.fillRect(QRect(t.left() + inset, t.bottom() - bar + 1, t.width() - 2 * inset, bar), look.pal.primary);
+        }
     }
 
     p.save();
-    p.setClipRect(l.viewport);
+    p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const int pad = look.px(kRowInset);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
@@ -1234,7 +1274,7 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
-    if (!l.viewport.contains(e->pos())) return;
+    if (!listClip(view, look).contains(e->pos())) return;   // a row left for the scroll (rows 16 and 18) is not painted, so it is not pressed either
     const QPoint pt(e->pos().x() - l.viewport.left(), e->pos().y() - l.viewport.top() + scroll_);
     for (const RowGeom& g : l.rows) {
         if (!g.rect.contains(pt)) continue;

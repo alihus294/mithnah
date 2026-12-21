@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QImage>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QFileInfo>
@@ -708,6 +709,77 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
         f.key(Qt::Key_Escape);
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+    }
+
+    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 4 design px) in `primary`
+    /// along its bottom edge (6.14:1 against the strip), on the selected tab only; the gold border stays the focus mark alone (ruling 207).
+    void theSelectedTabHasABarAlongItsBottomEdge() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        for (int t = 0; t < kTabCount; ++t) {
+            s->setTab(static_cast<Tab>(t));
+            const QImage img = s->grab().toImage();
+            const QColor bar = f.rt->host().theme.palette().primary;
+            for (int i = 0; i < kTabCount; ++i) {
+                const QRect r = s->tabRect(static_cast<Tab>(i));
+                QVERIFY(!r.isEmpty());
+                int onBar = 0;
+                const int y = r.bottom() - 1;   // inside the bar's rows, whatever its height (at least 3)
+                for (int x = r.left() + r.width() / 4; x < r.right() - r.width() / 4; ++x) {
+                    const QRgb px = img.pixel(x, y);
+                    if (std::abs(qRed(px) - bar.red()) <= 3 && std::abs(qGreen(px) - bar.green()) <= 3 && std::abs(qBlue(px) - bar.blue()) <= 3) ++onBar;
+                }
+                if (i == t) QVERIFY2(onBar >= r.width() / 2 - 2, qPrintable(QStringLiteral("tab %1 selected: %2 bar pixels").arg(i).arg(onBar)));
+                else QVERIFY2(onBar == 0, qPrintable(QStringLiteral("tab %1 not selected (tab %2 is): %3 bar pixels").arg(i).arg(t).arg(onBar)));
+            }
+        }
+    }
+
+    /// Rows 16 and 18 (addendum section 4.2, first choice): where the list goes on below the view, its clip ends on a whole line. No row is cut through: a row
+    /// either shows whole or is left for the scroll, and a wrapped sentence (an information row) may end only after one of its lines (its pitch from its top), so
+    /// no letters are cut in half (the hint «... المدير.» of settings-time-unset, the help lines of the time tab). The scroll mark still says more lies below.
+    void whereTheListGoesOnItsClipEndsOnAWholeLine() {
+        int cut = 0;
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                SettingsOverlay* s = f.openSettings();
+                for (int t = 0; t < kTabCount; ++t) {
+                    s->setTab(static_cast<Tab>(t));
+                    if (!s->moreLiesBelow()) continue;
+                    const QRect clip = s->listClip();
+                    const QRect view = s->rowsViewport();
+                    QVERIFY(clip.top() == view.top() && clip.bottom() <= view.bottom() && clip.height() > 0);
+                    if (clip.bottom() < view.bottom()) {   // what the owner sees: nothing of a row is painted below the clip, and nothing there can be pressed
+                        const QImage img = s->grab().toImage();
+                        const QRect band(view.left() + 12, clip.bottom() + 1, view.width() - 24, view.bottom() - clip.bottom());   // clear of the scroll mark at the left edge
+                        const QRgb ground = img.pixel(band.right(), band.top());
+                        int painted = 0;
+                        for (int y = band.top(); y <= band.bottom(); ++y)
+                            for (int x = band.left(); x <= band.right(); ++x)
+                                if (img.pixel(x, y) != ground) ++painted;
+                        QVERIFY2(painted == 0, qPrintable(QStringLiteral("%1x%2 %3 tab %4: %5 pixels painted below the clip").arg(size.width()).arg(size.height())
+                                                              .arg(QLatin1String(textSize)).arg(t).arg(painted)));
+                        const QString before = s->focusedRowId();
+                        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, band.center());
+                        QCOMPARE(s->focusedRowId(), before);
+                    }
+                    for (const SettingsOverlay::RowReport& r : s->rowReports()) {
+                        if (r.rect.top() > clip.bottom() || r.rect.bottom() <= clip.bottom()) continue;   // wholly below the clip, or wholly in it
+                        if (r.rect.top() <= clip.top()) continue;                                           // a row taller than the view: nothing better
+                        ++cut;
+                        const QString where = QStringLiteral("%1x%2 %3 tab %4 row %5: rows %6..%7, clip ends %8").arg(size.width()).arg(size.height())
+                                                  .arg(QLatin1String(textSize)).arg(t).arg(r.id).arg(r.rect.top()).arg(r.rect.bottom()).arg(clip.bottom());
+                        QVERIFY2(r.linePitch > 0, qPrintable(where + QStringLiteral(": a row that is not a wrapped sentence is cut")));
+                        QVERIFY2((clip.bottom() + 1 - (r.rect.top() + 4)) % r.linePitch == 0, qPrintable(where + QStringLiteral(": the sentence is cut inside a line")));
+                    }
+                }
+            }
+        qInfo("%d sentences end on a whole line at the clip", cut);
     }
 
     void noPinMeansNoPrompt() {

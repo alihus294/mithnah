@@ -9,6 +9,7 @@ mithnah_add_unit_test(test_app_overlays TIMEOUT 120 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_runtime TIMEOUT 150 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_error_toast LIBRARIES mithnah_app_shell)   # D2: an error toast stays long enough to read, or until tapped
 mithnah_add_unit_test(test_app_contact_order LIBRARIES mithnah_app_shell)   # rulings 581, 585: the support contact reads in the typed order (visual order, read from Qt's layout)
+mithnah_add_unit_test(test_app_menu_pill LIBRARIES mithnah_app_shell)   # M-G2 1C: the pill's one rectangle (B15) and its faded look (D20)
 mithnah_add_unit_test(test_app_platform LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_power_events LIBRARIES mithnah_app_shell)   # M-J plan Phase 2: sleep and wake to the time source; a Resume after a cancelled sleep
 mithnah_add_unit_test(test_app_place_text LIBRARIES mithnah_app_shell)
@@ -22,6 +23,6 @@ add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/text" "${CMAKE_CURRENT_BINA
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/error_toast" "${CMAKE_CURRENT_BINARY_DIR}/visual_error_toast")
 
 # LeakSanitizer: the offscreen plugin's own screen leak is suppressed for these widget tests (lsan.supp says why); ours are not.
-foreach(_t test_app_theme test_app_fonts test_app_text test_app_overlays test_app_error_toast test_app_contact_order test_app_runtime test_app_pin_check test_app_pin_worker)
+foreach(_t test_app_theme test_app_fonts test_app_text test_app_overlays test_app_error_toast test_app_contact_order test_app_menu_pill test_app_runtime test_app_pin_check test_app_pin_worker)
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()
