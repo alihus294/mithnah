@@ -113,6 +113,10 @@ bool clockEmergencyCorner(const Case& c) { return (c.banner && c.warnings() == 3
 bool pillReservationCorner(const Case& c) { return c.banner && c.location && c.warnings() == 3 && c.scale > 1.24 && c.scale < 1.26 && !(c.event && c.today); }
 constexpr double kPillReservationDesignPx = 4.5;
 
+/// The same reservation's second effect: the banner and the location line with no warning row at 'كبير جداً' hide an upcoming strip (stage 3),
+/// where the plan's model kept it at stage 2 (s 0.657 before B15). Named for the director with the corner above.
+bool pillReservationStripCase(const Case& c) { return c.banner && c.location && c.warnings() == 0 && c.scale > 1.49; }
+
 /// Rule R4: the soft floors are crossed only on the event's own day with two or three warning rows.
 bool softFloorCorner(const Case& c) { return c.event && c.today && c.warnings() >= 2; }
 
@@ -415,7 +419,7 @@ private slots:
 
     /// Rule R3: an upcoming strip yields only after the secondary text has reached its soft floors (the plan's correction 1): when it is hidden, the
     /// same wall with the strip, no tile band and every secondary role at its soft floor leaves the clock less than 150. Three warning rows at
-    /// 720p hide it; with no warning row and no banner it is never hidden.
+    /// 720p hide it; with no warning row it is never hidden (the plan's "0 warnings never"), but for the named case of the pill's reservation.
     void theUpcomingStripYieldsAfterSecondaryText() {
         int hidden = 0;
         for (const Case& c : cases()) {
@@ -433,7 +437,8 @@ private slots:
                 k.softFloorScale = 1;
                 QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
             }
-            if (c.warnings() == 0 && !c.banner) QVERIFY2(!L.eventStrip.isEmpty(), qPrintable(why + QStringLiteral(" hidden on a wall with no warning row")));
+            if (c.warnings() == 0 && !pillReservationStripCase(c)) QVERIFY2(!L.eventStrip.isEmpty(), qPrintable(why + QStringLiteral(" hidden on a wall with no warning row")));
+            if (pillReservationStripCase(c) && L.eventStrip.isEmpty()) QVERIFY2(L.stage == 3 && std::abs(L.timesScale - c.scale) < kEps, qPrintable(why));
         }
         QVERIFY(hidden > 0);
         for (double setting : {1.25, 1.5}) {
@@ -504,8 +509,9 @@ private slots:
         }
     }
 
-    /// The allocator is one function of LayoutInput: the knobs it reports give back its own geometry.
-    void theReportedKnobsGiveTheSameLayout() {
+    /// The flags a layout reports follow the stage that gave it: the emergency from stage 5, crowded from 7, degraded only at 8, a hidden strip
+    /// only for an upcoming event from stage 3, the five times below the setting only from stage 6.
+    void theReportedFlagsFollowTheStage() {
         for (const Case& c : cases()) {
             if (c.size != QSize(1280, 720) && c.size != QSize(1920, 1080)) continue;
             const LayoutInput in = inputOf(c);
