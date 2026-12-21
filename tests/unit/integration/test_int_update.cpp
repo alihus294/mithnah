@@ -2444,6 +2444,10 @@ private slots:
         s.idle.tracker = s.idle.slideshow = false;
         s.prayers.clear();
         s.c->tick();
+        if (!launcher) {   // ruling 862: the press without the launcher took no request; under it, one press does
+            QVERIFY(s.exits.empty());
+            s.c->installNow();
+        }
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// The settings stay open while a prayer comes and goes: the line follows within a minute, each way. On c9e4346: no line.

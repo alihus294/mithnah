@@ -244,7 +244,9 @@ void UpdateController::start() {
     }
     // Row 56 (rulings 717, 855 Q1): a request saved by an earlier run stands again for its version only (applyResult has ended it if the launcher
     // answered). Its hold is judged at the first tick (dropOutlivedArm), its quiet moment as a fresh one's.
-    if (!ledger_.requestVersion.isEmpty()) {
+    // Ruling 862: a process that cannot install leaves a saved request untouched (not restored, so neither dropped nor rewritten).
+    const bool here = !d_.installsHere || d_.installsHere();
+    if (here && !ledger_.requestVersion.isEmpty()) {
         if (stagedVersion_ && *stagedVersion_ == ledger_.requestVersion) {
             operatorArm_ = true;
             armVersion_ = ledger_.requestVersion;
@@ -349,6 +351,12 @@ void UpdateController::installNow() {
 }
 
 void UpdateController::takeArm(update::ClockHold told) {
+    // Ruling 862: where nothing can install (no launcher) no request is taken and none is saved, by any path; a request saved by an earlier process
+    // stays as it is. Under the launcher the staged version then goes by the scheduled rules, never "at the opening" (855 Q8).
+    if (d_.installsHere && !d_.installsHere()) {
+        if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request not taken: this process cannot install"));
+        return;
+    }
     operatorArm_ = true;
     armToldUnder_ = told;
     armVersion_ = stagedVersion_.value_or(QString());   // ruling 752: the version on the screen when he asked
