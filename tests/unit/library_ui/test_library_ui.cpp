@@ -184,7 +184,7 @@ private slots:
     // --- prefs file -----------------------------------------------------------------------------------------------------------------
     void theUnavailableScreenSaysWhatToDoNext() {   // ruling 155
         const QString t = library::strings::libraryUnavailable();
-        QVERIFY2(t.contains(QStringLiteral("أعيدوا تشغيل التطبيق")), qPrintable(t));
+        QVERIFY2(t.contains(QStringLiteral("أعد تشغيل التطبيق")), qPrintable(t));
         QVERIFY(t.size() < 70);   // one centred line at 1280x720
     }
 

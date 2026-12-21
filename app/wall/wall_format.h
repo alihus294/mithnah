@@ -28,7 +28,7 @@ qint64 countdownNextChangeMs(qint64 remainingMs);
 
 /// The old HONORIFIC_RE: the title names an Imam, the Prophet or Fatima, so a circled "ع" follows it.
 bool isHonorific(const QString& title);
-/// "اليوم" / "غداً" / "بعد N يوم".
+/// "اليوم" / "غداً" / "بعد يومين" / "بعد ٣ أيام" / "بعد ١١ يوماً" (G48: common::dayCountText, the one formatter).
 QString daysLabel(int days);
 /// "الأحد، ١٢ ديسمبر ٢٠٢٦".
 QString gregorianText(const common::CivilDate& date);

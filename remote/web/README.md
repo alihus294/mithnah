@@ -11,7 +11,7 @@ The contract is `remote/protocol/README.md` + `remote-protocol.schema.json`; tes
 | `app.js` | UI, socket, commands | `/app.js` |
 
 `remote/server/CMakeLists.txt` embeds every `*.html *.css *.js` file here under its own name and serves it at `/<name>` (`index.html` at `/`). Asset URLs
-carry no query string (the server answers a query string with 400). Size: 87,740 bytes in total (gzip 26,383 bytes; `node tests/e2e/size-report.mjs`); budget 150 KB
+carry no query string (the server answers a query string with 400). Size: 136,940 bytes in total (gzip 44,015 bytes; `node tests/e2e/size-report.mjs`); budget 150 KB
 (a unit test fails above it).
 
 ## Rules the page keeps
@@ -40,7 +40,7 @@ carry no query string (the server answers a query string with 400). Size: 87,740
   with a sentence that says what to copy instead. The rules are those of the wall's `core/geo/coordinate_text.cpp`; `tests/data/coordinate_text_vectors.json`
   holds both parsers to the same answers (`tests/e2e/unit/core.test.mjs` here, `tests/unit/geo` there).
 - `location.setCoords` is never saved by the phone alone (phase 7 rulings 200-202, `remote/protocol/README.md` 4.4): after `ack {outcome:"wall_confirm"}` the page shows
-  «أكّد الموقع على الشاشة» (`#wall-box`) and says nothing was changed; only `location.decided` ends it (`confirmed`: «تم تغيير الموقع», `declined`, `expired`,
+  «وافق على تغيير الموقع من الشاشة» (`#wall-box`) and says nothing was changed; only `location.decided` ends it (`confirmed`: «تم تغيير الموقع», `declined`, `expired`,
   `replaced`, `failed`: each with its own sentence). `ack {outcome:"suppressed"}` (a decline less than a minute ago) says to try again later. Waits are counted, so a
   `replaced` for an earlier proposal of this phone does not hide the box of the newer one; a 75 s timer clears a wait whose answer never came. `location.setCity` still changes the city at once (a far one asks `confirm_required` first); its only addition is the `busy` retry below.
 - City commands and `busy` (plan 3 of 1.0.2, ruling 473): the wall reads its city list in the background, and until it is ready `location.searchCities`,

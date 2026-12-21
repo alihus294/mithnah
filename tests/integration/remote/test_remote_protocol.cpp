@@ -250,6 +250,17 @@ private slots:
         QCOMPARE(QSet<QString>(mine.begin(), mine.end()), QSet<QString>(wire.begin(), wire.end()));
     }
 
+    /// Ruling 858 (S2; glossary G01, G02, G03, G25, G39): no text the page shows for an error holds a word 1.0.4 retired, so a copied line cannot bring it back.
+    void noMessageUsesARetiredWord() {
+        const QStringList retired = {QStringLiteral("هاتف"), QStringLiteral("هواتف"), QStringLiteral("اقتران"), QStringLiteral("الاقتران"), QStringLiteral("أعد المحاولة"),
+                                     QStringLiteral("رمز الاقتران"), QStringLiteral("متابعة الركعات")};
+        QStringList texts;
+        for (int i = 0; i < kErrorCodeCount; ++i) texts << messageAr(static_cast<ErrorCode>(i));
+        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting, ErrorReason::PairingClosed, ErrorReason::WrongCode}) texts << messageAr(r);
+        for (const QString& text : texts)
+            for (const QString& word : retired) QVERIFY2(!text.contains(word), qPrintable(text + QStringLiteral(" / ") + word));
+    }
+
     /// UX-C11 (rulings 414 Q4b, 442): the page adds the support contact to every message that says to call support, and it knows which those
     /// are from vectors.json. This is the proof that the list is the server's: a messageAr that starts or stops saying «الدعم» fails here until the
     /// vector list (and with it the page's `SUPPORT_CODES`) is changed in the same commit.

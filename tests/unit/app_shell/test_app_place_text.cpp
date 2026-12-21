@@ -50,7 +50,7 @@ private slots:
         qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
         const QString dir = place::defaultTzDir();
         QVERIFY2(QDir(dir).exists(), qPrintable(dir));
-        QCOMPARE(plain(place::zoneLine(QStringLiteral("Asia/Baghdad"), dir, january())), QStringLiteral("التوقيت: غرينتش +٣"));
+        QCOMPARE(plain(place::zoneLine(QStringLiteral("Asia/Baghdad"), dir, january())), QStringLiteral("المنطقة الزمنية: غرينتش +٣"));
         QCOMPARE(plain(place::zoneValue(QStringLiteral("Asia/Kolkata"), dir, january())), QStringLiteral("غرينتش +٥:٣٠"));
         QCOMPARE(plain(place::zoneValue(QStringLiteral("America/St_Johns"), dir, january())), QStringLiteral("غرينتش -٣:٣٠"));
         QCOMPARE(plain(place::zoneValue(QStringLiteral("America/St_Johns"), dir, july())), QStringLiteral("غرينتش -٢:٣٠"));   // summer time

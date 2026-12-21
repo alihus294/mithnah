@@ -57,6 +57,11 @@ struct VerifiedPackage {
 /// Full verification, payload hashes included; writes nothing.
 common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx);
 
+/// Checks 1 to 6 only (the same code the full verification runs first, not a copy: ruling 855 Q10): structure, signature, manifest, version policy,
+/// delta base files, payload entry set. The payload is NOT inflated, so check 7 (payload sizes and hashes) is not made: the caller compares files it
+/// already has with the returned manifest (staging.h checkStaged). Writes nothing.
+common::Result<VerifiedPackage> verifyManifestOnly(const QString& mupPath, const VerifyContext& ctx);
+
 /// Full verification while writing each payload file to `filesDir`/<path> (directories created as needed; `filesDir` must exist and
 /// should be empty). Each file is flushed to the disk before it is closed; the folders are the caller's business. On failure the files written so far stay in `filesDir`; the caller (staging.h) discards the directory.
 common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir,

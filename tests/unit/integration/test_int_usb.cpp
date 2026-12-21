@@ -1293,7 +1293,7 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>());   // staged, armed only at a quiet moment under the launcher
     }
     /// Ruling 231b: inside a prayer window (10 minutes before to 30 after a prayer, the rule the update waits by) the question says the update
-    /// comes after the prayer; outside it keeps «بعد دقيقة تقريبًا». Both sides of both edges of dhuhr's window, a minute away from each edge.
+    /// comes after the prayer; outside it keeps «بعد دقيقة تقريباً». Both sides of both edges of dhuhr's window, a minute away from each edge.
     void theUpdateTextFollowsThePrayerWindow_data() {
         QTest::addColumn<qint64>("fromDhuhrMs");
         QTest::addColumn<bool>("inside");
@@ -1332,7 +1332,7 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(inside));
         QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد الصلاة")), inside);
-        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريبًا")), !inside);
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريباً")), !inside);
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
     }
@@ -2157,8 +2157,9 @@ private slots:
         }
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
-        QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
+        const bool here = hold != QLatin1String("no launcher");   // ruling 725 (855 Q8): without the launcher the body says it does not install here
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset, here));
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")), here);
         if (hold == QLatin1String("question")) {
             *s.roots << other.path();
             QTest::qWait(200);   // seen while the first question is open
@@ -2166,7 +2167,8 @@ private slots:
         pastTheGuard(prompt(a));
         pressYes(a);
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet));
+        QCOMPARE(a.win().toasts()->current()->hint,
+                 strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : here ? strings::UsbStaged::Quiet : strings::UsbStaged::NotHere));
         if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
     }
     /// Ruling 700: the question promised a quiet moment away from the prayers, and the clock is lost before the answer. The «نعم» was given to that text:

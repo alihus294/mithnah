@@ -25,6 +25,9 @@ struct ShellFixture {
     std::vector<int> exits;
     std::unique_ptr<shell::AppRuntime> rt;
 
+    // A test of the wall and not of a set clock: setUtc() moves the date here as time passing, so the judgement of a set clock (M-J plan 2.4) is off, as in 1.0.3.
+    ShellFixture() { clock.setJudgesJumps(false); }
+
     /// `beforeStart` runs after the data folder exists and before the stores load (corrupt a file, pre-seed a PIN file ...).
     void start(std::vector<shell::FeatureEntry> features = {}, const std::function<void(const QString&)>& beforeStart = nullptr) {
         shell::RuntimeOptions o;

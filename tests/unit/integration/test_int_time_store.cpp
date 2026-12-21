@@ -119,6 +119,9 @@ private slots:
         r.clock.setUtc(common::UtcMs{1230768000000LL});   // 2009, the BIOS date
         QVERIFY(source.read().warnings & kTimeWarningBeforeBuild);
         r.clock.setUtc(common::UtcMs{kT0 + 60000});       // the operator fixes the clock
+        // the set to 2009 in this run is asked about once Windows is right again (M-J plan 2.4, row 7): «نعم» ends it
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        QVERIFY(source.acknowledgeClock().ok());
         QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
     }
 
@@ -136,11 +139,13 @@ private slots:
             QCOMPARE(next.correctionMs(), std::int64_t(600000));
             QCOMPARE(next.lastSeen()->ms, kT0 + 600000);   // the stamp goes with it, in the same write (M-G5 Phase 1)
         }
-        r.clock.setUtc(common::UtcMs{kT0 - 3600000});
+        r.clock.advanceMs(60000);
+        r.clock.setUtc(common::UtcMs{kT0 + 60000 - 3600000});   // Windows set an hour back: absorbed, the wall stays on the phone's time (M-J plan 2.4)
         QVERIFY(source.acknowledgeClock().ok());
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
-        QCOMPARE(next.lastSeen()->ms, kT0 - 3600000 + 600000);
+        QCOMPARE(next.lastSeen()->ms, kT0 + 60000 + 600000);
+        QCOMPARE(next.saved().tiedMs.value_or(0), std::int64_t(600000 + 3600000));
     }
 
     // ---- The tie (ruling 597): the file ----------------------------------------------------------------------------------------------
@@ -1481,6 +1486,156 @@ private slots:
     void theBuildTimeIsSane() {
         QVERIFY(buildTimeFloor().ms >= 1767225600000LL);
         QVERIFY(buildTimeFloor().ms <= common::systemClock().nowUtc().ms + 24LL * 3600 * 1000);
+    }
+
+    // ---- A set clock on the disk (M-J plan 2.4, D8; ruling 732) ---------------------------------------------------------------------------
+
+    void aJumpOnAPcWithNothingSavedWritesNothing() {
+        Rig r;
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        source.read();
+        r.clock.setUtc(common::UtcMs{kT0 + 3600000});
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        QVERIFY(!r.fs.exists(kPath));   // a PC that has saved nothing stays untouched until the hourly flush
+        QVERIFY(store.flush().ok());
+        QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+    }
+
+    void aJumpIsOnTheDiskAtOnceWhereATimeJsonExists() {
+        for (const bool phone : {true, false}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(phone ? 600000 : 0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            r.clock.setUtc(common::UtcMs{kT0 + 3 * 3600000});
+            source.read();
+            const QByteArray disk = r.fs.readAll(kPath).value();   // no flush
+            if (phone) {
+                QVERIFY2(disk.contains("\"utcOffsetMs\":-10200000"), disk.constData());
+                QVERIFY2(disk.contains("\"correctionMs\":-10200000"), disk.constData());
+                QVERIFY(!disk.contains("unconfirmed"));
+            } else {
+                QVERIFY2(disk.contains("\"unconfirmed\":true"), disk.constData());
+            }
+        }
+    }
+
+    // Row 26, tied and plain. A plain file is the case that hides: the set changes nothing that is kept (the wall follows Windows), and the question
+    // in force meanwhile is only the one of the unreadable file, which the late reading of an intact file ends.
+    void aJumpBeforeTheFileIsReadStaysAsked() {
+     for (const std::int64_t correction : {std::int64_t(600000), std::int64_t(0)}) {
+      for (const bool lastGood : {false, true}) {   // with last-good, the time in force meanwhile is the file's own
+        Rig r;
+        r.fs.putDurable(kPath, timeJson(correction));
+        if (lastGood) r.fs.putDurable(kLastGood, timeJson(correction));
+        r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(!store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        r.clock.setUtc(common::UtcMs{kT0 + 3 * 3600000});
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        r.fs.clearFailures();
+        QVERIFY(store.load().ok());
+        QVERIFY2(trustOf(source.read().warnings) == TimeTrust::Doubt,   // what was shown meanwhile is not the file's time: still asked
+                 qPrintable(QStringLiteral("correction %1 last-good %2").arg(qlonglong(correction)).arg(lastGood)));
+      }
+     }
+    }
+
+    // ... and a read that failed once, with no set clock meanwhile, asks nothing more once the intact file is read (the signal is the set clock's,
+    // not every keep() of a question that was already up).
+    void aFileReadLateWithoutAJumpAsksNothingMore() {
+        for (const bool lastGood : {false, true}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(0));
+            if (lastGood) r.fs.putDurable(kLastGood, timeJson(0));
+            r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(!store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+            r.clock.advanceMs(60000);
+            source.read();
+            r.fs.clearFailures();
+            QVERIFY(store.load().ok());
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+        }
+    }
+
+    // Rollback (ruling 854): what 1.0.4 writes after a jump has only the keys 1.0.3 and 1.0.2 know, and each shows the time the wall showed or asks.
+    // 1.0.3's reader is this FileTimeStore's (the format of the file is unchanged); 1.0.2's is the rule "Windows' wall fields + correctionMs".
+    void aJumpIsReadTheSameByTheOlderReaders() {
+        for (const bool phone : {true, false}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(phone ? 600000 : 0));
+            std::int64_t shown = 0;
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                source.read();
+                r.clock.setUtc(common::UtcMs{kT0 + 3 * 3600000});
+                shown = source.read().utc.ms;
+            }
+            const QJsonObject o = QJsonDocument::fromJson(r.fs.readAll(kPath).value()).object();
+            const QStringList known{QStringLiteral("schema"), QStringLiteral("lastSeenUtcMs"), QStringLiteral("correctionMs"), QStringLiteral("utcOffsetMs"),
+                                    QStringLiteral("zoneDiffMs"), QStringLiteral("unconfirmed"), QStringLiteral("perRun")};
+            for (const QString& key : o.keys()) QVERIFY2(known.contains(key), qPrintable(key));
+            QCOMPARE(o.value(QStringLiteral("schema")).toInt(), 1);
+            const std::int64_t by102 = r.zone().fromWall(r.clock.read().wall).value().utc.ms + std::int64_t(o.value(QStringLiteral("correctionMs")).toDouble());
+            QCOMPARE(by102, shown);
+            QCOMPARE(o.value(QStringLiteral("unconfirmed")).toBool(), !phone);   // 1.0.2 knows the bit: the plain wall is asked there too
+            FileTimeStore again(r.df, kPath);
+            QVERIFY(again.load().ok());
+            TimeSource next(r.clock, r.zone(), kBuild, again);
+            const TimeReading after = next.read();
+            QCOMPARE(after.utc.ms, shown);
+            QVERIFY(trustOf(after.warnings) == (phone ? TimeTrust::Trusted : TimeTrust::Doubt));
+        }
+    }
+
+    void aSetClockQuestionSurvivesARestart() {
+        Rig r;
+        r.fs.putDurable(kPath, timeJson(0));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            r.clock.setUtc(common::UtcMs{kT0 + 3600000});
+            QVERIFY(source.read().question == TimeQuestion::Confirm);
+        }   // the power is pulled: no flush
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::Confirm);
+    }
+
+    // Item 69: the stamp that follows a corrected place back is on the disk before setZone() returns; on a PC that has saved nothing, not at all.
+    void theStampShiftIsOnDiskBeforeSetZoneReturns() {
+        for (const bool saved : {true, false}) {
+            Rig r;
+            if (saved) r.fs.putDurable(kPath, timeJson(0, kT0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            if (!saved) QCOMPARE(store.lastSeen()->ms, kT0);
+            source.setZone(loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Karachi")).value());   // +3's wall fields read on +5
+            QCOMPARE(store.lastSeen()->ms, kT0 - 2 * 3600000);
+            if (saved) {
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                QCOMPARE(next.lastSeen()->ms, kT0 - 2 * 3600000);
+            } else {
+                QVERIFY(!r.fs.exists(kPath));
+            }
+        }
     }
 };
 

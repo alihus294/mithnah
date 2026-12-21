@@ -17,8 +17,10 @@
         "tz": "Asia/Riyadh",
         "serverTimeUtcMs": 1765440000000,
         "clockWarning": "none",
+        "countdown": true,
         "prayer": {
           "status": "unavailable",
+          "reason": "no_data",
           "date": "2025-12-11",
           "times": {
             "fajr": {

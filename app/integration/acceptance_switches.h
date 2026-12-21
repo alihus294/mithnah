@@ -44,6 +44,8 @@ public:
     ScaledClock(const common::Clock& base, double speed);
     common::ClockReading read() const override;
     std::int64_t monotonicMs() const override { return base_.monotonicMs(); }
+    /// Not real time: its UTC runs `speed` times faster than the monotonic clock, which every pair of readings would take for a set clock (M-J plan 2.2).
+    bool judgesJumps() const override { return false; }
 
 private:
     const common::Clock& base_;

@@ -142,6 +142,17 @@ WinINet client as well on Windows).
   thread (cost: "Staging layout").
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).
 - `removableDriveRoots()` lists `DRIVE_REMOVABLE` only; large USB disks that Windows reports as fixed are not scanned.
+- **1.0.4 (lane U).**
+  - `readStagedFor(updateDir, installed)` is `readStaged` with the launcher's own refusals (ruling 689): a staged version that is not newer than
+    `installed`, or is in `bad-versions.txt`, reads as nothing staged (`not_newer` / `bad_version`). The app offers and arms only what this returns.
+    `armStagedUpdate(..., installed)` uses it, so no marker is written for a version the launcher would throw away. The app never deletes `staging\`; the
+    launcher does at its next start (ruling 855 Q3).
+  - `verifyManifestOnly(mupPath, ctx)` runs checks 1 to 6 of `stagePackage` (signature, manifest, bad versions, base) and no extraction. It is the same code:
+    both call the one `checksOneToSix` (ruling 855 Q10).
+  - `checkStaged(mupPath, ctx, updateDir)` says whether `staging\` is still exactly what that signed package stages: `staging.txt` byte for byte as
+    `renderStagingDescriptor` writes it, no other entry under `staging\`, `files\` holding exactly the package's files, each with its SHA-512. `why` names
+    the first check that failed (`package <code>`, `descriptor`, `files`, `hash <path>`, `cancelled`). The automatic check uses it so that the version
+    staged now is not rewritten every day, and is staged afresh only when it is damaged (rulings 659, 668).
 
 ## Not here (Phase 7 / other orders)
 The update state machine and UI binding (check at start/midnight, offline retry, state shown in settings), drive-arrival notification,

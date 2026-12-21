@@ -100,6 +100,7 @@ void Integration::install(shell::RuntimeOptions& options) {
         pinWaitTimer_.stop();
         securityTimer_.stop();
         host_ = nullptr;    // a firewall step or USB scan still running answers into nothing
+        power_.reset();     // its destructor takes the filter out of the application
         phone_.reset();
         todaysDua_.reset();
     };
@@ -145,6 +146,14 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     host.setBuildTime(buildTime);
     makeTimeSource(host.config.config().zone);
     host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
+    // Windows' sleep and wake hold the judgement of a set clock (M-J plan 2.3); before a time source exists there is no pair to hold. One line
+    // each in the log, beside the jump line of TimeHub, so that support reads what the wall knew.
+    power_ = std::make_unique<shell::PowerEvents>([this, h](shell::PowerEvents::Event e) {
+        const bool resume = e == shell::PowerEvents::Event::Resume;
+        h->logger.warning(QStringLiteral("time"), resume ? QStringLiteral("event=power.resume") : QStringLiteral("event=power.suspend"));
+        if (time::TimeSource* source = timeSource()) source->powerEvent(resume ? time::TimeSource::PowerEvent::Resume : time::TimeSource::PowerEvent::Suspend);
+    });
+    qApp->installNativeEventFilter(power_.get());
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
@@ -634,7 +643,7 @@ void Integration::askAboutUsb(UsbFindings found) {
         const auto body = [this, told] {
             if (!updates_) return strings::usbUpdateBody();
             *told = updates_->clockHold();
-            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
+            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told, launcher_->underLauncher());   // ruling 725 (855 Q8)
         };
         questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
                                [told] { return *told == update::ClockHold::Unset; }, false};
@@ -818,6 +827,7 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     const bool unset = now == update::ClockHold::Unset;
     strings::UsbStaged then = unset && free ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet;
     if (!requestStands(told, now)) then = unset ? strings::UsbStaged::ClockLost : strings::UsbStaged::TimeNotKept;   // the «نعم» has been dropped
+    if (!launcher_->underLauncher()) then = strings::UsbStaged::NotHere;   // ruling 725 (855 Q8): nothing installs in this process
     t.hint = strings::usbStagedHint(then);
     t.durationMs = 15000;
     h->toasts().post(t);

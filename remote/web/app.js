@@ -336,9 +336,9 @@
         lsDel(LS_TOKEN);
         clearWallState();
         showPair(closingReason === 'forgotten'
-          ? 'تم فصل هذا الهاتف. اربطه من جديد عند الحاجة.'
+          ? 'أُلغي إقران هذا الجوال. أقرنه من جديد عند الحاجة.'
           : (code === 4403
-            ? 'أُلغي ربط هذا الهاتف من الشاشة. اربطه من جديد.'
+            ? 'أُلغي إقران هذا الجوال من الشاشة. أقرنه من جديد.'
             : C.PAIR_UNKNOWN_PHONE));   // UX-C21: true after an eviction, a removal or a reset; a pairing never expires by time
       } else {
         // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
@@ -353,8 +353,8 @@
     if (action === 'manual') {
       manualStop = true;
       setConn(closingReason === 'evicted'
-        ? 'فُصل هذا الهاتف لإفساح المجال لجهاز آخر.'
-        : 'فُتحت الصفحة من مكان آخر على هذا الهاتف.', true, true);
+        ? 'قُطع اتصال هذا الجوال لإفساح المجال لجوال آخر.'
+        : 'فُتحت الصفحة من مكان آخر على هذا الجوال.', true, true);
       return;
     }
     if (action === 'wait') {
@@ -540,7 +540,7 @@
   }
 
   function onPairError(p) {
-    var t = p.messageAr || 'تعذّر الربط';
+    var t = p.messageAr || 'تعذّر الإقران';
     // Before pairing is done there is no dashboard, so no contact: a message that says to call support gets only the card's line (ruling 558, P2)
     if (C.pointsToSupport(p.code)) t += '\n' + C.supportLine(undefined);
     if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
@@ -548,7 +548,7 @@
     }
     if (p.code === 'pair_expired') { qrToken = null; setQrMode(false); }   // the QR is spent or the screen closed: the code field returns, to type the code instead
     pairStatus(t, true);
-    // At a large font the status sits under the fold: the operator taps «ربط» and sees nothing happen. Bring the refusal into view once (not on the
+    // At a large font the status sits under the fold: the operator taps «إقران» and sees nothing happen. Bring the refusal into view once (not on the
     // per-second countdown below, which must not fight the reader's scrolling).
     bringIntoView($('pair-status'));
     if (p.retryAfterSec) {
@@ -582,7 +582,7 @@
   }
 
   // UX-C15: the QR route used to pair at once with a random name («هاتف ٤٢٧») that the person at the wall could not match to this phone. It now stops on the pairing
-  // screen with the name field shown (the code field is not needed, the QR holds it) and pairs when the person taps «ربط». The token waits in memory only.
+  // screen with the name field shown (the code field is not needed, the QR holds it) and pairs when the person taps «إقران». The token waits in memory only.
   var qrToken = null;
   var PAIR_HELP = $('pair-help').textContent;
   var PAIR_HELP_QR = 'اكتب اسماً يعرفه القائم على الشاشة، ثم اضغط الزر أدناه.';
@@ -607,7 +607,7 @@
       lsSet(LS_NAME, qrName);
       var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
       $('pair-submit').disabled = true;
-      pairStatus('جاري ربط الهاتف…', false);
+      pairStatus('جاري إقران الجوال…', false);
       openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: qrName } });
       return;
     }
@@ -617,7 +617,7 @@
     if (!codeName) { refuseEmptyName(); return; }
     lsSet(LS_NAME, codeName);
     $('pair-submit').disabled = true;
-    pairStatus('جاري ربط الهاتف…', false);
+    pairStatus('جاري إقران الجوال…', false);
     openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: codeName } });
   });
 
@@ -694,7 +694,7 @@
     var doubt = C.timeUncertain(d);   // ruling 696: no ticking countdown and no highlight while the wall's time is in doubt
 
     var warn = $('warn');
-    if (d.clockWarning === 'tz_mismatch') { warn.hidden = false; warn.textContent = 'المنطقة الزمنية لحاسوب الشاشة تختلف عن موقع المسجد. اضغط للمراجعة.'; }
+    if (d.clockWarning === 'tz_mismatch') { warn.hidden = false; warn.textContent = 'المنطقة الزمنية لجهاز الشاشة تختلف عن موقع المسجد. اضغط للمراجعة.'; }
     else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = C.CLOCK_DOUBT_BANNER; }   // ruling 697
     else warn.hidden = true;
 
@@ -733,7 +733,7 @@
       var u = d.upcoming[j];
       var l2 = mk('li');
       l2.appendChild(mk('div', null, u.titleAr));
-      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غداً' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يوماً')));
+      l2.appendChild(mk('div', 'when', C.dayCountText(u.daysAway)));
       up.appendChild(l2);
     }
   }
@@ -778,17 +778,17 @@
     var s = data.slideshow;
     var has = !!(s && s.active && s.deck);
     $('ss-title').textContent = has ? s.deck.titleAr : 'لا يوجد عرض مفتوح';
-    $('ss-page').textContent = has ? 'الصفحة ' + C.toArabicDigits(s.page + 1) + ' من ' + C.toArabicDigits(s.pageCount) + (s.blanked ? ' — الشاشة سوداء' : '') : '';
+    $('ss-page').textContent = has ? 'الصفحة ' + C.toArabicDigits(s.page + 1) + ' من ' + C.toArabicDigits(s.pageCount) + (s.blanked ? ' — الشاشة مخفية' : '') : '';
     $('ss-hint').hidden = has;
     var ids = ['ss-prev', 'ss-next', 'ss-first', 'ss-last', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
     $('ss-blank').setAttribute('aria-pressed', has && s.blanked ? 'true' : 'false');
-    $('ss-blank').textContent = has && s.blanked ? 'إظهار الشاشة' : 'شاشة سوداء';
+    $('ss-blank').textContent = has && s.blanked ? 'إظهار الشاشة' : 'إخفاء الشاشة';
 
     var t = data.tracker;
     var open = !!(t && t.open);
-    var txt = 'المتابعة مغلقة';
+    var txt = 'متابعة الصلاة مغلقة';
     if (open) {
       txt = t.phase === 'tasbih' ? 'تسبيح الزهراء' : 'الركعة ' + C.toArabicDigits(t.rakah) + ' من ' + C.toArabicDigits(t.rakahs);
       if (t.prayer && TRACKER_PRAYER_AR[t.prayer]) txt += ' — ' + TRACKER_PRAYER_AR[t.prayer];
@@ -820,7 +820,7 @@
     if (s && n > s.pageCount) n = s.pageCount;
     return cmd('slideshow.goto', { page: n - 1 }, null, function (m) { if (m.type !== 'error') $('ss-goto-input').value = ''; });
   });
-  onTwoTap('ss-close', 'اضغط مرة أخرى للإنهاء', function () {
+  onTwoTap('ss-close', 'اضغط مرة أخرى للإغلاق', function () {
     cmd('slideshow.close', { ifRev: rev('slideshow') });
   });
 
@@ -977,7 +977,7 @@
     hjBtns[hi].addEventListener('click', function (ev) {
       var d = data.dashboard;
       if (!d) return;
-      cmd('hijri.correction.set', { delta: Number(ev.currentTarget.getAttribute('data-hijri')), forMonth: { year: d.hijri.year, month: d.hijri.month } }, 'تم تعديل التاريخ الهجري');
+      cmd('hijri.correction.set', { delta: Number(ev.currentTarget.getAttribute('data-hijri')), forMonth: { year: d.hijri.year, month: d.hijri.month } }, 'تم تصحيح الشهر الهجري الحالي');
     });
   }
 
@@ -1005,7 +1005,7 @@
   }
   var DECIDED_TEXT = {
     confirmed: ['تم تغيير الموقع', false],
-    declined: ['لم يُعتمد الموقع على الشاشة. لم يتغير شيء.', true],
+    declined: ['رُفض الموقع على الشاشة. لم يتغير شيء.', true],
     expired: ['انتهت المهلة ولم يجب أحد على الشاشة. لم يتغير شيء.', true],
     replaced: ['حلّ محله اقتراح أحدث.', false],
     failed: ['لم تستطع الشاشة حفظ الموقع. حاول مرة أخرى.', true]
@@ -1224,14 +1224,14 @@
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
-      if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
-      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها أن يوافق عليه.', false);
+      if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الجوال', false);
+      else if (o === 'wall_confirm') toast('وصل اقتراح الوقت إلى الشاشة. اطلب من القائم على الشاشة أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
     });
   });
 
-  onTwoTap('btn-forget', 'اضغط مرة أخرى للفصل', function () {
+  onTwoTap('btn-forget', 'اضغط مرة أخرى لإلغاء الإقران', function () {
     cmd('device.forget', {}, null, function (m) {
       if (m.type !== 'error') { lsDel(LS_TOKEN); }
       return false;

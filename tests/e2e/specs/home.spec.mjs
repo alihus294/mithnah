@@ -118,7 +118,7 @@ for (const v of PHONE_VIEWS) {
     // another cause (no prayer data): the old sentence, which sends to the location, and nothing else changes
     wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none', eventsEmpty: false });
     await expect(page.locator('#hijri-card')).toBeVisible();
-    await expect(page.locator('#prayer-list')).toContainText('أوقات الصلاة غير متاحة الآن. تأكد من الموقع');   // ruling 768: the same word as the countdown line
+    await expect(page.locator('#prayer-list')).toContainText('أوقات الصلاة غير متاحة الآن. تأكّد من الموقع');   // ruling 768: the same word as the countdown line
     await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
   });
 }
@@ -233,9 +233,31 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
     await expect(page.locator('#warn')).not.toHaveText(S.banner);
     await expect(page.locator('#next-name')).not.toHaveText('—');
-    wall.mock.setDashboard({ clockWarning: 'none' });
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch', countdown: true });       // 1.0.4, item 70: a phone's time under a zone warning counts down, as on the wall
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(countdown).toHaveText(/[٠-٩]/);
+    await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');             // the zone's banner stays
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch', countdown: false });      // 1.0.4, a plain wall under the same warning
+    await expect(countdown).toHaveText(S.uncertain);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(0);
+    wall.mock.setDashboard({ clockWarning: 'none', countdown: null });
     await expect(page.locator('#warn')).toBeHidden();
     await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
     await expect(countdown).toHaveText(/[٠-٩]/);                                    // and the countdown ticks again
   });
 }
+
+// Ruling 854 D7 (ruling 695's field): a 1.0.4 wall says why it has no times. A far-north mosque in Doubt (`not_here` with clock_behind) keeps its Hijri date and the
+// older sentence, which an Unset wall (`clock_unset`) does not: the overlap the page could not tell apart on 1.0.3 ends. Rows are vectors.json prayerUnavailable.
+test('prayer times unavailable at a far-north mosque in doubt: the Hijri date stays, the sentence is not the unset one', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await expect(page.locator('#prayer-list .p').first()).toBeVisible();
+  wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'clock_behind', prayerReason: 'not_here' });
+  await expect(page.locator('#prayer-list')).toContainText('الموقع');
+  await expect(page.locator('#prayer-list')).not.toHaveText(MSG.prayerUnavailable.unset);
+  await expect(page.locator('#hijri-card')).toBeVisible();
+  wall.mock.setDashboard({ prayerReason: 'clock_unset', eventsEmpty: true });
+  await expect(page.locator('#prayer-list')).toHaveText(MSG.prayerUnavailable.unset);
+  await expect(page.locator('#hijri-card')).toBeHidden();
+});

@@ -200,6 +200,7 @@ QJsonObject FakeWall::dashboard() const {
     d.insert(QStringLiteral("tz"), c.zone);
     d.insert(QStringLiteral("serverTimeUtcMs"), static_cast<qint64>(now.ms));
     d.insert(QStringLiteral("clockWarning"), clockWarning_);
+    d.insert(QStringLiteral("countdown"), clockWarning_ == QLatin1String("none"));   // 1.0.4 (ruling 854 D7): a fake wall without a phone's time counts down only unwarned
     d.insert(QStringLiteral("prayer"), prayer);
     d.insert(QStringLiteral("hijri"), hijriJson);
     d.insert(QStringLiteral("eventsToday"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("test-event")}, {QStringLiteral("kind"), QStringLiteral("wiladah")}, {QStringLiteral("titleAr"), QStringLiteral("مناسبة اليوم")}}});

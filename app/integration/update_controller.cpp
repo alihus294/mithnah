@@ -27,6 +27,19 @@ constexpr const char* kKeptPackage = "staged.mup";   ///< the last package stage
 
 QString versionText(const Version& v) { return QString::fromStdString(versionToString(v)); }
 
+/// The launcher's word for a result, as last-result.txt writes it (core/update/staging.cpp, readApplyResult).
+QString resultWord(update::ApplyResult::Kind k) {
+    using K = update::ApplyResult::Kind;
+    switch (k) {
+        case K::Confirmed: return QStringLiteral("confirmed");
+        case K::RolledBack: return QStringLiteral("rolled-back");
+        case K::Rejected: return QStringLiteral("rejected");
+        case K::BaseMismatch: return QStringLiteral("base-mismatch");
+        case K::Postponed: return QStringLiteral("postponed");
+    }
+    return QStringLiteral("-");
+}
+
 /// An error of the package itself (not of this PC, the network or the version policy): the file is deleted and counted.
 bool isBadPackage(const std::string& code) {
     return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
@@ -102,7 +115,9 @@ void UpdateController::setPhase(Phase phase, const std::string& error) {
 settings::UpdateStatus::Wait UpdateController::waitNow() const {
     using Wait = settings::UpdateStatus::Wait;
     if (status_.phase != Phase::Ready || exiting_) return Wait::None;
-    if (!d_.installsHere || !d_.installsHere() || !d_.quietNow || !d_.activity) return Wait::None;
+    // Ruling 725: a process that cannot install (no launcher) says so before every other reason, asked for or not; no hook wired: no such line
+    if (d_.installsHere && !d_.installsHere()) return Wait::NotHere;
+    if (!d_.installsHere || !d_.quietNow || !d_.activity) return Wait::None;
     const auto in = d_.quietNow();
     if (!in) return Wait::None;
     if (!operatorArm_) {   // R9: nobody has asked yet, and it does not go by itself
@@ -144,10 +159,37 @@ void UpdateController::saveShownTime() {
 
 void UpdateController::readStaged() {
     const std::optional<QString> before = stagedVersion_;
-    const auto r = update::readStaged(d_.updateDir);
+    // Ruling 689: a staged version the launcher would refuse (not newer than this one, or barred) is not offered and not armed; staging\ stays as it
+    // is (ruling 855 Q3), the launcher throws it away at its next start. Said once per run and version.
+    std::string refused;
+    const auto r = update::readStagedFor(d_.updateDir, d_.installed, &refused);
     stagedVersion_.reset();
     if (r.ok() && r.value()) stagedVersion_ = versionText(r.value()->version);
+    if (!refused.empty()) {
+        const auto raw = update::readStaged(d_.updateDir);
+        const QString line = QStringLiteral("staged %1 not offered: %2")
+                                 .arg(raw.ok() && raw.value() ? versionText(raw.value()->version) : QStringLiteral("-"), QString::fromStdString(refused));
+        if (line != refusedLogged_ && d_.logger) d_.logger->warning(QStringLiteral("update"), line);
+        refusedLogged_ = line;
+    }
     if (stagedVersion_ != before) lastWait_.clear();   // ruling 433: a package staged or discarded: its wait is logged afresh
+    dropArmOfAnotherVersion();
+}
+
+void UpdateController::dropArmOfAnotherVersion() {
+    if (!operatorArm_ || !stagedVersion_ || *stagedVersion_ == armVersion_) return;
+    if (d_.logger)
+        d_.logger->warning(QStringLiteral("update"),
+                           QStringLiteral("operator request dropped %1: another version staged (%2)").arg(armVersion_.isEmpty() ? QStringLiteral("-") : armVersion_, *stagedVersion_));
+    endRequest();
+}
+
+void UpdateController::endRequest() {
+    operatorArm_ = false;
+    armVersion_.clear();
+    if (ledger_.requestVersion.isEmpty()) return;
+    ledger_.forgetRequest();
+    save();
 }
 
 // Rulings 231c, 432, 433: support must see why a staged update has not gone yet. armIfQuiet runs every minute, so a line is written only when
@@ -174,12 +216,32 @@ void UpdateController::start() {
         }
     }
     const UpdateLedger onDisk = ledger_;
+    readStaged();
+    // Ruling 672 for a ledger of 1.0.3 or older, whose stamp names no version: it was taken with `version` (update_controller.cpp of 1.0.3, the Staged
+    // outcome writes both in one save), so it is that version's only while that version is the one staged now. Anything else, a newer version renamed
+    // onto staging\ before the ledger was saved included, drops the stamp: the reading errs only towards "no grace" (ruling 855).
+    if (ledger_.stampVersionMissing) {
+        ledger_.stampVersionMissing = false;
+        if (ledger_.stagedAtMs >= 0 && stagedVersion_ && *stagedVersion_ == ledger_.version) ledger_.stagedVersion = ledger_.version;
+        else ledger_.stagedAtMs = -1;
+    }
     noteRunning(ledger_, d_.installed, known);   // before the result: a rollback has the last word
     ResultAction action = ResultAction::None;
     bool trialOver = false;   // the launcher has confirmed this very version
     const auto result = update::readApplyResult(d_.updateDir);
     if (result) {
+        const QString asked = ledger_.requestVersion;
+        const update::ClockHold askedUnder = ledger_.requestHold;
+        // A file that could not be deleted is read again at every start: already applied, it does not end a request saved after it (row 56)
+        const bool readBefore = resultAlreadyApplied(onDisk, *result);
         action = applyResult(ledger_, *result, d_.installed);
+        if (readBefore) {
+            ledger_.requestVersion = asked;
+            ledger_.requestHold = askedUnder;
+        } else if (!asked.isEmpty() && d_.logger) {
+            // Ruling 861: a request the result ends says so, so that support can tell why an asked install did not come
+            d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request ended result=%1").arg(resultWord(result->kind)));
+        }
         trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only
@@ -187,6 +249,26 @@ void UpdateController::start() {
                                                           .arg(result->version, result->reason)
                                                           .arg(result->count)
                                                           .arg(static_cast<int>(action)));
+    }
+    // Row 56 (rulings 717, 855 Q1): a request saved by an earlier run stands again for its version only (applyResult has ended it if the launcher
+    // answered). Its hold is judged at the first tick (dropOutlivedArm), its quiet moment as a fresh one's.
+    // Ruling 862: a process that cannot install leaves a saved request untouched (not restored, so neither dropped nor rewritten).
+    const bool here = !d_.installsHere || d_.installsHere();
+    if (here && !ledger_.requestVersion.isEmpty()) {
+        if (stagedVersion_ && *stagedVersion_ == ledger_.requestVersion) {
+            operatorArm_ = true;
+            armVersion_ = ledger_.requestVersion;
+            armToldUnder_ = ledger_.requestHold;
+        } else {
+            // what is there, as the launcher would take it: another version, one it would refuse (barred, not newer: "not offered"), or nothing
+            std::string refused;
+            (void)update::readStagedFor(d_.updateDir, d_.installed, &refused);
+            const QString why = stagedVersion_    ? QStringLiteral("another version staged (%1)").arg(*stagedVersion_)
+                                : !refused.empty() ? QStringLiteral("not offered (%1)").arg(QString::fromStdString(refused))
+                                                   : QStringLiteral("nothing staged");
+            if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: %2").arg(ledger_.requestVersion, why));
+            ledger_.forgetRequest();
+        }
     }
     noticeSaved_ = ledger_.notice == onDisk.notice && ledger_.noticeMinutes == onDisk.noticeMinutes;
     // a first run writes nothing (the ledger comes with the first update, and names this version then)
@@ -280,8 +362,20 @@ void UpdateController::installNow() {
 }
 
 void UpdateController::takeArm(update::ClockHold told) {
+    // Ruling 862: where nothing can install (no launcher) no request is taken and none is saved, by any path; a request saved by an earlier process
+    // stays as it is. Under the launcher the staged version then goes by the scheduled rules, never "at the opening" (855 Q8).
+    if (d_.installsHere && !d_.installsHere()) {
+        if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request not taken: this process cannot install"));
+        return;
+    }
     operatorArm_ = true;
     armToldUnder_ = told;
+    armVersion_ = stagedVersion_.value_or(QString());   // ruling 752: the version on the screen when he asked
+    // Row 56: kept in the ledger, so that a restart before the quiet moment does not lose it (a request naming no version is not kept)
+    const UpdateLedger before = ledger_;
+    ledger_.requestVersion = armVersion_;
+    ledger_.requestHold = armVersion_.isEmpty() ? update::ClockHold::None : told;
+    if (!(ledger_ == before)) save();
     dropOutlivedArm();   // the clock may have gone while the package was checked, or since the settings showed it
 }
 
@@ -289,11 +383,11 @@ void UpdateController::dropOutlivedArm() {
     if (!operatorArm_) return;
     const update::ClockHold now = clockHold();
     if (requestStands(armToldUnder_, now)) return;
-    operatorArm_ = false;
     const QString why = now == update::ClockHold::Unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart");
     if (d_.logger)
         d_.logger->warning(QStringLiteral("update"),
                            QStringLiteral("operator request dropped %1: %2, it was made before the screen said so").arg(stagedVersion_.value_or(QString()), why));
+    endRequest();
 }
 
 void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {
@@ -317,7 +411,8 @@ void UpdateController::check(bool byOperator) {
     const UpdateDeps& d = d_;
     std::atomic<bool>* cancel = &cancel_;
     const QString url = d.feedUrl;
-    run([this, ledger, url, byOperator, cancel, &d] {
+    const QString requested = operatorArm_ ? armVersion_ : QString();   // ruling 855 Q4: the version a standing request is for
+    run([this, ledger, url, byOperator, cancel, requested, &d] {
         Outcome out;
         out.fromFeed = true;
         const auto finish = [&] { post([this, out, byOperator] { onOutcome(out, byOperator); }); };
@@ -348,6 +443,24 @@ void UpdateController::check(bool byOperator) {
         }
         out.version = newest;
         out.package = pkg.value().kind == update::PackageKind::Delta ? QStringLiteral("delta") : QStringLiteral("full");
+        // The version staged now, as the launcher would take it (ruling 689), read here on the worker.
+        const auto onDisk = update::readStagedFor(d.updateDir, d.installed);
+        const std::optional<Version> stagedNow = onDisk.ok() && onDisk.value() ? std::optional<Version>(onDisk.value()->version) : std::nullopt;
+        // Ruling 752: the staged version never goes back, whoever looks (a stick's newer version is not overtaken by an older one from the feed).
+        if (stagedNow && compareVersions(feed.value().version, *stagedNow) < 0) {
+            out.kind = Outcome::Kind::UpToDate;
+            out.package.clear();
+            out.detail = "staged " + versionToString(*stagedNow) + " is newer than offered " + newest.toStdString();
+            return finish();
+        }
+        // Ruling 855 Q4: while a request stands for the staged version, the automatic check does not replace it, even by a newer one. "Check now" may,
+        // and the request is then dropped with its log line (dropArmOfAnotherVersion).
+        if (!byOperator && stagedNow && !requested.isEmpty() && versionText(*stagedNow) == requested && newest != requested) {
+            out.kind = Outcome::Kind::UpToDate;
+            out.package.clear();
+            out.detail = "an operator request stands for " + requested.toStdString();
+            return finish();
+        }
         if (ledger.version == newest && ledger.stopStaging() && !byOperator) {
             out.code = kErrUpdateNeedsAttention;
             out.detail = "this version is stopped until the operator checks again";
@@ -364,12 +477,31 @@ void UpdateController::check(bool byOperator) {
         o.allowLoopbackHttp = d.allowLoopbackHttp;
         o.cancel = cancel;
         Outcome staged;
+        // Rulings 668, 659, 855 Q10 ("not staging again"): the version staged now, as the launcher would take it (ruling 689), read here on the worker.
+        // Only an automatic check may keep it; "check now" stages afresh as before (ruling 659).
+        std::string damaged;
+        const bool sameStaged = !byOperator && stagedNow && versionText(*stagedNow) == newest;
         for (bool again = false;; again = true) {
             const auto got = update::downloadResumable(*client, target, o);
             if (!got.ok()) {
                 out.code = got.error().code;
                 out.detail = got.error().message;
                 return finish();
+            }
+            if (sameStaged && !again) {
+                update::VerifyContext ctx;
+                ctx.trusted = d.trusted;
+                ctx.installed = d.installed;
+                ctx.installedAppDir = d.appDir;
+                ctx.cancel = cancel;
+                const update::StagedCheck intact = update::checkStaged(target.finalPath, ctx, d.updateDir);
+                if (intact.intact) {
+                    staged.kind = Outcome::Kind::Staged;
+                    staged.version = newest;
+                    staged.verifiedAgain = true;
+                    break;
+                }
+                damaged = intact.why;
             }
             staged = stageWorker(target.finalPath, newest);
             // Ruling 669: a file kept from an earlier download that cannot be staged is fetched anew, once. Not for a delta that does not fit:
@@ -383,6 +515,7 @@ void UpdateController::check(bool byOperator) {
         staged.fromFeed = true;
         staged.offered = out.offered;
         staged.package = out.package;
+        staged.damaged = damaged;
         out = staged;
         finish();
     });
@@ -456,6 +589,7 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
                        .arg(byOperator ? QStringLiteral("operator") : QStringLiteral("auto"), versionText(d_.installed),
                             out.offered.isEmpty() ? QStringLiteral("-") : out.offered, result);
     if (!out.package.isEmpty()) line += QStringLiteral(" package=") + out.package;
+    if (out.verifiedAgain) line += QStringLiteral(" again=verified");   // after "result=staged": tools/ci/rehearsal.py staged_rx still matches
     if (!out.code.empty()) line += QStringLiteral(" code=") + QString::fromStdString(out.code);
     if (!out.detail.empty()) line += QStringLiteral(" why=\"") + QString::fromStdString(out.detail) + QLatin1Char('"');
     // warning, every outcome: the app log keeps warnings and above only (AppRuntime's logLevel), and this line is what support and the
@@ -466,6 +600,15 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
     logCheck(out, byOperator);
+    if (!out.damaged.empty() && d_.logger) {   // ruling 659 (b): what staging\'s check found is said; staged afresh, or why not
+        const std::string& why = out.damaged;
+        // only these three say that staging\ itself is wrong; a refused kept package or a cancelled check says nothing about it
+        const bool damaged = why == "descriptor" || why == "files" || why.rfind("hash ", 0) == 0;
+        const QString what = out.kind == Outcome::Kind::Staged ? QStringLiteral("staged afresh") : QStringLiteral("not staged afresh: ") + QString::fromStdString(out.code);
+        d_.logger->warning(QStringLiteral("update"), QStringLiteral("staged %1 %2: %3 (%4)")
+                                                         .arg(out.version, damaged ? QStringLiteral("damaged") : QStringLiteral("not checked"), what,
+                                                              QString::fromStdString(why)));
+    }
     bool lookOnline = false;
     using K = Outcome::Kind;
     switch (out.kind) {
@@ -476,7 +619,9 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
         case K::Staged: {
             // Ruling 659: the feed offers the waiting version again at every start and every day, and it is staged again (which repairs a damaged
             // staging\ before the launcher meets it). That is not a new wait: else a wall switched off every night never reaches 48 hours.
-            const bool again = stagedVersion_ && *stagedVersion_ == out.version;   // what was staged until now, not the ledger's version
+            // Ruling 672: "again" is the version the stamp was taken for, kept in the ledger, so that a restart (and a power cut before the save) does not
+            // hand one version's stamp to another.
+            const bool again = !out.version.isEmpty() && ledger_.stagedVersion == out.version;
             readStaged();
             lastWait_.clear();   // ruling 433: the same version staged again logs its wait again
             if (ledger_.version != out.version) {
@@ -485,8 +630,12 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 ledger_.fullOnly = false;
             }
             const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626; nothing in Doubt and Unset
-            if (!again) ledger_.stagedAtMs = stamp ? stamp->ms : -1;
-            else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
+            if (!again) {
+                ledger_.stagedAtMs = stamp ? stamp->ms : -1;
+                ledger_.stagedVersion = stamp ? out.version : QString();
+            } else if (stamp && !stampCanBeTrue(*stamp)) {
+                ledger_.stagedAtMs = stamp->ms;
+            }
             if (byOperator) {
                 operatorRetry(ledger_);
                 // While the clock is held only an explicit yes is a request: «نعم» to the stick, or the install button. "Check now" prepares the
@@ -603,18 +752,33 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
     // Rulings 642, 655: nor while the present time is in Doubt or Unset (a lost correction puts `now` on another clock than the stamp).
     const bool counts = d_.graceNow && d_.graceNow().has_value();
-    if (counts && stampCanBeTrue(in->now)) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    // Ruling 672: and only the stamp of the version that is staged now.
+    if (counts && stampCanBeTrue(in->now) && ledger_.stagedVersion == *stagedVersion_) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
         return;
     }
+    // Ruling 752: what is staged is read again before anything is armed; another version than the one this decision was for (and, for a request,
+    // than the one he asked for) arms nothing now: the request is dropped, the settings follow, and the next tick decides afresh.
+    {
+        const std::optional<QString> decidedFor = stagedVersion_;
+        readStaged();
+        if (stagedVersion_ != decidedFor) {
+            setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle);
+            return;
+        }
+        if (byOperator && !operatorArm_) return;   // dropped by readStaged
+    }
     lastWait_.clear();
-    // the night first: a start that comes back without applying must not arm again tonight
+    // the night first: a start that comes back without applying must not arm again tonight. Row 56: and the request is consumed in the same durable
+    // save, so that it never arms again after a failed or postponed apply (it bypasses the one-arming-per-night rule and stopArming).
     ledger_.lastArmNight = night;
+    ledger_.forgetRequest();
     save();
     if (!lastSaveOk_) return;
-    const auto armed = update::armStagedUpdate(d_.updateDir, d_.osClock ? *d_.osClock : common::systemClock(), d_.uptimeMs ? d_.uptimeMs() : 0);
+    const auto armed =
+        update::armStagedUpdate(d_.updateDir, d_.osClock ? *d_.osClock : common::systemClock(), d_.uptimeMs ? d_.uptimeMs() : 0, d_.installed);
     if (!armed.ok()) {
         if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("not armed: %1").arg(QString::fromStdString(armed.error().code)));
         return;

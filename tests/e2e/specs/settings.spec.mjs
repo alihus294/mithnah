@@ -308,7 +308,7 @@ test('coordinates: "confirm on the screen" until the wall decides; declined, exp
   expect(wall.mock.pendingLoc).not.toBeNull();
   await wall.wallDo('locationDecide', { outcome: 'declined' });
   await expect(page.locator('#wall-box')).toBeHidden();
-  await expect(page.locator('#toast')).toContainText('لم يُعتمد');
+  await expect(page.locator('#toast')).toContainText('رُفض الموقع');
   expect((await wall.state()).location.nameAr).toContain('الدمام');
   await settle(page);
   await propose('اقتراح ٢');                                   // within the quiet minute: nothing is shown at the wall
@@ -364,12 +364,12 @@ test('forget this phone: two taps, the wall drops the device and the page return
   await pairedPage(page, wall);
   await tab(page, 'set');
   await page.click('#btn-forget');
-  await expect(page.locator('#btn-forget')).toHaveText('اضغط مرة أخرى للفصل');
+  await expect(page.locator('#btn-forget')).toHaveText('اضغط مرة أخرى لإلغاء الإقران');
   expect(await wall.deviceCount()).toBe(1);
   await waitOutTwoTapGap(page);
   await page.click('#btn-forget');
   await expect(page.locator('#screen-pair')).toBeVisible();
-  await expect(page.locator('#pair-status')).toContainText('تم فصل هذا الهاتف');
+  await expect(page.locator('#pair-status')).toContainText('أُلغي إقران هذا الجوال');
   expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).toBeNull();
   await expect.poll(async () => wall.deviceCount()).toBe(0);
 });
@@ -988,7 +988,7 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
-// F3 of the review of 3c6ac4b: the band that makes the number easy to hit must never reach «فصل هذا الهاتف», the next thing under the settings line (a tap there would dial instead).
+// F3 of the review of 3c6ac4b: the band that makes the number easy to hit must never reach «إلغاء إقران هذا الجوال», the next thing under the settings line (a tap there would dial instead).
 // Measured in the two bundled Arabic fonts (the page's own first choice and a tall one) and in DejaVu Sans, at all three views: the number's lowest box ends above the button, and the
 // point just above the button's top edge, under the number, is the button.
 const FONT_DIR = new URL('../../../app/fonts/data/', import.meta.url).pathname;
@@ -998,7 +998,7 @@ for (const [label, load] of [
   ['DejaVu Sans', (p) => useFont(p, 'DejaVu Sans')],
 ]) {
   for (const v of PHONE_VIEWS) {
-    test(`F3: the number's hit band stops above «فصل هذا الهاتف» (${label}, ${v.name})`, async ({ page, wall }) => {
+    test(`F3: the number's hit band stops above «إلغاء إقران هذا الجوال» (${label}, ${v.name})`, async ({ page, wall }) => {
       requireMock(test);
       await phoneView(page, v);
       await load(page);

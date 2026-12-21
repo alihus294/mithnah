@@ -211,7 +211,7 @@ Mapping note for the builder: help's «يوم واحد بعد» is the Hijri day
 | المحدّد | 4 | 2 | with | `app/place_confirm/strings_ar.cpp:28`, `app/shell/strings_ar.cpp:18` |
 | تكرّر | 4 | 1 | with | `remote/server/protocol.cpp:41` (the form «تكرّرت» also has the shadda, 4 more lines, no loser) |
 | تأكّد | 18 | 2 | with | `remote/web/app.js:179, 499` |
-| يتغير | 4 | 7 | without | `core/errors/messages_ar.cpp:35, 145, 162, 197` (the four with shadda) |
+| يتغير | 4 | 7 | without, the present tense only (ruling 858 point 5: the exception; the past forms keep the shadda, «تغيّرت» as «تعذّر» and «تكرّر», so the four lines in `core/errors/messages_ar.cpp` stay) | the present with shadda, `يتغيّر` (`R-SHD`); no past form is a loser |
 | نص | 1 | 8 | without | `core/config/diff.cpp:28` «نصّ» |
 
 All other diacritics: none, except the damma that marks passive verbs (يُحفظ، أُلغي، تُحسب: 58 distinct words) which is kept everywhere so a passive is never read as an active, and the shadda, fatha or kasra that stops a real misreading (أضفتَه، مُفعَّل). Diacritics for style are not used.

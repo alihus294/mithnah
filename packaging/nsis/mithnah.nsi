@@ -22,7 +22,8 @@
 ;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
-;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
+;     An interactive install looks at the rules first and asks (Arabic, Yes/No) only when they are missing, so a reinstall neither asks again nor
+;     raises UAC (M7, UX-A11); a silent install adds the rule only with /FIREWALL.
 ;     The value always comes from LOOKING at the rules (netsh show rule, no elevation), never from the earlier value in the ini:
 ;       added and both rules confirmed = ok;  added but not confirmed = unconfirmed;
 ;       not added (no /FIREWALL, "No") or the prompt declined: both rules already there (an earlier install) = ok, else skipped / declined.
@@ -84,13 +85,16 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Arabic texts (the only language). MB_RIGHT|MB_RTLREADING is set on the boxes that show them.
-!define TXT_FW_ASK "لاستخدام الهاتف في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
-!define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد. لربط الهاتف لاحقاً افتح القائمة ثم «إقران الجوال»، واضغط الزر «السماح للجوالات بالاتصال»."
-!define TXT_CANNOT_CLOSE "تعذّر إغلاق Mithnah. أغلقه ثم أعد المحاولة."
-!define TXT_LEFTOVERS "تعذّر إكمال التثبيت لأن بعض ملفات التحديث السابق ما زالت مفتوحة في برنامج آخر.$\r$\n$\r$\nأغلق Mithnah وأي نافذة تعرض مجلد التثبيت ثم أعد المحاولة. لم يتغير البرنامج المثبّت."
-!define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم أعد المحاولة."
-!define TXT_FOLDER_PERCENT "اسم المجلد المختار يحتوي على علامة %، ولا يمكن التثبيت فيه. لم يتم تثبيت شيء.$\r$\n$\r$\nاختر مجلداً لا يحتوي على هذه العلامة ثم أعد المحاولة."
-!define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
+!define TXT_FW_ASK "لاستخدام الجوال في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
+!define TXT_FW_DECLINED "لم يُمنح الإذن. تعمل مئذنة كالمعتاد. لإقران الجوال لاحقاً افتح «القائمة» ثم «إقران الجوال»، واضغط الزر «السماح للجوالات بالاتصال»."
+!define TXT_CANNOT_CLOSE "تعذّر إغلاق مئذنة. أغلقها ثم حاول مرة أخرى."
+!define TXT_LEFTOVERS "تعذّر إكمال التثبيت لأن بعض ملفات التحديث السابق ما زالت مفتوحة في برنامج آخر.$\r$\n$\r$\nأغلق مئذنة وأي نافذة تعرض مجلد التثبيت ثم حاول مرة أخرى. لم يتغير التطبيق المثبّت."
+!define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم حاول مرة أخرى."
+!define TXT_FOLDER_PERCENT "اسم المجلد المختار يحتوي على علامة %، ولا يمكن التثبيت فيه. لم يتم تثبيت شيء.$\r$\n$\r$\nاختر مجلداً لا يحتوي على هذه العلامة ثم حاول مرة أخرى."
+!define TXT_UNINSTALL_ASK "هل تريد إزالة مئذنة (Mithnah) من هذا الجهاز؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
+; UX-A10, ruling 858 point 3: the sentence of the done box (the box, and where it is shown, are lane U's; defined here with the other texts).
+!define TXT_DONE "تم تثبيت مئذنة (Mithnah). يبدأ التطبيق الآن، وقد تظهر شاشته بعد بضع ثوانٍ."
+!define TXT_CARD_SHORTCUT "بطاقة مئذنة للطباعة"
 
 Page instfiles
 UninstPage instfiles
@@ -408,8 +412,12 @@ Section "Install"
 
   SetOutPath "$INSTDIR"
   File /r "${SRCDIR}\*.*"
+  ; UX-A1 (ruling 863): the printable card the release also publishes; the full guide inside the installer is 1.0.5
+  CreateDirectory "$INSTDIR\docs"
+  File "/oname=$INSTDIR\docs\card-ar.html" "${__FILEDIR__}\..\..\docs\card\card-ar.html"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\Mithnah.lnk" "$INSTDIR\launcher.exe" "" "$INSTDIR\launcher.exe" 0
+  CreateShortCut "$SMPROGRAMS\${TXT_CARD_SHORTCUT}.lnk" "$INSTDIR\docs\card-ar.html"
 
   ; Autostart. The Run value names of the old Electron app ("mithnah" is the same value as "Mithnah": value names are case-insensitive) and
   ; of its Squirrel predecessor are removed so nothing starts the old app.
@@ -425,7 +433,8 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; Firewall: interactive installs ask first; a silent install only with /FIREWALL. Never fails the install.
+  ; Firewall: an interactive install looks at the rules first and asks only when they are missing (M7: a reinstall over rules that exist asks nothing and
+  ; raises no UAC); a silent install only with /FIREWALL, which re-adds them as before. Never fails the install.
   StrCpy $Tmp "skipped"
   StrCpy $FwShowExit "-"
   StrCpy $FwShowCount "-"
@@ -434,10 +443,15 @@ Section "Install"
   ${GetOptions} $InstArgs "/FIREWALL" $1
   ${If} ${Errors}
     ${IfNot} ${Silent}
-      MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_FW_ASK}" IDNO fw_done
-      Call AddFirewallRule
-      ${If} $Tmp != "ok"
-        MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_FW_DECLINED}"
+      Call ConfirmFirewallRules
+      ${If} $FwShowExit == 0
+        StrCpy $Tmp "ok"
+      ${Else}
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_FW_ASK}" IDNO fw_done
+        Call AddFirewallRule
+        ${If} $Tmp != "ok"
+          MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_FW_DECLINED}"
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${Else}
@@ -461,8 +475,11 @@ Section "Install"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_rule_count" "$FwShowCount"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_cmd_len" "$FwCmdLen"
 
-  ; An interactive install starts the program (non-elevated, like the installer); a silent one leaves that to its caller.
+  ; An interactive install says it is done, and starts the program (non-elevated, like the installer) only after that box's OK, so "it starts now" is
+  ; true when it is read and the full-screen app cannot cover the box (UX-A10, rulings 858 p3 and 863); a silent one shows nothing and leaves the start
+  ; to its caller.
   ${IfNot} ${Silent}
+    MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_DONE}"
     Exec '"$INSTDIR\launcher.exe"'
   ${EndIf}
 SectionEnd
@@ -479,6 +496,7 @@ Section "Uninstall"
   Call un.StopMithnah
   ; Remove only what we installed. User data in %APPDATA%\Mithnah stays.
   Delete "$SMPROGRAMS\Mithnah.lnk"
+  Delete "$SMPROGRAMS\${TXT_CARD_SHORTCUT}.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "Mithnah"
   ; The folders below are removed as a whole, so only in a folder that is ours (marker, or the launcher we installed): an uninstall.exe that was
   ; copied into somebody else's folder removes nothing there.
@@ -519,6 +537,8 @@ Section "Uninstall"
   Delete "$INSTDIR\launcher.exe"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\${MARKER}"
+  Delete "$INSTDIR\docs\card-ar.html"
+  RMDir "$INSTDIR\docs"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

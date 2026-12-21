@@ -129,17 +129,17 @@ def judge(raw, sha, run_id, attempt):
     return why
 
 
-def read_zip(blob):
-    """The verdict bytes inside an artifact zip, or raises FetchError."""
+def read_zip(blob, member=MEMBER):
+    """The verdict bytes inside an artifact zip, or raises FetchError. `member`: the file it must hold (tools/ci/check_clock_set.py passes its own)."""
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
-            names = [n for n in z.namelist() if n == MEMBER]
+            names = [n for n in z.namelist() if n == member]
             if len(names) != 1:
-                raise FetchError('the artifact does not hold exactly one %s (%s)' % (MEMBER, ', '.join(z.namelist()[:5]) or 'empty'))
-            info = z.getinfo(MEMBER)
+                raise FetchError('the artifact does not hold exactly one %s (%s)' % (member, ', '.join(z.namelist()[:5]) or 'empty'))
+            info = z.getinfo(member)
             if info.file_size > MAX_BYTES:
-                raise FetchError('%s is %d bytes, over the %d allowed' % (MEMBER, info.file_size, MAX_BYTES))
-            return z.read(MEMBER)
+                raise FetchError('%s is %d bytes, over the %d allowed' % (member, info.file_size, MAX_BYTES))
+            return z.read(member)
     except zipfile.BadZipFile as e:
         raise FetchError('the artifact is not a readable zip (%s)' % e)
 
@@ -194,9 +194,11 @@ def _info(fetcher, sha, info):
     info.append('failed ci runs of this SHA: %s' % (', '.join('run %s attempt %s' % (r.get('id'), r.get('run_attempt')) for r in failed) or 'none'))
 
 
-def find(fetcher, sha, artifact=ARTIFACT, info=None):
+def find(fetcher, sha, artifact=ARTIFACT, info=None, judge_fn=None, member=MEMBER):
     """(accepted, reasons): accepted when one successful run of `sha` carries an artifact whose verdict is accepted by judge().
-    `info` (a list) receives information lines: the run and attempt looked at, and the failed runs of the same SHA."""
+    `info` (a list) receives information lines: the run and attempt looked at, and the failed runs of the same SHA. `judge_fn` and `member` let
+    another verdict of the same pattern use this search (tools/ci/check_clock_set.py, M-J plan Phase 0); by default the start gates'."""
+    judge_fn = judge_fn or judge
     reasons = []
     info = info if info is not None else []
     _info(fetcher, sha, info)
@@ -227,11 +229,11 @@ def find(fetcher, sha, artifact=ARTIFACT, info=None):
                 reasons.append('%s: artifact %s has expired or its state is unknown (expired=%r): not verified' % (tag, a.get('id'), a.get('expired')))
                 continue
             try:
-                raw = read_zip(fetcher.download(a.get('id')))
+                raw = read_zip(fetcher.download(a.get('id')), member)
             except FetchError as e:
                 reasons.append('%s: artifact %s: %s' % (tag, a.get('id'), e))
                 continue
-            why = judge(raw, sha, rid, att)
+            why = judge_fn(raw, sha, rid, att)
             if not why:
                 return True, ['accepted: %s, artifact %s' % (tag, a.get('id'))]
             reasons.extend('%s: artifact %s: %s' % (tag, a.get('id'), w) for w in why)

@@ -164,7 +164,7 @@ common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& re
     if (!put(kSystemFile, (sys.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8())) return fail(kSystemFile);
 
     const QString readme = QStringLiteral(
-        "هذا المجلد نسخة من سجلات التطبيق وإعداداته، بدون الرقم السري ولا أي مفاتيح. سلّمه للدعم الفني. لا يُرسل التطبيق شيئاً بنفسه.\n"
+        "هذا المجلد نسخة من سجلات التطبيق وإعداداته، بدون الرقم السري ولا أي مفاتيح. سلّمه للدعم. لا يُرسل التطبيق شيئاً بنفسه.\n"
         "This folder is a copy of the Mithnah app logs and settings, without the PIN or any keys. Give it to support. "
         "The app never sends anything by itself.\n");
     if (!put(kReadmeFile, readme.toUtf8())) return fail(kReadmeFile);

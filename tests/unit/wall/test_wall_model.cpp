@@ -267,6 +267,27 @@ private slots:
         }
     }
 
+    /// Item 70 (M-J plan 2.8): a phone's time that is kept is nobody's zone's, so a zone warning says nothing against it: the wall counts down to it
+    /// and points at the next cell, with the warning row still up. A plain wall under the same warning does not (above); a Doubt never does.
+    void aPhoneTimeUnderAZoneWarningCountsDown() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -(7 * 60000 + 9500));
+        const WallComputation sure = computeWall(ctx, momentAt(at));
+        Moment m = momentAt(at, time::kTimeWarningOsOffsetDisagrees);
+        m.tied = true;
+        const WallComputation c = computeWall(ctx, m);
+        QCOMPARE(c.state.timeWarning, TimeWarning::ZoneOffset);
+        QCOMPARE(c.state.countdown, sure.state.countdown);
+        QVERIFY(c.state.countdown != strings::timeUnconfirmed());
+        QVERIFY(c.nextChangeMs <= 1000);
+        int pointed = 0;
+        for (const PrayerCell& cell : c.state.cells) pointed += cell.next ? 1 : 0;
+        QCOMPARE(pointed, 1);
+        Moment doubt = momentAt(at, time::kTimeWarningOsOffsetDisagrees | time::kTimeWarningCorrectionUnconfirmed);
+        doubt.tied = true;
+        QCOMPARE(computeWall(ctx, doubt).state.countdown, strings::timeUnconfirmed());
+    }
+
     /// Phase 2, ruling 624: a clock before the build is certainly wrong, so nothing that comes from it is on the wall.
     void anUnsetClockShowsNoTimesNoDatesAndNoOccasion() {
         config::Config cfg = najafConfig();

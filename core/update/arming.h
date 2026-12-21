@@ -15,10 +15,12 @@
 #include <QString>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "common/clock.h"
 #include "common/result.h"
+#include "mithnah/version.h"
 
 namespace mithnah::update {
 
@@ -29,7 +31,10 @@ constexpr const char* kArmedFile = "armed";
 /// `uptimeMs`: mithnah::launcher::LauncherClient::uptimeMs() (GetTickCount64; core does not read it itself).
 /// Fails with errors::kNoPackage if nothing is staged, errors::kIo if staging\ is unreadable or the marker cannot be written. After a
 /// failure do not exit with 75: no marker is left behind and the launcher would only restart the app.
-common::Result<void> armStagedUpdate(const QString& updateDir, const common::Clock& osClock, std::int64_t uptimeMs);
+/// `installed` (ruling 689): a staged version that is not newer than it, or is in bad-versions.txt, counts as nothing staged (staging.h
+/// readStagedFor), so no marker is written for an update the launcher would refuse. Nothing: any staged version (the tests of the marker itself).
+common::Result<void> armStagedUpdate(const QString& updateDir, const common::Clock& osClock, std::int64_t uptimeMs,
+                                     const std::optional<Version>& installed = std::nullopt);
 
 /// Deletes the marker, if any (the app armed but then did not exit).
 common::Result<void> disarmStagedUpdate(const QString& updateDir);

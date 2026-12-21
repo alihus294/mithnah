@@ -132,6 +132,8 @@ export class MockWall {
     this.clockFormat = '12';
     this.clockWarning = 'none';
     this.prayerStatus = 'ok';
+    this.countdown = null;       // 1.0.4's dashboard.countdown; null: as a wall without a phone's time (true only with no warning)
+    this.prayerReason = null;    // 1.0.4's prayer.reason while unavailable; null: clock_unset under clock_behind, else no_data
   }
 
   get url() { return `http://${this.host}:${this.port}/`; }
@@ -208,7 +210,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty', 'countdown', 'prayerReason']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -350,9 +352,9 @@ export class MockWall {
     if (b.retryAfterSec !== undefined) extra.retryAfterSec = b.retryAfterSec;
     if (b.reason !== undefined) extra.reason = b.reason;
     const answer = () => {
-      if (!b.offSchema) return this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', extra);
+      if (!b.offSchema) return this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل.', extra);
       // offSchema: a retryAfterSec the schema forbids (0, a string, a fraction), sent as it is: the page's own clamp is under test, not the wall's
-      const msg = { v: 1, type: 'error', id: `s${++this._seq}`, payload: { code: 'busy', messageAr: 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', ...extra }, re: m.id };
+      const msg = { v: 1, type: 'error', id: `s${++this._seq}`, payload: { code: 'busy', messageAr: 'الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل.', ...extra }, re: m.id };
       try { c.ws.send(JSON.stringify(msg)); } catch { /* ignore */ }
     };
     if (b.delayMs) { const d = b.delayMs; delete b.delayMs; setTimeout(answer, d); } else answer();   // only the first busy is late
@@ -405,7 +407,7 @@ export class MockWall {
   _resume(c, m) {
     const h = sha256(m.payload.deviceToken);
     const dev = [...this.devices.values()].find((d) => d.tokenHash === h);
-    if (!dev) return this._refuse(c, m, 'auth_failed', 'لم يُقبل الاقتران. افتح شاشة الاقتران في المسجد وأعد المحاولة.');
+    if (!dev) return this._refuse(c, m, 'auth_failed', 'لم يُقبل الإقران. افتح شاشة الإقران في المسجد وحاول مرة أخرى.');
     // Test hook (UX-C8): `authTimeout = { retryAfterSec? }` answers auth.resume as a wall whose login window ran out: close 4401, and retryAfterSec only when given.
     if (this.authTimeout) return this._refuse(c, m, 'auth_required', 'انتهت مهلة الدخول', this.authTimeout.retryAfterSec ? { retryAfterSec: this.authTimeout.retryAfterSec } : {}, 4401, false);
     if (this.failAuthWithFull) return this._refuse(c, m, 'server_full', 'الشاشة ممتلئة بالاتصالات الآن', { retryAfterSec: 2 }, 4503, false);
@@ -418,13 +420,13 @@ export class MockWall {
     const p = this.pairing, pl = m.payload;
     // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists. The real server never does
     // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
-    if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
+    if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم.', {}, 4401, false); }
     // Test hook (L1 of the page review): `pairBusy = { retryAfterSec }` answers the next auth.pair with `busy`, which uses nothing on the wall (the token stays valid), as a store fault does.
-    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
+    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
     if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
       const accepted = p.previous && this._pairingNow() < p.previous.until ? [p.token, p.previous.token] : [p.token];
-      if (!accepted.includes(pl.pairToken)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة.');
+      if (!accepted.includes(pl.pairToken)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية الصورة أو الرمز. امسح الصورة الظاهرة الآن على الشاشة أو اكتب الرمز الجديد.');
     } else {
       if (pl.code !== p.code) {
         p.attemptsLeft--;
@@ -469,7 +471,7 @@ export class MockWall {
   }
 
   _postauth(c, text) {
-    if (!this.devices.has(c.deviceId)) { this._error(c, undefined, 'token_revoked', 'أُلغي ربط هذا الهاتف'); return this._close(c, 4403); }
+    if (!this.devices.has(c.deviceId)) { this._error(c, undefined, 'token_revoked', 'أُلغي إقران هذا الجوال من شاشة المسجد.'); return this._close(c, 4403); }
     const r = core.strictParse(text);
     if (!r.ok) return this._error(c, undefined, 'bad_json', 'رسالة غير صالحة');
     const m = r.value;
@@ -480,7 +482,7 @@ export class MockWall {
       const extra = bad ? { field: bad.instancePath.slice('/payload/'.length).replace(/\//g, '.') } : {};
       return this._error(c, m && m.id, 'invalid_payload', 'بيانات غير صالحة', extra);
     }
-    if (m.type.startsWith('auth.')) return this._error(c, m.id, 'already_authenticated', 'الهاتف مرتبط بالفعل');
+    if (m.type.startsWith('auth.')) return this._error(c, m.id, 'already_authenticated', 'هذا الجوال مقترن بالفعل.');
     this.commands.push({ type: m.type, payload: m.payload });
     const h = this._handlers[m.type];
     if (!h) return this._error(c, m.id, 'unknown_type', 'أمر غير معروف');
@@ -498,10 +500,11 @@ export class MockWall {
     };
     const prayer = this.prayerStatus === 'ok'
       ? { status: 'ok', date: '2026-12-12', times, next: { name: 'asr', ...times.asr } }
-      : { status: 'unavailable', date: '2026-12-12', next: null };
+      : { status: 'unavailable', date: '2026-12-12', next: null, reason: this.prayerReason || (this.clockWarning === 'clock_behind' ? 'clock_unset' : 'no_data') };
+    const countdown = typeof this.countdown === 'boolean' ? this.countdown : this.clockWarning === 'none';
     return {
       mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: 'الشيخ أحمد' },
-      clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning,
+      clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning, countdown,
       prayer, hijri: this.hijri,
       eventsToday: this.eventsEmpty ? [] : [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
       upcoming: this.eventsEmpty ? [] : [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],
@@ -547,7 +550,7 @@ export class MockWall {
   _stale(c, m, topic) {
     const p = m.payload;
     if (p.ifRev !== undefined && this.topicRev[topic] > p.ifRev) {
-      this._error(c, m.id, 'conflict', 'تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم أعد المحاولة.', { currentRev: this.topicRev[topic] });
+      this._error(c, m.id, 'conflict', 'تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم حاول مرة أخرى.', { currentRev: this.topicRev[topic] });
       return true;
     }
     return false;
@@ -627,9 +630,9 @@ export class MockWall {
         const text = p.text.trim();
         // The wall's own bound (core/config kMaxAnnouncement): 240 UTF-16 units, which JavaScript's length is. The schema, counting code points, let
         // more through; the real server answers invalid_payload with the field (ruling 442, X1; remote/protocol/vectors.json).
-        if (text.length > ANNOUNCEMENT_MAX_UNITS) return T._error(c, m.id, 'invalid_payload', 'القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة.', { field: 'text' });
+        if (text.length > ANNOUNCEMENT_MAX_UNITS) return T._error(c, m.id, 'invalid_payload', 'القيمة المدخلة غير مقبولة. راجعها ثم حاول مرة أخرى.', { field: 'text' });
         // Test hook (UX-C11): `internalNext = true` makes the next announcement.set fail as the wall's catalogue text says an unexpected fault does.
-        if (T.internalNext) { T.internalNext = false; return T._error(c, m.id, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.'); }
+        if (T.internalNext) { T.internalNext = false; return T._error(c, m.id, 'internal', 'حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم.'); }
         T._apply(c, m, 'dashboard', () => { T.announcement = { text, enabled: p.enabled !== undefined ? p.enabled : T.announcement.enabled }; });
       },
       'hijri.correction.set'(c, m, p) {

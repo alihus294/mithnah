@@ -42,13 +42,16 @@ struct Day {
     const DashboardInputs& in;
     prayer::RegionTable noRegions;
     std::optional<prayer::PrayerDay> today;
+    wall::PrayerAvailability availability = wall::PrayerAvailability::NoData;   ///< today's, as the wall says it
     std::optional<prayer::PrayerDay> yesterday;
     hijri::PivotedDay pivot;
 
     explicit Day(const DashboardInputs& i) : in(i) {
         const config::Config& c = *in.config;
         // the wall's own functions (ruling 125): "Auto" without the region table gives no times on the wall, so none here either
-        today = wall::prayerDayFor(c, *in.data, in.now.wall.date).day;
+        const wall::PrayerDayResult r = wall::prayerDayFor(c, *in.data, in.now.wall.date);
+        today = r.day;
+        availability = r.availability;
         if (today) yesterday = wall::prayerDayFor(c, *in.data, common::addDays(in.now.wall.date, -1)).day;
         pivot = hijri::pivotedDay(in.now.wall.date, in.now.utc, today ? std::optional<common::UtcMs>(today->maghrib) : std::nullopt, c.features.maghribPivot);
     }
@@ -66,16 +69,24 @@ QJsonObject prayerJson(const Day& day) {
     QJsonObject out{{QStringLiteral("status"), QStringLiteral("unavailable")},
                     {QStringLiteral("date"), QStringLiteral("%1-").arg(std::clamp(d.y, 0, 9999), 4, 10, QLatin1Char('0')) + two(d.m) + QLatin1Char('-') + two(d.d)},
                     {QStringLiteral("next"), QJsonValue(QJsonValue::Null)}};
-    // the clock is not set: the wall shows no times, so the page gets none (ruling 624)
-    if (time::trustOf(in.now.warnings) == time::TimeTrust::Unset) return out;
+    // Why there are no times (ruling 854 D7, ruling 695's field): every return of `out` while unavailable goes through it; status ok carries none.
+    const auto why = [&out](const char* reason) {
+        out.insert(QStringLiteral("reason"), QLatin1String(reason));
+        return out;
+    };
+    // the clock is not set: the wall shows no times, so the page gets none (ruling 624). Said as clock_unset whatever the data: the page has read the
+    // Unset state so since 1.0.3 (the pair), and a date that is certainly wrong must hide the Hijri day there too.
+    if (time::trustOf(in.now.warnings) == time::TimeTrust::Unset) return why("clock_unset");
+    // the wall's own reason when it has no day (prayerDayFor's availability)
+    if (!day.today) return why(day.availability == wall::PrayerAvailability::UnavailableHere ? "not_here" : "no_data");
     // The schema wants all seven times or none; the midnight is missing only next to a day without prayer times (far north).
-    if (!day.today || !day.today->midnight) return out;
+    if (!day.today->midnight) return why("not_here");
     const prayer::PrayerDay& p = *day.today;
     QJsonObject times;
     const std::pair<const char*, common::UtcMs> all[] = {{"fajr", p.fajr}, {"sunrise", p.sunrise}, {"dhuhr", p.dhuhr}, {"asr", p.asr},
                                                          {"maghrib", p.maghrib}, {"isha", p.isha}, {"midnight", *p.midnight}};
     for (const auto& [name, at] : all) {
-        if (!inRange(at)) return out;
+        if (!inRange(at)) return why("no_data");   // a time the wire cannot carry (a clock far outside 2000-2100): no data the page can use
         times.insert(QLatin1String(name), timeJson(*in.zone, at));
     }
     out.insert(QStringLiteral("status"), QStringLiteral("ok"));
@@ -190,6 +201,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
         {QStringLiteral("tz"), c.zone},
         {QStringLiteral("serverTimeUtcMs"), static_cast<qint64>(std::clamp(in.now.utc.ms, kMinUtcMs, kMaxUtcMs))},
         {QStringLiteral("clockWarning"), QLatin1String(warning)},
+        // item 70 (ruling 854 D7): the wall's own countsDown(), so the page counts down exactly when the wall does (a phone's time under a zone warning)
+        {QStringLiteral("countdown"), time::countsDown(time::trustOf(in.now.warnings), in.now.tied)},
         {QStringLiteral("prayer"), prayerJson(day)},
         {QStringLiteral("hijri"), hijriJson(day)},
         {QStringLiteral("eventsToday"), today},

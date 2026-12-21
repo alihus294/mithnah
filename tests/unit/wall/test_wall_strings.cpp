@@ -78,6 +78,10 @@ private slots:
         QVERIFY(!wall::strings::clockDoubtWarning().contains(QStringLiteral("تاريخ")));
         QVERIFY(!wall::strings::timeZoneWarning().contains(QStringLiteral("خاطئ")));   // ruling 625
         QVERIFY(wall::strings::restoreWarning().contains(QLatin1String("F3")));
+        // UX-A13, ruling 858 point 1: the one line every new wall shows names the route of a mouse («القائمة» then «الإعدادات») and the key of a keyboard (F3)
+        const QString d = wall::strings::defaultLocationWarning();
+        QVERIFY2(d.contains(QStringLiteral("«القائمة» ثم «الإعدادات»")) && d.endsWith(QStringLiteral("أو اضغط F3")), qPrintable(d));
+        QVERIFY(wall::strings::all().contains(d));
         QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
         QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));
         QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));

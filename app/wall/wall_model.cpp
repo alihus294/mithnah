@@ -71,8 +71,9 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.restoreIncomplete = ctx.restoreIncomplete;
     s.securityFile = ctx.securityFile;   // drawn with a time warning too, never in its place (ruling 817; the layout holds both at 20 px)
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
-    // nobody confirmed this time (or it is another zone's): the times stay, but nothing is counted down to them and no cell is pointed at
-    const bool unsure = s.timeWarning == TimeWarning::ZoneOffset || s.timeWarning == TimeWarning::ClockDoubt || s.timeWarning == TimeWarning::ClockUnset;
+    // nobody confirmed this time (or it is another zone's): the times stay, but nothing is counted down to them and no cell is pointed at. One
+    // function says it for the wall and the phone (item 70, rulings 549 and 807): a phone's time that is kept counts down under a zone warning.
+    const bool unsure = !now.noTimeSource && !time::countsDown(time::trustOf(now.warnings), now.tied);
     s.gregorian = gregorianText(now.wall.date);
     s.bannerEnabled = cfg.features.announcementBanner;
     s.announcement = text::keepPhoneNumbers(cfg.announcementText);

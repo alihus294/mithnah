@@ -587,24 +587,24 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         for (const errors::Entry& e : errors::allEntries())
             for (const QString& tail : {QStringLiteral("تواصل مع الدعم"), QStringLiteral("بالدعم"), QStringLiteral("رمز الدعم")})
                 QVERIFY2(!e.hint.contains(tail), e.code.c_str());
-        QCOMPARE(errors::describe("security.unavailable").hint, QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق."));
+        QCOMPARE(errors::describe("security.unavailable").hint, QStringLiteral("لحماية الإعدادات رُفض الطلب. حاول مرة أخرى، وإن تكرّر ذلك فأعد تشغيل التطبيق."));   // M6, ruling 838: the panel's first button is «حاول مرة أخرى»
         QCOMPARE(errors::describe("storage.invalid_payload").hint, QStringLiteral("إعداداتك كما هي. حاول مرة أخرى."));
     }
 
     void theDamagedAppFileHintsSayHowToReinstallAndWhatIsKept() {
         for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("تنصيب")), e.code.c_str());
         const QString shared = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
-        QStringList codes{QStringLiteral("zone.read_failed"), QStringLiteral("zone.no_footer"), QStringLiteral("hijri.table_corrupt"), QStringLiteral("hijri.shipped_out_of_range"),
+        QStringList codes{QStringLiteral("zone.no_footer"), QStringLiteral("hijri.table_corrupt"), QStringLiteral("hijri.shipped_out_of_range"),
                           QStringLiteral("hijri.shipped_duplicate"), QStringLiteral("hijri.shipped_implausible"), QStringLiteral("hijri.shipped_conflict"),
-                          QStringLiteral("events.json_invalid"), QStringLiteral("events.read_failed"), QStringLiteral("events.field_invalid"), QStringLiteral("events.duplicate_id"),
-                          QStringLiteral("autocontent.json_invalid"), QStringLiteral("autocontent.read_failed"), QStringLiteral("autocontent.field_invalid"),
-                          QStringLiteral("legacy_import.city_table"), QStringLiteral("content.pack_bad_header"), QStringLiteral("content.pack_bad_index"),
+                          QStringLiteral("events.json_invalid"), QStringLiteral("events.field_invalid"), QStringLiteral("events.duplicate_id"),
+                          QStringLiteral("autocontent.json_invalid"), QStringLiteral("autocontent.field_invalid"),
+                          QStringLiteral("content.pack_bad_header"), QStringLiteral("content.pack_bad_index"),
                           QStringLiteral("content.pack_bad_record"), QStringLiteral("content.library_bad_data"), QStringLiteral("content.tasbih_bad")};
         for (const char* c : {"too_large", "truncated", "bad_magic", "v1_unsupported", "bad_version", "bad_counts", "leap_unsupported", "time_out_of_range", "not_ascending",
                               "bad_type_index", "bad_type", "bad_abbreviation", "bad_indicator", "bad_footer", "trailing_data"})
             codes << QStringLiteral("tzif.") + QLatin1String(c);
         for (const char* c : {"empty", "too_long", "bad_name", "bad_offset", "missing_rule", "bad_rule", "trailing_text"}) codes << QStringLiteral("posixtz.") + QLatin1String(c);
-        for (const char* c : {"json", "schema", "regions", "method", "box", "priority", "fallback", "read_failed"}) codes << QStringLiteral("regions.") + QLatin1String(c);
+        for (const char* c : {"json", "schema", "regions", "method", "box", "priority", "fallback"}) codes << QStringLiteral("regions.") + QLatin1String(c);
         QStringList got;
         for (const errors::Entry& e : errors::allEntries())
             if (e.hint == shared) got << QString::fromStdString(e.code);
@@ -617,6 +617,18 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         }
         for (const char* code : {"content.pack_bad_deck", "content.deck_bad_json", "content.deck_bad_shape"})
             QCOMPARE(errors::describe(code).hint, QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بأحدث ملف تثبيت."));
+    }
+
+    /// Ruling 858 point 2 (ruling 812's second condition, ruling 847's case): an entry raised when a shipped file could not be OPENED is not always a damaged file
+    /// (a locked file is the likelier cause), so these five say that first, then restart, then reinstall if it repeats, and what is kept. No support in the hint.
+    void theFilesThatCouldNotBeOpenedSayItMayBeBusyAndAskForARestartFirst() {
+        const QString busy = QStringLiteral("قد يكون الملف مشغولاً. أعد تشغيل التطبيق، وإن تكرّر ذلك فأعد تثبيته بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
+        for (const char* code : {"zone.read_failed", "regions.read_failed", "events.read_failed", "autocontent.read_failed", "legacy_import.city_table"}) {
+            const QString hint = errors::describe(code).hint;
+            QCOMPARE(hint, busy);
+            QVERIFY2(!hint.contains(QStringLiteral("ملف من ملفات التطبيق تالف")), code);   // not the shared «damaged file» sentence
+            for (const QString& call : {QStringLiteral("الدعم"), QStringLiteral("تواصل"), QStringLiteral("اتصل"), QStringLiteral("انتظر")}) QVERIFY2(!hint.contains(call), code);
+        }
     }
 
     void noHintNamesTheInstaller() {

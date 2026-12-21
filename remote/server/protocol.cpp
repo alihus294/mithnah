@@ -18,27 +18,27 @@ struct CodeRow {
 constexpr CodeRow kCodes[] = {
     {ErrorCode::BadJson, "bad_json", "تعذّر فهم الطلب. أغلق الصفحة ثم افتحها من جديد."},
     {ErrorCode::BadEnvelope, "bad_envelope", "تعذّر فهم الطلب. أغلق الصفحة ثم افتحها من جديد."},
-    {ErrorCode::UnsupportedVersion, "unsupported_version", "صفحة الهاتف قديمة. أغلقها ثم افتحها من جديد."},
+    {ErrorCode::UnsupportedVersion, "unsupported_version", "صفحة الجوال قديمة. أغلقها ثم افتحها من جديد."},
     {ErrorCode::UnknownType, "unknown_type", "هذا الطلب غير معروف. أغلق الصفحة ثم افتحها من جديد."},
-    {ErrorCode::InvalidPayload, "invalid_payload", "القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة."},
+    {ErrorCode::InvalidPayload, "invalid_payload", "القيمة المدخلة غير مقبولة. راجعها ثم حاول مرة أخرى."},
     {ErrorCode::TooLarge, "too_large", "الطلب أكبر من المسموح."},
-    {ErrorCode::AuthRequired, "auth_required", "يلزم اقتران الهاتف بالشاشة أولاً."},
-    {ErrorCode::AuthFailed, "auth_failed", "لم يُقبل الاقتران. افتح شاشة الاقتران في المسجد وأعد المحاولة."},
-    {ErrorCode::PairExpired, "pair_expired", "انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة."},
+    {ErrorCode::AuthRequired, "auth_required", "يلزم إقران الجوال بالشاشة أولاً."},
+    {ErrorCode::AuthFailed, "auth_failed", "لم يُقبل الإقران. افتح شاشة الإقران في المسجد وحاول مرة أخرى."},
+    {ErrorCode::PairExpired, "pair_expired", "انتهت صلاحية الصورة أو الرمز. امسح الصورة الظاهرة الآن على الشاشة أو اكتب الرمز الجديد."},
     {ErrorCode::PairCodeLocked, "pair_code_locked", "كثرت المحاولات الخاطئة. أدخل الرمز الجديد الظاهر على الشاشة."},
-    {ErrorCode::TokenRevoked, "token_revoked", "أُلغي اقتران هذا الهاتف من شاشة المسجد."},
-    {ErrorCode::AlreadyAuthenticated, "already_authenticated", "هذا الهاتف مقترن بالفعل."},
+    {ErrorCode::TokenRevoked, "token_revoked", "أُلغي إقران هذا الجوال من شاشة المسجد."},
+    {ErrorCode::AlreadyAuthenticated, "already_authenticated", "هذا الجوال مقترن بالفعل."},
     {ErrorCode::WallOnly, "wall_only", "هذا الإجراء متاح من شاشة المسجد فقط."},
-    {ErrorCode::RateLimited, "rate_limited", "طلبات كثيرة متتابعة. انتظر قليلاً ثم أعد المحاولة."},
+    {ErrorCode::RateLimited, "rate_limited", "طلبات كثيرة متتابعة. انتظر قليلاً ثم حاول مرة أخرى."},
     {ErrorCode::NotFound, "not_found", "العنصر المطلوب غير موجود."},
     {ErrorCode::NoDeck, "no_deck", "لا يوجد عرض مفتوح على الشاشة الآن."},
-    {ErrorCode::TrackerClosed, "tracker_closed", "متابعة الركعات مغلقة على الشاشة الآن."},
-    {ErrorCode::Conflict, "conflict", "تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم أعد المحاولة."},
+    {ErrorCode::TrackerClosed, "tracker_closed", "متابعة الصلاة مغلقة على الشاشة الآن."},
+    {ErrorCode::Conflict, "conflict", "تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم حاول مرة أخرى."},
     {ErrorCode::ConfirmRequired, "confirm_required", "الموقع الجديد بعيد عن الموقع الحالي. أكّد التغيير إن كان صحيحاً."},
-    {ErrorCode::Busy, "busy", "الشاشة مشغولة الآن. أعد المحاولة بعد قليل."},
-    {ErrorCode::TimeTooEarly, "time_too_early", "وقت الهاتف غير صحيح. اضبط ساعة الهاتف أولاً."},
-    {ErrorCode::ServerFull, "server_full", "عدد الهواتف المتصلة بلغ الحد. أعد المحاولة بعد قليل."},
-    {ErrorCode::Internal, "internal", "حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم."},
+    {ErrorCode::Busy, "busy", "الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل."},
+    {ErrorCode::TimeTooEarly, "time_too_early", "وقت الجوال غير صحيح. اضبط ساعة الجوال أولاً."},
+    {ErrorCode::ServerFull, "server_full", "عدد الجوالات المتصلة بلغ الحد. حاول مرة أخرى بعد قليل."},
+    {ErrorCode::Internal, "internal", "حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم."},
 };
 static_assert(sizeof(kCodes) / sizeof(kCodes[0]) == static_cast<std::size_t>(kErrorCodeCount), "one row per ErrorCode");
 
@@ -61,7 +61,7 @@ QString messageAr(ErrorReason reason) {
     switch (reason) {
         case ErrorReason::None: return QString();
         case ErrorReason::HijriMonthEdge:
-            return QStringLiteral("التصحيح الحالي نقل التاريخ إلى الشهر المجاور، فلا يُغيَّر من الهاتف اليوم. غيّره من إعدادات الشاشة.");
+            return QStringLiteral("التصحيح الحالي نقل التاريخ إلى الشهر المجاور، فلا يُغيَّر من الجوال اليوم. غيّره من إعدادات الشاشة.");
         case ErrorReason::Restarting: return errors::describe(std::string("update.restarting")).title;
         // The two texts are in remote/protocol/vectors.json (pairingMessages); a server test holds them equal.
         case ErrorReason::PairingClosed: return QStringLiteral("شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد.");

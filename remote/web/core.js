@@ -307,8 +307,10 @@
    * sends to the location. remote/protocol/vectors.json `prayerUnavailable` pins the rows, all three effects together.
    * KNOWN OVERLAP (ruling 695, accepted for 1.0.3): a far-north mosque in Doubt sends the same pair, so its Hijri date, which may be right, is hidden and its correction disabled too;
    * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
+   * From 1.0.4 the wall says why in `prayer.reason` (ruling 854 D7): only `clock_unset` has the three effects; `not_here` and `no_data` keep the older sentence and hide nothing,
+   * so the overlap ends on a 1.0.4 wall. Without the field (1.0.3 and older) the pair decides, as above.
    */
-  var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
+  var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكّد من الموقع في الإعدادات.';
   /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
   var HIJRI_UNSET_HELP = 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
@@ -317,7 +319,8 @@
    * page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer, as the wall does (app/wall/wall_model.cpp).
    * Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. The
    * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (rulings 697, 801: it names the card «ضبط الوقت», which a tap on the banner brings into view; the tap proposes nothing), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
-   * (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)
+   * From 1.0.4 the wall sends `countdown` (item 70; rulings 695, 854 D7), its own countsDown(): the page counts down and highlights exactly when it is true (so a phone's
+   * time under a zone warning counts down, as the wall does), and falls back on clockWarning only when the field is absent (a wall of 1.0.3 or older). The banners stay on clockWarning.
    */
   var TIME_UNCERTAIN = 'الوقت غير مؤكد';
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».';
@@ -346,14 +349,22 @@
       }
     };
   }
-  function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
-  function clockUnknown(dashboard) {
-    return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
+  function timeUncertain(dashboard) {
+    if (!dashboard) return false;
+    if (typeof dashboard.countdown === 'boolean') return !dashboard.countdown;   // 1.0.4: the wall's own countsDown()
+    return dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch';
   }
-  /** '' while there are times; else the sentence for the cause. */
+  /** Is the unavailable state the wall's unknown time? 1.0.4 says so in `prayer.reason`; an older wall only by the pair (the overlap of ruling 695). */
+  function unsetCause(prayer, clockWarning) {
+    if (!prayer || prayer.status !== 'unavailable') return false;
+    if (typeof prayer.reason === 'string') return prayer.reason === 'clock_unset';
+    return clockWarning === 'clock_behind';
+  }
+  function clockUnknown(dashboard) { return !!dashboard && unsetCause(dashboard.prayer, dashboard.clockWarning); }
+  /** '' while there are times; else the sentence for the cause (`not_here` and `no_data` keep the older sentence). */
   function prayerNotice(prayer, clockWarning) {
     if (!prayer || prayer.status !== 'unavailable') return '';
-    return clockWarning === 'clock_behind' ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
+    return unsetCause(prayer, clockWarning) ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
   }
 
   /**
@@ -361,6 +372,21 @@
    * (ruling 442, X2). Range checks stay with the caller.
    */
   function isProposablePoint(lat, lng) { return !(lat === 0 && lng === 0); }
+
+  /**
+   * The line that says when an occasion comes (G48; rulings 458, 466): the same text as the wall's common::dayCountText, and the rows of remote/protocol/vectors.json `dayCount` pin both.
+   * n at most 0 gives «اليوم», 1 «غداً», 2 «بعد يومين»; above 2 take r = n mod 100 when n is 100 or more, else r = n: r of 0 to 2 gives «يوم», 3 to 10 «أيام», 11 to 99 «يوماً».
+   * The number is in Eastern Arabic digits. The page never joins «يوم» to a number itself.
+   */
+  function dayCountText(n) {
+    n = Math.floor(Number(n));
+    if (!isFinite(n) || n <= 0) return 'اليوم';
+    if (n === 1) return 'غداً';
+    if (n === 2) return 'بعد يومين';
+    var r = n >= 100 ? n % 100 : n;
+    var unit = r <= 2 ? 'يوم' : (r <= 10 ? 'أيام' : 'يوماً');
+    return 'بعد ' + toArabicDigits(n) + ' ' + unit;
+  }
 
   /** Letter or number present (the schema needs at least one; server decides the rest). */
   function hasLetterOrDigit(s) {
@@ -370,11 +396,11 @@
   /** Default device name for fragment pairing: valid WallText, 1-40 code points. */
   function defaultDeviceName(rand) {
     var r = typeof rand === 'number' ? rand : Math.random();
-    return 'هاتف ' + toArabicDigits(100 + Math.floor(r * 900));
+    return 'جوال ' + toArabicDigits(100 + Math.floor(r * 900));
   }
 
-  /** The shape of the name the page used to invent («هاتف ٤٢٧»). */
-  function isGeneratedDeviceName(n) { return /^هاتف [٠-٩]{3}$/.test(String(n)); }
+  /** The shape of the name the page used to invent: «هاتف ٤٢٧» (before 1.0.4) or «جوال ٤٢٧» (the shape defaultDeviceName gives). Both count as not typed (ruling 858 point 7, Q6). */
+  function isGeneratedDeviceName(n) { return /^(?:هاتف|جوال) [٠-٩]{3}$/.test(String(n)); }
   /**
    * The name field's starting value (ruling 738): a name a PERSON typed on this phone before, else empty. A stored name of the generated shape does not count as typed, so a phone
    * paired before this rule, which stored the invented name, starts empty too; every other stored name was typed (the page never made another). A person who typed exactly that shape
@@ -385,7 +411,7 @@
     return n && !isGeneratedDeviceName(n) && hasLetterOrDigit(n) ? n : '';
   }
   /** What the page says when the name is empty (ruling 738); it quotes the label of the pairing button as it stands on the page, and a test ties the two. */
-  var PAIR_BUTTON_LABEL = 'ربط';
+  var PAIR_BUTTON_LABEL = 'إقران';
   /** Ruling 741: what the pairing screen says when the wall no longer knows this phone; the button it names is the one beside it, quoted by its label (tied to index.html by a test). */
   var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
   /** Ruling 742: the connection banners name the commonest cause first. A lost connection: is the screen working and on the same Wi-Fi; a full screen (4503, «wait»): nothing is wrong with the Wi-Fi, so none is advised. */
@@ -859,6 +885,7 @@
 
   var api = {
     toArabicDigits: toArabicDigits,
+    dayCountText: dayCountText,
     toAsciiDigits: toAsciiDigits,
     cleanCode: cleanCode,
     sanitizeWallText: sanitizeWallText,

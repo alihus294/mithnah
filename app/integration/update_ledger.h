@@ -25,6 +25,7 @@
 #include <optional>
 
 #include "mithnah/version.h"
+#include "update/quiet_time.h"
 #include "update/staging.h"
 
 namespace mithnah::integration {
@@ -50,6 +51,22 @@ struct UpdateLedger {
     /// When the update now waiting was staged, by the wall's time (for the 48 h grace); -1: unknown, only the night window then (ruling 626).
     /// 1.0.2 and older wrote Windows' own clock here: the controller ignores a value that cannot be true.
     std::int64_t stagedAtMs = -1;
+    /// Ruling 672: the version the stamp was taken for. The stamp counts only for that version on the disk; empty: the stamp counts for none.
+    /// 1.0.3 and older do not write it (stampVersionMissing): the controller takes `version` for it only when that is the version staged at the start,
+    /// else the stamp is dropped, so the reading errs only towards "no grace" (ruling 855).
+    QString stagedVersion;
+    /// Set by parseLedger alone: the file had no "stagedVersion" key (1.0.3 and older). Not written, not compared.
+    bool stampVersionMissing = false;
+    /// Row 56 (rulings 717, 751): the operator's request to install ("install now", the stick's «نعم», "check now"), for this staged version only;
+    /// empty: none. Consumed in the save before the launcher's marker is written, and ended by any result of the launcher, so that a request never
+    /// bypasses the back-off (rulings 65, 89). 1.0.3 and older do not read it: the request is lost there, the safe direction.
+    QString requestVersion;
+    /// The clock's hold the operator was told when he asked (ruling 751); judged again at the first tick after a restart (requestStands).
+    update::ClockHold requestHold = update::ClockHold::None;
+    void forgetRequest() {
+        requestVersion.clear();
+        requestHold = update::ClockHold::None;
+    }
     QString lastVersion;        ///< the version that last reached UpdateController::start(); empty: not known (1.0.2 and older do not write it)
     QString failedVersion;      ///< the version that was rolled back here, until that one or a newer one runs; empty: none
     UpdateNotice notice = UpdateNotice::None;
@@ -62,7 +79,9 @@ struct UpdateLedger {
     bool needsAttention() const { return stopArming() || stopStaging(); }
     bool operator==(const UpdateLedger& o) const {
         return version == o.version && buildsCut == o.buildsCut && discards == o.discards && badDownloads == o.badDownloads && fullOnly == o.fullOnly &&
-               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && lastVersion == o.lastVersion && failedVersion == o.failedVersion &&
+               lastArmNight == o.lastArmNight && stagedAtMs == o.stagedAtMs && stagedVersion == o.stagedVersion && requestVersion == o.requestVersion &&
+               requestHold == o.requestHold && lastVersion == o.lastVersion &&
+               failedVersion == o.failedVersion &&
                notice == o.notice && noticeMinutes == o.noticeMinutes;
     }
 };
@@ -79,7 +98,14 @@ enum class ResultAction {
 };
 
 /// Applies one last-result.txt to the ledger. `installed` runs now: that it, or an older version, was rolled back is old news and changes nothing.
+/// A confirmation or a rollback ends only what is about its own version or an older one (ruling 689): the counts and the stamp of a newer version,
+/// staged before the result was read, stay.
 ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result, const Version& installed);
+/// `before` (the ledger as this start read it) already records `result`: it is a last-result.txt that could not be deleted, read again. Decided by what
+/// its first reading wrote: the count of its series (Rejected, Postponed build_interrupted), "full only" (BaseMismatch), the failed version (RolledBack),
+/// and for Confirmed the version that last ran here (a confirmation the launcher wrote after the app looked, ruling 689, is about a version that has run).
+/// Row 56: such a result does not end a request saved after it.
+bool resultAlreadyApplied(const UpdateLedger& before, const update::ApplyResult& result);
 /// `installed` runs now. `known`: there was a ledger; without one this is a first install, and nothing is announced. A newer version than the last
 /// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)
 /// is not. It does not wait for the launcher's "confirmed", which is mostly written after the app has looked for it.

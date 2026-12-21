@@ -40,6 +40,7 @@ struct UpdateStatus {
         AutoOff,            ///< it does not install by itself: automatic updates are switched off (ruling 716); the clock's reasons come first
         CloseSettings,  ///< only the settings are open: installed within a minute after they are closed
         AfterPrayer,    ///< a prayer window or the prayer tracker
+        NotHere,        ///< this process cannot install (started without the launcher, ruling 725): no button, whoever asks; first of all reasons
     };
     Phase phase = Phase::Disabled;
     Wait wait = Wait::None;
