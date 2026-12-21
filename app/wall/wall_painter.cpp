@@ -199,7 +199,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double gap = marked ? 10 * unit_ : 0.0;
     if (triangle) {
         p->setPen(Qt::NoPen);
-        p->setBrush(withAlpha(caution ? pal.accent : pal.danger, 0.28));
+        p->setBrush(withAlpha(caution ? pal.noticeFill : pal.danger, 0.28));   // row 25: the notice's band is a fixed token, not the occasion's accent
         p->drawRoundedRect(box, box.height() / 2, box.height() / 2);
     }
     const double avail = box.width() - iconW - gap - (triangle ? 2 * box.height() * 0.5 : 0);
@@ -210,8 +210,8 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double total = iconW + gap + r.w;
     const double left = box.center().x() - total / 2;
     const QRectF icon(left + total - iconW, box.center().y() - iconW / 2, iconW, iconW);   // the start (right) side in RTL
-    if (triangle) ornament::warningTriangle(p, icon, caution ? pal.accentBright : pal.dangerText, caution ? pal.bgBase : pal.danger);   // the mark must be seen on its fill: dark on the light gold (accent on accentBright was 1.26:1)
-    else if (marked) ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.accent);
+    if (triangle) ornament::warningTriangle(p, icon, caution ? pal.noticeText : pal.dangerText, caution ? pal.bgBase : pal.danger);   // the mark must be seen on its fill: dark on the light gold (accent on accentBright was 1.26:1)
+    else if (marked) ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.noticeFill);   // row 25: the pin does not follow the occasion either
     const double base = baselineFor(box, TextRole::Warning, px);
     const QPointF topLeft(left - r.inset, base - r.laid.geometry().baseline());
     r.laid.paint(p, topLeft);
@@ -226,7 +226,7 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
         switch (noticeRowFor(s)) {
             case NoticeRow::RestoreIncomplete: warningLine(p, L.restoreWarning, strings::restoreIncomplete(), pal.dangerText, LineMark::Triangle, pal); break;
             // the operator's matter, the prayer times are sound: the warning colour of the default-location line, with the triangle (ruling 817)
-            case NoticeRow::SecurityFile: warningLine(p, L.restoreWarning, strings::securityFile(), pal.accentBright, LineMark::Caution, pal); break;
+            case NoticeRow::SecurityFile: warningLine(p, L.restoreWarning, strings::securityFile(), pal.noticeText, LineMark::Caution, pal); break;
             case NoticeRow::RestoreWarning: warningLine(p, L.restoreWarning, strings::restoreWarning(), pal.dangerText, LineMark::Triangle, pal); break;
             // the last update: nothing is wrong, so a calm colour, no triangle and no pin
             case NoticeRow::RolledBack: warningLine(p, L.restoreWarning, strings::updateRolledBack(), pal.textSecondary, LineMark::None, pal); break;
@@ -234,7 +234,7 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
             case NoticeRow::None: break;
         }
     }
-    if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.accentBright, LineMark::Pin, pal);
+    if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.noticeText, LineMark::Pin, pal);
     if (!L.timeWarning.isEmpty() && clip.intersects(L.timeWarning))
         warningLine(p, L.timeWarning, timeWarningText(s.timeWarning), pal.dangerText, LineMark::Triangle, pal);
 }
