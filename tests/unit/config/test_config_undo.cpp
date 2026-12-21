@@ -234,12 +234,12 @@ private slots:
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("features.qiblaDisplay"), QJsonValue(false), QJsonValue(true)}),
                  QStringLiteral("عرض القبلة: معطَّل ← مُفعَّل"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("announcementText"), QJsonValue(QString()), QJsonValue(QStringLiteral("أهلاً"))}),
-                 QStringLiteral("نصّ الإعلان: — ← أهلاً"));
+                 QStringLiteral("نص الإعلان: — ← أهلاً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("textSize"), QJsonValue(QStringLiteral("large")), QJsonValue(QStringLiteral("x-large"))}),
                  QStringLiteral("حجم الخط: كبير ← كبير جداً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("hijriCorrection"), QJsonValue(QJsonValue::Null),
                                                QJsonObject{{"year", 1447}, {"month", 9}, {"deltaDays", 1}}}),
-                 QStringLiteral("تصحيح الشهر الهجري: — ← +1 (1447/9)"));
+                 QStringLiteral("تصحيح الشهر الهجري الحالي: — ← +1 (1447/9)"));
     }
 };
 

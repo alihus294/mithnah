@@ -782,6 +782,8 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
 
     // --- backup, diagnostics ---
     header(Str::BackupHeader);
+    // UX-D24: one sentence for the two buttons that are greyed while the backup feature is off (the toggle is the first row of «الميزات», above).
+    if (!c.features.configBackup) info(QStringLiteral("backup.off"), QString(), QString(), str(Str::BackupOffNote));
     action(QStringLiteral("backup.export"), str(Str::Export), c.features.configBackup);
     action(QStringLiteral("backup.import"), str(Str::Import), c.features.configBackup);
     header(Str::DiagHeader);
@@ -1059,8 +1061,13 @@ common::Status SettingsModel::importConfig(const QString& file) {
     if (fileSize > kMaxBackupBytes) return fail(codes::kImportTooBig, "import file too large");
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
-    if (pe.error != QJsonParseError::NoError || !doc.isObject())
-        return fileSize > config::kMaxFileBytes ? fail(codes::kImportTooBig, "import file too large") : fail(codes::kImportInvalid, "not a JSON object");
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (fileSize > config::kMaxFileBytes) return fail(codes::kImportTooBig, "import file too large");
+        // Ruling 824(c): a file the parse refuses but whose first kilobyte still names this app's own format was written by the app and cut short; any other file never was one.
+        const QByteArray head = bytes.left(1024);
+        if (head.contains("mithnah.config-backup") || head.contains("mithnah.config-export")) return fail(codes::kImportCutShort, "a backup of this app that was cut short");
+        return fail(codes::kImportInvalid, "not a JSON object");
+    }
     QJsonObject cfg = doc.object();
     // a settings file alone is small; only a backup with the own items may be larger
     if (fileSize > config::kMaxFileBytes && !cfg.contains(QStringLiteral("custom"))) return fail(codes::kImportTooBig, "import file too large");

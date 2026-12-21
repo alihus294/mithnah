@@ -373,6 +373,31 @@ private slots:
         QCOMPARE(r->label, QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة"));
     }
 
+    // UX-D24 (ruling 858 point 6): while the backup feature is off, one sentence says why the two buttons are grey, and it sits below the toggle it names.
+    void backupOffSaysWhyTheTwoButtonsAreGrey() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        auto ids = [&m] {
+            QStringList out;
+            for (const Row& r : m.rows(Tab::Advanced)) out << r.id;
+            return out;
+        };
+        QVERIFY(f.cfg().config().features.configBackup);
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!f.cfg().config().features.configBackup);
+        const QStringList off = ids();
+        QVERIFY(off.contains(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("feature.configBackup")) < off.indexOf(QStringLiteral("backup.off")));
+        QVERIFY(off.indexOf(QStringLiteral("backup.off")) < off.indexOf(QStringLiteral("backup.export")));
+        QCOMPARE(m.findRow(QStringLiteral("backup.off"))->hint, str(Str::BackupOffNote));
+        QVERIFY(str(Str::BackupOffNote).contains(QStringLiteral("أعلاه")));
+        QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+        QVERIFY(!ids().contains(QStringLiteral("backup.off")));
+    }
+
     // Decision 4: one row for the automatic update, on by default, writing exactly update.auto.
     void decision4_oneRowForTheAutomaticUpdate() {
         SettingsFixture f;
@@ -548,7 +573,7 @@ private slots:
         for (const Row& r : m.rows(Tab::Prayer)) QVERIFY2(!r.value.contains(QStringLiteral("°")) && !r.label.contains(QStringLiteral("°")), qPrintable(r.id));
         const Row* zone = find(Tab::Advanced, "loc.zone");
         QVERIFY(zone);
-        QCOMPARE(zone->label, QStringLiteral("التوقيت"));
+        QCOMPARE(zone->label, QStringLiteral("المنطقة الزمنية"));
         QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
         const Row* angle = find(Tab::Advanced, "method.angle");
         QVERIFY(angle);
@@ -1397,6 +1422,11 @@ private slots:
         QCOMPARE(m.importConfig(write("a.json", "not json")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(write("b.json", "{\"schemaVersion\": 99}")).error().code, std::string(codes::kImportNewer));
         QCOMPARE(m.importConfig(write("d.json", "[1,2]")).error().code, std::string(codes::kImportInvalid));
+        // ruling 824(c): a backup of the app's own that was cut short is told apart from a file that never was one
+        QCOMPARE(m.importConfig(write("cut1.json", "{\"format\": \"mithnah.config-backup\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut2.json", "{\"format\": \"mithnah.config-export\", \"schemaVersion\": 3, \"conf")).error().code, std::string(codes::kImportCutShort));
+        QCOMPARE(m.importConfig(write("cut3.json", "{\"format\": \"other.thing\", \"config\": {\"mosqueNa")).error().code, std::string(codes::kImportInvalid));
+        QCOMPARE(m.importConfig(write("cut4.json", QByteArray(2000, ' ') + "{\"format\": \"mithnah.config-backup\", \"conf")).error().code, std::string(codes::kImportInvalid));   // the name is past the first kilobyte
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
         // a bare config object of the current schema is accepted
@@ -3232,6 +3262,7 @@ private slots:
             {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
             {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
             {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+            {codes::kImportCutShort, Str::ImportCutShort, Str::ImportCutShortHint, false},
             {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},
             {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
             {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
@@ -3336,7 +3367,7 @@ private slots:
             const char* code;
             Class expected;
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
-                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot},
+                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
                       {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
                       {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {

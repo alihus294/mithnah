@@ -32,7 +32,7 @@ enum class Str {
     Features, AutoContent, ConfigBackup, PinHeader, PinStatus, PinOn, PinOff, PinUnavailable,
     PinSetAction, PinChangeAction, PinClearAction, PinHint, SupportContact, DevicesHeader, DevicesNone, DeviceConnected, DeviceLastSeen,
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoToastHint, UndoDone,
-    BackupHeader, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportNewer, ImportOld,
+    BackupHeader, BackupOffNote, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportCutShort, ImportNewer, ImportOld,
     ImportTooBig, ImportNoTables, ImportDoneNotes, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
     UpdDownloading, UpdReady, UpdReadyAsked, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdHeldAutoOff, UpdFailed, UpdOffline, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
     // PIN flow
@@ -61,7 +61,7 @@ enum class Str {
     // errors
     ErrLocked, ErrSave, ErrTooLong, ErrFile, ErrClock,
     // UX-D1: what to do about each of the settings' own errors that has no entry in the catalogue (the toast says the title, then this)
-    ErrLockedHint, ErrSaveHint, ErrFileHint, ErrClockHint, ImportInvalidHint, ImportNewerHint, ImportOldHint, ImportTooBigHint, LogoNotPngHint,
+    ErrLockedHint, ErrSaveHint, ErrFileHint, ErrClockHint, ImportInvalidHint, ImportCutShortHint, ImportNewerHint, ImportOldHint, ImportTooBigHint, LogoNotPngHint,
     ImportNoTablesHint, ImportWriteFirstHint,
     // key descriptions (the help screen reads them from the key map)
     KeyUp, KeyDown, KeyMore, KeyLess, KeyActivate, KeyNextTab, KeyPrevTab, KeyFirst, KeyLast,
