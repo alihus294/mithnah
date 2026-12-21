@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f4c3a">
-<title>مئذنة - التحكم من الهاتف</title>
+<title>مئذنة - التحكم من الجوال</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -15,14 +15,14 @@
 <main id="screen-pair" class="screen" hidden>
   <div class="brand"><span class="brand__glyph" aria-hidden="true">م</span><span class="brand__name">مئذنة</span></div>
   <section class="card">
-    <h1 id="pair-title">ربط الهاتف بالشاشة</h1>
-    <p id="pair-help" class="muted">امسح رمز QR الظاهر على الشاشة بكاميرا الهاتف، أو اكتب الرمز المكوّن من ستة أرقام.</p>
+    <h1 id="pair-title">إقران الجوال بالشاشة</h1>
+    <p id="pair-help" class="muted">امسح الصورة المربعة (QR) الظاهرة على الشاشة بكاميرا الجوال، أو اكتب الرمز المكوّن من ستة أرقام.</p>
     <form id="pair-form" novalidate>
       <label id="pair-code-label" for="pair-code" class="label">الرمز المعروض على الشاشة</label>
       <input id="pair-code" class="input input--code" type="text" inputmode="numeric" autocomplete="off" maxlength="12" dir="ltr" aria-describedby="pair-status">
-      <label for="pair-name" class="label">اسم هذا الهاتف</label>
+      <label for="pair-name" class="label">اسم هذا الجوال</label>
       <input id="pair-name" class="input" type="text" autocomplete="off" maxlength="40">
-      <button id="pair-submit" class="btn btn--primary btn--big" type="submit">ربط</button>
+      <button id="pair-submit" class="btn btn--primary btn--big" type="submit">إقران</button>
     </form>
     <div id="pair-status" class="status" role="status" aria-live="polite"></div>
     <p class="muted small">يعمل هذا الاتصال داخل نفس الواي فاي فقط.</p>
@@ -59,11 +59,11 @@
         <div id="hijri-date" class="big">—</div>
       </div>
       <div class="card">
-        <h2>مواعيد اليوم</h2>
+        <h2>أوقات الصلاة اليوم</h2>
         <div id="prayer-list" class="prayers"></div>
       </div>
       <div id="upcoming" class="card" hidden>
-        <h2>مناسبات قادمة</h2>
+        <h2>المناسبات القادمة</h2>
         <ul id="upcoming-list" class="plain"></ul>
       </div>
     </section>
@@ -88,14 +88,14 @@
           <button id="ss-goto" class="btn" type="button">انتقال</button>
         </div>
         <div class="row">
-          <button id="ss-blank" class="btn" type="button" aria-pressed="false">شاشة سوداء</button>
-          <button id="ss-close" class="btn btn--danger" type="button">إنهاء العرض</button>
+          <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
+          <button id="ss-close" class="btn btn--danger" type="button">إغلاق العرض</button>
         </div>
       </div>
 
       <div class="card">
         <h2>متابعة الصلاة</h2>
-        <div id="tr-status" class="big">المتابعة مغلقة</div>
+        <div id="tr-status" class="big">متابعة الصلاة مغلقة</div>
         <div class="row">
           <button id="tr-open" class="btn btn--primary" type="button">فتح</button>
           <button id="tr-close" class="btn btn--danger" type="button">إغلاق</button>
@@ -123,9 +123,9 @@
         <button class="btn btn--seg" type="button" data-libtab="ziyarah" aria-pressed="false">الزيارات</button>
         <button class="btn btn--seg" type="button" data-libtab="taqib" aria-pressed="false">التعقيبات</button>
         <button class="btn btn--seg" type="button" data-libtab="tasbih" aria-pressed="false">التسبيح</button>
-        <button class="btn btn--seg" type="button" data-libtab="custom" aria-pressed="false">أدعيتي</button>
+        <button class="btn btn--seg" type="button" data-libtab="custom" aria-pressed="false">الأدعية المضافة</button>
       </div>
-      <input id="lib-search" class="input" type="search" autocomplete="off" maxlength="80" placeholder="ابحث..." aria-label="بحث في المكتبة">
+      <input id="lib-search" class="input" type="search" autocomplete="off" maxlength="80" placeholder="ابحث…" aria-label="بحث في المكتبة">
       <div id="lib-count" class="muted" role="status" aria-live="polite"></div>
       <ul id="lib-list" class="list plain"></ul>
       <button id="lib-more" class="btn btn--big" type="button" hidden>عرض المزيد</button>
@@ -147,9 +147,9 @@
       </div>
 
       <div class="card">
-        <h2>تصحيح التاريخ الهجري</h2>
+        <h2>تصحيح الشهر الهجري الحالي</h2>
         <p id="hj-help" class="muted small">لهذا الشهر فقط، ثم يعود تلقائياً.</p>
-        <div class="row row--seg" role="group" aria-label="تصحيح التاريخ الهجري">
+        <div class="row row--seg" role="group" aria-label="تصحيح الشهر الهجري الحالي">
           <button class="btn btn--seg" type="button" data-hijri="-1" aria-pressed="false">يوم أقل</button>
           <button class="btn btn--seg" type="button" data-hijri="0" aria-pressed="false">بدون</button>
           <button class="btn btn--seg" type="button" data-hijri="1" aria-pressed="false">يوم أكثر</button>
@@ -170,7 +170,7 @@
           <summary>إدخال الإحداثيات يدوياً</summary>
           <label for="coord-paste" class="label">الصق موقعاً نسخته من خرائط الجوال</label>
           <div class="row">
-            <input id="coord-paste" class="input" type="text" dir="ltr" autocomplete="off" maxlength="512" placeholder="25.36، 49.58">
+            <input id="coord-paste" class="input" type="text" dir="ltr" autocomplete="off" maxlength="512" placeholder="٢٥٫٣٦، ٤٩٫٥٨">
             <button id="coord-read" class="btn" type="button">قراءة</button>
           </div>
           <label for="coord-lat" class="label">خط العرض (من -٩٠ إلى ٩٠)</label>
@@ -182,20 +182,20 @@
           <button id="coord-save" class="btn btn--primary" type="button">تعيين الموقع</button>
         </details>
         <div id="wall-box" class="wait" hidden role="status">
-          <div id="wall-text">أكّد الموقع على الشاشة. لم يتغير شيء بعد.</div>
+          <div id="wall-text">وافق على تغيير الموقع من الشاشة. لم يتغير شيء بعد.</div>
         </div>
         <div id="far-box" class="far" hidden>
           <div id="far-text"></div>
           <div class="row">
             <button id="far-yes" class="btn btn--danger" type="button">نعم، غيّر الموقع</button>
-            <button id="far-no" class="btn" type="button">إلغاء</button>
+            <button id="far-no" class="btn" type="button">لا، أبقِ الموقع</button>
           </div>
         </div>
       </div>
 
       <div class="card" id="time-card">
         <h2>ضبط الوقت</h2>
-        <p class="muted small">يقترح وقت هذا الهاتف على الشاشة. لا يتغير شيء حتى يوافق القائم على الشاشة.</p>
+        <p class="muted small">يقترح وقت هذا الجوال على الشاشة. لا يتغير شيء حتى يوافق القائم على الشاشة.</p>
         <button id="time-sync" class="btn" type="button">اقتراح وقت هذا الجوال</button>
       </div>
 
@@ -205,10 +205,10 @@
         <div class="kv"><span>اسم الإمام</span><span id="set-imam">—</span></div>
         <div class="kv"><span>طريقة الحساب</span><span id="set-method">—</span></div>
         <div class="kv"><span>التقويم</span><span id="set-calendar">—</span></div>
-        <div class="kv"><span>رابط الهاتف</span><span id="set-url" dir="ltr">—</span></div>
-        <div class="kv"><span>اسم هذا الهاتف</span><span id="set-device">—</span></div>
+        <div class="kv"><span>رابط الجوال</span><span id="set-url" dir="ltr">—</span></div>
+        <div class="kv"><span>اسم هذا الجوال</span><span id="set-device">—</span></div>
         <div class="kv"><span>الدعم</span><span id="set-support" dir="rtl">—</span></div>
-        <button id="btn-forget" class="btn btn--danger" type="button">فصل هذا الهاتف</button>
+        <button id="btn-forget" class="btn btn--danger" type="button">إلغاء إقران هذا الجوال</button>
       </div>
     </section>
   </div>

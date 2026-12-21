@@ -438,7 +438,7 @@ private slots:
                 QCOMPARE(e.value(QStringLiteral("code")).toString(), QStringLiteral("pair_expired"));
                 QCOMPARE(e.value(QStringLiteral("reason")).toString(), QStringLiteral("pairing_closed"));
                 QCOMPARE(e.value(QStringLiteral("messageAr")).toString(), text("closed"));
-                QVERIFY(!e.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("الظاهر الآن")));
+                QVERIFY(!e.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("الظاهرة الآن")));
             }
             if (round == 0) { QVERIFY(w->server().openPairing()); w->server().closePairing(); }
         }

@@ -81,7 +81,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 ### 3.2 Pairing state machine (one per wall app)
 
 ```
-            operator opens "اقتران هاتف" on the wall (settings PIN applies if set)
+            operator opens "إقران الجوال" on the wall (settings PIN applies if set)
   CLOSED ─────────────────────────────────────────────────► OPEN(token T, tokenExpiresAt=now+120s,
     ▲                                                             code C, attemptsLeft=5, codeExpiresAt=now+120s,
     │ operator closes it, or 10 min [P]                           codeBlockedUntil=0)
@@ -97,7 +97,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 The pair token and the pair code are **separate secrets with separate rotation**. The token is 256 bits and cannot be guessed; the code is 6 digits and can. So only events about the code rotate the code, and nothing a LAN host can send rotates or blocks the QR token.
 
 - In CLOSED, no pair secret exists, and every `auth.pair` gets `pair_expired` with `reason:"pairing_closed"`: there is no code or picture on the wall, so its `messageAr` says how to open the pairing screen and never «scan the one now shown» (UX-C3).
-- A correct pair token **or** a correct code consumes **both** secrets (one pairing per QR), and the server rotates both at once. The wall shows "تم اقتران <deviceName>" and keeps the screen open for the next phone.
+- A correct pair token **or** a correct code consumes **both** secrets (one pairing per QR), and the server rotates both at once. The wall shows "تم إقران <deviceName>" and keeps the screen open for the next phone.
 - A wrong code decrements `attemptsLeft`, whichever IP sent it. At 0, the reply is `pair_code_locked`, **only the code** is rotated, and the wall shows the new code. The QR token stays valid, so the QR on the wall keeps working.
 - While `now < codeBlockedUntil` (global code trip, 3.4), every `auth.pair` with `method:"code"` gets `rate_limited` with `retryAfterSec`, and the code is not compared. `method:"qr"` is not affected.
 - A pair token that is wrong, used or no longer accepted gets `pair_expired`. It counts for the per-IP limiter (3.4) only: not against `attemptsLeft` and not for the global code trip.
@@ -260,7 +260,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 4. **Larger difference** (and no suppression window, below): the reply is `time.synced {offsetMs, outcome:"wall_confirm"}`, and the wall shows a confirmation panel with the **proposed** local date and time (in the mosque's time zone, Arabic digits, with the device name that sent it) next to the wall's current time. It changes nothing yet.
    - The proposed time on the panel keeps running: it is `phoneUtcMs + (monotonic time elapsed since the message arrived)`, so a slow key press adds no error.
    - **Apply** only by a key press at the wall (Enter on the panel's «نعم، اضبط الوقت» button). The correction then goes through the one confirmed path of `core/time` (the app-level offset of open item 5), is logged with the device id, and a `state.dashboard` push follows.
-   - **Decline**: Esc or the "إلغاء" button, or **60 s [P]** without a key press: a proposal is valid through 60 s inclusive (the server expires it when its age is more than 60 s), on the monotonic clock, so setting Windows' clock neither ends nor prolongs it (ruling 554, 564). Nothing changes.
+   - **Decline**: Esc or the "لا، اترك الوقت" button, or **60 s [P]** without a key press: a proposal is valid through 60 s inclusive (the server expires it when its age is more than 60 s), on the monotonic clock, so setting Windows' clock neither ends nor prolongs it (ruling 554, 564). Nothing changes.
    - **At most one pending proposal.** A new `time.sync` while one is pending replaces it in place, from the same device or another: the panel shows the newer proposal, and it keeps the first one's 60 s (ruling 728, as 4.4 point 5). While a chain of proposals is pending the 60 s never restarts, so phones that keep proposing cannot hold the panel on the wall. A question already answered in the wall's settings is over: the next `time.sync` that asks is a first one, with its own 60 s.
    - **No nagging:** for **10 min [P]** after a proposal is declined or times out, **1 min [P]** when the wall's time was not Trusted at that moment (in Doubt, or its zone is wrong: ruling 377, R11; a time that is in doubt must be able to ask again soon), every `time.sync` that would ask at the wall, whatever its difference, is answered `time.synced {offsetMs, outcome:"suppressed"}`, from any device, and the panel is not shown. (`core/time` returns `ProposalOutcome::Suppressed`; `remote/protocol/time_sync_reply.h` maps every core outcome to its reply, Phase 3 ruling 6. A proposal left unanswered for 60 s counts as timed out from receipt + 60 s even if the app never reports the timeout (one that replaced another times out with the first one's 60 s, above); confirming the clock at the wall ends the window.) Together with the 1 per 10 s rate limit (7.2), a stolen device token cannot keep the panel on the wall. The operator can still set the time from the wall's own settings during that window.
    - The panel never takes focus from the settings PIN prompt or an open dialog; it waits behind them.

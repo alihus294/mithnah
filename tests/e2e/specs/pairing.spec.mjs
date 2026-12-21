@@ -10,7 +10,7 @@ const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url))
 test('pairs by the QR fragment, clears it at once and never stores it', async ({ page, wall }) => {
   const { token } = await wall.openPairing();
   await page.goto(`${wall.url}#p=${token}`);
-  await expect(page.locator('#screen-pair')).toBeVisible();       // UX-C15: it waits for «ربط» (and the name)
+  await expect(page.locator('#screen-pair')).toBeVisible();       // UX-C15: it waits for «إقران» (and the name)
   // the fragment is gone before anything is sent
   expect(page.url()).toBe(wall.url);
   expect(await page.evaluate(() => location.hash)).toBe('');
@@ -60,7 +60,7 @@ test('a name typed past two rotations of the QR is refused, and nothing is paire
   await wall.advanceClock(120000);
   await page.fill('#pair-name', 'هاتف الإمام');
   await page.click('#pair-submit');
-  await expect(page.locator('#pair-status.err')).toContainText('امسح الرمز الظاهر الآن');
+  await expect(page.locator('#pair-status.err')).toContainText('امسح الصورة الظاهرة الآن');
   expect(await wall.deviceCount()).toBe(0);
 });
 
@@ -208,7 +208,7 @@ for (const v of PHONE_VIEWS) {
     await page.fill('#pair-code', code);
     await submitPair(page);
     await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
-    await expect(page.locator('#pair-status')).not.toContainText('الظاهر الآن');
+    await expect(page.locator('#pair-status')).not.toContainText('الظاهرة الآن');
     await expect(page.locator('#pair-status')).toContainText('إقران الجوال');
     await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
     await expectNoSidewaysScroll(page);
@@ -224,7 +224,7 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 
-  // UX-C15: the QR route stops on the pairing screen with the name field, so the person at the wall can tell phones apart; nothing is sent until «ربط»; the name typed is the name
+  // UX-C15: the QR route stops on the pairing screen with the name field, so the person at the wall can tell phones apart; nothing is sent until «إقران»; the name typed is the name
   // the wall gets; the code field (not needed, the QR holds it) is hidden and comes back if the wall refuses. Before, it paired at once with a random «هاتف ٤٢٧».
   test(`UX-C15: the QR route shows the name field, waits for the tap and sends the typed name (${v.name})`, async ({ page, wall }) => {
     requireMock(test);
