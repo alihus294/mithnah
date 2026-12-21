@@ -470,6 +470,60 @@ private slots:
         }
     }
 
+    /// Row 30 of 1.0.4 (ruling 844), the quit dialog as the gate's panel: storage.corrupt (1005) and config.migration_failed (6008) have a hint that asks nothing,
+    /// so their instruction is the line of whom to call. Under the keypad the hint and the support code give way before it, and the title and that line stay, at
+    /// every window and text size; the keys are never smaller than idle (ruling 814). Before the change the dialog fell from the whole message straight to its title.
+    void underTheKeypadTheCallLineOutlastsTheHint() {
+        for (const char* code : {storage::kErrCorrupt, "config.migration_failed"}) {
+            for (const QString& contact : {QString(), QStringLiteral("055 123 4567")}) {
+                Rig rig;
+                auto s = rig.store();
+                QVERIFY(s->load().ok());
+                QVERIFY(s->setPin(QStringLiteral("2468"), QString()).granted());
+                Dialog d(s.get());
+                d.dlg->setHelpOffered(true);
+                d.dlg->setSupportContact(contact);
+                QHash<QString, int> idlePad;
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    d.theme.setTextSize(QLatin1String(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        d.host.resize(size);
+                        d.dlg->resize(size);
+                        idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), d.dlg->padRect().height());
+                    }
+                }
+                std::function<void(const security::PinResult&)> finish;
+                d.dlg->setPinChecker([&](const QString&, std::function<void(const security::PinResult&)> done) { finish = std::move(done); });
+                for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
+                d.dlg->submitPin(d.dlg->pad()->pin());
+                QVERIFY(finish);
+                security::PinResult failed;
+                failed.outcome = security::PinOutcome::StorageError;
+                failed.code = code;
+                finish(failed);
+                const QString call = ErrorPresenter::contactLine(contact, false);
+                QVERIFY2(!call.isEmpty() && d.dlg->message().endsWith(QStringLiteral("\n") + call), qPrintable(d.dlg->message()));   // the last paragraph (ErrorPresenter::panelText)
+                const QString kept = errors::describe(code).title + QLatin1Char('\n') + call;
+                for (const char* textSize : {"normal", "large", "x-large"}) {
+                    d.theme.setTextSize(QLatin1String(textSize));
+                    for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                        d.host.resize(size);
+                        d.dlg->resize(size);
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        const QString what = QStringLiteral("%1 contact '%2' %3").arg(QLatin1String(code), contact, key);
+                        const theme::Metrics m = d.theme.metrics(size);
+                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), d.dlg->messageRect().width());
+                        QVERIFY2(d.dlg->messageRect().height() >= laid.height(), qPrintable(what + QStringLiteral(": the title and the call line are in the box")));
+                        const QRect card = d.dlg->cardRect();
+                        QVERIFY2(QRect(QPoint(0, 0), size).contains(card), qPrintable(what));
+                        QVERIFY2(card.contains(d.dlg->messageRect()) && d.dlg->messageRect().bottom() < d.dlg->padRect().top(), qPrintable(what));
+                        QVERIFY2(d.dlg->padRect().height() >= idlePad.value(key), qPrintable(what + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                    }
+                }
+            }
+        }
+    }
+
     void aUsableStoreHasNoUnavailableReason() {
         Rig rig;
         auto s = rig.store();
