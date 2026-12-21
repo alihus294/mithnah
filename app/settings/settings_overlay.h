@@ -49,6 +49,8 @@ public:
     int scrollOffset() const { return scroll_; }
     /// Where a row is on the screen now (widget coordinates, scroll applied); an empty rect when there is no such row. For tests.
     QRect rowRect(const QString& rowId) const;
+    /// The tab's button in the tab strip, as painted now (tests).
+    QRect tabRect(Tab tab) const;
     /// The area the rows are drawn in (widget coordinates). For tests.
     QRect rowsViewport() const;
     void setTab(Tab tab);
