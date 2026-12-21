@@ -335,16 +335,16 @@ private slots:
         const QImage img = lib()->grab().toImage();
         const theme::Palette& pal = f.rt->host().theme.palette();
         const QRect row = lib()->rowRect(0);
-        const auto near = [](QRgb a, const QColor& b, int tol) {
+        const auto sameColour = [](QRgb a, const QColor& b, int tol) {
             return std::abs(qRed(a) - b.red()) <= tol && std::abs(qGreen(a) - b.green()) <= tol && std::abs(qBlue(a) - b.blue()) <= tol;
         };
         const QPoint fillAt(row.center().x(), row.top() + 3 + 8);   // under the 3 px border, above the line of text
-        QVERIFY2(near(img.pixel(fillAt), pal.primaryDeep, 3), qPrintable(QColor(img.pixel(fillAt)).name()));
+        QVERIFY2(sameColour(img.pixel(fillAt), pal.primaryDeep, 3), qPrintable(QColor(img.pixel(fillAt)).name()));
         int muted = 0, secondary = 0;
         for (int y = row.top() + 6; y < row.bottom() - 6; ++y)
             for (int x = row.left() + 6; x < row.right() - 6; ++x) {
-                if (near(img.pixel(x, y), pal.textMuted, 2)) ++muted;
-                if (near(img.pixel(x, y), pal.textSecondary, 2)) ++secondary;
+                if (sameColour(img.pixel(x, y), pal.textMuted, 2)) ++muted;
+                if (sameColour(img.pixel(x, y), pal.textSecondary, 2)) ++secondary;
             }
         QCOMPARE(muted, 0);
         QVERIFY2(secondary > 0, "the star or the page count in textSecondary");
