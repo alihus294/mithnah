@@ -1850,6 +1850,90 @@ private slots:
         }
     }
 
+    /// 1.0.4 row 39: the wheel can take «تثبيت التحديث الآن» out of view while it keeps the focus. An Enter then brings the button into view and installs nothing
+    /// (an install blanks the wall for about a minute, and it must not start from a key press on a control the person cannot see); the next Enter installs.
+    /// Mirrors enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt. On d27ff87: the first Enter installs (installs == 1).
+    void enterOnTheInstallButtonOutOfViewOnlyScrollsToIt() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.install");
+        s->focusRow(button);
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY(s->rowsViewport().contains(s->rowRect(button)));
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list: the button keeps the focus and is away
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QCOMPARE(s->focusedRowId(), button);
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(button)), "the button is out of view: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);   // the first Enter only shows the button
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(button)));
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);   // the second one, with the button in view, installs
+    }
+
+    /// 1.0.4 row 38 (the direction is the code's, ruling 855 Q6): a row that appears ABOVE the update panel moves the panel down the list without changing the
+    /// panel itself, so the paint must not take it for the panel's lines growing and must not pull the list back to them. Here the first change made on the
+    /// settings gives the undo list its first line and the «تراجع عن آخر تغيير» button (undo.item.1 and undo.last above the update header), with the wheel at the top.
+    /// The update's own lines changing (the wait line that takes the button's place) still bring the list back, as in the test before.
+    /// On d27ff87: the list jumps to the update panel when the row appears.
+    void aRowAddedAboveTheUpdatePanelDoesNotPullTheList() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("10.20.30");
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.install"));
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
+        const auto undoLines = [&] {
+            int n = 0;
+            for (const Row& r : s->model()->rows(Tab::Advanced))
+                if (r.id.startsWith(QLatin1String("undo.item."))) ++n;
+            return n;
+        };
+        const int before = undoLines();
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());   // the settings' first change: a real row comes in above the update header
+        QVERIFY2(undoLines() > before, "a row came in above the update panel: this is the case under test");
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);   // not pulled back
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        // the update now waits for something: its line takes the button's place and the list still follows it
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+            const QRect r = s->rowRect(id);
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(id));
+        }
+    }
+
     /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
     void theFailedVersionKeepsItsOrder() {
         const QString version = QStringLiteral("10.20.34");
