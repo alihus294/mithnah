@@ -3304,7 +3304,7 @@ private slots:
     /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
     /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
     /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Three more places live in modules this test does not link, and are
-    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a title-only line in its panel beside the full toast of ErrorPresenter::show (the row
+    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a one-line text in its panel (the title and «حاول مرة أخرى», UX-A14) beside the full toast of ErrorPresenter::show (the row
     /// above); the USB refusals are full toasts, the one good-news refusal (not newer) an Info toast of title and hint with no support lines (pinned in test_int_usb,
     /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot); the notes of an old-app import (legacy_import.*) are one Info toast of the first note's title and hint, a report of
     /// what was done and no error, so no support lines.
@@ -3375,7 +3375,7 @@ private slots:
             e.code = t.code;
             rows.push_back({QStringLiteral("settings toast ") + QString::fromLatin1(t.code), t.expected, classOfToast(SettingsOverlay::errorToast(e, contact))});
         }
-        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its title-only line in the panel, the library, the
+        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its one-line text in the panel, the library, the
         // wiring of the shell): the full toast
         for (const char* code : {"storage.io", "config.save_failed", "security.storage"}) rows.push_back({QStringLiteral("ErrorPresenter toast ") + QString::fromLatin1(code), Class::Full,
                                                                                                          classOfToast(shell::ErrorPresenter::specFor(code, -1, contact))});
