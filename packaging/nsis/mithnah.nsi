@@ -92,6 +92,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم أعد المحاولة."
 !define TXT_FOLDER_PERCENT "اسم المجلد المختار يحتوي على علامة %، ولا يمكن التثبيت فيه. لم يتم تثبيت شيء.$\r$\n$\r$\nاختر مجلداً لا يحتوي على هذه العلامة ثم أعد المحاولة."
 !define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
+!define TXT_CARD_SHORTCUT "بطاقة مئذنة للطباعة"
 
 Page instfiles
 UninstPage instfiles
@@ -409,8 +410,12 @@ Section "Install"
 
   SetOutPath "$INSTDIR"
   File /r "${SRCDIR}\*.*"
+  ; UX-A1 (ruling 863): the printable card the release also publishes; the full guide inside the installer is 1.0.5
+  CreateDirectory "$INSTDIR\docs"
+  File "/oname=$INSTDIR\docs\card-ar.html" "${__FILEDIR__}\..\..\docs\card\card-ar.html"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\Mithnah.lnk" "$INSTDIR\launcher.exe" "" "$INSTDIR\launcher.exe" 0
+  CreateShortCut "$SMPROGRAMS\${TXT_CARD_SHORTCUT}.lnk" "$INSTDIR\docs\card-ar.html"
 
   ; Autostart. The Run value names of the old Electron app ("mithnah" is the same value as "Mithnah": value names are case-insensitive) and
   ; of its Squirrel predecessor are removed so nothing starts the old app.
@@ -486,6 +491,7 @@ Section "Uninstall"
   Call un.StopMithnah
   ; Remove only what we installed. User data in %APPDATA%\Mithnah stays.
   Delete "$SMPROGRAMS\Mithnah.lnk"
+  Delete "$SMPROGRAMS\${TXT_CARD_SHORTCUT}.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "Mithnah"
   ; The folders below are removed as a whole, so only in a folder that is ours (marker, or the launcher we installed): an uninstall.exe that was
   ; copied into somebody else's folder removes nothing there.
@@ -526,6 +532,8 @@ Section "Uninstall"
   Delete "$INSTDIR\launcher.exe"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\${MARKER}"
+  Delete "$INSTDIR\docs\card-ar.html"
+  RMDir "$INSTDIR\docs"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
