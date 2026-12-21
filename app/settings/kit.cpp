@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 
 #include "text/ink.h"
 #include "text/text_style.h"
@@ -52,25 +51,6 @@ InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples) {
     cache.insert(key, span);
     return span;
 }
-
-namespace {
-constexpr int kVisibleInkAlpha = 77;   // 30 % of 255
-/// Row 26: the rows a label's visible ink takes, in block coordinates of its one-line layout at this pixel size. Visible: at least 30 % covered; the faint fringe
-/// of antialiasing (barely touched rows under a tapered tail such as final «م») is left out, since it pulled the letters up. Measured once per size and label on a
-/// block whose top is a whole pixel, as the button paints it, so the raster measured is the raster drawn.
-std::pair<int, int> labelInkRows(int px, const QString& label) {
-    static QHash<QString, std::pair<int, int>> cache;
-    const QString key = QString::number(px) + QLatin1Char('|') + label;
-    auto it = cache.constFind(key);
-    if (it != cache.constEnd()) return it.value();
-    const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(label))) + 4 * px;
-    const text::LaidText t = text::layoutText(label, text::uiStyle(px), width, 1);
-    const QRect ink = text::rasterInk(t, 0, px, kVisibleInkAlpha);
-    const std::pair<int, int> rows = ink.isNull() ? std::make_pair(0, static_cast<int>(t.height())) : std::make_pair(ink.top(), ink.bottom() + 1);
-    cache.insert(key, rows);
-    return rows;
-}
-}  // namespace
 
 void drawInkLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st, const InkSpan& span) {
     if (s.isEmpty() || rect.width() <= 0) return;
@@ -134,15 +114,7 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
     p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
     text::TextStyle st = style(look, designPx, enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
-    // row 26: centred by the label's own visible ink, not by the policy line box (whose room for stacked marks put the letters low in the button). Not by inkSpan:
-    // that is a box to hold every touched pixel (each side rounded up from a fractional baseline, plus a margin row), so its middle is not the ink's middle.
-    // The block top is a whole pixel, so the raster drawn is the raster measured.
-    if (!label.isEmpty() && r.width() > 2 * look.px(8)) {
-        const std::pair<int, int> ink = labelInkRows(look.textPx(designPx), label);
-        const int blockTop = r.top() + static_cast<int>(std::lround((r.height() - (ink.second - ink.first)) / 2.0)) - ink.first;
-        const text::LaidText t = text::layoutText(label, st, r.width() - 2 * look.px(8), 1);
-        t.paint(p, QPointF(r.left() + look.px(8), blockTop));
-    }
+    drawLine(p, r.adjusted(look.px(8), 0, -look.px(8), 0), label, st);
     p->restore();
 }
 

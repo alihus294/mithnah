@@ -10,8 +10,6 @@ namespace mithnah::text {
 
 /// Bounding box of every non-transparent pixel of line `line` drawn alone, in block coordinates (line's top-left at (0, line*pitch)).
 /// `margin` pixels of empty canvas are kept around the policy box on every side, so ink that leaves the box is seen. Null rect: no ink.
-/// `minAlpha`: the least coverage that counts as ink. 1 (every touched pixel) for boxes that must hold all of it; more to place a line by its visible ink
-/// (kit::drawButton, row 26, uses 30 %).
-QRect rasterInk(const LaidText& text, int line, int margin, int minAlpha = 1);
+QRect rasterInk(const LaidText& text, int line, int margin);
 
 }  // namespace mithnah::text

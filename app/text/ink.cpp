@@ -8,7 +8,7 @@
 
 namespace mithnah::text {
 
-QRect rasterInk(const LaidText& text, int line, int margin, int minAlpha) {
+QRect rasterInk(const LaidText& text, int line, int margin) {
     const LineGeometry& g = text.geometry();
     const int w = static_cast<int>(std::ceil(text.width() + 2 * g.side)) + 2 * margin;
     const int h = static_cast<int>(g.pitch) + 2 * margin;
@@ -26,7 +26,7 @@ QRect rasterInk(const LaidText& text, int line, int margin, int minAlpha) {
     for (int y = 0; y < h; ++y) {
         const QRgb* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
         for (int x = 0; x < w; ++x) {
-            if (qAlpha(row[x]) < std::max(1, minAlpha)) continue;
+            if (qAlpha(row[x]) == 0) continue;
             minX = std::min(minX, x);
             maxX = std::max(maxX, x);
             minY = std::min(minY, y);

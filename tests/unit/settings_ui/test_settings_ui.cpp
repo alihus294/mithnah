@@ -10,7 +10,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
-#include <QPainter>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QFileInfo>
@@ -221,42 +220,6 @@ private slots:
     void initTestCase() {
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
-    }
-
-    /// Row 26 (addendum section 4.2): a kit button's label is centred by its ink, not by the policy line box (whose room for stacked marks put the letters low).
-    /// At every text size and two windows, the label's ink sits in the middle of the button to within a pixel.
-    void aKitButtonsLabelIsCentredByItsInk() {
-        theme::ThemeController theme;
-        for (const char* textSize : {"normal", "large", "x-large"})
-            for (const QSize& window : {QSize(1280, 720), QSize(1920, 1080)}) {
-                theme.setTextSize(QString::fromLatin1(textSize));
-                const kit::Look look(&theme, window);
-                for (const QString& label : {QStringLiteral("حفظ"), QStringLiteral("إلغاء"), QStringLiteral("نعم، استعادة")}) {
-                    QImage img(window, QImage::Format_ARGB32_Premultiplied);
-                    img.fill(look.pal.bgBase);
-                    const QRect r(100, 100, look.px(420), look.px(72));
-                    QPainter p(&img);
-                    kit::drawButton(&p, look, r, label, kit::ButtonKind::Primary, false, true, theme::type::kBody);
-                    p.end();
-                    const QRect inner = r.adjusted(look.px(10), 6, -look.px(10), -6);   // clear of the border and its rounded corners
-                    const QColor fill(img.pixel(inner.topLeft()));                     // the button's own fill, read from the picture
-                    int top = -1, bottom = -1;
-                    for (int y = inner.top(); y <= inner.bottom(); ++y)
-                        for (int x = inner.left(); x <= inner.right(); ++x) {
-                            const QRgb px = img.pixel(x, y);
-                            if (std::max({std::abs(qRed(px) - fill.red()), std::abs(qGreen(px) - fill.green()), std::abs(qBlue(px) - fill.blue())}) > 64) {
-                                if (top < 0) top = y;
-                                bottom = y;
-                                break;
-                            }
-                        }
-                    QVERIFY2(top >= 0 && bottom - top < inner.height() - 4, qPrintable(label));   // ink found, and not the whole button
-                    const double inkMiddle = (top + bottom + 1) / 2.0, boxMiddle = r.top() + r.height() / 2.0;
-                    QVERIFY2(std::abs(inkMiddle - boxMiddle) <= 1.0, qPrintable(QStringLiteral("%1 %2x%3 «%4»: ink %5..%6, button %7..%8")
-                                                                                 .arg(QLatin1String(textSize)).arg(window.width()).arg(window.height()).arg(label)
-                                                                                 .arg(top).arg(bottom).arg(r.top()).arg(r.bottom())));
-                }
-            }
     }
 
     // ---- string table and glyphs ----------------------------------------------------------------------------------------------------

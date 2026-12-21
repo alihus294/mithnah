@@ -301,6 +301,7 @@ That is 22 new goldens (about +5 MB). The 17 existing goldens change in Phase 3.
 | B15 | the pill owns the bottom-left corner | 1C, 2A |
 | B16 | next label names a time, not a prayer, for sunrise and midnight. **Moved to 1.0.5 with Q4 and row 22's card half (ruling 871 A):** 1.0.4 gets no new string; 2B's `WallState::nextLabel` stays, always «الصلاة القادمة», so no test or picture changes by it | 1.0.5 |
 | D20 | faded pill at 0.70 | 1C |
+| Row 26 | kit buttons centre their label by its ink. **Moved to 1.0.5 (ruling 870 rule 8: not green after one fix round):** ci 50734440600 missed by 1.5 px (centred by `inkSpan`, «نعم، استعادة» at large 1920x1080: ink 110..158 in 100..171); after the visible-ink fix (e4ece4c6) ci 50748138006 failed the test's own ink check (`bottom - top < inner.height() - 4`, «إلغاء»). Code and test reverted; D19 stays. In 1.0.5 the same row covers usb_prompt's buttons (`shell::drawCentered`, lane C) | 1.0.5 |
 | B17 | **closed, no bold**: a bold file is a font-policy change (`app/fonts/font_set.h:27`); synthetic bold changes ink bounds (`app/text/text_style.h:34-35`); the times grow about 63 % at the default. Reopen only if the owner calls them thin. | – |
 | B11 | kept and tested, owned by 1.0.2 | – |
 
