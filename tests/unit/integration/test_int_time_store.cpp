@@ -1524,11 +1524,14 @@ private slots:
         }
     }
 
+    // Row 26, tied and plain. A plain file is the case that hides: the set changes nothing that is kept (the wall follows Windows), and the question
+    // in force meanwhile is only the one of the unreadable file, which the late reading of an intact file ends.
     void aJumpBeforeTheFileIsReadStaysAsked() {
+     for (const std::int64_t correction : {std::int64_t(600000), std::int64_t(0)}) {
       for (const bool lastGood : {false, true}) {   // with last-good, the time in force meanwhile is the file's own
         Rig r;
-        r.fs.putDurable(kPath, timeJson(600000));
-        if (lastGood) r.fs.putDurable(kLastGood, timeJson(600000));
+        r.fs.putDurable(kPath, timeJson(correction));
+        if (lastGood) r.fs.putDurable(kLastGood, timeJson(correction));
         r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
         FileTimeStore store(r.df, kPath);
         QVERIFY(!store.load().ok());
@@ -1538,8 +1541,30 @@ private slots:
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
         r.fs.clearFailures();
         QVERIFY(store.load().ok());
-        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);   // what was shown meanwhile is not the file's time: still asked
+        QVERIFY2(trustOf(source.read().warnings) == TimeTrust::Doubt,   // what was shown meanwhile is not the file's time: still asked
+                 qPrintable(QStringLiteral("correction %1 last-good %2").arg(qlonglong(correction)).arg(lastGood)));
       }
+     }
+    }
+
+    // ... and a read that failed once, with no set clock meanwhile, asks nothing more once the intact file is read (the signal is the set clock's,
+    // not every keep() of a question that was already up).
+    void aFileReadLateWithoutAJumpAsksNothingMore() {
+        for (const bool lastGood : {false, true}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(0));
+            if (lastGood) r.fs.putDurable(kLastGood, timeJson(0));
+            r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(!store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+            r.clock.advanceMs(60000);
+            source.read();
+            r.fs.clearFailures();
+            QVERIFY(store.load().ok());
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+        }
     }
 
     // Rollback (ruling 854): what 1.0.4 writes after a jump has only the keys 1.0.3 and 1.0.2 know, and each shows the time the wall showed or asks.
