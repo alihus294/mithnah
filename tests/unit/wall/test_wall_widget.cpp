@@ -409,6 +409,33 @@ private slots:
         QVERIFY(f.widget->layout().eventStrip == fresh.eventStrip && f.widget->layout().clock == fresh.clock);   // the widget's layout is not a stale one
     }
 
+    /// Once the tile band has yielded (stage 1 on), the upcoming strip sits one gap above the five times, and the next cell's glow (8 design
+    /// px outside its cell) reaches into the strip's repaint margin. Repainting any one group's region alone must leave what a full paint shows:
+    /// the row is painted wherever its glow is inside the clip, not only where its cells are (the stale glow at maghrib, step 106).
+    void aGroupRepaintedAloneKeepsTheNextCellsGlow() {
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));   // the replay test's wall: banner, upcoming strip, 1280x720, large
+        const WallLayout& L = f.widget->layout();
+        QVERIFY2(L.tileBand.isEmpty() && !L.eventStrip.isEmpty(), "the tile band has yielded and the strip is shown");
+        bool next = false;
+        for (const PrayerCell& c : f.controller->state().cells) next = next || c.next;
+        QVERIFY(next);
+        QVERIFY2(L.prayerRow.top() - L.eventStrip.bottom() < 8 * L.unit + 3, "the glow reaches the strip's repaint margin");
+        Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
+        const QImage truth = shadow.full();
+        const QPointF drift(f.controller->state().drift.x() * L.unit, f.controller->state().drift.y() * L.unit);
+        const QVector<QPair<const char*, QRectF>> groups = {
+            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable).translated(drift)},
+            {"countdown", L.countdown.translated(drift)}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
+        for (const auto& g : groups) {
+            QImage canvas = truth;
+            shadow.paint(&canvas, QRegion(g.second.adjusted(-3, -3, 3, 3).toAlignedRect()));   // what WallWidget::onState asks for
+            QRect where;
+            const int stale = differingPixels(canvas, truth, &where, kStrongDiff);
+            QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 repainted alone: %2 stale pixels inside %3,%4 %5x%6")
+                                                .arg(QLatin1String(g.first)).arg(stale).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
+        }
+    }
+
     void theCloseButtonDismissesUntilTheTextChanges() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));
         QVERIFY(f.widget->banner().visible());
