@@ -299,7 +299,7 @@ That is 22 new goldens (about +5 MB). The 17 existing goldens change in Phase 3.
 | B13 | text tokens | 2C, 3 |
 | B14 | explicit runs; the colour or dim variant is the owner's pick | 3, Q5 |
 | B15 | the pill owns the bottom-left corner | 1C, 2A |
-| B16 | next label names a time, not a prayer, for sunrise and midnight | 2B, 3 |
+| B16 | next label names a time, not a prayer, for sunrise and midnight. **Moved to 1.0.5 with Q4 and row 22's card half (ruling 871 A):** 1.0.4 gets no new string; 2B's `WallState::nextLabel` stays, always «الصلاة القادمة», so no test or picture changes by it | 1.0.5 |
 | D20 | faded pill at 0.70 | 1C |
 | B17 | **closed, no bold**: a bold file is a font-policy change (`app/fonts/font_set.h:27`); synthetic bold changes ink bounds (`app/text/text_style.h:34-35`); the times grow about 63 % at the default. Reopen only if the owner calls them thin. | – |
 | B11 | kept and tested, owned by 1.0.2 | – |

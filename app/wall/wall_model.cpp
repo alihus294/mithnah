@@ -130,7 +130,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             s.hasNext = true;
             s.nextAtMs = next->at.ms;
             const QString key = QLatin1String(nextKey(next->name));
-            s.nextLabel = strings::nextPrayerLabel();   // B16 gives sunrise and midnight their own words once S1's sentences land (addendum section 8)
+            s.nextLabel = strings::nextPrayerLabel();   // B16 gives sunrise and midnight their own words in 1.0.5, with Q4 (ruling 871 A)
             s.nextName = strings::prayerName(key);
             s.nextTime = timeText(next->at);
             s.countdown = unsure ? strings::timeUnconfirmed() : strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);

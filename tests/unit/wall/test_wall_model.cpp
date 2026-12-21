@@ -106,7 +106,7 @@ private slots:
     }
 
     /// B16's data (Phase 2B): the line above the next block is set wherever the next prayer is, and cleared with it when the clock is unset (ruling 624),
-    /// so no stale label can be drawn if the block comes back. Until B16's own words land (after S1's sentences, addendum section 8) it is the label of
+    /// so no stale label can be drawn if the block comes back. Until B16's own words land (1.0.5, with Q4: ruling 871 A) it is the label of
     /// today for every key; B16 then gives sunrise and midnight theirs.
     void theNextLabelIsSetAndClearedWithTheNextName() {
         const WallContext ctx = contextFor(najafConfig());
