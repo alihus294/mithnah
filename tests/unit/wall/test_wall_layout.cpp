@@ -1,5 +1,8 @@
 // The layout is a pure function of (size, text scale, which rows exist). Every text-bearing zone stays inside the window and the inner
-// frame, no two overlap, five prayer cells at every width (B11), the banner pushes the content down, the logo keeps clear.
+// frame, no two overlap, five prayer cells at every width (B11), the banner pushes the content down, the logo keeps clear. When room runs
+// out the wall yields in one order (M-G2 section 3, ruling 382): tile band, secondary text to its soft floors, an upcoming strip, the gaps,
+// the clock's emergency step, the five times to their floor, the soft floors; the five times, the 31 floor of the warning rows and the strip
+// on its own day never yield.
 #include <QtTest>
 
 #include "wall/wall_layout.h"
@@ -13,19 +16,34 @@ struct Case {
     QSize size;
     double scale;
     bool banner, logo, location, defaultWarn, timeWarn, event, available, next;
+    bool shared = false;   ///< the masthead's one shared notice row: restoreWarning || updateNotice || securityFile (one geometry, so set through restoreWarning)
+    bool today = false;    ///< the event is today's (only with `event`)
+    int warnings() const { return int(shared) + int(defaultWarn) + int(timeWarn); }
 };
+
+/// The window sizes of the domain: the three of ruling 359, the 4:3 and 5:4 panels, 16:10, the old 1440 breakpoint, 4K and an ultra-wide.
+const QSize kSizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768), QSize(2560, 1440), QSize(1440, 900),
+                        QSize(1439, 810), QSize(1280, 1024), QSize(1600, 900), QSize(1680, 1050), QSize(1360, 768), QSize(1920, 1200),
+                        QSize(3840, 2160), QSize(1280, 800), QSize(1536, 864), QSize(1600, 1200), QSize(800, 600), QSize(2560, 1080)};
 
 QVector<Case> cases() {
     QVector<Case> out;
-    const QSize sizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768), QSize(2560, 1440), QSize(1440, 900), QSize(1439, 810)};
-    for (const QSize& sz : sizes)
+    for (const QSize& sz : kSizes)
         for (double sc : {1.0, 1.25, 1.5})
-            for (int mask = 0; mask < 64; ++mask)   // banner, logo, defaultWarn, timeWarn, event, location (always together with available/next)
-                out.push_back({sz, sc, bool(mask & 1), bool(mask & 2), bool(mask & 32), bool(mask & 4), bool(mask & 8), bool(mask & 16), true, true});
-    for (const QSize& sz : sizes) {   // no prayer times
+            for (int mask = 0; mask < 256; ++mask) {   // banner, logo, defaultWarn, timeWarn, event, location, shared row, event today
+                if ((mask & 128) && !(mask & 16)) continue;   // "today" is a property of an event
+                Case c{sz, sc, bool(mask & 1), bool(mask & 2), bool(mask & 32), bool(mask & 4), bool(mask & 8), bool(mask & 16), true, true};
+                c.shared = mask & 64;
+                c.today = mask & 128;
+                out.push_back(c);
+            }
+    for (const QSize& sz : kSizes) {   // no prayer times
         out.push_back({sz, 1.25, false, false, true, false, false, true, false, false});
         out.push_back({sz, 1.5, true, true, true, true, true, true, false, false});
         out.push_back({sz, 1.25, false, false, true, false, false, true, true, false});   // available but nothing left (tomorrow unknown)
+        Case all{sz, 1.5, true, true, true, true, true, true, false, false};
+        all.shared = all.today = true;
+        out.push_back(all);
     }
     return out;
 }
@@ -40,6 +58,8 @@ LayoutInput inputOf(const Case& c) {
     in.defaultLocationWarning = c.defaultWarn;
     in.timeWarning = c.timeWarn;
     in.hasEvent = c.event;
+    in.eventToday = c.event && c.today;
+    in.restoreWarning = c.shared;
     in.prayersAvailable = c.available;
     in.hasNext = c.next;
     return in;
@@ -48,8 +68,40 @@ LayoutInput inputOf(const Case& c) {
 QString describe(const Case& c) {
     return QStringLiteral("%1x%2 scale=%3 banner=%4 logo=%5 loc=%6 dw=%7 tw=%8 ev=%9 avail=%10 next=%11")
         .arg(c.size.width()).arg(c.size.height()).arg(c.scale).arg(c.banner).arg(c.logo).arg(c.location).arg(c.defaultWarn).arg(c.timeWarn)
-        .arg(c.event).arg(c.available).arg(c.next);
+        .arg(c.event).arg(c.available).arg(c.next) + QStringLiteral(" shared=%1 today=%2").arg(c.shared).arg(c.today);
 }
+
+// The plan's numbers (M-G2 sections 2-4, rulings 382 R1, R2, R4), written here and not read from the allocator.
+constexpr double kTimesDesignPx = 74;      // CellTime at text scale 1.0 (D2)
+constexpr double kWarningFloor = 31;       // location and warnings, whatever happens (D6)
+constexpr double kWordBand = 0.92 + 0.45;  // a word row's ink band (em)
+constexpr double kEps = 1e-6;
+
+/// The five times' floor for a setting: 74 x (1 + 0.5 (S - 1)) = 74 / 83.25 / 92.5 (D2).
+double timesFloorScale(double setting) { return 1.0 + 0.5 * (setting - 1.0); }
+
+/// The design height a word row of `role` would need at `designPx`, plus its padding: what the layout reserves.
+double wordRowDesign(double designPx, double pad) { return designPx * kWordBand + pad; }
+
+/// The knobs at the end of stage 5: every yield but the five times' and the soft floors' (the oracle for "the times yield last").
+LayoutKnobs everyYieldButTheTimes(const LayoutInput& in, double setting) {
+    LayoutKnobs k;
+    k.s = kLowestTextScale;   // with the full soft floors this is every secondary role at its soft floor
+    k.r = setting;
+    k.tile = false;
+    k.event = in.eventToday;   // an upcoming strip has yielded; today's never does
+    k.gap = 5;
+    k.nextPad = 18;
+    k.softFloorScale = 1;
+    return k;
+}
+
+/// Ruling 382 R1 (plan section 2): the clock goes below 150 only with a banner and three warning rows at x-large, or with an event today and
+/// at least one warning row.
+bool clockEmergencyCorner(const Case& c) { return (c.banner && c.warnings() == 3 && c.scale > 1.49) || (c.event && c.today && c.warnings() >= 1); }
+
+/// Rule R4: the soft floors are crossed only on the event's own day with two or three warning rows.
+bool softFloorCorner(const Case& c) { return c.event && c.today && c.warnings() >= 2; }
 
 }  // namespace
 
@@ -189,19 +241,25 @@ private slots:
         QCOMPARE(checked, 144);
     }
 
-    /// The clock keeps its room: the text size is honoured only as far as the clock zone allows (WallLayout::textScale is what was used).
+    /// The clock keeps its room (rule R1): 150 design px, or 132 on the emergency step, and the emergency only in the named corners. The text
+    /// size is honoured as far as the clock allows; the five times are not part of that bargain (rule R2).
     void theClockKeepsItsRoomWhateverTheTextSize() {
-        int reduced = 0;
+        int reduced = 0, emergencies = 0;
         for (const Case& c : cases()) {
             if (!c.available || !c.next) continue;
             const WallLayout L = computeLayout(inputOf(c));
-            const double clockMin = kClockMinDesignPx * L.unit;
-            QVERIFY2(L.textScale <= c.scale + 1e-9, qPrintable(describe(c)));
-            QVERIFY2(L.clock.height() >= clockMin - 0.01 || L.textScale <= kLowestTextScale + 1e-9,
-                     qPrintable(describe(c) + QStringLiteral(" clock=%1 min=%2 scale=%3").arg(L.clock.height()).arg(clockMin).arg(L.textScale)));
-            if (L.textScale < c.scale - 1e-9) ++reduced;
+            const QString why = describe(c) + QStringLiteral(" clock=%1 s=%2 r=%3 stage=%4").arg(L.clock.height()).arg(L.textScale).arg(L.timesScale).arg(L.stage);
+            QVERIFY2(L.textScale <= c.scale + kEps && L.timesScale <= c.scale + kEps, qPrintable(why));
+            const bool full = L.clock.height() >= kClockMinDesignPx * L.unit - 0.01;
+            QVERIFY2(full || L.clock.height() >= kClockEmergencyDesignPx * L.unit - 0.01, qPrintable(why + QStringLiteral(" below the emergency floor")));
+            if (!full) {
+                ++emergencies;
+                QVERIFY2(clockEmergencyCorner(c), qPrintable(why + QStringLiteral(" the clock dips outside the named corners")));
+            }
+            if (L.textScale < c.scale - kEps) ++reduced;
         }
         QVERIFY(reduced > 0);   // the crowded cases really are reduced, the plain ones are not
+        qInfo("clock below 150 design px in %d cases", emergencies);
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             LayoutInput plain;
             plain.size = sz;
@@ -211,7 +269,9 @@ private slots:
             plain.textScale = 1.25;
             QCOMPARE(computeLayout(plain).textScale, 1.25);   // nothing else on the wall: the default size is used as asked
             plain.hasEvent = true;
-            QVERIFY2(computeLayout(plain).textScale >= 1.09, "with the event strip the default size loses little");   // 1.096 at 720p: the readable floor of the location line costs 0.013
+            const WallLayout E = computeLayout(plain);
+            QVERIFY2(std::abs(E.timesScale - 1.25) < kEps, "with the event strip the five times keep the default size (R2)");
+            QVERIFY2(E.textScale >= 1.0 - kEps, "and the secondary text loses little");   // the plan's model: 1.08
         }
         LayoutInput crowded;
         crowded.size = QSize(1280, 720);
@@ -222,28 +282,221 @@ private slots:
         crowded.timeWarning = true;
         const WallLayout C = computeLayout(crowded);
         QVERIFY(C.textScale < 1.5 && C.textScale >= kLowestTextScale);
+        QVERIFY(!C.degraded);
     }
 
-    /// Reported for the record (the numbers behind the "plain wall keeps its text size" rule), and pinned so a layout change that makes
-    /// the three text sizes collapse into one is noticed: with the event strip (always there in practice) the sizes may be reduced, but
-    /// "normal" must stay below "large" and "large" at or below "x-large"'s effective value.
+    /// B9 (rule R2): the text-size setting visibly changes the five times. For every input, at every size, the times' design size grows by at
+    /// least 1.10 per step of the setting: with the strip, with the shared notice row of every update day (B10's trigger), in the crowded corners.
+    void theTextSizeStepsTheFiveTimes() {
+        int checked = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || c.scale != 1.0) continue;
+            double times[3];
+            int i = 0;
+            for (double setting : {1.0, 1.25, 1.5}) {
+                LayoutInput in = inputOf(c);
+                in.textScale = setting;
+                times[i++] = kTimesDesignPx * computeLayout(in).timesScale;
+            }
+            const QString why = describe(c) + QStringLiteral(" times %1 / %2 / %3").arg(times[0]).arg(times[1]).arg(times[2]);
+            QVERIFY2(times[1] >= 1.10 * times[0] - kEps && times[2] >= 1.10 * times[1] - kEps, qPrintable(why));
+            ++checked;
+        }
+        QVERIFY(checked > 2000);
+    }
+
+    /// Reported for the record (the numbers behind the rules), at the three sizes of ruling 359: with no shared row, one, two and three, and the
+    /// banner with three; the upcoming strip and the event's own day.
     void reportEffectiveScales() {
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
-            for (bool ev : {false, true}) {
-                double eff[3];
-                int i = 0;
-                for (double req : {1.0, 1.25, 1.5}) {
+            for (int rows = 0; rows <= 4; ++rows)
+                for (bool today : {false, true})
+                    for (double req : {1.0, 1.25, 1.5}) {
+                        LayoutInput in;
+                        in.size = sz;
+                        in.textScale = req;
+                        in.eventToday = today;
+                        in.restoreWarning = rows >= 1;
+                        in.defaultLocationWarning = rows >= 2;
+                        in.timeWarning = rows >= 3;
+                        in.bannerVisible = rows == 4;
+                        const WallLayout L = computeLayout(in);
+                        qInfo("%dx%d rows=%d%s today=%d requested %.2f: s %.3f r %.3f stage %d clock %.0f design px%s%s", sz.width(), sz.height(), rows > 3 ? 3 : rows,
+                              rows == 4 ? "+banner" : "", int(today), req, L.textScale, L.timesScale, L.stage, L.clock.height() / L.unit,
+                              L.eventHidden ? " strip hidden" : "", L.crowded ? " crowded" : "");
+                        QVERIFY(L.timesScale >= timesFloorScale(req) - kEps);
+                    }
+    }
+
+    /// B8 (rule R2, D2): the five times never go below their floor for the setting (74 / 83.25 / 92.5 design px), whatever else is on the wall,
+    /// and their row keeps the room for it. The warning rows and the location line keep their 31 (D6).
+    void theFiveTimesKeepTheirFloor() {
+        for (const Case& c : cases()) {
+            if (!c.available) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            const QString why = describe(c) + QStringLiteral(" r=%1 times %2 design px").arg(L.timesScale).arg(L.designPx(TextRole::CellTime));
+            QVERIFY2(L.designPx(TextRole::CellTime) >= kTimesDesignPx * timesFloorScale(c.scale) - kEps, qPrintable(why));
+            const RoleSpec time = roleSpec(TextRole::CellTime);
+            QVERIFY2(L.prayerRow.height() >= (kTimesDesignPx * timesFloorScale(c.scale) * time.bandEm() + 40) * L.unit - 0.01, qPrintable(why + QStringLiteral(" the row has no room for them")));
+            for (const QRectF& r : {L.location, L.restoreWarning, L.defaultWarning, L.timeWarning})
+                if (!r.isEmpty()) QVERIFY2(r.height() >= wordRowDesign(kWarningFloor, 8) * L.unit - 0.01, qPrintable(why + QStringLiteral(" a warning row under 31")));
+        }
+    }
+
+    /// B10: a warning row never takes the five times' floor. The same wall with all three warning rows added keeps the times at their floor and
+    /// each row at its 31; the rows take the room of the yielding roles and, last, of the clock's emergency step, never of the times.
+    void warningRowsNeverTakeTheTimesFloor() {
+        int checked = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || c.warnings() != 0) continue;
+            Case all = c;
+            all.shared = all.defaultWarn = all.timeWarn = true;
+            const WallLayout without = computeLayout(inputOf(c)), with = computeLayout(inputOf(all));
+            const QString why = describe(c) + QStringLiteral(" r %1 -> %2").arg(without.timesScale).arg(with.timesScale);
+            QVERIFY2(with.timesScale >= timesFloorScale(c.scale) - kEps, qPrintable(why));
+            QVERIFY2(with.timesScale <= without.timesScale + kEps, qPrintable(why));   // more rows never give the times more
+            QVERIFY2(!with.restoreWarning.isEmpty() && !with.defaultWarning.isEmpty() && !with.timeWarning.isEmpty(), qPrintable(why));
+            for (const QRectF& r : {with.restoreWarning, with.defaultWarning, with.timeWarning})
+                QVERIFY2(r.height() >= wordRowDesign(kWarningFloor, 8) * with.unit - 0.01, qPrintable(why));
+            ++checked;
+        }
+        QVERIFY(checked > 1000);
+    }
+
+    /// B10, the wall of the day after every update or rollback and of every unreadable security file (1.0.3): one shared row with the upcoming
+    /// strip. The five times keep their target, the strip stays, the clock keeps 150 (addendum section 1.3: stage 2 alone absorbs it).
+    void oneSharedRowKeepsTheTimesAndTheStrip() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (double setting : {1.0, 1.25, 1.5})
+                for (int which = 0; which < 3; ++which) {
                     LayoutInput in;
                     in.size = sz;
-                    in.textScale = req;
-                    in.hasEvent = ev;
+                    in.textScale = setting;
+                    in.restoreWarning = which == 0;
+                    in.updateNotice = which == 1;
+                    in.securityFile = which == 2;
                     const WallLayout L = computeLayout(in);
-                    eff[i++] = L.textScale;
-                    qInfo("%dx%d event=%d requested %.2f effective %.3f clock %.0f px", sz.width(), sz.height(), ev, req, L.textScale, L.clock.height());
+                    const QString why = QStringLiteral("%1x%2 setting %3 flag %4: r=%5 s=%6 stage %7").arg(sz.width()).arg(sz.height()).arg(setting).arg(which)
+                                            .arg(L.timesScale).arg(L.textScale).arg(L.stage);
+                    QVERIFY2(std::abs(L.timesScale - setting) < kEps, qPrintable(why));
+                    QVERIFY2(!L.eventHidden && !L.eventStrip.isEmpty(), qPrintable(why));
+                    QVERIFY2(L.clock.height() >= kClockMinDesignPx * L.unit - 0.01 && !L.emergency, qPrintable(why));
                 }
-                QVERIFY(eff[0] <= eff[1] + 1e-3 && eff[1] <= eff[2] + 1e-3);   // the bisection lands on slightly different grid points per request (about 1e-4)
-                QVERIFY2(eff[0] < eff[1], "normal and large must differ");
+    }
+
+    /// D5: the strip is never hidden on the event's own day.
+    void theStripStaysOnItsDay() {
+        for (const Case& c : cases()) {
+            if (!c.event || !c.today) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            QVERIFY2(!L.eventStrip.isEmpty() && !L.eventHidden, qPrintable(describe(c)));
+        }
+    }
+
+    /// Rule R3: an upcoming strip yields only after the secondary text has reached its soft floors (the plan's correction 1): when it is hidden, the
+    /// same wall with the strip, no tile band and every secondary role at its soft floor leaves the clock less than 150. Three warning rows at
+    /// 720p hide it; with no warning row and no banner it is never hidden.
+    void theUpcomingStripYieldsAfterSecondaryText() {
+        int hidden = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || !c.event) continue;
+            const LayoutInput in = inputOf(c);
+            const WallLayout L = computeLayout(in);
+            const QString why = describe(c);
+            if (L.eventStrip.isEmpty()) {
+                ++hidden;
+                QVERIFY2(L.eventHidden && !c.today, qPrintable(why));
+                LayoutKnobs k;
+                k.s = kLowestTextScale;
+                k.r = c.scale;
+                k.tile = false;
+                k.softFloorScale = 1;
+                QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
             }
+            if (c.warnings() == 0 && !c.banner) QVERIFY2(!L.eventStrip.isEmpty(), qPrintable(why + QStringLiteral(" hidden on a wall with no warning row")));
+        }
+        QVERIFY(hidden > 0);
+        for (double setting : {1.25, 1.5}) {
+            LayoutInput in;
+            in.size = QSize(1280, 720);
+            in.textScale = setting;
+            in.restoreWarning = in.defaultLocationWarning = in.timeWarning = true;
+            const WallLayout L = computeLayout(in);
+            QVERIFY2(L.eventHidden && L.eventStrip.isEmpty(), qPrintable(QStringLiteral("three rows at 720p, setting %1").arg(setting)));
+        }
+    }
+
+    /// The ladder's last steps (rules R1, R2, R4). The five times yield only when every other yield (tile band, secondary text at its soft floors, an
+    /// upcoming strip, the gaps, the clock's emergency step) still leaves the clock less than 132. The soft floors are crossed only after that and
+    /// only in R4's corner; there the dates stay at or above today's lowest size and the times at their floor.
+    void theFiveTimesYieldLastAndTheSoftFloorsOnlyInTheCorner() {
+        int timesYielded = 0, crossed = 0;
+        const RoleSpec dates = roleSpec(TextRole::Dates);
+        for (const Case& c : cases()) {
+            if (!c.available) continue;
+            const LayoutInput in = inputOf(c);
+            const WallLayout L = computeLayout(in);
+            const QString why = describe(c) + QStringLiteral(" r=%1 stage=%2").arg(L.timesScale).arg(L.stage);
+            if (L.timesScale < c.scale - kEps) {
+                ++timesYielded;
+                QVERIFY2(layoutWith(in, everyYieldButTheTimes(in, c.scale)).clock.height() < kClockEmergencyDesignPx * L.unit, qPrintable(why + QStringLiteral(" the times yielded first")));
+            }
+            const double datesDesign = (L.dates.height() / L.unit - 12) / dates.bandEm();   // read from the geometry, not from a flag
+            if (datesDesign < 30 - 1e-3) {   // below the dates' soft floor
+                ++crossed;
+                QVERIFY2(softFloorCorner(c), qPrintable(why + QStringLiteral(" dates at %1 design px outside R4's corner").arg(datesDesign)));
+                QVERIFY2(datesDesign >= 30 * kLowestTextScale - 1e-3, qPrintable(why + QStringLiteral(" dates below today's lowest size")));
+                LayoutKnobs k = everyYieldButTheTimes(in, c.scale);
+                k.r = timesFloorScale(c.scale);
+                QVERIFY2(layoutWith(in, k).clock.height() < kClockEmergencyDesignPx * L.unit, qPrintable(why + QStringLiteral(" the soft floors went before the times")));
+            }
+        }
+        qInfo("the times yielded in %d cases, the soft floors were crossed in %d", timesYielded, crossed);
+    }
+
+    /// No layout of the domain is degraded (the plan's invariant over every combination): the end of the ladder always leaves the clock 132. The
+    /// tight case is named: the banner with one shared row and today's strip at 1080p (addendum section 1.3: 156 against 150 in the model).
+    void neverDegradedInDomain() {
+        for (const Case& c : cases()) {
+            const WallLayout L = computeLayout(inputOf(c));
+            QVERIFY2(!L.degraded, qPrintable(describe(c) + QStringLiteral(" clock %1").arg(L.clock.height())));
+        }
+        for (double setting : {1.0, 1.25, 1.5}) {
+            LayoutInput tight;
+            tight.size = QSize(1920, 1080);
+            tight.textScale = setting;
+            tight.bannerVisible = true;
+            tight.securityFile = true;
+            tight.eventToday = true;
+            const WallLayout L = computeLayout(tight);
+            QVERIFY2(!L.degraded && !L.eventStrip.isEmpty() && L.timesScale >= timesFloorScale(setting) - kEps, qPrintable(QStringLiteral("setting %1").arg(setting)));
+            QVERIFY2(L.clock.height() >= kClockEmergencyDesignPx * L.unit - 0.01, qPrintable(QStringLiteral("setting %1").arg(setting)));
+        }
+    }
+
+    /// The clock stays the biggest thing on the wall: its type is at least 1.4 x the five times' in every layout of the domain.
+    void theClockStaysTheBiggest() {
+        const double clockBand = roleSpec(TextRole::Clock).bandEm();
+        for (const Case& c : cases()) {
+            if (!c.available || !c.next) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            QVERIFY2(L.clock.height() / clockBand >= 1.4 * L.designPx(TextRole::CellTime) * L.unit - 0.01, qPrintable(describe(c)));
+        }
+    }
+
+    /// The allocator is one function of LayoutInput: the knobs it reports give back its own geometry.
+    void theReportedKnobsGiveTheSameLayout() {
+        for (const Case& c : cases()) {
+            if (c.size != QSize(1280, 720) && c.size != QSize(1920, 1080)) continue;
+            const LayoutInput in = inputOf(c);
+            const WallLayout L = computeLayout(in);
+            const QString why = describe(c) + QStringLiteral(" stage %1").arg(L.stage);
+            QVERIFY2(L.textScale >= kLowestTextScale - kEps && L.textScale <= c.scale + kEps, qPrintable(why));
+            QVERIFY2(L.stage >= 0 && L.stage <= 8, qPrintable(why));
+            QVERIFY2(L.emergency == (L.stage >= 5) && L.crowded == (L.stage >= 7) && L.degraded == (L.stage == 8), qPrintable(why));
+            QVERIFY2(!L.eventHidden || (c.event && !c.today && L.stage >= 3), qPrintable(why));
+            QVERIFY2(L.timesScale >= c.scale - kEps || L.stage >= 6, qPrintable(why));
+        }
     }
 
     /// B11: five prayer cells at every width, none dropped. The three sizes the wall meets on small panels, plus both sides of the old
