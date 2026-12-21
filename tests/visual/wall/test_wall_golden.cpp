@@ -151,6 +151,32 @@ private slots:
         QCOMPARE(sizes.value(QStringLiteral("menu-faded")), 3);
     }
 
+    /// M-G2 1A's scenes for B16 and B14: next-sunrise and next-midnight have the next block on that time (and its cell highlighted), zeros has the five times of
+    /// zeros and the clock at ١٠:٠٠, in the 12 h form. Three sizes each.
+    void theNextAndZerosScenesAreWhatTheirNamesSay() {
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extraScenes()) {
+            const QString want = sc.name == QLatin1String("next-sunrise") ? QStringLiteral("sunrise") : sc.name == QLatin1String("next-midnight") ? QStringLiteral("midnight") : QString();
+            if (want.isEmpty() && sc.name != QLatin1String("zeros")) continue;
+            ++sizes[sc.name];
+            QVERIFY(sc.goldenSize.isValid());
+            QCOMPARE(sc.state.cells.size(), 5);
+            if (!want.isEmpty()) {
+                QVERIFY2(sc.state.hasNext, qPrintable(sc.name));
+                int next = -1;
+                for (int i = 0; i < 5; ++i)
+                    if (sc.state.cells[i].next) next = i;
+                QVERIFY2(next >= 0 && sc.state.cells[next].key == want, qPrintable(sc.name));
+            } else {
+                QCOMPARE(sc.state.clockTime, QStringLiteral("١٠:٠٠"));
+                for (const wall::PrayerCell& c : sc.state.cells) QVERIFY2(c.digits.endsWith(QStringLiteral(":٠٠")) && !c.suffix.isEmpty(), qPrintable(c.digits));
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("next-sunrise")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("next-midnight")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("zeros")), 3);
+    }
+
     void goldens_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("scene");

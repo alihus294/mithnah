@@ -178,6 +178,34 @@ QVector<Scene> extraScenes() {
             out.push_back(s);
         }
     }
+    // M-G2 B16 (addendum section 5.2): the next block names a time that is not a prayer: between fajr and sunrise (sunrise next), and between maghrib and the
+    // night's middle (midnight next). The label is the model's (WallState::nextLabel), whatever wording it carries.
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("next-sunrise"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 5, 40));
+        s.goldenSize = size;
+        out.push_back(s);
+    }
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("next-midnight"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 21, 0));
+        s.goldenSize = size;
+        out.push_back(s);
+    }
+    // M-G2 B14 and ruling 383.1 (addendum section 5.2): times made of zeros, where the colon and the zeros have the same shape: the cells at ٠٥:٠٠ ص, ٠٦:٠٠ ص,
+    // ١٢:٠٠ م, ٠٦:٠٠ م, ١٠:٠٠ م and the clock at ١٠:٠٠ (the normal scene's instant), at the three sizes, the smallest too.
+    {
+        const QString digits[] = {QStringLiteral("٠٥:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٢:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٠:٠٠")};
+        const QString suffix[] = {QStringLiteral("ص"), QStringLiteral("ص"), QStringLiteral("م"), QStringLiteral("م"), QStringLiteral("م")};
+        for (const QSize& size : goldenSizes()) {
+            Scene s = scene(QStringLiteral("zeros"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0));
+            for (int i = 0; i < s.state.cells.size() && i < 5; ++i) {
+                s.state.cells[i].digits = digits[i];
+                s.state.cells[i].suffix = suffix[i];
+                s.state.cells[i].time = digits[i] + QLatin1Char(' ') + suffix[i];
+            }
+            s.goldenSize = size;
+            out.push_back(s);
+        }
+    }
     return out;
 }
 
@@ -201,7 +229,10 @@ QImage render(const Scene& scene, const QSize& size, QStringList* overflows, Dra
     wall::WallPainter painter;
     painter.setReportOverflow(overflows != nullptr || drawn != nullptr);
     if (scene.logo) painter.setLogo(testLogo());
-    const wall::LayoutInput in = wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo);
+    wall::LayoutInput in = wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo);
+    if (scene.clockMinDesignPx > 0) in.clockMinDesignPx = scene.clockMinDesignPx;
+    if (scene.clockEmergencyDesignPx > 0) in.clockEmergencyDesignPx = scene.clockEmergencyDesignPx;
+    painter.setClockColonStyle(scene.colon);
     const wall::WallLayout layout = wall::computeLayout(in);
     wall::BannerFrame banner;
     banner.visible = scene.banner;
