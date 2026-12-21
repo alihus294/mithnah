@@ -153,6 +153,13 @@ class NsisFirewall(unittest.TestCase):
         declined = re.search(r'!define TXT_FW_DECLINED "([^"]+)"', self.text).group(1)
         self.assertIn("\u00ab%s\u00bb" % button, declined)
         self.assertIn("\u00ab\u0625\u0642\u0631\u0627\u0646 \u0627\u0644\u062c\u0648\u0627\u0644\u00bb", declined)       # the menu entry "إقران الجوال"
+        # ruling 858 point 3 (rule 738): the route is quoted in full, «افتح «القائمة» ثم «إقران الجوال»», and both quoted names are the shell's own labels
+        shell = open(os.path.join(ROOT, "app", "shell", "strings_ar.cpp"), encoding="utf-8").read()
+        trigger = re.search(r'QString menuTrigger\(\) \{ return QStringLiteral\("([^"]+)"\); \}', shell).group(1)
+        pairing = re.search(r'QString menuPairing\(\) \{ return QStringLiteral\("([^"]+)"\); \}', shell).group(1)
+        self.assertIn("\u0627\u0641\u062a\u062d \u00ab%s\u00bb \u062b\u0645 \u00ab%s\u00bb" % (trigger, pairing), declined)   # «افتح «القائمة» ثم «إقران الجوال»»
+        self.assertIn("\u0645\u0626\u0630\u0646\u0629", declined)       # the product's name inside an Arabic sentence is «مئذنة» (UX-A9), not the Latin one
+        self.assertNotIn("Mithnah", declined)
         self.assertNotIn("\u00ab\u0627\u0644\u0633\u0645\u0627\u062d\u00bb", declined, "no longer the old 'choose Allow' wording")
 
     def test_processes_are_ended_by_path_never_by_image_name_and_percent_folders_are_refused(self):
