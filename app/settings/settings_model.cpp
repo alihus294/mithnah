@@ -808,7 +808,8 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     using P = UpdateStatus::Phase;
     using W = UpdateStatus::Wait;
     QString held;   // why it does not go by itself, while nobody has asked for it
-    if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
+    if (us.wait == W::NotHere) held = str(Str::UpdHeldNotHere);   // ruling 725: and nobody can ask for it here
+    else if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
     else if (us.wait == W::ClockLostAtRestart) held = str(Str::UpdHeldLost);
     else if (us.wait == W::AutoOff) held = str(Str::UpdHeldAutoOff).arg(str(Str::UpdAuto), str(Str::Off));
     // once he has asked: what it waits for. This line says when, so the heading does not (ruling 757)
@@ -850,11 +851,11 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
     if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
         if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
-        if (asked.isEmpty()) {
+        if (!asked.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), asked);
+        else if (us.wait != W::NotHere) {   // ruling 725: no button here
             action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
             out.last().seenBeforeEnter = true;   // an install blanks the wall for about a minute: never from a key press on a button that is not in view (1.0.4 row 39)
         }
-        else info(QStringLiteral("update.wait"), QString(), QString(), asked);
     }
 }
 

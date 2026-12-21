@@ -208,6 +208,21 @@ class NsisFirewall(unittest.TestCase):
                              for verb in ("delete", "add") for prog in ("\\app\\mithnah.exe", "\\app.old\\mithnah.exe"))
         self.assertGreater(len(spelled) + 5, limit)
 
+    # ---- an interactive reinstall (M7: UX-A11, ruling 371 point 10, ruling 855) ------------------------------------------------------------------
+    def test_an_interactive_install_looks_at_the_rules_before_asking(self):
+        # A reinstall over an install whose two rules exist must neither ask again nor raise UAC: an interactive run looks at the rules first, and
+        # the question (with its elevated step) comes only when they are missing. /FIREWALL keeps adding them as before. The interactive branch cannot
+        # run in ci (an NSIS MessageBox is skipped under /S): this static order and the owner's real-device check (ruling 346) are what holds it.
+        # Red on 51620e0: the box comes first, and the rules are looked at only after the run (fw_done).
+        section = self.text.split('Section "Install"')[1].split("SectionEnd")[0]
+        code = "\n".join(self.code_lines(section))
+        self.assertRegex(code, r'\$\{IfNot\} \$\{Silent\}\s+Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"\s+'
+                               r'\$\{Else\}\s+MessageBox [^\n]*"\$\{TXT_FW_ASK\}" IDNO fw_done\s+Call AddFirewallRule',
+                         "interactive: look at the rules, then ask only when they are missing")
+        self.assertEqual(code.count('"${TXT_FW_ASK}"'), 1, "one question, inside the branch taken when the rules are missing")
+        self.assertLess(code.index("Call ConfirmFirewallRules"), code.index('"${TXT_FW_ASK}"'))
+        self.assertRegex(code, r'\$\{Else\}\s+Call AddFirewallRule\s+\$\{EndIf\}\s+fw_done:', "/FIREWALL adds the rules as before, without looking first")
+
 
 if __name__ == "__main__":
     unittest.main()

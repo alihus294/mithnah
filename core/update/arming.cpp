@@ -19,10 +19,11 @@ QByteArray renderArmedMarker(const std::string& version, common::UtcMs utc, std:
            "\nuptime_ms " + QByteArray::number(static_cast<qlonglong>(uptimeMs)) + "\n";
 }
 
-common::Result<void> armStagedUpdate(const QString& updateDir, const common::Clock& osClock, std::int64_t uptimeMs) {
+common::Result<void> armStagedUpdate(const QString& updateDir, const common::Clock& osClock, std::int64_t uptimeMs,
+                                     const std::optional<Version>& installed) {
     // An older marker never survives a failed call.
     if (auto removed = disarmStagedUpdate(updateDir); !removed) return removed;
-    const auto staged = readStaged(updateDir);
+    const auto staged = installed ? readStagedFor(updateDir, *installed) : readStaged(updateDir);
     if (!staged) return staged.error();
     if (!staged.value()) return common::Error{errors::kNoPackage, "nothing is staged"};
     QSaveFile f(markerPath(updateDir));

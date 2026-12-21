@@ -188,6 +188,21 @@ private slots:
         QCOMPARE(QDir(up).entryList(QDir::Files).size(), 0);  // no temp file left
     }
 
+    // Ruling 689: with the installed version given, no marker is written for a staged version the launcher would refuse.
+    void noMarkerForAVersionTheLauncherRefuses() {
+        const QString up = tmp_.filePath("arming-refused");
+        const common::FakeClock clock(common::UtcMs{kNowMs}, 10800);
+        writeTreeFile(up, "staging/staging.txt", "mithnah-staging 1\nversion 1.1.0\nfile x\n");
+        QCOMPARE(armStagedUpdate(up, clock, kUptimeMs, Version{1, 1, 0}).error().code, std::string(errors::kNoPackage));
+        QVERIFY(!QFile::exists(up + "/armed"));
+        writeTreeFile(up, "bad-versions.txt", "mithnah-bad-versions 1\n1.1.0\n");
+        QCOMPARE(armStagedUpdate(up, clock, kUptimeMs, Version{1, 0, 0}).error().code, std::string(errors::kNoPackage));
+        QVERIFY(!QFile::exists(up + "/armed"));
+        QVERIFY(QFile::remove(up + "/bad-versions.txt"));
+        QVERIFY(armStagedUpdate(up, clock, kUptimeMs, Version{1, 0, 0}).ok());
+        QVERIFY(QFile::exists(up + "/armed"));
+    }
+
     // What the launcher writes into last-result.txt is what readApplyResult() reads, value for value.
     void applyResultAgreesWithTheLauncher() {
         using Kind = ApplyResult::Kind;

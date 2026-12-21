@@ -324,6 +324,7 @@ const Entry kTable[] = {
     {Str::TextNoLetter, "اكتب حرفاً أو رقماً واحداً على الأقل."},
     {Str::NameEmpty, "اكتب اسم المسجد، أو اضغط «إلغاء»."},
     {Str::TextChanged, "تغيّر هذا النص من جوال أثناء كتابتك. اضغط «حفظ» مرة ثانية لتستبدله، أو «إلغاء»."},
+    {Str::UpdHeldNotHere, "فُتح التطبيق بغير اختصاره، فلا يُثبَّت التحديث. أغلق التطبيق وافتحه من اختصاره."},   // ruling 855 Q8
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

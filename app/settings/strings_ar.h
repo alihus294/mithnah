@@ -67,6 +67,8 @@ enum class Str {
     KeyUp, KeyDown, KeyMore, KeyLess, KeyActivate, KeyNextTab, KeyPrevTab, KeyFirst, KeyLast,
     // typing a text (UX-D9, rulings 645 and 662): the layout hint, the announcement's phone line by the phone's real state, and what is said when a text is refused
     TypeHint, TypeHintLatin, PhoneHintConnected, PhoneHintNone, PhoneHintOffline, LimitReached, TextBadChars, TextNoLetter, NameEmpty, TextChanged,
+    // ruling 725 (855 Q8): the reason line when this process cannot install
+    UpdHeldNotHere,
     kCount
 };
 

@@ -176,6 +176,8 @@ private:
         QString offered;        ///< the feed's version; empty when the feed was not read
         QString package;        ///< "delta" / "full" when one was downloaded
         std::string detail;     ///< the developer message of a skip or an error (never a URL with a secret: the feed URL is public)
+        bool verifiedAgain = false;   ///< rulings 668, 659: the version was already staged and staging\ was found intact (update::checkStaged): not rewritten
+        std::string damaged;          ///< ... or it was not intact: the check that failed, and the package was staged afresh
     };
     void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);
@@ -188,6 +190,10 @@ private:
     void takeArm(update::ClockHold told);
     /// Ends a request that does not stand any more (requestStands); the settings then say why, and the operator asks again.
     void dropOutlivedArm();
+    /// Ruling 752: ends a request given for another version than the one staged now, with a log line; the button is offered again.
+    void dropArmOfAnotherVersion();
+    /// Ends the request, in memory and in the ledger (row 56), with a save when the ledger held one.
+    void endRequest();
     settings::UpdateStatus::Wait waitNow() const;
     /// Puts waitNow() into the status; changed() when it is another one.
     void refreshWait();
@@ -218,6 +224,7 @@ private:
     bool busy_ = false;
     bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
     update::ClockHold armToldUnder_ = update::ClockHold::None;   ///< ... and this is the hold he was told of
+    QString armVersion_;          ///< ... and the version it was given for (ruling 752): it arms that version only
     update::ClockHold yesToldUnder_ = update::ClockHold::None;   ///< stageFromUsb's, until its outcome
     bool started__ = false;
     bool exiting_ = false;
@@ -229,6 +236,7 @@ private:
     bool drawnBefore_ = false;        ///< the row was drawn at the last look: an interval counts only when it was drawn at both ends
     update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
+    QString refusedLogged_;       ///< ruling 689: the last "not offered" line written; a repeat is not written again
     bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
     std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night
     std::atomic<bool> cancel_{false};

@@ -205,6 +205,79 @@ private slots:
         QCOMPARE(codeOf(verifyPackage(p2, ctxFor("1.0.0"))), std::string(errors::kHashMismatch));
     }
 
+    // Ruling 855 Q10: verifyManifestOnly runs checks 1 to 6, the same code as the full verification, and does not inflate the payload. So a refusal of
+    // checks 1 to 6 is the same code from both, and a payload whose bytes differ (check 7) passes it alone.
+    void verifyManifestOnlyIsChecksOneToSix() {
+        auto good = verifyManifestOnly(goodFull(), ctxFor("1.0.0"));
+        QVERIFY2(good.ok(), good.ok() ? "" : good.error().message.c_str());
+        QCOMPARE(good.value().manifest.files.size(), size_t(2));
+        QCOMPARE(good.value().manifestBytes, verifyPackage(goodFull(), ctxFor("1.0.0")).value().manifestBytes);
+        const QString evil = path("only-six-tampered.mup");
+        QByteArray bytes = kExe;
+        bytes[0] = 'E';
+        writePackage(evil, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", bytes}});
+        QVERIFY(verifyManifestOnly(evil, ctxFor("1.0.0")).ok());
+        QCOMPARE(codeOf(verifyPackage(evil, ctxFor("1.0.0"))), std::string(errors::kHashMismatch));
+        for (const char* installed : {"1.1.0", "1.2.0"}) {   // check 4
+            QCOMPARE(codeOf(verifyManifestOnly(goodFull(), ctxFor(installed))), std::string(errors::kNotNewer));
+            QCOMPARE(codeOf(verifyPackage(goodFull(), ctxFor(installed))), std::string(errors::kNotNewer));
+        }
+        const QString unsignedPkg = path("only-six-unsigned.mup");   // check 1
+        writeZip(unsignedPkg, {{kManifestEntry, toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}))}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyManifestOnly(unsignedPkg, ctxFor("1.0.0"))), std::string(errors::kUnsigned));
+        QCOMPARE(codeOf(verifyPackage(unsignedPkg, ctxFor("1.0.0"))), std::string(errors::kUnsigned));
+        const QString extra = path("only-six-extra.mup");   // check 6
+        writePackage(extra, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}, {"more.dll", kDll}});
+        QCOMPARE(codeOf(verifyManifestOnly(extra, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+        QCOMPARE(codeOf(verifyPackage(extra, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+    }
+
+    // Rulings 668, 659, 855 Q10: checkStaged says "intact" only for a staging\ that is exactly the package's signed manifest, and names what is wrong
+    // otherwise. It writes nothing.
+    void checkStagedComparesWithTheSignedManifest() {
+        QTemporaryDir root;
+        const QString update = root.filePath("update");
+        QVERIFY(stagePackage(goodFull(), ctxFor("1.0.0"), update).ok());
+        const auto snapshot = [&] {
+            QMap<QString, QByteArray> m;
+            QDirIterator it(update + "/staging", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+            while (it.hasNext()) { const QString f = it.next(); m.insert(f, readAll(f)); }
+            return m;
+        };
+        const auto before = snapshot();
+        StagedCheck c = checkStaged(goodFull(), ctxFor("1.0.0"), update);
+        QVERIFY2(c.intact, c.why.c_str());
+        QVERIFY(snapshot() == before);   // reads only
+        const QString exe = update + "/staging/files/mithnah.exe";
+        QByteArray b = kExe;
+        b[0] = static_cast<char>(b[0] ^ 1);
+        writeTreeFile(update, "staging/files/mithnah.exe", b);
+        c = checkStaged(goodFull(), ctxFor("1.0.0"), update);
+        QVERIFY(!c.intact);
+        QCOMPARE(c.why, std::string("hash mithnah.exe"));
+        writeTreeFile(update, "staging/files/mithnah.exe", kExe);
+        QVERIFY(checkStaged(goodFull(), ctxFor("1.0.0"), update).intact);
+        writeTreeFile(update, "staging/files/extra.dll", "x");
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.0.0"), update).why, std::string("files"));
+        QVERIFY(QFile::remove(update + "/staging/files/extra.dll"));
+        writeTreeFile(update, "staging/other.txt", "x");
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.0.0"), update).why, std::string("files"));
+        QVERIFY(QFile::remove(update + "/staging/other.txt"));
+        QVERIFY(QFile::remove(update + "/staging/files/lib/qt.dll"));
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.0.0"), update).why, std::string("files"));
+        writeTreeFile(update, "staging/files/lib/qt.dll", kDll);
+        const QByteArray descriptor = readAll(update + "/staging/staging.txt");
+        writeTreeFile(update, "staging/staging.txt", descriptor + "\n");
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.0.0"), update).why, std::string("descriptor"));
+        writeTreeFile(update, "staging/staging.txt", descriptor);
+        QVERIFY(checkStaged(goodFull(), ctxFor("1.0.0"), update).intact);
+        // a barred version (bad-versions.txt read here too) and a package that fails checks 1 to 6 are never "intact"
+        writeTreeFile(update, "bad-versions.txt", "mithnah-bad-versions 1\n1.1.0\n");
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.0.0"), update).why, std::string("package ") + errors::kBadVersion);
+        QVERIFY(QFile::remove(update + "/bad-versions.txt"));
+        QCOMPARE(checkStaged(goodFull(), ctxFor("1.1.0"), update).why, std::string("package ") + errors::kNotNewer);
+    }
+
     void rejectsTamperedManifest() {
         const QString p = path("tampered-manifest.mup");
         const QByteArray manifest = toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}));
@@ -593,6 +666,35 @@ private slots:
         QVERIFY(!readStaged(root.path()).ok());
         QFile::remove(root.filePath("staging/staging.txt"));
         QVERIFY(!readStaged(root.path()).ok());
+    }
+
+    // Ruling 689: the staged update as the launcher would take it. Not newer than the installed version, or barred: nothing, with the reason, and
+    // staging\ is not touched (ruling 855 Q3). A malformed descriptor stays an error.
+    void readStagedForFiltersWhatTheLauncherRefuses() {
+        QTemporaryDir root;
+        const QByteArray descriptor = "mithnah-staging 1\nversion 1.2.0\n";
+        writeTreeFile(root.path(), "staging/staging.txt", descriptor);
+        std::string why;
+        auto r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && r.value().has_value());
+        QVERIFY(why.empty());
+        for (const Version installed : {Version{1, 2, 0}, Version{1, 3, 0}}) {
+            why.clear();
+            r = readStagedFor(root.path(), installed, &why);
+            QVERIFY(r.ok() && !r.value().has_value());
+            QCOMPARE(why, std::string("not_newer"));
+        }
+        writeTreeFile(root.path(), "bad-versions.txt", "mithnah-bad-versions 1\n1.2.0\n");
+        why.clear();
+        r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && !r.value().has_value());
+        QCOMPARE(why, std::string("bad_version"));
+        QCOMPARE(readAll(root.filePath("staging/staging.txt")), descriptor);   // left as it was
+        writeTreeFile(root.path(), "staging/staging.txt", "garbage");
+        QVERIFY(!readStagedFor(root.path(), Version{1, 1, 0}).ok());
+        QVERIFY(QFile::remove(root.filePath("staging/staging.txt")) && QDir(root.filePath("staging")).removeRecursively());
+        r = readStagedFor(root.path(), Version{1, 1, 0}, &why);
+        QVERIFY(r.ok() && !r.value().has_value());
     }
 
     void badVersionsFromLauncher() {

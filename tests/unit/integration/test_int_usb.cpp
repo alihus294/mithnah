@@ -2157,8 +2157,9 @@ private slots:
         }
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
-        QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
+        const bool here = hold != QLatin1String("no launcher");   // ruling 725 (855 Q8): without the launcher the body says it does not install here
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset, here));
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")), here);
         if (hold == QLatin1String("question")) {
             *s.roots << other.path();
             QTest::qWait(200);   // seen while the first question is open
@@ -2166,7 +2167,8 @@ private slots:
         pastTheGuard(prompt(a));
         pressYes(a);
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet));
+        QCOMPARE(a.win().toasts()->current()->hint,
+                 strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : here ? strings::UsbStaged::Quiet : strings::UsbStaged::NotHere));
         if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
     }
     /// Ruling 700: the question promised a quiet moment away from the prayers, and the clock is lost before the answer. The «نعم» was given to that text:
