@@ -19,12 +19,12 @@ A rule's regex may name the text to show in a hit with a group (?P<hit>...); wit
 whole string, as the rule of ruling 525 does, but only one phrase in it is the offender.)
 
 Output: one line per hit, "path:line: Gnn: retired «x» -> «y»" (x the text that matched, y the term the glossary chose for that row), then a summary line.
-Exit 0 by default (report-only until 1.0.4); 1 when there is any hit and the lint is failing; 2 for a usage or glossary-block problem.
+Exit 1 by default on any hit (failing since 1.0.4, ruling 872); 0 with no hit; 2 for a usage or glossary-block problem.
 
 HOW THE LINT IS MADE FAILING (one change, nothing else to edit): set FAIL_ON_HITS = True below. The ci step (.github/workflows/ci.yml, "Glossary lint")
 runs `python3 tools/ci/glossary_lint.py` with no flag, so that one constant turns it from report-only into failing. The flags override the constant for a
 single run: --strict fails on any hit, --report-only never fails on a hit (a crash, an unreadable glossary or a file that is not UTF-8 still exits 2).
-FAIL_ON_HITS is False in 1.0.4 lane L: the lint reports and does not fail ci until the words lanes have changed the strings.
+FAIL_ON_HITS is True since 1.0.4 (ruling 872): the words lanes changed the strings, and any new hit now fails ci.
 When GITHUB_STEP_SUMMARY is set a markdown summary is appended to that file.
 Python 3.8+, standard library only.
 """
@@ -34,7 +34,7 @@ import os
 import re
 import sys
 
-FAIL_ON_HITS = False   # False = report-only (exit 0 whatever is found); True = exit 1 on any hit. The single switch that makes ci fail (see the header).
+FAIL_ON_HITS = True    # False = report-only (exit 0 whatever is found); True = exit 1 on any hit. The single switch that makes ci fail (see the header).
 ARABIC = re.compile("[؀-ۿ]")
 ROOTS = ("app", "core", "remote", "launcher", "packaging/nsis")
 EXTS = (".cpp", ".js", ".html", ".json", ".nsi")
