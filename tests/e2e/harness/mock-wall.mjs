@@ -420,7 +420,7 @@ export class MockWall {
     // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
     if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم.', {}, 4401, false); }
     // Test hook (L1 of the page review): `pairBusy = { retryAfterSec }` answers the next auth.pair with `busy`, which uses nothing on the wall (the token stays valid), as a store fault does.
-    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
+    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
     if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
       const accepted = p.previous && this._pairingNow() < p.previous.until ? [p.token, p.previous.token] : [p.token];

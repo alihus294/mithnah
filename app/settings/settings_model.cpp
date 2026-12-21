@@ -1048,6 +1048,32 @@ QStringList marjaIdsOf(const QByteArray& json) {
     return ids;
 }
 
+/// How far from the end of the bytes a parse error may lie and still be «the input ended here» (Qt reports an unterminated string or object at the end, a cut
+/// literal or number a few bytes before it).
+constexpr qint64 kCutEndSlack = 16;
+
+/// The bytes open with `{` and the "config" member (an optional UTF-8 BOM and white space allowed): the first thing a settings export or a backup says.
+bool opensWithTheConfigMember(const QByteArray& bytes) {
+    int i = bytes.startsWith("\xEF\xBB\xBF") ? 3 : 0;
+    const int n = bytes.size();
+    auto skip = [&] {
+        while (i < n && (bytes.at(i) == ' ' || bytes.at(i) == '\n' || bytes.at(i) == '\r' || bytes.at(i) == '\t')) ++i;
+    };
+    auto eat = [&](const QByteArray& token) {
+        if (bytes.mid(i, token.size()) != token) return false;
+        i += token.size();
+        return true;
+    };
+    skip();
+    if (!eat("{")) return false;
+    skip();
+    if (!eat("\"config\"")) return false;
+    skip();
+    if (!eat(":")) return false;
+    skip();
+    return eat("{");
+}
+
 }  // namespace
 
 common::Status SettingsModel::importConfig(const QString& file) {
@@ -1063,11 +1089,15 @@ common::Status SettingsModel::importConfig(const QString& file) {
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
         if (fileSize > config::kMaxFileBytes) return fail(codes::kImportTooBig, "import file too large");
-        // Ruling 824(c): a file the parse refuses but that still names this app's own format was written by the app and cut short; any other file never was one.
-        // The whole buffer is searched, not its head: Qt writes the keys of an object sorted, so in a real export "format" comes AFTER the whole config object
-        // (config, custom, exportedAt, favourites, format) and lies far past the first kilobyte. A cut before the "format" key is therefore still kImportInvalid;
-        // telling that case apart is a 1.0.5 note (it would need a second signal, such as the object's other own keys), not something decided here.
-        if (bytes.contains("\"mithnah.config-backup\"") || bytes.contains("\"mithnah.config-export\"")) return fail(codes::kImportCutShort, "a backup of this app that was cut short");
+        // Ruling 824(c), ruling 861: a backup of the app's own that was cut short is told apart from a file that never was one, by two signals, both only when the parse fails
+        // AT THE END of the bytes (a spoiled byte in the middle of a whole file fails in the middle and is no cut):
+        //  1. the file names the app's own format, searched in the whole buffer: Qt writes the keys sorted, so in a real export "format" comes near the END (config, custom,
+        //     exportedAt, favourites, format) and a cut at 30, 60 or 90 % has usually lost it;
+        //  2. so the shape counts too: the file opens (after an optional BOM and spaces) with `{` and the "config" member, which sorts first in an export.
+        // A foreign file cut short has neither; a cut so early that the "config" key is not yet whole stays kImportInvalid.
+        if (pe.error != QJsonParseError::NoError && pe.offset >= bytes.size() - kCutEndSlack &&
+            (bytes.contains("\"mithnah.config-backup\"") || bytes.contains("\"mithnah.config-export\"") || opensWithTheConfigMember(bytes)))
+            return fail(codes::kImportCutShort, "a backup of this app that was cut short");
         return fail(codes::kImportInvalid, "not a JSON object");
     }
     QJsonObject cfg = doc.object();
