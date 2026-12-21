@@ -591,7 +591,7 @@ private slots:
 
     /// B13 (addendum section 2, the fourth backdrop of the contrast test in test_app_theme): the next prayer's label is drawn on the wall's gradient under the
     /// halo, and the unit test samples that gradient from 0.35 H down. This holds the premise instead of assuming it: the label's centre is at 0.35 H or lower
-    /// on every wall that has one (at least about 0.37 H at the default scale even with no location row). RED, if it fails, means the premise is wrong and
+    /// on every wall that has one (at least about 0.38 H, at the biggest text size, even with no location row). RED, if it fails, means the premise is wrong and
     /// the contrast test's range must start higher; it is not a layout defect.
     void theNextLabelSitsBelowThirtyFivePercentOfTheHeight() {
         int labels = 0;

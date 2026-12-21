@@ -6,6 +6,7 @@
 
 #include "common/civil_date.h"
 #include "hijri/hijri_calendar.h"
+#include "shell/floating_menu.h"
 #include "time/time_source.h"
 #include "time/zone.h"
 #include "wall/wall_model.h"
@@ -152,6 +153,31 @@ QVector<Scene> extraScenes() {
             out.push_back(s);
         }
     }
+    // M-G2 row 25 (addendum section 5.2): the notice rows on a shahadah day keep their fixed tokens (noticeText, noticeFill), not the occasion's red accent: the
+    // default location and the unreadable security file, at the three sizes.
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("notice-shahadah"), config::defaultConfig(), baghdadUtc(2027, 1, 3, 10, 0), 0, wall::UpdateNote::None, true);
+        s.goldenSize = size;
+        out.push_back(s);
+    }
+    // M-G2 B15 and D20: the faded pill on the wall that gives its room up the most, R4's corner (stage 7: event today, the security file, the default location and
+    // a time warning, the banner, the logo, the biggest text, 12 h): the night cell sits nearest the pill there (up to 9.8 design px under its top edge), and
+    // nothing of its text may be under it.
+    {
+        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
+        cfg.features.announcementBanner = true;
+        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
+        cfg.textSize = QStringLiteral("x-large");
+        cfg.clockFormat = QStringLiteral("12");
+        for (const QSize& size : goldenSizes()) {
+            Scene s = scene(QStringLiteral("menu-faded"), cfg, baghdadUtc(2027, 1, 3, 10, 0), time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
+            s.textScale = 1.5;
+            s.banner = true;
+            s.logo = true;
+            s.goldenSize = size;
+            out.push_back(s);
+        }
+    }
     return out;
 }
 
@@ -169,11 +195,11 @@ QImage testLogo() {
     return img;
 }
 
-QImage render(const Scene& scene, const QSize& size, QStringList* overflows) {
+QImage render(const Scene& scene, const QSize& size, QStringList* overflows, Drawn* drawn) {
     QImage img(size, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::black);
     wall::WallPainter painter;
-    painter.setReportOverflow(overflows != nullptr);
+    painter.setReportOverflow(overflows != nullptr || drawn != nullptr);
     if (scene.logo) painter.setLogo(testLogo());
     const wall::LayoutInput in = wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo);
     const wall::WallLayout layout = wall::computeLayout(in);
@@ -182,9 +208,15 @@ QImage render(const Scene& scene, const QSize& size, QStringList* overflows) {
     banner.text = scene.state.announcement;
     banner.phase = scene.bannerPhase;
     QPainter p(&img);
-    painter.paint(&p, scene.state, layout, theme::paletteFor(scene.state.occasion), scene.textScale, banner);
+    const theme::Palette& pal = theme::paletteFor(scene.state.occasion);
+    painter.paint(&p, scene.state, layout, pal, scene.textScale, banner);
+    shell::paintMenuPill(&p, QRectF(shell::menuPillRect(size)), pal, theme::Metrics(size, scene.textScale), true);   // the chrome over the wall, as the window stacks it (its label follows the text size, as FloatingMenu::paintEvent)
     p.end();
     if (overflows) *overflows = painter.overflows();
+    if (drawn) {
+        drawn->layout = layout;
+        drawn->inks = painter.inks();
+    }
     return img;
 }
 

@@ -5,6 +5,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 
@@ -289,11 +290,12 @@ private slots:
             const WallLayout L = computeLayout(in);
             QVERIFY(!L.timeWarning.isEmpty() && !L.restoreWarning.isEmpty());
         }
-        // the order, as drawn: this row first (the masthead's notice row), then the default-location row, then the time warning, which is never pushed out
+        // the order, as drawn (row 24, ruling 834, 859 B2, 860): the time's row first, since it is the room's, then this row (the shared notice row), then the
+        // default-location row; the time warning is never pushed out
         const QStringList said = drawnWarnings(size, scale, s, banner, logo);
-        QCOMPARE(said.size(), warning != 0 ? 3 : 2);
-        QCOMPARE(said.first(), strings::securityFile());
-        QCOMPARE(said.at(1), strings::defaultLocationWarning());
+        const QStringList want = warning != 0 ? QStringList{timeWarningText(s.timeWarning), strings::securityFile(), strings::defaultLocationWarning()}
+                                              : QStringList{strings::securityFile(), strings::defaultLocationWarning()};
+        QCOMPARE(said, want);
     }
 
     /// UX-B6: the «!» of the triangle can be seen on its fill, in every look of the wall. Row 25 (M-G2): the fill is the fixed `noticeText` token, the same in all four
@@ -409,6 +411,88 @@ private slots:
             QVERIFY2(differingIn(r.with, i.with, r.row) > 0, "and what it says is not this row");
             QCOMPARE(drawnWarnings(size, scale, restore, false, true), QStringList{strings::restoreIncomplete()});
         }
+    }
+
+    /// M-G2 D3 (B8): the five times are drawn at one size, from one reference fit of «٠٠:٠٠» (+ the suffix at 0.6), and so are the five names. At 1080p
+    /// the cells are wide enough that the fit does not cut the size the layout gave the times (r, not the secondary scale s), so they are as big as it says.
+    void theFiveTimesShareOneSize() {
+        for (const QString& format : {QStringLiteral("12"), QStringLiteral("24")})
+            for (double scale : {1.0, 1.25, 1.5}) {
+                config::Config cfg = walltest::najafConfig();
+                cfg.clockFormat = format;
+                const WallState s = computeWall(walltest::contextFor(cfg), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;
+                const QSize size(1920, 1080);
+                const WallLayout L = computeLayout(layoutInputFor(s, size, scale, false, false));
+                WallPainter painter;
+                QImage img(size, QImage::Format_ARGB32_Premultiplied);
+                img.fill(Qt::black);
+                QPainter p(&img);
+                painter.paint(&p, s, L, theme::paletteFor(s.occasion), scale, BannerFrame());
+                p.end();
+                const QString why = QStringLiteral("%1 h, scale %2").arg(format).arg(scale);
+                const QList<int> times = painter.drawnPx(TextRole::CellTime), names = painter.drawnPx(TextRole::CellName);
+                QCOMPARE(times.size(), 5);
+                QCOMPARE(names.size(), 5);
+                for (int px : times) QVERIFY2(px == times.first(), qPrintable(why + QStringLiteral(": times at %1 and %2 px").arg(px).arg(times.first())));
+                for (int px : names) QVERIFY2(px == names.first(), qPrintable(why + QStringLiteral(": names at %1 and %2 px").arg(px).arg(names.first())));
+                const double target = L.designPx(TextRole::CellTime) * L.unit;
+                QVERIFY2(times.first() >= std::floor(target) - 1, qPrintable(why + QStringLiteral(": times at %1 px, the layout gave %2").arg(times.first()).arg(target)));
+            }
+    }
+
+    /// M-G2 B14: the clock is three runs, hours, colon, minutes, placed left to right as the digits read (no spaces inside the string: they would reorder the
+    /// digit runs, and ١٠:٠٠ would show as 00:10), with at least 0.1 em clear on each side of the colon so ١٠:٠٠ is not one row of near-identical diamonds.
+    void theClockIsThreeRunsInOrder() {
+        const WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;
+        QVERIFY2(s.clockTime.contains(QLatin1Char(':')), qPrintable(s.clockTime));
+        for (const QSize& size : {QSize(1280, 720), QSize(1920, 1080)}) {
+            const WallLayout L = computeLayout(layoutInputFor(s, size, 1.25, false, false));
+            for (WallPainter::ClockColon style : {WallPainter::ClockColon::Plain, WallPainter::ClockColon::SpacedDim}) {
+                WallPainter painter;
+                painter.setClockColonStyle(style);
+                QImage img(size, QImage::Format_ARGB32_Premultiplied);
+                img.fill(Qt::black);
+                QPainter p(&img);
+                painter.paint(&p, s, L, theme::paletteFor(s.occasion), 1.25, BannerFrame());
+                p.end();
+                const QVector<QRectF> runs = painter.clockRuns();
+                QCOMPARE(runs.size(), 3);
+                const QRectF hours = runs[0], colon = runs[1], minutes = runs[2];
+                const double em = painter.drawnPx(TextRole::Clock).value(0, -1);
+                QVERIFY(em > 0);
+                const QString why = QStringLiteral("%1x%2 style %3: hours %4..%5 colon %6..%7 minutes %8..%9").arg(size.width()).arg(size.height()).arg(int(style))
+                                        .arg(hours.left()).arg(hours.right()).arg(colon.left()).arg(colon.right()).arg(minutes.left()).arg(minutes.right());
+                QVERIFY2(hours.right() + 0.1 * em <= colon.left(), qPrintable(why));
+                QVERIFY2(colon.right() + 0.1 * em <= minutes.left(), qPrintable(why));
+                QVERIFY2(L.clock.contains(hours.united(minutes).adjusted(1, 1, -1, -1)), qPrintable(why + QStringLiteral(": inside the clock's box")));
+            }
+        }
+    }
+
+    /// M-G2 B13 (addendum section 2): text in the accent uses the text tokens. On a shahadah day they differ from the ornament tokens (#d98a8a / #e6a6a6 against
+    /// #b25656 / #c77474), so the pixels say which one drew: the label «الصلاة القادمة» (accentBrightText, ruling 859 B1), the Hijri date and the next prayer's name
+    /// (accentBrightText); none of their solid pixels is the ornament colour.
+    void theShahadahTextUsesTheTextTokens() {
+        const WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 1, 3, 10, 0))).state;
+        const theme::Palette& pal = theme::paletteFor(s.occasion);
+        QVERIFY2(pal.accentBrightText != pal.accentBright && pal.accentText != pal.accent, "the shahadah look tells the two tokens apart");
+        const QSize size(1920, 1080);
+        const WallLayout L = computeLayout(layoutInputFor(s, size, 1.25, false, false));
+        WallPainter painter;
+        QImage img(size, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::black);
+        QPainter p(&img);
+        painter.paint(&p, s, L, pal, 1.25, BannerFrame());
+        p.end();
+        const QPoint drift(qRound(s.drift.x() * L.unit), qRound(s.drift.y() * L.unit));
+        const QRect label = L.nextLabel.toAlignedRect().translated(drift), pair = L.nextPair.toAlignedRect().translated(drift);
+        const QRect hijri = QRectF(L.dates.center().x(), L.dates.top(), L.dates.width() / 2, L.dates.height()).toAlignedRect();
+        QVERIFY2(pixelsOfColour(img, label, pal.accentBrightText) >= 20, "the label in accentBrightText");
+        QCOMPARE(pixelsOfColour(img, label, pal.accent), 0);
+        QVERIFY2(pixelsOfColour(img, hijri, pal.accentBrightText) >= 20, "the Hijri date in accentBrightText");
+        QCOMPARE(pixelsOfColour(img, hijri, pal.accentBright), 0);
+        QVERIFY2(pixelsOfColour(img, pair, pal.accentBrightText) >= 20, "the next prayer's name in accentBrightText");
+        QCOMPARE(pixelsOfColour(img, pair, pal.accentBright), 0);
     }
 
     /// The same through the model, as it ships: a note with the logo, the banner and the default location, and a clock that is trusted.

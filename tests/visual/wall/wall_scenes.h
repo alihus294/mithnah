@@ -3,8 +3,11 @@
 #pragma once
 
 #include <QImage>
+#include <QPair>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 #include "theme/tokens.h"
 #include "wall/wall_painter.h"
@@ -32,7 +35,15 @@ QVector<Scene> extraScenes();
 QVector<QSize> goldenSizes();
 
 QImage testLogo();
-/// Renders `scene` at `size`. `overflows` (if given) receives what WallPainter::overflows() found.
-QImage render(const Scene& scene, const QSize& size, QStringList* overflows = nullptr);
+
+/// What a render drew, for the tests that look further than the overflow list: the layout it used and the ink of every text (WallPainter::inks()).
+struct Drawn {
+    wall::WallLayout layout;
+    QVector<QPair<QString, QRectF>> inks;
+};
+
+/// Renders `scene` at `size`, with the «القائمة» pill on top in its faded look as the room sees it on an idle wall (shell::paintMenuPill at
+/// shell::menuPillRect, M-G2 Phase 3). `overflows` (if given) receives what WallPainter::overflows() found; `drawn` (if given) the layout and the inks.
+QImage render(const Scene& scene, const QSize& size, QStringList* overflows = nullptr, Drawn* drawn = nullptr);
 
 }  // namespace wallscenes

@@ -8,7 +8,9 @@
 #include <QPainter>
 
 #include <cmath>
+#include <cstdlib>
 
+#include "fonts/font_set.h"
 #include "shell/floating_menu.h"
 #include "theme/tokens.h"
 
@@ -36,6 +38,8 @@ QColor over(const QColor& top, double a, const QColor& under) {
 class TestMenuPill : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() { QVERIFY(fonts::loadUiFont().ok()); }   // paintMenuPill draws the label: in the app's font, as every text-painting test does
+
     /// The rectangle is the pill of FloatingMenu::relayout, as a pure function of the window: 280 x 96 design px, space::k5 from the left and bottom edges, each
     /// size cut to whole pixels (the widget's geometry is integers). It stays inside the window at every size the wall runs at and at the clamped extremes.
     void theRectangleIsThePillAndStaysInsideTheWindow() {
@@ -100,6 +104,19 @@ private slots:
                 const QColor want = faded ? over(p.bgSurface, shell::kMenuPillFadedOpacity, p.bgBase) : p.bgSurface;
                 QVERIFY2(close(img.pixel(at), want), qPrintable(QStringLiteral("look %1 faded %2: %3 vs %4").arg(QLatin1String(theme::occasionName(o))).arg(int(faded)).arg(QColor(img.pixel(at)).name(), want.name())));
                 QVERIFY2(img.pixel(QPoint(r.left() - 4, r.center().y())) == QColor(p.bgBase).rgb(), "nothing is painted outside the rectangle");
+                // the label's own fade (review 1C minor 3): its solid ink is textPrimary at the same opacity over the faded fill, never textPrimary itself
+                const QColor ink = faded ? over(p.textPrimary, shell::kMenuPillFadedOpacity, want) : p.textPrimary;
+                const auto dist = [](QRgb a, const QColor& b) { return std::abs(qRed(a) - b.red()) + std::abs(qGreen(a) - b.green()) + std::abs(qBlue(a) - b.blue()); };
+                int nearInk = 0, fullInk = 0;
+                const QRect label = r.adjusted(r.width() / 4, r.height() / 4, -r.width() / 4, -r.height() / 4);
+                for (int y = label.top(); y <= label.bottom(); ++y)
+                    for (int x = label.left(); x <= label.right(); ++x) {
+                        const QRgb px = img.pixel(x, y);
+                        if (dist(px, ink) <= 9) ++nearInk;
+                        if (faded && dist(px, p.textPrimary) <= 9) ++fullInk;
+                    }
+                QVERIFY2(nearInk >= 10, qPrintable(QStringLiteral("look %1 faded %2: %3 pixels of the label's ink %4").arg(QLatin1String(theme::occasionName(o))).arg(int(faded)).arg(nearInk).arg(ink.name())));
+                QVERIFY2(fullInk == 0, qPrintable(QStringLiteral("look %1: %2 label pixels drawn at full opacity").arg(QLatin1String(theme::occasionName(o))).arg(fullInk)));
             }
         }
     }
