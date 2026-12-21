@@ -260,10 +260,13 @@ void UpdateController::start() {
             armVersion_ = ledger_.requestVersion;
             armToldUnder_ = ledger_.requestHold;
         } else {
-            if (d_.logger)
-                d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: %2")
-                                                                 .arg(ledger_.requestVersion,
-                                                                      stagedVersion_ ? QStringLiteral("another version staged (%1)").arg(*stagedVersion_) : QStringLiteral("nothing staged")));
+            // what is there, as the launcher would take it: another version, one it would refuse (barred, not newer: "not offered"), or nothing
+            std::string refused;
+            (void)update::readStagedFor(d_.updateDir, d_.installed, &refused);
+            const QString why = stagedVersion_    ? QStringLiteral("another version staged (%1)").arg(*stagedVersion_)
+                                : !refused.empty() ? QStringLiteral("not offered (%1)").arg(QString::fromStdString(refused))
+                                                   : QStringLiteral("nothing staged");
+            if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: %2").arg(ledger_.requestVersion, why));
             ledger_.forgetRequest();
         }
     }
