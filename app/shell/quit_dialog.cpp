@@ -206,8 +206,8 @@ bool QuitDialog::handleKey(QKeyEvent* e) {
 
 QuitDialog::Layout QuitDialog::computeLayout() const {
     // UX-D1, ruling 814: the message holds the title (with the attempts left) AND the hint of an error, so it can be several lines. The card stays whole in the window
-    // and the keys never get smaller than in the idle dialog. What gives way, in order: the line «٤ إلى ٨ أرقام», the prompt, then the hint of the error; the title with
-    // the attempts left stays. Where no keypad is shown the message is whole and only the first two give way. Same order as settings::PinEntryPanel.
+    // and the keys never get smaller than in the idle dialog. What gives way, in order: the line «٤ إلى ٨ أرقام», the prompt, then the hint of the error and the support
+    // code (the line of whom to call last, row 30 of 1.0.4); the title with the attempts left stays. Where no keypad is shown the message is whole and only the first two give way. Same order as settings::PinEntryPanel.
     const bool pin = mode_ == Mode::Pin;
     Shown idle;
     idle.idle = true;
@@ -222,7 +222,13 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
     s.body = false;
     l = layoutWith(s);
     if (fits(l) || !pin) return l;
-    s.messageHint = false;
+    // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone
+    const int after = shell::ErrorPresenter::panelParagraphsAfterTitle(message_);
+    for (s.messageDropped = 1; s.messageDropped < after; ++s.messageDropped) {
+        l = layoutWith(s);
+        if (fits(l)) return l;
+    }
+    s.messageDropped = std::max(1, after);
     return layoutWith(s);
 }
 
@@ -246,7 +252,7 @@ QuitDialog::Layout QuitDialog::layoutWith(const Shown& shown) const {
     place(&l.title, title, theme::type::kTitle, pal.textPrimary);
     place(&l.body, body, theme::type::kBody, pal.textSecondary);
     place(&l.hint, pin && shown.digitsLine ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
-    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    l.messageText = shown.idle ? QString() : shell::ErrorPresenter::panelTextGivingWay(message_, shown.messageDropped);
     place(&l.message, l.messageText, theme::type::kSmall, pal.dangerText);
     y += pad / 2;
     const int bh = static_cast<int>(m.px(110));
