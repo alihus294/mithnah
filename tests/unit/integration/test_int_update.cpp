@@ -1802,6 +1802,37 @@ private slots:
         QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
     }
 
+    // ---- Row 58 (rulings 725, 855 Q8): a process that cannot install says so ----
+
+    /// Ruling 725: started without the launcher, the update is prepared and the status says it cannot install here: wait NotHere, before every other
+    /// reason, also once he has pressed "install now" (the settings show no button then; the press can still come from a stale screen).
+    /// Before the change: wait None (the settings say «جاهز، ويُثبَّت في وقت هادئ» and offer a button that does nothing).
+    void aProcessWithoutALauncherSaysItCannotInstall_data() {
+        QTest::addColumn<bool>("nearPrayer");
+        QTest::newRow("nothing holds it") << false;
+        QTest::newRow("near a prayer") << true;
+    }
+    void aProcessWithoutALauncherSaysItCannotInstall() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, nearPrayer);
+        QTemporaryDir root;
+        Start s(root);
+        s.launcher = false;
+        s.stage("2.0.0");
+        s.hour = 14;
+        if (nearPrayer) s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(int(s.c->status().wait), int(W::NotHere));
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), int(W::NotHere));
+        s.prayers.clear();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(int(s.c->status().wait), int(W::NotHere));
+    }
+
     // ---- Row 56 (rulings 717, 751, 855 Q1 Q2): the operator's request is kept in the ledger, and consumed before the exit ----
 
     /// Row 56: "install now" (or the stick's «نعم») at 14:00 waits for the prayer; the PC is switched off and on. The request is in the ledger, the settings

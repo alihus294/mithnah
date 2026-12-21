@@ -1578,6 +1578,18 @@ private slots:
             QVERIFY(button && button->enabled);
             QCOMPARE(button->label, str(Str::UpdInstallNow));
         }
+        // Ruling 725 (855 Q8): a process that cannot install says so, and offers no button. Before: «جاهز، ويُثبَّت في وقت هادئ» and a button that does nothing.
+        fake.st.wait = UpdateStatus::Wait::NotHere;
+        fake.set(UpdateStatus::Phase::Ready);
+        {
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(Str::UpdHeldNotHere));
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
+        }
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
         QVERIFY(rowOf(QStringLiteral("update.install")));

@@ -175,7 +175,7 @@ private slots:
     }
 
     /// D12, the wiring: which real screens count as "only the settings". Their own file chooser does; a slideshow under them does not, and the
-    /// tracker and the prayer window say "after the prayer". Without a launcher there is nothing to promise.
+    /// tracker and the prayer window say "after the prayer". Without a launcher it says that it cannot install here, and offers no button (ruling 725).
     /// On c9e4346 the status has no such answer and the row keeps its button.
     void theSettingsSayWhatTheUpdateWaitsFor_data() {
         using W = settings::UpdateStatus::Wait;
@@ -187,7 +187,7 @@ private slots:
         QTest::newRow("over a slideshow") << QString::fromLatin1(shell::ids::kSlideshow) << QString() << int(W::None);
         QTest::newRow("over the tracker") << QString::fromLatin1(shell::ids::kTracker) << QString() << int(W::AfterPrayer);
         QTest::newRow("near a prayer") << QString() << QStringLiteral("prayer") << int(W::AfterPrayer);
-        QTest::newRow("no launcher") << QString() << QStringLiteral("no launcher") << int(W::None);
+        QTest::newRow("no launcher") << QString() << QStringLiteral("no launcher") << int(W::NotHere);   // ruling 725; before: None, with the button
     }
     void theSettingsSayWhatTheUpdateWaitsFor() {
         using W = settings::UpdateStatus::Wait;
