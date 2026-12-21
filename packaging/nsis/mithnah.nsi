@@ -22,7 +22,8 @@
 ;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
-;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
+;     An interactive install looks at the rules first and asks (Arabic, Yes/No) only when they are missing, so a reinstall neither asks again nor
+;     raises UAC (M7, UX-A11); a silent install adds the rule only with /FIREWALL.
 ;     The value always comes from LOOKING at the rules (netsh show rule, no elevation), never from the earlier value in the ini:
 ;       added and both rules confirmed = ok;  added but not confirmed = unconfirmed;
 ;       not added (no /FIREWALL, "No") or the prompt declined: both rules already there (an earlier install) = ok, else skipped / declined.
@@ -425,7 +426,8 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; Firewall: interactive installs ask first; a silent install only with /FIREWALL. Never fails the install.
+  ; Firewall: an interactive install looks at the rules first and asks only when they are missing (M7: a reinstall over rules that exist asks nothing and
+  ; raises no UAC); a silent install only with /FIREWALL, which re-adds them as before. Never fails the install.
   StrCpy $Tmp "skipped"
   StrCpy $FwShowExit "-"
   StrCpy $FwShowCount "-"
@@ -434,10 +436,15 @@ Section "Install"
   ${GetOptions} $InstArgs "/FIREWALL" $1
   ${If} ${Errors}
     ${IfNot} ${Silent}
-      MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_FW_ASK}" IDNO fw_done
-      Call AddFirewallRule
-      ${If} $Tmp != "ok"
-        MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_FW_DECLINED}"
+      Call ConfirmFirewallRules
+      ${If} $FwShowExit == 0
+        StrCpy $Tmp "ok"
+      ${Else}
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_FW_ASK}" IDNO fw_done
+        Call AddFirewallRule
+        ${If} $Tmp != "ok"
+          MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_FW_DECLINED}"
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${Else}
