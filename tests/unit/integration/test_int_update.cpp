@@ -1866,7 +1866,14 @@ private slots:
         }
         QVERIFY2(noRequestOnDisk(root), QJsonDocument(ledgerJson(root)).toJson().constData());
         QFile::remove(root.filePath(QStringLiteral("update/armed")));   // the launcher could not build it, and started the app again
+        QTemporaryDir logs;
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
         Start s(root);
+        s.logger = &logger;
         s.lastResult(result("postponed", "2.0.0", "build_interrupted", 1));
         s.hour = 14;
         s.make().start();
@@ -1875,6 +1882,7 @@ private slots:
         s.c->tick();
         QVERIFY(s.exits.empty());
         QVERIFY(!s.armed());
+        QVERIFY(logLines(logs.path(), "operator request ended").isEmpty());   // ruling 861: none stood, so none ended
     }
 
     /// Row 56 with ruling 752: a saved request is for its version. Another version staged before the restart, or none, drops it at the start, with a
@@ -2029,23 +2037,32 @@ private slots:
 
     /// Row 56: any result of the launcher ends a saved request (the version it was for is done, gone, or has been tried). Postponed included: the request
     /// was consumed when it armed, and a request left over must not bypass the back-off (rulings 65, 89).
-    /// Before the change: the key is not written (the start saves the ledger for the result without it).
+    /// Ruling 861: and one line says so, `operator request ended result=<the result>`, so that support can tell why an asked install did not come.
+    /// Before the change: the key is not written (the start saves the ledger for the result without it). Before ruling 861's change (c5607b1): no line.
     void anApplyResultEndsTheRequest_data() {
         QTest::addColumn<QByteArray>("last");
-        QTest::newRow("confirmed") << result("confirmed", "2.0.0", "-");
-        QTest::newRow("rolled back") << result("rolled-back", "2.0.0", "trial.crash");
-        QTest::newRow("rejected") << result("rejected", "2.0.0", "staging.hash_mismatch", 1);
-        QTest::newRow("base mismatch") << result("base-mismatch", "2.0.0", "staging.base_mismatch");
-        QTest::newRow("postponed") << result("postponed", "2.0.0", "build_interrupted", 1);
+        QTest::addColumn<QString>("word");
+        QTest::newRow("confirmed") << result("confirmed", "2.0.0", "-") << QStringLiteral("confirmed");
+        QTest::newRow("rolled back") << result("rolled-back", "2.0.0", "trial.crash") << QStringLiteral("rolled-back");
+        QTest::newRow("rejected") << result("rejected", "2.0.0", "staging.hash_mismatch", 1) << QStringLiteral("rejected");
+        QTest::newRow("base mismatch") << result("base-mismatch", "2.0.0", "staging.base_mismatch") << QStringLiteral("base-mismatch");
+        QTest::newRow("postponed") << result("postponed", "2.0.0", "build_interrupted", 1) << QStringLiteral("postponed");
     }
     void anApplyResultEndsTheRequest() {
         QFETCH(QByteArray, last);
-        QTemporaryDir root;
+        QFETCH(QString, word);
+        QTemporaryDir root, logs;
+        common::FakeClock logClock{common::UtcMs{1797200000000}, 10800};
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(logClock, lo);
+        QVERIFY(logger.open().ok());
         UpdateLedger l;
         l.version = QStringLiteral("2.0.0");
         ledgerOnDisk(root, l);
         requestOnDisk(root, QStringLiteral("2.0.0"), QStringLiteral("none"));
         Start s(root);
+        s.logger = &logger;
         s.stage("2.0.0");
         s.lastResult(last);
         s.hour = 14;
@@ -2054,6 +2071,9 @@ private slots:
         s.c->tick();
         QVERIFY(s.exits.empty());
         QVERIFY2(noRequestOnDisk(root), QJsonDocument(ledgerJson(root)).toJson().constData());
+        const QStringList lines = logLines(logs.path(), "operator request ended");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(QStringLiteral("operator request ended result=") + word), qPrintable(lines.first()));
     }
 
     /// Guard (row 56): a saved request whose hold cannot be read is not restored (the reading errs towards "no request"). Green before and after.
