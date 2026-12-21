@@ -475,8 +475,11 @@ Section "Install"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_rule_count" "$FwShowCount"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_cmd_len" "$FwCmdLen"
 
-  ; An interactive install starts the program (non-elevated, like the installer); a silent one leaves that to its caller.
+  ; An interactive install says it is done, and starts the program (non-elevated, like the installer) only after that box's OK, so "it starts now" is
+  ; true when it is read and the full-screen app cannot cover the box (UX-A10, rulings 858 p3 and 863); a silent one shows nothing and leaves the start
+  ; to its caller.
   ${IfNot} ${Silent}
+    MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_DONE}"
     Exec '"$INSTDIR\launcher.exe"'
   ${EndIf}
 SectionEnd
