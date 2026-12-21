@@ -1562,6 +1562,165 @@ private slots:
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
     }
 
+    // ---- Rulings 752 and 855 (Q4, Q5): a request is for its version, and the staged version does not go back ----
+
+    /// Ruling 752 (N2): the stick's «نعم» staged 3.0.0; the feed offers 2.0.0, newer than the installed 1.0.0 and signed. Neither the automatic check nor
+    /// «افحص الآن» puts the older one in its place: nothing is downloaded, 3.0.0 stays staged, and the request installs 3.0.0.
+    /// Before the change (d27ff87): choosePackage looks at the installed version only, 2.0.0 is staged over 3.0.0, and the request arms 2.0.0.
+    void anOlderFeedVersionDoesNotReplaceTheSticks_data() {
+        QTest::addColumn<bool>("byOperator");
+        QTest::newRow("the automatic check") << false;
+        QTest::newRow("check now") << true;
+    }
+    void anOlderFeedVersionDoesNotReplaceTheSticks() {
+        QFETCH(bool, byOperator);
+        QTemporaryDir root, web, usb;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;   // no look online at the start: the stick comes first
+        s.hour = 14;
+        s.prayers = {s.wallNow()};   // the request waits for the prayer
+        s.make().start();
+        s.settle();
+        s.c->stageFromUsb(package(usb, QStringLiteral("stick.mup"), QStringLiteral("3.0.0")), QStringLiteral("3.0.0"));
+        s.settle();
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        if (byOperator) {
+            s.c->checkNow();
+        } else {
+            s.autoOn = true;
+            s.c->autoEnabledChanged();
+        }
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        const auto staged = update::readStaged(s.updateDir());
+        QVERIFY(staged.ok() && staged.value() && staged.value()->version == (Version{3, 0, 0}));
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 3.0.0\n"));
+    }
+
+    /// Ruling 752: a request names its version. "Install now" for 2.0.0, waiting for the prayer; meanwhile staging\ holds 2.1.0 (any way: the request
+    /// was not given for it). When the prayer is over nothing is armed, the request is dropped with a log line, and the button is offered again.
+    /// Before the change (d27ff87): armStagedUpdate marks whatever is staged, and the request installs 2.1.0.
+    void aRequestIsForItsVersion() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::AfterPrayer));
+        s.stage("2.1.0");
+        s.prayers.clear();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        const QStringList lines = logLines(logs.path(), "operator request dropped");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(QStringLiteral("operator request dropped 2.0.0: another version staged (2.1.0)")), qPrintable(lines.first()));
+        QCOMPARE(s.c->status().version, QStringLiteral("2.1.0"));
+        QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::None));   // the button again: nobody asked for 2.1.0
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // 14:30, no grace for 2.1.0: the scheduled rules only
+    }
+
+    /// Ruling 855 Q4: while a request stands for 2.0.0, the automatic check does not put 3.0.0 in its place, although it is newer; the request installs
+    /// 2.0.0. «افحص الآن» may: then 3.0.0 is staged and the request for 2.0.0 is dropped with its log line.
+    /// Before the change (d27ff87): the automatic check stages 3.0.0 and the request arms it; "check now" drops nothing and says nothing.
+    void aStandingRequestKeepsItsVersionFromTheFeed_data() {
+        QTest::addColumn<bool>("byOperator");
+        QTest::newRow("the automatic check") << false;
+        QTest::newRow("check now") << true;
+    }
+    void aStandingRequestKeepsItsVersionFromTheFeed() {
+        QFETCH(bool, byOperator);
+        QTemporaryDir root, web, logs;
+        Site site;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        connectTo(s, site);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), int(settings::UpdateStatus::Wait::AfterPrayer));
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        if (byOperator) {
+            s.c->checkNow();
+        } else {
+            s.autoOn = true;
+            s.c->autoEnabledChanged();
+        }
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        const QStringList dropped = logLines(logs.path(), "operator request dropped 2.0.0");
+        if (!byOperator) {
+            QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+            QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+            QVERIFY(dropped.isEmpty());
+            const QStringList check = logLines(logs.path(), "event=update.check");
+            QVERIFY2(!check.isEmpty() && check.last().contains(QStringLiteral("offered=3.0.0 result=skipped")), qPrintable(check.join('\n')));
+            s.prayers.clear();
+            s.c->tick();
+            QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+            QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
+            return;
+        }
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        QCOMPARE(dropped.size(), 1);
+        QVERIFY2(dropped.first().contains(QStringLiteral("another version staged (3.0.0)")), qPrintable(dropped.first()));
+    }
+
+    /// Ruling 855 Q5: the stick's «نعم» to 2.0.0, older than the staged 3.0.0 and newer than the installed 1.0.0, is the person's act: 2.0.0 is staged
+    /// and the request names it. The next automatic check (the feed still offers 3.0.0) does not take it back while the request stands, and 2.0.0 installs.
+    /// Before the change (d27ff87): the stick is staged (a guard), but the next check puts 3.0.0 back and the request arms 3.0.0.
+    void aStickOlderThanTheStagedOneIsThePersonsAct() {
+        QTemporaryDir root, web, usb;
+        Site site;
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.hour = 14;
+        s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        s.c->stageFromUsb(package(usb, QStringLiteral("stick.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"));
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));
+        QCOMPARE(s.ends.back().prepared, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        s.uptime += UpdateController::kCheckEveryMs + 1;   // the daily look online is due
+        s.c->autoEnabledChanged();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("version 2.0.0\n"));
+    }
+
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
     /// A guard: red if a version already staged were not staged again.
     void aDamagedStagingIsPutRightAtTheNextStart() {
