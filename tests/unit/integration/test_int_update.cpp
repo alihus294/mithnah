@@ -1691,6 +1691,23 @@ private slots:
         QVERIFY2(dropped.first().contains(QStringLiteral("another version staged (3.0.0)")), qPrintable(dropped.first()));
     }
 
+    /// Guard (row 57): with no request standing, a newer version from the feed replaces the staged one, as before.
+    void aNewerFeedVersionWithoutARequestIsStaged() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        const auto staged = update::readStaged(s.updateDir());
+        QVERIFY(staged.ok() && staged.value() && staged.value()->version == (Version{3, 0, 0}));
+    }
+
     /// Ruling 855 Q5: the stick's «نعم» to 2.0.0, older than the staged 3.0.0 and newer than the installed 1.0.0, is the person's act: 2.0.0 is staged
     /// and the request names it. The next automatic check (the feed still offers 3.0.0) does not take it back while the request stands, and 2.0.0 installs.
     /// Before the change (d27ff87): the stick is staged (a guard), but the next check puts 3.0.0 back and the request arms 3.0.0.

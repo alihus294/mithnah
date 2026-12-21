@@ -190,6 +190,8 @@ private:
     void takeArm(update::ClockHold told);
     /// Ends a request that does not stand any more (requestStands); the settings then say why, and the operator asks again.
     void dropOutlivedArm();
+    /// Ruling 752: ends a request given for another version than the one staged now, with a log line; the button is offered again.
+    void dropArmOfAnotherVersion();
     settings::UpdateStatus::Wait waitNow() const;
     /// Puts waitNow() into the status; changed() when it is another one.
     void refreshWait();
@@ -220,6 +222,7 @@ private:
     bool busy_ = false;
     bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
     update::ClockHold armToldUnder_ = update::ClockHold::None;   ///< ... and this is the hold he was told of
+    QString armVersion_;          ///< ... and the version it was given for (ruling 752): it arms that version only
     update::ClockHold yesToldUnder_ = update::ClockHold::None;   ///< stageFromUsb's, until its outcome
     bool started__ = false;
     bool exiting_ = false;

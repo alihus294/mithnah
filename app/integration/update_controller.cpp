@@ -158,6 +158,16 @@ void UpdateController::readStaged() {
         refusedLogged_ = line;
     }
     if (stagedVersion_ != before) lastWait_.clear();   // ruling 433: a package staged or discarded: its wait is logged afresh
+    dropArmOfAnotherVersion();
+}
+
+void UpdateController::dropArmOfAnotherVersion() {
+    if (!operatorArm_ || !stagedVersion_ || *stagedVersion_ == armVersion_) return;
+    operatorArm_ = false;
+    if (d_.logger)
+        d_.logger->warning(QStringLiteral("update"),
+                           QStringLiteral("operator request dropped %1: another version staged (%2)").arg(armVersion_.isEmpty() ? QStringLiteral("-") : armVersion_, *stagedVersion_));
+    armVersion_.clear();
 }
 
 // Rulings 231c, 432, 433: support must see why a staged update has not gone yet. armIfQuiet runs every minute, so a line is written only when
@@ -301,6 +311,7 @@ void UpdateController::installNow() {
 void UpdateController::takeArm(update::ClockHold told) {
     operatorArm_ = true;
     armToldUnder_ = told;
+    armVersion_ = stagedVersion_.value_or(QString());   // ruling 752: the version on the screen when he asked
     dropOutlivedArm();   // the clock may have gone while the package was checked, or since the settings showed it
 }
 
@@ -336,7 +347,8 @@ void UpdateController::check(bool byOperator) {
     const UpdateDeps& d = d_;
     std::atomic<bool>* cancel = &cancel_;
     const QString url = d.feedUrl;
-    run([this, ledger, url, byOperator, cancel, &d] {
+    const QString requested = operatorArm_ ? armVersion_ : QString();   // ruling 855 Q4: the version a standing request is for
+    run([this, ledger, url, byOperator, cancel, requested, &d] {
         Outcome out;
         out.fromFeed = true;
         const auto finish = [&] { post([this, out, byOperator] { onOutcome(out, byOperator); }); };
@@ -367,6 +379,24 @@ void UpdateController::check(bool byOperator) {
         }
         out.version = newest;
         out.package = pkg.value().kind == update::PackageKind::Delta ? QStringLiteral("delta") : QStringLiteral("full");
+        // The version staged now, as the launcher would take it (ruling 689), read here on the worker.
+        const auto onDisk = update::readStagedFor(d.updateDir, d.installed);
+        const std::optional<Version> stagedNow = onDisk.ok() && onDisk.value() ? std::optional<Version>(onDisk.value()->version) : std::nullopt;
+        // Ruling 752: the staged version never goes back, whoever looks (a stick's newer version is not overtaken by an older one from the feed).
+        if (stagedNow && compareVersions(feed.value().version, *stagedNow) < 0) {
+            out.kind = Outcome::Kind::UpToDate;
+            out.package.clear();
+            out.detail = "staged " + versionToString(*stagedNow) + " is newer than offered " + newest.toStdString();
+            return finish();
+        }
+        // Ruling 855 Q4: while a request stands for the staged version, the automatic check does not replace it, even by a newer one. "Check now" may,
+        // and the request is then dropped with its log line (dropArmOfAnotherVersion).
+        if (!byOperator && stagedNow && !requested.isEmpty() && versionText(*stagedNow) == requested && newest != requested) {
+            out.kind = Outcome::Kind::UpToDate;
+            out.package.clear();
+            out.detail = "an operator request stands for " + requested.toStdString();
+            return finish();
+        }
         if (ledger.version == newest && ledger.stopStaging() && !byOperator) {
             out.code = kErrUpdateNeedsAttention;
             out.detail = "this version is stopped until the operator checks again";
@@ -386,11 +416,7 @@ void UpdateController::check(bool byOperator) {
         // Rulings 668, 659, 855 Q10 ("not staging again"): the version staged now, as the launcher would take it (ruling 689), read here on the worker.
         // Only an automatic check may keep it; "check now" stages afresh as before (ruling 659).
         std::string damaged;
-        bool sameStaged = false;
-        if (!byOperator) {
-            const auto onDisk = update::readStagedFor(d.updateDir, d.installed);
-            sameStaged = onDisk.ok() && onDisk.value() && versionText(onDisk.value()->version) == newest;
-        }
+        const bool sameStaged = !byOperator && stagedNow && versionText(*stagedNow) == newest;
         for (bool again = false;; again = true) {
             const auto got = update::downloadResumable(*client, target, o);
             if (!got.ok()) {
@@ -668,6 +694,17 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
         return;
+    }
+    // Ruling 752: what is staged is read again before anything is armed; another version than the one this decision was for (and, for a request,
+    // than the one he asked for) arms nothing now: the request is dropped, the settings follow, and the next tick decides afresh.
+    {
+        const std::optional<QString> decidedFor = stagedVersion_;
+        readStaged();
+        if (stagedVersion_ != decidedFor) {
+            setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle);
+            return;
+        }
+        if (byOperator && !operatorArm_) return;   // dropped by readStaged
     }
     lastWait_.clear();
     // the night first: a start that comes back without applying must not arm again tonight
