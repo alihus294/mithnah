@@ -2349,6 +2349,53 @@ private slots:
         QCOMPARE(store.saved().tiedMs.value_or(0), tie);
     }
 
+    // Phase 2: the app logs every judged jump through one observer, each outcome by its own name (M4: NotAbsorbed included).
+    void theJumpObserverHearsEveryJudgedJumpOnce() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        std::vector<ClockJump> heard;
+        ts.setJumpObserver([&heard](const ClockJump& j) { heard.push_back(j); });
+        startWall(clock, ts, false);
+        setBy(clock, 5 * common::kMsPerMinute);
+        ts.read();
+        ts.read();   // the same pair is not judged twice
+        setBy(clock, -3 * common::kMsPerHour);
+        ts.read();
+        clock.advanceMs(common::kMsPerMinute);
+        ts.read();   // time passing is no jump
+        QCOMPARE(int(heard.size()), 2);
+        QVERIFY(heard[0].outcome == ClockJump::Outcome::Logged);
+        QCOMPARE(heard[0].number, std::uint64_t(1));
+        QVERIFY(heard[1].outcome == ClockJump::Outcome::Asked);
+        QCOMPARE(heard[1].stepMs, -3 * common::kMsPerHour);
+        QCOMPARE(heard[1].number, ts.lastJump()->number);
+        ts.setJumpObserver(nullptr);   // and none may be set
+        setBy(clock, common::kMsPerHour);
+        ts.read();
+        QCOMPARE(int(heard.size()), 2);
+        // the absurd tie is heard too
+        common::FakeClock c2(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore s2;
+        s2.put(tied(400LL * 366 * common::kMsPerDay - common::kMsPerHour));
+        TimeSource t2(c2, zone("Asia/Baghdad"), kBuild, s2);
+        std::vector<ClockJump> h2;
+        t2.setJumpObserver([&h2](const ClockJump& j) { h2.push_back(j); });
+        t2.read();
+        setBy(c2, -2 * common::kMsPerHour);
+        t2.read();
+        QCOMPARE(int(h2.size()), 1);
+        QVERIFY(h2[0].outcome == ClockJump::Outcome::NotAbsorbed);
+    }
+
+    void everyJumpOutcomeHasItsOwnName() {
+        const ClockJump::Outcome all[] = {ClockJump::Outcome::Absorbed, ClockJump::Outcome::AbsorbedAsked, ClockJump::Outcome::Asked,
+                                          ClockJump::Outcome::NotAbsorbed, ClockJump::Outcome::Logged};
+        QStringList names;
+        for (const ClockJump::Outcome o : all) names << QString::fromLatin1(outcomeName(o));
+        QCOMPARE(names, (QStringList{"Absorbed", "AbsorbedAsked", "Asked", "NotAbsorbed", "Logged"}));   // the probe's J lines and the app's log
+    }
+
     void aClockThatIsNotRealTimeJudgesNoJump() {
         for (const bool phone : {false, true}) {
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);

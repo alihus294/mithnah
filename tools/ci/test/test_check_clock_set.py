@@ -76,10 +76,15 @@ class TestCheckClockSet(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn('CLOCK-SET: MEASURED, PASS', out)
 
-    def test_a_v1_probe_is_printed_not_judged(self):
-        rc, out = verdict(run(version=1))
+    # the reviewer of fix round 1: a probe whose walls are not judged measures the steps only, so it is no MEASURED PASS for the release
+    def test_a_v1_probe_is_printed_not_judged_and_is_no_pass(self):
+        rc, out, v = verdict(run(version=1), with_json=True)
         self.assertEqual(rc, 0, out)
         self.assertIn('probe v1', out)
+        self.assertNotIn('MEASURED, PASS', out)
+        self.assertIn('CLOCK-SET: NOT MEASURED', out)
+        self.assertEqual(v['result'], 'not_measured')
+        self.assertTrue(C.release_judge(json.dumps(v).encode(), SHA, '7', '1'))
 
     # ruling 859 A(6): NOT MEASURED does not fail the job; it is no pass either, and the release refuses it
     def test_a_set_that_did_not_hold_is_not_measured(self):

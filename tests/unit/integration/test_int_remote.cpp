@@ -977,6 +977,42 @@ private slots:
         QCOMPARE(phone.schemaErrors, QStringList());
     }
 
+    /// Row 18 through the real server (M-J plan Phase 2): Windows set while a phone's time waits at the wall. The set is judged (the plain wall asks),
+    /// the phone's question stays the same question, and answering it gives the phone's time as it was measured: on the monotonic clock, so Windows'
+    /// set does not move it (ruling 554).
+    void aSetClockLeavesAPendingPhoneTimeToItsOwnRules() {
+        GuardClock guardClock;
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.judgesJumps = true;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const qint64 right = kNow + 25 * 60000;
+        QCOMPARE(phone.ask(QStringLiteral("time.sync"), {{"phoneUtcMs", right}}), QStringLiteral("time.synced"));
+        auto* backend = settingsHub(a)->timeProposals();
+        QVERIFY(backend->current());
+        const std::uint64_t id = backend->current()->id;
+        a.clock.setUtc(common::UtcMs{kNow + 3 * 3600000LL});
+        a.wall().tick();
+        QVERIFY(a.integration->timeSource()->lastJump());
+        QVERIFY(a.integration->timeSource()->lastJump()->outcome == time::ClockJump::Outcome::Asked);
+        QVERIFY(backend->current());
+        QCOMPARE(backend->current()->id, id);
+        QVERIFY(a.win().overlays()->top());
+        press(a, Qt::Key_Tab);      // onto «نعم» (the panel opens on «لا»)
+        guardClock.now += settings::kClickGuardMs;
+        press(a, Qt::Key_Return);
+        QVERIFY(!backend->current());
+        QCOMPARE(a.integration->timeSource()->read().utc.ms, std::int64_t(right));
+        a.wall().tick();
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);   // the phone's time confirmed ends the question of the set
+        QTRY_COMPARE(static_cast<qint64>(phone.dashboard().value(QStringLiteral("serverTimeUtcMs")).toDouble()), right);
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
     void aDeclinedTimeChangesNothing() {
         QTemporaryDir data;
         seedConfig(data.path());

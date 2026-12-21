@@ -10,6 +10,7 @@ mithnah_add_unit_test(test_app_runtime TIMEOUT 150 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_error_toast LIBRARIES mithnah_app_shell)   # D2: an error toast stays long enough to read, or until tapped
 mithnah_add_unit_test(test_app_contact_order LIBRARIES mithnah_app_shell)   # rulings 581, 585: the support contact reads in the typed order (visual order, read from Qt's layout)
 mithnah_add_unit_test(test_app_platform LIBRARIES mithnah_app_shell)
+mithnah_add_unit_test(test_power_events LIBRARIES mithnah_app_shell)   # M-J plan Phase 2: sleep and wake to the time source; a Resume after a cancelled sleep
 mithnah_add_unit_test(test_app_place_text LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_check TIMEOUT 300 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_worker TIMEOUT 120 LIBRARIES mithnah_app_shell)
