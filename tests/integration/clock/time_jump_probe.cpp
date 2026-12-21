@@ -53,6 +53,7 @@ const char* outcomeName(time::ClockJump::Outcome o) {
         case time::ClockJump::Outcome::Absorbed: return "Absorbed";
         case time::ClockJump::Outcome::AbsorbedAsked: return "AbsorbedAsked";
         case time::ClockJump::Outcome::Asked: return "Asked";
+        case time::ClockJump::Outcome::NotAbsorbed: return "NotAbsorbed";
         case time::ClockJump::Outcome::Logged: return "Logged";
     }
     return "?";

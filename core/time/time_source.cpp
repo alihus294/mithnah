@@ -167,7 +167,11 @@ void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int6
     jump.number = lastJump_ ? lastJump_->number + 1 : 1;
     if (s.tiedMs) {
         *s.tiedMs -= stepMs;
-        if (absurd(*s.tiedMs)) return;
+        if (absurd(*s.tiedMs)) {   // a step of centuries under a phone's time: not absorbed; said in the log through lastJump() (the app's jump line)
+            jump.outcome = ClockJump::Outcome::NotAbsorbed;
+            lastJump_ = jump;
+            return;
+        }
         s.correctionMs = *s.tiedMs - s.zoneDiffMs.value_or(0);
         if (asked) s.unconfirmed = true;
         if (deriveFromOs(r).osDerivedUtc < buildTime_) {   // ruling 546: it now holds for this run only, and leaves no mark (ruling 633)
@@ -176,10 +180,12 @@ void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int6
         }
         jump.outcome = asked ? ClockJump::Outcome::AbsorbedAsked : ClockJump::Outcome::Absorbed;
         store_.keep(s, true);
+        store_.jumpJudged();
     } else if (stepMs >= kPlainJumpAsksMs || stepMs <= -kPlainJumpAsksMs) {
         s.unconfirmed = true;
         jump.outcome = ClockJump::Outcome::Asked;
         store_.keep(s, true);
+        store_.jumpJudged();
     } else {
         jump.outcome = ClockJump::Outcome::Logged;
     }

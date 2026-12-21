@@ -141,7 +141,7 @@ common::Status FileTimeStore::load() {
         }
         takeLastSeen(p->lastSeen);
         SavedTime s = afterReload(p->time);
-        if (loadFailedBefore_ && (!sameTime(s, saved_) || changedWhilePending_)) s.unconfirmed = true;
+        if (loadFailedBefore_ && (!sameTime(s, saved_) || jumpedWhilePending_)) s.unconfirmed = true;
         saved_ = s;
         if (s.unconfirmed != p->time.unconfirmed || p->time.perRun) dirty_ = true;
         return {};
@@ -248,12 +248,7 @@ void FileTimeStore::endPerRun() {
 }
 
 void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
-    if (loadPending_) {
-        // Not taken over a file that is not read yet. But a time in force that changed meanwhile (a set clock absorbed, a question raised) must not
-        // pass for the file's when the file is read later and agrees with what was in force before (M-J plan 2.4).
-        if (!sameTime(saved_, time) || (time.unconfirmed && !saved_.unconfirmed)) changedWhilePending_ = true;
-        return;
-    }
+    if (loadPending_) return;   // not over a file that is not read yet; a set clock meanwhile is jumpJudged()'s
     const bool same = alike(saved_, time);
     const bool firstDifference = !saved_.zoneDiffMs && time.zoneDiffMs;
     saved_ = time;
@@ -264,6 +259,11 @@ void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     // app's log keeps warnings and above only (AppRuntime's logLevel; city_table.cpp does the same), and the cold-start step reads the number there.
     qint64 ms = 0;
     if (write(&ms).ok()) qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=ok ms=" << ms;
+}
+
+void FileTimeStore::jumpJudged() {
+    // Only while the file is not read: an intact file read later would otherwise end the question of a time that was not the file's (row 26).
+    if (loadPending_) jumpedWhilePending_ = true;
 }
 
 void FileTimeStore::moveLastSeenBack(common::UtcMs t) {

@@ -1789,6 +1789,7 @@ private slots:
             void endPerRun() override {}
             void keep(const SavedTime&, bool) override {}
             void moveLastSeenBack(common::UtcMs) override {}
+            void jumpJudged() override {}
             common::Status confirmTime(const SavedTime&, common::UtcMs) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
@@ -2082,24 +2083,28 @@ private slots:
     // Ruling 854: the time service or the operator repairing a dead battery's date is not a jump; the result is exactly 1.0.3's. The tied form too
     // (M-J plan 2.3): a kept tie with Windows before the build is read after a dead battery, and in Doubt already.
     void leavingUnsetIsNotAJump() {
-        for (const bool phone : {false, true}) {
+        // the wall: plain; a tie of a day or more (afterReload asks about it, ruling 378); a small tie (5 minutes: not asked, Unset while Windows is
+        // before the build, and Windows plus the tie, Trusted, once Windows is repaired, as in 1.0.3)
+        enum class Wall { Plain, LargeTie, SmallTie };
+        for (const Wall wall : {Wall::Plain, Wall::LargeTie, Wall::SmallTie}) {
             common::FakeClock clock(at(2010, 1, 1, 0, 5), 10800);
             MemoryTimeStore store;
-            const std::int64_t tie = common::diffMs(at(2027, 3, 1, 12, 0), at(2010, 1, 1, 0, 0));
-            if (phone) {
+            const std::int64_t tie = wall == Wall::LargeTie ? common::diffMs(at(2027, 3, 1, 12, 0), at(2010, 1, 1, 0, 0))
+                                   : wall == Wall::SmallTie ? 5 * common::kMsPerMinute : 0;
+            if (wall != Wall::Plain) {
                 store.put(tied(tie));
                 store.reload();
             }
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
             const TimeTrust before = trustOf(ts.read().warnings);
-            QVERIFY(before == (phone ? TimeTrust::Doubt : TimeTrust::Unset));
+            QVERIFY(before == (wall == Wall::LargeTie ? TimeTrust::Doubt : TimeTrust::Unset));
             clock.advanceMs(common::kMsPerMinute);
             clock.setUtc(at(2027, 3, 1, 12, 0));
             const TimeReading r = ts.read();
             QVERIFY(!ts.lastJump());
-            QVERIFY(trustOf(r.warnings) == (phone ? TimeTrust::Doubt : TimeTrust::Trusted));
-            QCOMPARE(r.utc.ms, phone ? at(2027, 3, 1, 12, 0).ms + tie : at(2027, 3, 1, 12, 0).ms);
-            if (phone) QCOMPARE(store.saved().tiedMs.value_or(0), tie);
+            QVERIFY(trustOf(r.warnings) == (wall == Wall::LargeTie ? TimeTrust::Doubt : TimeTrust::Trusted));
+            QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms + tie);
+            if (wall != Wall::Plain) QCOMPARE(store.saved().tiedMs.value_or(0), tie);
         }
     }
 
@@ -2138,11 +2143,12 @@ private slots:
 
     // D1: either power event raises the flag; it ends only after the first pair judged after a Resume, in either order of the events and the readings.
     void theSuspendFlagLivesUntilThePairAfterTheResume() {
+      for (const bool phone : {false, true}) {   // plain, and tied (ruling 859 M3)
         for (const bool resumeFirst : {true, false}) {
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
-            startWall(clock, ts, false);
+            startWall(clock, ts, phone);
             ts.powerEvent(TimeSource::PowerEvent::Suspend);
             clock.sleepMs(common::kMsPerHour, false, false);   // neither counter saw the sleep: only the flag knows
             if (resumeFirst) {
@@ -2157,23 +2163,33 @@ private slots:
             }
             QVERIFY(!ts.lastJump());
             QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+            const std::int64_t shown = ts.read().utc.ms;
             setBy(clock, common::kMsPerHour);                  // the flag is down: an ordinary set is a jump again
-            QVERIFY(ts.read().question == TimeQuestion::Confirm);
+            const TimeReading r = ts.read();
             QVERIFY(ts.lastJump());
+            if (phone) {                                       // absorbed, and silent: no sleep came between this pair
+                QVERIFY(ts.lastJump()->outcome == ClockJump::Outcome::Absorbed);
+                QCOMPARE(r.utc.ms, shown);
+                QVERIFY(r.question == TimeQuestion::None);
+            } else {
+                QVERIFY(r.question == TimeQuestion::Confirm);
+            }
         }
         // a Suspend never followed by a Resume: no forward step is judged
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
-        startWall(clock, ts, false);
+        startWall(clock, ts, phone);
         ts.powerEvent(TimeSource::PowerEvent::Suspend);
         for (int i = 0; i < 3; ++i) {
             ts.read();
             setBy(clock, common::kMsPerHour);
         }
         QVERIFY(!ts.lastJump());
-        setBy(clock, -3 * common::kMsPerHour);   // a step back is judged whatever the flag says
+        setBy(clock, -3 * common::kMsPerHour);   // a step back is judged whatever the flag says, and asked
         QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(ts.lastJump()->outcome == (phone ? ClockJump::Outcome::AbsorbedAsked : ClockJump::Outcome::Asked));
+      }
     }
 
     void aReadingBeforeTheResumeEventIsJudgedByTheTicks() {

@@ -136,6 +136,10 @@ public:
     /// The mosque's place was corrected and the wall moved back with it (item 69): the stamp moves back to `t` (never forward), on the disk before
     /// this returns when a file exists; otherwise with the next flush. Pure on purpose: a stamp left ahead would ask about a time nobody set.
     virtual void moveLastSeenBack(common::UtcMs t) = 0;
+    /// A set clock was judged against the time in force (absorbed, or asked about: M-J plan 2.4). A store whose file is not read yet must keep the
+    /// question when it is read, whatever the file says: the time shown meanwhile was not the file's. Pure on purpose: a store that forgot it would
+    /// let a plain wall moved hours by a set clock pass for confirmed once a late read of an intact file came (row 26).
+    virtual void jumpJudged() = 0;
     /// The operator confirmed the time `now`, kept as `time`: both are on the disk, in ONE write, before this returns, so they can never disagree
     /// after a power cut. On failure nothing changes, and the question stays up.
     virtual common::Status confirmTime(const SavedTime& time, common::UtcMs now) = 0;
@@ -172,6 +176,7 @@ public:
         lastSeen_ = t;
         ++lastSeenWrites;
     }
+    void jumpJudged() override {}   // nothing is read late from memory
     /// What the next start of the app would find (the file store's rule).
     void reload() { saved_ = afterReload(saved_); }
     /// As if the file had held this.
@@ -259,7 +264,8 @@ struct ClockJump {
         Absorbed,        ///< under a phone's time: the wall did not move, nothing asked
         AbsorbedAsked,   ///< the same, with the question: a sleep came between
         Asked,           ///< a plain wall moved 10 minutes or more: the question
-        Logged,          ///< a plain wall moved less than 10 minutes, or the earlier reading was in a time of this run only
+        NotAbsorbed,     ///< under a phone's time, a step so large that the tie would be absurd (more than 400 years): nothing kept changes
+        Logged,          ///< a plain or old wall moved less than 10 minutes (a time of this run only is ended by ruling 613, not judged here)
     };
     std::int64_t stepMs = 0;   ///< Windows' UTC against the monotonic clock: positive forward
     Outcome outcome = Outcome::Logged;

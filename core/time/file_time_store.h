@@ -76,6 +76,7 @@ public:
     void endPerRun() override;
     void keep(const SavedTime& time, bool atOnce) override;
     void moveLastSeenBack(common::UtcMs t) override;
+    void jumpJudged() override;
     common::Status confirmTime(const SavedTime& time, common::UtcMs now) override;
 
     static storage::Verdict judge(const QByteArray& bytes);
@@ -91,7 +92,7 @@ private:
     SavedTime saved_;
     bool heldInMemory_ = false;      ///< the time was confirmed over a newer app's file: it is on no disk
     bool loadFailedBefore_ = false;  ///< saved_ has been in use while the file could not be read
-    bool changedWhilePending_ = false;  ///< meanwhile the time in force changed or was questioned (keep() while loadPending())
+    bool jumpedWhilePending_ = false;   ///< a set clock was judged while loadPending() (jumpJudged())
     bool loadPending_ = true;
     bool onDisk_ = false;            ///< time.json exists, or did: not a first run any more
     bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged
