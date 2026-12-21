@@ -6,7 +6,6 @@
 
 #include <algorithm>
 
-#include "shell/floating_menu.h"
 #include "shell/strings_ar.h"
 #include "text/text_layout.h"
 #include "theme/tokens.h"
@@ -72,10 +71,7 @@ void ToastHost::layoutToast() {
     const QSize win = parentWidget()->size();
     const theme::Metrics m = theme_->metrics(win);
     const int pad = static_cast<int>(m.px(theme::space::k5));
-    // row 20, B (ruling 859 B3): centred as before, but no wider than keeps its left edge 16 design px right of the «القائمة» pill, so the pill's word is never
-    // covered (with an overlay open too: the cap only narrows the toast)
-    const int clearOfPill = menuPillRect(win).right() + 1 + static_cast<int>(m.px(16));
-    const int maxW = std::max(200, static_cast<int>(std::min({win.width() * 0.8, m.px(1500), static_cast<double>(win.width() - 2 * clearOfPill)})));
+    const int maxW = std::max(200, static_cast<int>(std::min(win.width() * 0.8, m.px(1500))));
     const int actionW = current_->actionLabel.isEmpty() ? 0 : static_cast<int>(m.px(260));
     const int textW = maxW - 2 * pad - (actionW ? actionW + pad : 0);
     int h = pad;
