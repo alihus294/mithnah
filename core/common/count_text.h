@@ -20,6 +20,9 @@ enum class Unit { Day, Hour, Minute, Second };
 /// «بمقدار»); else r = n mod 100: r = 3 to 10 «N ساعات», otherwise «N ساعة» (days: «N يوماً» for r = 11 to 99).
 QString countedUnit(Unit unit, std::int64_t n);
 
+/// Two counts in one sentence: «و» stands apart from a figure («٣ ساعات و ١٠ دقائق») and is written on to a word («ساعتين ودقيقتين»). GLOSSARY.md, G48.
+QString joinedCounts(const QString& large, const QString& small);
+
 /// A length of time in minutes, as the object of a verb («انتظر ...»): n at most 1 «دقيقة واحدة»; 2 «دقيقتين»; for n above 2 the same r as above:
 /// r = 3 to 10 «N دقائق», otherwise «N دقيقة» (so 5 is «٥ دقائق», 15 is «١٥ دقيقة»).
 QString minutesText(int n);

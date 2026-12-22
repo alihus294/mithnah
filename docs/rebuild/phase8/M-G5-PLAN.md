@@ -388,7 +388,7 @@ Items, each with a red-then-green test:
 - Single source: expose `wall::strings::gulfMonthName`, or duplicate it with an equality test for months 1-12.
 
 **D15** (time_confirm.cpp:74-115):
-- A difference line from `info_.offsetMs` (backends.h:59), for example «ساعة الشاشة متأخرة ٣ ساعات و١٠ دقائق» or «متقدمة».
+- A difference line from `info_.offsetMs` (backends.h:59), for example «ساعة الشاشة متأخرة ٣ ساعات و ١٠ دقائق» or «متقدمة».
 - A seconds-left line «يُلغى بعد ٤٥ ثانية», with a 1 s repaint timer while the panel is open.
 - Resolve F10: either refresh `currentWall` and `proposedWall` every second, or correct README 4.3.
 - An ackOnly proposal shows «الجوال يؤكد أن وقت الشاشة صحيح. أتعتمد ذلك؟».

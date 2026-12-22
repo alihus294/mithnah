@@ -81,7 +81,7 @@ QString monthName(int month1);
 // shape would make every unqualified call ambiguous.
 using common::countedUnit;
 using common::Unit;
-/// A length of time for a sentence: its two largest units («٣ ساعات و١٠ دقائق»), rounded to the minute, never less than a minute.
+/// A length of time for a sentence: its two largest units («٣ ساعات و ١٠ دقائق»), rounded to the minute, never less than a minute.
 QString durationText(std::int64_t ms);
 /// The text of one string.
 QString str(Str id);

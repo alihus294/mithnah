@@ -2401,8 +2401,8 @@ private slots:
     void thePanelSaysHowFarTheWallIsFromThePhoneInBothDirections() {
         struct Case { std::int64_t offsetMs; Str which; QString length; };
         const QVector<Case> cases = {
-            {190 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٣ ساعات و١٠ دقائق")},    // the phone is ahead: the wall is behind
-            {-125 * 60000LL, Str::TimeDiffAhead, QStringLiteral("ساعتين و٥ دقائق")},        // the phone is behind: the wall is ahead (the dual after «بمقدار» is genitive)
+            {190 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٣ ساعات و ١٠ دقائق")},    // the phone is ahead: the wall is behind
+            {-125 * 60000LL, Str::TimeDiffAhead, QStringLiteral("ساعتين و ٥ دقائق")},        // the phone is behind: the wall is ahead (the dual after «بمقدار» is genitive)
             {5 * 60000LL, Str::TimeDiffBehind, QStringLiteral("٥ دقائق")},
             {120 * 60000LL, Str::TimeDiffBehind, QStringLiteral("ساعتين")},
             {(26 * 60 + 5) * 60000LL, Str::TimeDiffBehind, QStringLiteral("يوم وساعتين")},

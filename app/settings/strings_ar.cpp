@@ -344,7 +344,7 @@ QString monthName(int month1) {
 }
 
 QString durationText(std::int64_t ms) {
-    // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و١٠ دقائق», «ساعتان», «يومان و٣ ساعات»
+    // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و ١٠ دقائق», «ساعتين», «يومين و ٣ ساعات»
     const std::int64_t totalMin = (std::max<std::int64_t>(0, ms) + 30000) / 60000;
     const std::int64_t d = totalMin / 1440, h = (totalMin % 1440) / 60, m = totalMin % 60;
     QStringList parts;
@@ -357,7 +357,7 @@ QString durationText(std::int64_t ms) {
     } else {
         parts << countedUnit(Unit::Minute, std::max<std::int64_t>(1, m));
     }
-    return parts.join(QStringLiteral(" و"));
+    return parts.size() == 2 ? common::joinedCounts(parts.at(0), parts.at(1)) : parts.value(0);
 }
 
 QString str(Str id) {

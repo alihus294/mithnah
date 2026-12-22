@@ -106,6 +106,8 @@ Status: final, after the director's rulings 455-460 and the reviewer corrections
 
 The output of the one formatter for the line that says when an occasion comes (the same strings on the wall and on the phone page). The number is Eastern Arabic (rule in section 4); the tanween follows rule R-TAN («اً»). These rows are the test list of the formatter.
 
+Two counts in one sentence (ruling 877, `common::joinedCounts`): «و» stands apart from a figure («٣ ساعات و ١٠ دقائق») and is written on to a word («ساعتين ودقيقتين»).
+
 | n | String | Why |
 |---|---|---|
 | 0 | «اليوم» | today (the wall also uses it for any n below 0) |

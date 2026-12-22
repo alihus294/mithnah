@@ -60,6 +60,12 @@ QString countedUnit(Unit unit, std::int64_t n) {
     return easternDigits(n) + QLatin1Char(' ') + QString::fromUtf8(noun);
 }
 
+QString joinedCounts(const QString& large, const QString& small) {
+    const ushort first = small.isEmpty() ? 0 : small.at(0).unicode();
+    const bool figure = first >= 0x0660 && first <= 0x0669;
+    return large + (figure ? QStringLiteral(" و ") : QStringLiteral(" و")) + small;
+}
+
 QString minutesText(int n) {
     return n <= 1 ? QStringLiteral("دقيقة واحدة") : countedUnit(Unit::Minute, n);
 }
