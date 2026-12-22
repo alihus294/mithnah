@@ -537,7 +537,8 @@ Section "Install"
   ${EndIf}
   WriteINIStr "$INSTDIR\install-info.ini" "install" "version" "${VERSION}"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall" "$Tmp"
-  ; diagnostics only (the app reads just version and firewall): exit code of the confirming netsh|find, how many rules it counted, length of the elevated line
+  ; firewall_show_exit: exit code of the confirming netsh|find, or "disabled", which the uninstaller reads. The other two are diagnostics only (the app reads
+  ; just version and firewall): how many rules it counted, length of the elevated line
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_show_exit" "$FwShowExit"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_rule_count" "$FwShowCount"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_cmd_len" "$FwCmdLen"

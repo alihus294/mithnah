@@ -24,12 +24,15 @@ public:
     bool answers = true;
     bool attachWorks = true;
     bool given = true;                 // Windows gives the front when it is asked
+    int refusedFirst = 0;              // ... but not the first times
+    bool comesByItself = false;        // the wall gets the front while the other window is asked for an answer
     std::deque<bool> topmostResults;   // the results of setTopmost(), then true
     std::string order;
 
     Holder holder() override { return now; }
     bool holderAnswers() override {
         order += "answers ";
+        if (comesByItself) now = Holder::Wall;
         return answers;
     }
     bool attach() override {
@@ -39,7 +42,8 @@ public:
     void detach() override { order += "detach "; }
     void ask() override {
         order += "ask ";
-        if (given) now = Holder::Wall;
+        if (refusedFirst > 0) --refusedFirst;
+        else if (given) now = Holder::Wall;
     }
     bool setTopmost(bool on) override {
         order += on ? "top " : "notop ";
@@ -57,16 +61,20 @@ const struct {
     std::deque<bool> topmostResults;
     const char* order;
     const char* line;
+    int refusedFirst = 0;
+    bool comesByItself = false;
 } kCases[] = {
     {"in front already", Holder::Wall, true, true, true, {}, "", "way=already"},
     {"nobody in front", Holder::Nobody, true, true, true, {}, "ask ", "way=direct"},
-    {"nobody in front, refused", Holder::Nobody, true, true, false, {}, "ask top notop ", "way=raised obstacle=not_given"},
+    {"nobody in front, refused", Holder::Nobody, true, true, false, {}, "ask ask top notop ", "way=raised obstacle=not_given"},
     {"another window in front", Holder::OtherThread, true, true, true, {}, "answers attach ask detach ", "way=attached"},
-    {"refused though attached", Holder::OtherThread, true, true, false, {}, "answers attach ask detach top notop ", "way=raised obstacle=not_given"},
+    {"refused though attached", Holder::OtherThread, true, true, false, {}, "answers attach ask detach answers attach ask detach top notop ", "way=raised obstacle=not_given"},
     {"it hangs: never attached", Holder::OtherThread, false, true, true, {}, "answers top notop ", "way=raised obstacle=no_answer"},
     {"it has higher rights", Holder::OtherThread, true, false, true, {}, "answers attach top notop ", "way=raised obstacle=attach_refused"},
-    {"topmost not taken back at once", Holder::Nobody, true, true, false, {true, false, true}, "ask top notop notop ", "way=raised obstacle=not_given"},
-    {"not even raised", Holder::Nobody, true, true, false, {false}, "ask top notop ", "way=failed obstacle=not_given"},
+    {"topmost not taken back at once", Holder::Nobody, true, true, false, {true, false, true}, "ask ask top notop notop ", "way=raised obstacle=not_given"},
+    {"not even raised", Holder::Nobody, true, true, false, {false}, "ask ask top notop ", "way=failed obstacle=not_given"},
+    {"given at the second request", Holder::OtherThread, true, true, true, {}, "answers attach ask detach answers attach ask detach ", "way=attached", 1},
+    {"it hangs, and the front comes by itself", Holder::OtherThread, false, true, true, {}, "answers ", "way=already obstacle=no_answer", 0, true},
 };
 
 }  // namespace
@@ -79,6 +87,8 @@ int main() {
         calls.attachWorks = c.attachWorks;
         calls.given = c.given;
         calls.topmostResults = c.topmostResults;
+        calls.refusedFirst = c.refusedFirst;
+        calls.comesByItself = c.comesByItself;
         const Report report = takeFrontOnce(calls);
         equal(calls.order, c.order, std::string(c.name) + ", the order");
         equal(logLine(report), std::string("event=wall.front ") + c.line, std::string(c.name) + ", the log line");

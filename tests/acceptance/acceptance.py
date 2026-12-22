@@ -1164,7 +1164,7 @@ def step_splash_cases(ctx, st):
 
 
 LOCK_MS = 200000        # Windows' own default of ForegroundLockTimeout, what a wall PC has; the CI runner may have another
-VK_F3 = 0x72
+VK_F3, VK_SHIFT = 0x72, 0x10
 SCREEN_CHANGED = 0.25   # the settings cover far more of the screen than this; the clock and a cursor far less
 
 
@@ -1183,6 +1183,15 @@ def bottom_points(size):
     """Points of the lowest rows of the screen, where the taskbar stands."""
     w, h = size
     return [(w * i // 20, h - d) for d in (2, 20) for i in range(1, 20, 2)]
+
+
+def front_lines(data):
+    """What the wall wrote about taking the front, one line for each start (app/shell/front.h)."""
+    try:
+        with open(os.path.join(data, "logs", "mithnah.log"), encoding="utf-8", errors="replace") as f:
+            return [line[line.index("event=wall.front"):].strip() for line in f if "event=wall.front" in line]
+    except OSError:
+        return []
 
 
 def check_whole_in_front(st, name, app):
@@ -1290,6 +1299,7 @@ def step_front(ctx, st):
         if app:
             check_whole_in_front(st, name, app)
             check_f3(ctx, st, name, app)
+            st.note("%s: what the app says of it: %s" % (name, "; ".join(front_lines(data)[-1:]) or "nothing"))
         return app
 
     def legs():
@@ -1306,6 +1316,9 @@ def step_front(ctx, st):
             app = after(name)
             if not app:
                 return
+            if code == 1:   # nothing takes it back a little later: the wall asks only once
+                time.sleep(20)
+                check_whole_in_front(st, name + ", 20 s later", app)
         foreign = ForeignWindow("foreign-window-over-the-wall", False)
         foreign.open(ctx)
         if not foreign.check_ready(st, "a window over the wall, before the kill", need_front=True) or not end(app, 1, "after a kill with a window in front"):
@@ -1339,7 +1352,9 @@ def step_front(ctx, st):
         app = healthy()
         if not app or not end(app, 1, "before the change in the wait"):
             return
-        if poll(lambda: osx.window_rect(proc.pid) is not None, 3, 0.05) and st.check(osx.set_screen_mode(size), "the screen changes back to %s in the wait" % (size,)):
+        up = poll(lambda: osx.window_rect(proc.pid) is not None, 5, 0.05)
+        if st.check(up, "%sthe splash is up before the change in the wait" % ("" if up else "INCONCLUSIVE: ")) and \
+                st.check(osx.set_screen_mode(size), "the screen changes back to %s in the wait" % (size,)):
             poll(lambda: osx.screen_size() == size, 5, 0.05)
             check_splash_fits(st, "a change while the splash is up", proc.pid, 2.0)
 
@@ -1352,8 +1367,9 @@ def step_front(ctx, st):
             if osx.screen_size() != size:
                 st.check(osx.set_screen_mode(size) and poll(lambda: osx.screen_size() == size, 10, 0.1), "the screen is back at %s" % (size,))
             if lock is not None and osx.foreground_lock() != lock:
+                osx.press_chord(VK_SHIFT)   # the right to change it belongs to whoever has just sent input
                 now = osx.foreground_lock(lock)
-                st.note("ForegroundLockTimeout put back: %s ms (was %s)" % (now, lock))
+                st.check(now == lock, "ForegroundLockTimeout is put back: %s ms (was %s)" % (now, lock))
         finally:
             try:
                 if foreign:

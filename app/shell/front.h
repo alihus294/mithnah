@@ -34,7 +34,7 @@ enum class Obstacle { None, NoAnswer, AttachRefused, NotGiven };
 
 struct Report {
     Way way = Way::Failed;
-    Obstacle obstacle = Obstacle::None;   ///< why the front was not taken (Raised, Failed)
+    Obstacle obstacle = Obstacle::None;   ///< why the front was not taken (Raised, Failed), or what stood in the way before it came by itself (Already)
 };
 
 /// The order of decisions. Whoever attached is detached again on every path. Without the front the wall is raised once above every window that is not

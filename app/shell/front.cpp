@@ -34,15 +34,22 @@ Obstacle askAttached(Calls& calls) {
 }  // namespace
 
 Report takeFrontOnce(Calls& calls) {
-    const Holder before = calls.holder();
-    if (before == Holder::Wall) return {Way::Already, Obstacle::None};
-
     Obstacle obstacle = Obstacle::None;
-    if (before == Holder::Nobody) calls.ask();
-    else obstacle = askAttached(calls);
-    // Read after the detach: what counts is what stays.
-    if (calls.holder() == Holder::Wall) return {before == Holder::Nobody ? Way::Direct : Way::Attached, Obstacle::None};
-    if (obstacle == Obstacle::None) obstacle = Obstacle::NotGiven;
+    // Twice at most, at once: the front may have gone to another window between the look and the request, which was then made beside the wrong thread.
+    for (int tries = 0; tries < 2; ++tries) {
+        const Holder before = calls.holder();
+        if (before == Holder::Wall) return {Way::Already, obstacle};
+        obstacle = Obstacle::None;
+        if (before == Holder::Nobody) calls.ask();
+        else obstacle = askAttached(calls);
+        // Read after the detach: what counts is what stays.
+        if (calls.holder() == Holder::Wall) {
+            if (obstacle != Obstacle::None) return {Way::Already, obstacle};   // never asked: Windows gave it by itself meanwhile
+            return {before == Holder::Nobody ? Way::Direct : Way::Attached, Obstacle::None};
+        }
+        if (obstacle != Obstacle::None) break;   // it hangs or has higher rights: asking again changes nothing
+        obstacle = Obstacle::NotGiven;
+    }
 
     const bool raised = calls.setTopmost(true);
     // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
