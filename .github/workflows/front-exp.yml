@@ -1,0 +1,69 @@
+name: front-exp
+on:
+  push:
+    branches: [l105-front-exp]
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '5.15.2'
+  AQT_VERSION: '==3.3.0'
+jobs:
+  windows:
+    # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
+    runs-on: windows-2022
+    timeout-minutes: 95   # was 80: the acceptance build (ruling 135) is a second build of mithnah.exe and the launcher
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: false
+          setup-python: false
+
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: Toolchain report
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          & "$($mingw.FullName)\bin\g++.exe" -dumpmachine
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION
+          cmake --version; ninja --version; python --version
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+
+      - name: Configure + build (W2 flags)
+        id: build
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --target mithnah -j 4
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: exp-exe
+          path: build/**/mithnah.exe
