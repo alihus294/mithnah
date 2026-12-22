@@ -464,5 +464,18 @@
       {"name": "n=202", "n": 202, "text": "بعد ٢٠٢ يوم"},
       {"name": "n=354", "n": 354, "text": "بعد ٣٥٤ يوماً"}
     ]
+  },
+  "prayerNames": {
+    "rule": "G41 and G11 (GLOSSARY.md; ruling 854 D9): the prayer names, the same words on the wall and on the phone page. `name` is the key, `text` the full name, `short` the form the wall's narrow cell shows where there is one (only the night has one: the phone says it in full). The wall, the settings, the place card, the tracker and the change list read core/prayer/prayer_names.h, which equals these rows; the page keeps its own tables in app.js: PRAYER_AR is every row but jumuah, TRACKER_PRAYER_AR the five prayers and jumuah.",
+    "vectors": [
+      {"name": "fajr", "text": "الفجر"},
+      {"name": "sunrise", "text": "الشروق"},
+      {"name": "dhuhr", "text": "الظهر"},
+      {"name": "asr", "text": "العصر"},
+      {"name": "maghrib", "text": "المغرب"},
+      {"name": "isha", "text": "العشاء"},
+      {"name": "midnight", "text": "منتصف الليل", "short": "الليل"},
+      {"name": "jumuah", "text": "الجمعة"}
+    ]
   }
 }

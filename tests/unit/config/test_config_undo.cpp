@@ -259,6 +259,18 @@ private slots:
         QCOMPARE(summarizeChangeAr(d.at(0)), QStringLiteral("خط العرض: 32.0256 ← 26.2"));
     }
 
+    /// Row 74: the names in the change list, written out here (never read from the shared table). Only the six prayers with an adjustment have a label.
+    void thePrayerNamesAreTheseWords() {
+        const auto label = [](const char* key) { return fieldLabelAr(QStringLiteral("adjustmentsMinutes.") + QLatin1String(key)); };
+        QCOMPARE(label("fajr"), QStringLiteral("تعديل الفجر"));
+        QCOMPARE(label("sunrise"), QStringLiteral("تعديل الشروق"));
+        QCOMPARE(label("dhuhr"), QStringLiteral("تعديل الظهر"));
+        QCOMPARE(label("asr"), QStringLiteral("تعديل العصر"));
+        QCOMPARE(label("maghrib"), QStringLiteral("تعديل المغرب"));
+        QCOMPARE(label("isha"), QStringLiteral("تعديل العشاء"));
+        for (const char* other : {"midnight", "jumuah", "x"}) QVERIFY2(label(other).isEmpty(), other);
+    }
+
     void summaryFormats() {
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("adjustmentsMinutes.fajr"), QJsonValue(0), QJsonValue(2)}),
                  QStringLiteral("تعديل الفجر: 0 ← 2 د"));

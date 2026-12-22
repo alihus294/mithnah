@@ -219,6 +219,20 @@ class Scope(unittest.TestCase):
         self.assertIn("warning: content/data/methods.json not found", err)
         self.assertIn("warning: docs/card/card-ar.html not found", err)
 
+    def test_a_header_is_read_as_a_source_file_and_the_short_night_is_exempt_only_in_the_names_table(self):
+        # the prayer names live in core/prayer/prayer_names.h (row 74): a header's strings are shipped strings, its comments are not
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        write(root, "core/a.h", '// "\u0647\u0627\u062a\u0641"\nconst char* a = "\u0647\u0627\u062a\u0641";\n')
+        write(root, "app/wall/a.cpp", 'const char* a = "\u0627\u0644\u0644\u064a\u0644";\n')   # the wall spelling the short night itself again
+        with open(os.path.join(REPO, "core", "prayer", "prayer_names.h"), encoding="utf-8") as f:
+            write(root, "core/prayer/prayer_names.h", f.read())
+        with contextlib.redirect_stderr(io.StringIO()):
+            results = g.scan(g.parse_block(read_glossary()), g.collect_units(root))
+        hits = [(r[0], p, ln) for r, hs, _ in results for p, ln, _ in hs]
+        self.assertEqual(sorted(hits), [("G01", "core/a.h", 2), ("G11", "app/wall/a.cpp", 1)])
+        self.assertEqual([(r[0], p) for r, _, ex in results for p, _, _ in ex], [("G11", "core/prayer/prayer_names.h")])
+
     def test_a_named_key_with_a_json_escape_is_decoded(self):
         self.assertEqual(g.named_key_units('{\n "ar": "\\u0647\\u0627\\u062a\\u0641", "en": "x"\n}', ("ar",)), [(2, "\u0647\u0627\u062a\u0641")])
 

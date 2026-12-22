@@ -11,6 +11,7 @@ Line-faithful C++ port of adhan-js 4.4.3 (`tools/golden/node_modules/adhan/lib/c
 | `methods.*` | `CalculationMethod.js` + the old `src/main/prayer-times/methods.js` factories |
 | `regions.*` | old `defaults.js` detectRegion/defaultMethodFor over `content/data/regions.json` |
 | `prayer_service.*` | old `calculator.js`, `cache.js` (Auto), `index.js` (next prayer), `config.js` (delay clamp) + ruling-7 guard |
+| `prayer_names.h` | the Arabic names of the prayer times, the one table every screen of the wall reads (ruling 854 D9); header-only, no Qt |
 | `detail/js_math.h` | JavaScript Math/Date semantics (internal) |
 
 Not ported: `SunnahTimes.js` (the old app does not use it; shar'i midnight comes from the calculator), `Coordinates.js` (a struct).
