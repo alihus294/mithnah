@@ -3,9 +3,13 @@
 #pragma once
 
 #include <QByteArray>
+#include <QColor>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QMap>
+#include <QPixmap>
 #include <QRect>
 #include <QSize>
 #include <QString>
@@ -124,6 +128,61 @@ inline void fitData(bool twoTimes) {
             }
 }
 
+/// How many of the fully opaque pixels of `alone` have another colour in `grabbed` (more than 60 in a channel), or -1 when the sizes differ.
+inline int wrongInkPixels(const QImage& alone, const QImage& grabbed) {
+    if (alone.size() != grabbed.size()) return -1;
+    int wrong = 0;
+    for (int y = 0; y < alone.height(); ++y) {
+        const QRgb* a = reinterpret_cast<const QRgb*>(alone.constScanLine(y));
+        const QRgb* b = reinterpret_cast<const QRgb*>(grabbed.constScanLine(y));
+        for (int x = 0; x < alone.width(); ++x)
+            if (qAlpha(a[x]) == 255 && (std::abs(qRed(a[x]) - qRed(b[x])) > 60 || std::abs(qGreen(a[x]) - qGreen(b[x])) > 60 || std::abs(qBlue(a[x]) - qBlue(b[x])) > 60)) ++wrong;
+    }
+    return wrong;
+}
+
+/// What a wrong grab was like. ci run 51017366373 found every pixel of one time wrong, once, and its message could not tell a blank row from a recoloured, moved or
+/// covered one. The verdict stays with inkProblem: nothing here makes a red cell pass. With MITHNAH_INK_EVIDENCE=<folder> the pictures are written there as well.
+inline QString wrongGrabReport(SettingsOverlay* s, const QString& id, const QRect& row, const QImage& alone, const QImage& grabbed) {
+    const auto name = [](QRgb c) { return QColor(c).name(); };
+    QMap<QRgb, int> colours;
+    QString samples;
+    int opaque = 0, sampled = 0, sameAsTime = 0;
+    QRgb timeColour = 0;
+    for (int y = 0; y < alone.height(); ++y)
+        for (int x = 0; x < alone.width(); ++x) {
+            ++colours[grabbed.pixel(x, y) | 0xFF000000u];
+            if (qAlpha(alone.pixel(x, y)) != 255) continue;
+            timeColour = alone.pixel(x, y);
+            if (opaque++ % 100 == 0 && sampled++ < 4) samples += QStringLiteral(" %1,%2 %3 -> %4;").arg(x).arg(y).arg(name(timeColour), name(grabbed.pixel(x, y)));
+        }
+    for (auto it = colours.cbegin(); it != colours.cend(); ++it)
+        if (std::abs(qRed(it.key()) - qRed(timeColour)) <= 60 && std::abs(qGreen(it.key()) - qGreen(timeColour)) <= 60 && std::abs(qBlue(it.key()) - qBlue(timeColour)) <= 60)
+            sameAsTime += it.value();
+    QString common;
+    for (int i = 0; i < 4 && !colours.isEmpty(); ++i) {
+        const auto top = std::max_element(colours.begin(), colours.end());
+        common += QStringLiteral(" %1 x%2").arg(name(top.key())).arg(top.value());
+        colours.erase(top);
+    }
+    const QImage again = s->grab(row).toImage().convertToFormat(QImage::Format_ARGB32);
+    const QImage whole = s->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+    const SettingsOverlay::ClockReport now = s->clockReport(id);
+    const QRect clip = s->listClip(), view = s->rowsViewport();
+    const QString folder = qEnvironmentVariable("MITHNAH_INK_EVIDENCE");
+    if (!folder.isEmpty()) {
+        const QString base = QStringLiteral("%1/%2-%3-").arg(folder, id).arg(QCoreApplication::applicationPid());
+        grabbed.save(base + QStringLiteral("first-grab.png"));
+        again.save(base + QStringLiteral("second-grab.png"));
+        whole.save(base + QStringLiteral("whole-tab.png"));
+        alone.save(base + QStringLiteral("time-alone.png"));
+    }
+    return QStringLiteral(" [the grab: device pixel ratio %1; most common colours%2; pixels of the time's colour anywhere in the row %3; expected -> found%4 grabbed again: %5 wrong; cut "
+                          "from the whole tab: %6 wrong; the time drawn alone again: %7 wrong; row now %8-%9, clip %10-%11, view %12-%13]")
+        .arg(grabbed.devicePixelRatio()).arg(common).arg(sameAsTime).arg(samples).arg(wrongInkPixels(alone, again)).arg(wrongInkPixels(alone, whole.copy(row)))
+        .arg(wrongInkPixels(alone, now.timeAlone.convertToFormat(QImage::Format_ARGB32))).arg(now.row.top()).arg(now.row.bottom()).arg(clip.top()).arg(clip.bottom()).arg(view.top()).arg(view.bottom());
+}
+
 /// Ruling 749. (The rows and each clock row are read in one pass, rowReports() and clockReport(): the single-row accessors lay the whole tab out again at every call.) Every line of every Clock row (the caption, the date, the time), drawn alone by the painter's own helper, leaves ink only inside the box the row gives
 /// it: nothing of the time (the tails of «م» and «ص») lies under the next row, and no line's ink meets the ink of the line under it. And the same pixels are in the
 /// tab as it is painted: every fully opaque pixel of the time drawn alone has the colour of the time at the same place in the grab (a button or a date painted over it,
@@ -179,7 +238,7 @@ inline QString inkProblem(SettingsOverlay* s) {
                     if (rowOpaque > 0 && double(rowWrong) / rowOpaque > worstShare) { worstShare = double(rowWrong) / rowOpaque; worstRow = y; }
                 }
                 if (opaque == 0) out += QStringLiteral(" -- no opaque pixel to compare: ") + what;
-                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
+                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what + wrongGrabReport(s, r.id, row, alone, grabbed);
                 else if (worstShare > 0.5) out += QStringLiteral(" -- more than half of the opaque pixels of pixel row %1 of the row are not what the tab shows there (a tail covered): ").arg(worstRow) + what;
             }
         }
