@@ -799,8 +799,9 @@ def check_words(st, screenshot, strips=make_splash.STRIPS):
 
 def end_leftovers(ctx, managers_before, inst=None):
     """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation (`inst`: of another one) stays behind for the next steps.
-    -> what was ended."""
-    left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(inst or ctx.inst)]
+    `managers_before` None: the stage opens no Task Manager, so none is its to end. -> what was ended."""
+    managers = [] if managers_before is None else [pid for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before]
+    left = [("taskmgr.exe", pid) for pid in managers] + [("mithnah.exe", pid) for pid in ri.wall_pids(inst or ctx.inst)]
     for _, pid in left:
         try:
             osx.kill_pid(pid, ctx.wine)
@@ -1015,10 +1016,17 @@ class ForeignWindow:
         st.check(poll(lambda: not launcher_window_up(self.proc.pid), 10, 0.1), "the foreign window is closed")
 
 
-def check_front_not_taken(st, launcher, failures, before, fronts):
-    """A splash that is shown AGAIN leaves the foreground alone (ruling 849(a)); `before`: who had it before the app was killed."""
+def app_to_front(pid):
+    """The app has the keyboard, as on a real wall; the always-on-top window stays above it all the same."""
+    hwnd = next((hwnd for owner, title, hwnd in osx.visible_windows() if owner == pid and title), None)
+    return bool(hwnd) and poll(lambda: osx.foreground()[0] == pid or (osx.bring_to_front(hwnd) and osx.foreground()[0] == pid), 5, 0.1)
+
+
+def check_front_not_taken(st, launcher, failures, before, fronts, holder=None):
+    """A splash that is shown AGAIN leaves the foreground alone (ruling 849(a)); `before`: who had it before the app was killed. `holder`: who must have
+    had it. Only an app that dies with the foreground leaves it free to take: Windows refuses it to the launcher while another program holds it."""
     name = "a, wait %d" % failures
-    if not fronts or not before[0] or before[0] == launcher:
+    if not fronts or not before[0] or before[0] == launcher or (holder and before[0] != holder):
         return st.check(False, "INCONCLUSIVE: %s: whether the splash takes the foreground (in front before: '%s', %d looks)" % (name, before[1] or "no window", len(fronts)))
     took = sum(pid == launcher for pid, _ in fronts)
     return st.check(not took, "%s: the splash shown again does not take the foreground (it had it at %d of %d looks; before: '%s')" % (name, took, len(fronts), before[1]))
@@ -1043,7 +1051,6 @@ SPLASH_WAITS = 4   # the real waits 1, 2, 5, 10 s; the picture belongs in the la
 
 def _splash_case(ctx, st, name, inst, data, extra, foreign, body):
     """One launcher of its own on `inst`, body(proc, log), and in any case no launcher, no foreign window and no app of it afterwards."""
-    managers_before = osx.pids_of("taskmgr.exe")
     base, proc = len(log_of(inst)), None
 
     def log():
@@ -1068,17 +1075,22 @@ def _splash_case(ctx, st, name, inst, data, extra, foreign, body):
         try:
             if proc and proc.poll() is None:
                 stop_launcher(ctx, proc)
+        except Exception as e:
+            st.check(False, "%s: the launcher was stopped (%s: %s)" % (name, type(e).__name__, e))
         finally:
             try:
+                if proc and proc.poll() is None:
+                    proc.kill()
                 foreign.close(st)
             finally:
-                left = end_leftovers(ctx, managers_before, inst)
+                left = end_leftovers(ctx, None, inst)
                 if left:
                     st.note("%s: left over and ended: %s" % (name, left))
 
 
 def _case_topmost(ctx, st):
-    """(a) An always-on-top window is open each time the healthy app is killed. The real app: Windows' own choice of the next foreground window belongs to it."""
+    """(a) An always-on-top window is open each time the healthy app is killed. The real app: Windows' own choice of the next foreground window belongs to it.
+    At the first kill the foreign window has the foreground; at the others the app has it and leaves it free, which is when a splash could take it."""
     foreign = ForeignWindow("foreign-window-always-on-top", True)
     data = os.path.join(ctx.work, "sc-data")
     shutil.rmtree(data, ignore_errors=True)
@@ -1092,12 +1104,16 @@ def _case_topmost(ctx, st):
                 foreign.open(ctx)
             if len(pids) != 1 or not foreign.check_ready(st, "a, before kill %d" % n, need_front=n == 1):
                 return   # said and failed above
+            if n > 1:
+                app_to_front(pids[0])   # what came of it is judged by check_front_not_taken
+                if not foreign.check_ready(st, "a, with the app in front, before kill %d" % n, need_front=False):
+                    return
             before = osx.foreground()
             killer = threading.Thread(target=osx.kill_pid, args=(pids[0],))   # beside the watch: taskkill takes its time, the first wait is 1 s
             killer.start()
             front = check_wait(st, proc.pid, log, n, 30, None if n < SPLASH_WAITS else lambda: picture("splash-case-a-topmost.png") and None, recorded="a")
             killer.join()
-            check_front_not_taken(st, proc.pid, n, before, front)
+            check_front_not_taken(st, proc.pid, n, before, front, holder=pids[0] if n > 1 else None)
         check_supervised(st, "a", proc, log, SPLASH_WAITS)
         foreign.check_ready(st, "a, at the end", need_front=False)
     _splash_case(ctx, st, "a", ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"], foreign, body)

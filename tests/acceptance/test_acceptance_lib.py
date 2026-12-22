@@ -1336,7 +1336,32 @@ class SplashCases(unittest.TestCase):
         self.assertFalse(verdict(self.NOTE, self.APP, False, True, is_topmost=False), "it does not hold the front")
         self.assertFalse(verdict(self.NOTE, self.NOTE, False, True, is_topmost=True), "the other case")
 
-    def desk(self, front_in_wait, raise_in=None):
+    def test_the_app_must_have_had_the_front_when_it_died(self):
+        import acceptance
+
+        def verdict(before, fronts):
+            st, _ = self.step(lambda st: acceptance.check_front_not_taken(st, 7, 2, before, fronts, holder=self.APP[0]))
+            return st.status, "INCONCLUSIVE" in st.checks[0][1]
+        self.assertEqual(verdict(self.APP, [self.NOTE, self.NOTE]), ("pass", False))
+        self.assertEqual(verdict(self.APP, [self.NOTE, self.OURS]), ("fail", False))
+        self.assertEqual(verdict(self.NOTE, [self.NOTE]), ("fail", True), "the front was never left free: a splash that takes it would not be seen")
+
+    def test_a_launcher_the_stopper_cannot_stop_is_ended(self):
+        import acceptance
+        with tempfile.TemporaryDirectory() as tmp:
+            for stop in (mock.Mock(side_effect=RuntimeError("the stopper hangs")), mock.Mock()):
+                proc, foreign, killed = mock.Mock(pid=7, poll=lambda: None), mock.Mock(), []
+                managers = mock.Mock(return_value=[99])
+                with mock.patch.multiple(acceptance, start_launcher=lambda *a, **k: proc, stop_launcher=stop, log_of=lambda inst: ""), \
+                        mock.patch.multiple(acceptance.osx, pids_of=managers, kill_pid=lambda pid, wine=False: killed.append(pid)), \
+                        mock.patch.object(acceptance.ri, "wall_pids", lambda inst: [21]), mock.patch.object(acceptance.traceback, "print_exc", lambda: None):
+                    st, _ = self.step(lambda st: acceptance._splash_case(mock.Mock(shots=tmp, wine=False), st, "a", tmp, tmp, [], foreign, lambda start, log, picture: start()))
+                proc.kill.assert_called_once_with()
+                foreign.close.assert_called_once_with(st)
+                self.assertEqual(killed, [21], "the wall of the case, and no Task Manager: the stage opens none")
+                self.assertEqual(st.status == "fail", stop.side_effect is not None, "a stopper that hangs is said")
+
+    def desk(self, front_in_wait, raise_in=None, app_comes_forward=True):
         """The whole stage over a faked desktop: a launcher (7), an app (21) and the foreign window (9). -> (step, [what was closed])."""
         import acceptance
         ev = acceptance.ll.table.ev
@@ -1379,9 +1404,9 @@ class SplashCases(unittest.TestCase):
             write(ev("app.started"))
             return 60.0, seen
         ctx = mock.Mock(inst=os.path.join(tmp.name, "inst"), work=tmp.name, shots=tmp.name, wine=False)
-        windows = lambda: ([(7, "Mithnah", 1)] if d["splash"] else []) + ([(9, "x - Notepad", 5)] if d["foreign"] else [])  # noqa: E731
+        windows = lambda: [(21, "Mithnah", 3)] * (d["case"] == 1) + ([(7, "Mithnah", 1)] if d["splash"] else []) + ([(9, "x - Notepad", 5)] if d["foreign"] else [])  # noqa: E731
         with mock.patch.multiple(acceptance.osx, IS_WINDOWS=True, screen_size=lambda: (1024, 768), shown_at=lambda x, y: self.NOTE if d["foreign"] else self.OURS,
-                                 foreground=lambda: d["front"], windows_above=lambda pid: [], visible_windows=windows, pids_of=lambda exe: [],
+                                 foreground=lambda: d["front"], bring_to_front=lambda hwnd: d.update(front=self.APP) if app_comes_forward and hwnd == 3 else None, windows_above=lambda pid: [], visible_windows=windows, pids_of=lambda exe: [],
                                  place_window=lambda hwnd, rect, topmost: d.update(topmost=topmost), is_topmost=lambda hwnd: d["topmost"], click=lambda x, y: True,
                                  kill_pid=lambda pid, wine=False: None, desktop_screenshot=lambda path: shots.append(os.path.basename(path)) or True), \
                 mock.patch.multiple(acceptance, start_launcher=start, stop_launcher=stop, watch_wait=watch, installed_ok=lambda ctx, st: True, log_of=lambda inst: d["log"],
@@ -1407,6 +1432,12 @@ class SplashCases(unittest.TestCase):
         bad = [t for ok, t in st.checks if not ok]
         self.assertEqual(len(bad), 4)
         self.assertTrue(all(t.startswith("a, wait ") for t in bad), bad)
+
+    def test_an_app_that_does_not_come_forward_is_inconclusive(self):
+        st, _, _ = self.desk(self.NOTE, app_comes_forward=False)
+        bad = [t for ok, t in st.checks if not ok]
+        self.assertEqual(len(bad), 3, bad)
+        self.assertTrue(all("INCONCLUSIVE: a, wait %d" % n in t for n, t in zip((2, 3, 4), bad)), bad)
 
     def test_a_case_that_crashes_hides_nothing_and_leaves_nothing(self):
         for case in (1, 2):

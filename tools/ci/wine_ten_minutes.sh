@@ -54,7 +54,7 @@ echo "TIMING  install $((t_inst - t_start)) s, ten-minutes stage $((t_end - t_in
 wine_splash_picture() {
   local sp pid
   sp="$(python3 -I /repo/tests/acceptance/wine_splash.py --tree "$INST/launcher.exe" /in/tools/launcher_fake_app.exe /tmp)" || return 1
-  wine "$sp/launcher.exe" "--launcher-data-dir=$(winepath -w "$sp/data")" >/dev/null 2>&1 &
+  wine "$sp/launcher.exe" "--launcher-data-dir=$(timeout 30 winepath -w "$sp/data")" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 120); do
     grep -q 'failures=4' "$sp/update/launcher.log" 2>/dev/null && break
