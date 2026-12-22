@@ -48,9 +48,17 @@ bool Splash::create(HINSTANCE instance) {
     return hwnd_ != nullptr;
 }
 
+void Splash::fitScreen() {
+    const int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    RECT rc;
+    if (GetWindowRect(hwnd_, &rc) && rc.left == 0 && rc.top == 0 && rc.right == w && rc.bottom == h) return;
+    SetWindowPos(hwnd_, nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+}
+
 void Splash::show() {
     if (!hwnd_ || visible_) return;
     visible_ = true;
+    fitScreen();
     if (shownBefore_) {
         // Not SW_SHOW: Windows refuses the front to a process that is not in front, puts the splash below the window that is, and still makes it the active
         // window of this thread; a click on an active window brings it forward without asking (no WM_MOUSEACTIVATE).
@@ -61,6 +69,7 @@ void Splash::show() {
     } else {
         ShowWindow(hwnd_, SW_SHOW);
     }
+    InvalidateRect(hwnd_, nullptr, FALSE);
     UpdateWindow(hwnd_);  // synchronous WM_PAINT
     // From now on a click leaves the front to the window that has it. WM_MOUSEACTIVATE alone does not: it keeps the splash down, but the technician's
     // window loses the keyboard.
@@ -191,6 +200,13 @@ LRESULT CALLBACK Splash::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_DISPLAYCHANGE:
+        if (self && self->visible_) {   // hidden: show() reads the size
+            self->fitScreen();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            UpdateWindow(hwnd);
+        }
+        break;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATEANDEAT;  // a click must not lift the splash over a technician's window
     case WM_CLOSE:

@@ -19,10 +19,11 @@ public:
     bool create(HINSTANCE instance);
     /// Nothing while it is up. The first time (the start of the launcher) as any window. After hide(), in the waits, it comes above every window that is
     /// not topmost, once, without taking the focus and without staying above: a window opened later comes in front of it (ruling 849).
+    /// It covers the screen as it is now, and follows a change of resolution while it is up, where it stands among the windows.
     void show();
     void hide();
     /// The words below the picture. None until the first call: the first paint is the picture alone, as fast as it can be. A text that cannot be read, or no
-    /// memory for it, leaves the picture alone. Only repaints: the window never moves, never comes forward.
+    /// memory for it, leaves the picture alone. Only repaints: the window does not move or come forward.
     void setText(SplashText text);
     /// Splash timing hook (README section 9): after the first paint, append the phases to this file. `mainEntryMs`: when wWinMain began.
     void setTimingFile(const std::wstring& path, std::int64_t mainEntryMs) {
@@ -37,6 +38,7 @@ public:
 
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    void fitScreen();
     void paint(HDC dc);
     void paintText(HDC dc, int screenW, int screenH) const;
     void writeTiming() const;
