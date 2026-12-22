@@ -1448,6 +1448,19 @@ class ScreenOfXvfb(unittest.TestCase):
                     xwd.to_png(src, os.path.join(d, "s.png"))
                 self.assertFalse(os.path.exists(os.path.join(d, "s.png")))
 
+    def test_the_tree_for_wine_is_a_whole_installation(self):
+        import acceptance
+        import wine_splash
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(acceptance.s, "ARGS", None):
+            exe = os.path.join(d, "x.exe")
+            with open(exe, "wb") as f:
+                f.write(b"MZ")
+            root = wine_splash.crash_tree(exe, exe, d)
+            self.assertTrue(os.path.exists(os.path.join(root, "launcher.exe")))
+            self.assertEqual(acceptance.s.tree_version(os.path.join(root, "app")), "1.0.0")
+            with open(os.path.join(root, "app", "fakeapp.ini")) as f:
+                self.assertIn("mode=crash", f.read())
+
     def test_what_the_picture_shows(self):
         import acceptance
         import wine_splash

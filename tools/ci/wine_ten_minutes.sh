@@ -52,10 +52,8 @@ echo "TIMING  install $((t_inst - t_start)) s, ten-minutes stage $((t_end - t_in
 
 # The picture: the installed launcher over the fake app that crashes at every start, so the splash stays up. Taken in its fourth wait (10 s, the second text).
 wine_splash_picture() {
-  local sp=/tmp/splash-wine pid=
-  mkdir -p "$sp/app" "$sp/update" "$sp/data"
-  cp "$INST/launcher.exe" "$sp/launcher.exe" && cp /in/tools/launcher_fake_app.exe "$sp/app/mithnah.exe" || return 1
-  printf 'version=1.0.0\nmode=crash\n' >"$sp/app/fakeapp.ini"
+  local sp pid
+  sp="$(python3 -I /repo/tests/acceptance/wine_splash.py --tree "$INST/launcher.exe" /in/tools/launcher_fake_app.exe /tmp)" || return 1
   wine "$sp/launcher.exe" "--launcher-data-dir=$(winepath -w "$sp/data")" >/dev/null 2>&1 &
   pid=$!
   for _ in $(seq 120); do
