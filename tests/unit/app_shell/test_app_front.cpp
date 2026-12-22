@@ -1,4 +1,5 @@
-// The order in which a restarted wall takes the front (shell/front.h): every path detaches, and no path leaves the wall topmost. Plain C++, no Qt, no QtTest.
+// The order in which a restarted wall takes the front (shell/front.h): every path raises the wall first (the front alone left it under an open Notepad on
+// Windows 10, way=attached), every path detaches, and no path leaves the wall topmost. Plain C++, no Qt, no QtTest.
 #include <deque>
 #include <iostream>
 #include <string>
@@ -64,17 +65,17 @@ const struct {
     int refusedFirst = 0;
     bool comesByItself = false;
 } kCases[] = {
-    {"in front already", Holder::Wall, true, true, true, {}, "", "way=already"},
-    {"nobody in front", Holder::Nobody, true, true, true, {}, "ask ", "way=direct"},
-    {"nobody in front, refused", Holder::Nobody, true, true, false, {}, "ask ask top notop ", "way=raised obstacle=not_given"},
-    {"another window in front", Holder::OtherThread, true, true, true, {}, "answers attach ask detach ", "way=attached"},
-    {"refused though attached", Holder::OtherThread, true, true, false, {}, "answers attach ask detach answers attach ask detach top notop ", "way=raised obstacle=not_given"},
-    {"it hangs: never attached", Holder::OtherThread, false, true, true, {}, "answers top notop ", "way=raised obstacle=no_answer"},
-    {"it has higher rights", Holder::OtherThread, true, false, true, {}, "answers attach top notop ", "way=raised obstacle=attach_refused"},
-    {"topmost not taken back at once", Holder::Nobody, true, true, false, {true, false, true}, "ask ask top notop notop ", "way=raised obstacle=not_given"},
-    {"not even raised", Holder::Nobody, true, true, false, {false}, "ask ask top notop ", "way=failed obstacle=not_given"},
-    {"given at the second request", Holder::OtherThread, true, true, true, {}, "answers attach ask detach answers attach ask detach ", "way=attached", 1},
-    {"it hangs, and the front comes by itself", Holder::OtherThread, false, true, true, {}, "answers ", "way=already obstacle=no_answer", 0, true},
+    {"in front already", Holder::Wall, true, true, true, {}, "top notop ", "way=already"},
+    {"nobody in front", Holder::Nobody, true, true, true, {}, "top notop ask ", "way=direct"},
+    {"nobody in front, refused", Holder::Nobody, true, true, false, {}, "top notop ask ask ", "way=raised obstacle=not_given"},
+    {"another window in front", Holder::OtherThread, true, true, true, {}, "top notop answers attach ask detach ", "way=attached"},
+    {"refused though attached", Holder::OtherThread, true, true, false, {}, "top notop answers attach ask detach answers attach ask detach ", "way=raised obstacle=not_given"},
+    {"it hangs: never attached", Holder::OtherThread, false, true, true, {}, "top notop answers ", "way=raised obstacle=no_answer"},
+    {"it has higher rights", Holder::OtherThread, true, false, true, {}, "top notop answers attach ", "way=raised obstacle=attach_refused"},
+    {"topmost not taken back at once", Holder::Nobody, true, true, false, {true, false, true}, "top notop notop ask ask ", "way=raised obstacle=not_given"},
+    {"not even raised", Holder::Nobody, true, true, false, {false}, "top notop ask ask ", "way=failed obstacle=not_given"},
+    {"given at the second request", Holder::OtherThread, true, true, true, {}, "top notop answers attach ask detach answers attach ask detach ", "way=attached", 1},
+    {"it hangs, and the front comes by itself", Holder::OtherThread, false, true, true, {}, "top notop answers ", "way=already obstacle=no_answer", 0, true},
 };
 
 }  // namespace

@@ -34,6 +34,12 @@ Obstacle askAttached(Calls& calls) {
 }  // namespace
 
 Report takeFrontOnce(Calls& calls) {
+    // Raised first, whatever comes after: the front does not bring the order with it. Attached to the other thread, the wall is the active window of the
+    // shared queue already, so Windows hands it the keyboard and leaves it under the window that was open (Windows 10, Notepad).
+    const bool raised = calls.setTopmost(true);
+    // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
+    if (!calls.setTopmost(false)) calls.setTopmost(false);
+
     Obstacle obstacle = Obstacle::None;
     // Twice at most, at once: the front may have gone to another window between the look and the request, which was then made beside the wrong thread.
     for (int tries = 0; tries < 2; ++tries) {
@@ -50,10 +56,6 @@ Report takeFrontOnce(Calls& calls) {
         if (obstacle != Obstacle::None) break;   // it hangs or has higher rights: asking again changes nothing
         obstacle = Obstacle::NotGiven;
     }
-
-    const bool raised = calls.setTopmost(true);
-    // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
-    if (!calls.setTopmost(false)) calls.setTopmost(false);
     return {raised ? Way::Raised : Way::Failed, obstacle};
 }
 

@@ -37,8 +37,8 @@ struct Report {
     Obstacle obstacle = Obstacle::None;   ///< why the front was not taken (Raised, Failed), or what stood in the way before it came by itself (Already)
 };
 
-/// The order of decisions. Whoever attached is detached again on every path. Without the front the wall is raised once above every window that is not
-/// itself topmost.
+/// The order of decisions. The wall is first raised above every window that is not itself topmost, once and on every path; then it
+/// asks for the front. Whoever attached is detached again.
 Report takeFrontOnce(Calls& calls);
 
 /// "event=wall.front way=attached": names only, nothing about the other window.
