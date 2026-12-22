@@ -479,7 +479,7 @@
     ]
   },
   "countedUnit": {
-    "rule": "A count of hours, minutes or seconds (ruling 865 U3; G48): 1 the noun alone; 2 the dual, genitive; else r = n mod 100: r = 3 to 10 «N» and the plural; otherwise «N» and the singular. The dual is genitive because every sentence puts it after «بعد».",
+    "rule": "A count of hours, minutes or seconds (ruling 865 U3; G48): one is the noun alone, two the genitive dual (every sentence puts it after the word for after), and above two the last two digits decide: three to ten the plural, otherwise the singular.",
     "vectors": [
       {"name": "hour 1", "unit": "hour", "n": 1, "text": "ساعة"},
       {"name": "hour 2", "unit": "hour", "n": 2, "text": "ساعتين"},
