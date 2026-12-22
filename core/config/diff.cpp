@@ -181,7 +181,8 @@ QStringList allLeafKeys() { return flatten(defaultConfig()).keys(); }
 QString summarizeChangeAr(const FieldChange& change) {
     QString label = fieldLabelAr(change.key);
     if (label.isEmpty()) label = change.key;  // not reachable for schema keys (tested); never an empty line
-    QString line = label + QStringLiteral(": ") + formatValue(change.key, change.before) + QStringLiteral(" ← ") +
+    // words, not an arrow: the bundled UI font has no «←» (it drew as an empty box); tools/ci/test/test_ui_glyphs.py holds every string to the font
+    QString line = label + QStringLiteral(": من ") + formatValue(change.key, change.before) + QStringLiteral(" إلى ") +
                    formatValue(change.key, change.after);
     if (change.key.startsWith(kAdjPrefix) || change.key == QLatin1String("maghribDelayMinutes")) line += QStringLiteral(" د");
     return line;
