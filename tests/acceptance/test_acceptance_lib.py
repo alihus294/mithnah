@@ -1472,18 +1472,21 @@ class RestartedWallInFront(unittest.TestCase):
             f(st)
         return st
 
-    def desk(self, front, bar_rows=()):
+    def desk(self, front, bar_rows=(), above=()):
         import acceptance
         at = lambda x, y: self.BAR if y in bar_rows else self.APP  # noqa: E731
         with mock.patch.multiple(acceptance.osx, foreground=lambda: front, shown_at=at, screen_size=lambda: (1366, 768), made_active=lambda pid: True,
-                                 windows_above=lambda pid: []), mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
+                                 windows_above=lambda pid: None if above is None else list(above)), \
+                mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
             return [ok for ok, _ in self.step(lambda st: acceptance.check_whole_in_front(st, "x", 21)).checks]
 
     def test_in_front_and_whole(self):
-        self.assertEqual(self.desk(self.APP), [True, True])
-        self.assertEqual(self.desk(self.BAR, (766, 748)), [False, False], "seen on Windows 11: the taskbar has the keyboard and stands over the wall")
-        self.assertEqual(self.desk(self.APP, (766,)), [True, False])
-        self.assertEqual(self.desk((22, "mithnah.exe")), [False, True], "another process of that name is not this wall")
+        self.assertEqual(self.desk(self.APP), [True, True, True])
+        self.assertEqual(self.desk(self.BAR, (766, 748)), [True, False, False], "seen on Windows 11: the taskbar has the keyboard and stands over the wall")
+        self.assertEqual(self.desk(self.APP, (766,)), [True, True, False])
+        self.assertEqual(self.desk((22, "mithnah.exe")), [True, False, True], "another process of that name is not this wall")
+        self.assertEqual(self.desk(self.APP, above=["notepad.exe/Notepad [0,0 9x9]"]), [False, True, True], "seen on Windows 10: the wall has the keyboard, under a Notepad")
+        self.assertEqual(self.desk(self.APP, above=None)[0], False, "no window of the wall at all")
 
     def test_f3(self):
         import acceptance
