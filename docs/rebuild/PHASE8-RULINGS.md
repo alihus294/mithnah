@@ -2073,7 +2073,7 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
     - The guide's two Enter exceptions (lines 99 and 622) and a RESIDUAL-RISKS line for the installer's firewall check go in after the tag, docs only. The card's step 3 («وإن ظهر السؤال») goes to 1.0.5.
     - K m3 is closed: no control that is focused by default and out of view does harm on Enter (ruling 639 covers the single «نعم» of a trusted time); a 1.0.5 line.
 876. **1.0.5 is merged into `rebuild` and not published (the owner, 2026-12-22: «ادمجها بدون نشر»).** Nothing in it is seen by an operator; it goes out with the next version that has a visible change. No tag, no version number, no soak.
-    - **Row 74 closed** (7009189f). **Row 61 closed:** measured on windows-2022 (`splash-cases`, ci 50985701420). An always-on-top window stays above the splash, which never takes the front from it (0 of 349 looks); an ordinary window in front at boot was covered by it (349 of 349 looks).
+    - **Row 74 closed** (7009189f). **Row 61 closed:** measured on windows-2022 (`splash-cases`, ci 50985701420). An always-on-top window stays above the splash, which never takes the front from it (0 of 349 looks); an ordinary window in front at boot was covered by it (349 of 349 looks, with a stand-in app that crashes).
     - **Row 62 stays open:** a Wine picture is not Windows 7 or 10. It needs a real PC or a virtual machine.
     - **Correction to 874:** the ledger items (672/689, 717) were already built in 1.0.4 (rows 54 to 57). The card's step 3 (ruling 875) and K m3 move to the next visible release.
 
