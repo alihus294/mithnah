@@ -1035,7 +1035,13 @@ None of the four things ruling 842 rests the sentence on has dropped (the time h
 
 What this verdict does not say: nothing was measured on a mosque's PC, on Windows 7, on a slow disk or with a real phone; the walls are GitHub's runners; the tests were read, not run, for this table; "What is not shown" above and RESIDUAL-RISKS stand as written.
 
-## 1.0.4 gate: reconciliation (the SHA of record, the runs and the verdict are added at the gate)
+## 1.0.4 gate: record and reconciliation
+
+- SHA of record `4f8d413f`, tag `v1.0.4`. Ci run 50829172727, attempt 1, 17 of 17 success; the release's own checks accept its start gates and its clock-set verdict (both MEASURED, PASS); acceptance 0 failed, 0 waiting.
+- Soak B: run 50847699994 on the same SHA, 5 hours, 9 of 9 PASS (0 restarts, memory +0.41 MB, 4784 of 4784 phone commands).
+- Review: critical-reviewer APPROVED, no blocker or major in the code; six wording findings in the release notes, all applied. Gate: ruling 875.
+- Release run 50905222877 success; signed offline with key A (key B refuses, as expected); published 2026-12-22 05:22 UTC. Published-release check: all 7 files downloaded from the public URLs equal the signed ones, signatures and feed OK, both packages answer a range request with 206. The published card differs from the repository's only in line endings (CRLF), as in 1.0.3.
+- **Owed: both rehearsal walls** (1.0.3 by the delta, 1.0.2 by the full package), in the nightly run of 00:30 Riyadh on 2026-12-23.
 
 ### Reconciliation of 1.0.4 (rulings 853, 870, 873)
 

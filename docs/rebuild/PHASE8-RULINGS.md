@@ -1,4 +1,4 @@
-# Rulings 316–871 (after 1.0.0's first release run; phase 8)
+# Rulings 316–875 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2069,6 +2069,9 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
     - **Records:** rulings of 5 lines or fewer, at most 10 per release; one list per release is the record, with no FINAL-TABLE rewrite and no addenda. **CI:** one run per lane before merge and one on the gate SHA; none for docs-only commits.
     - **Budget per release:** 250M cache-read tokens and 4,000 calls. At 70 % riders move on; at 100 % the work stops, except the gate of what is built, and the owner decides.
     - **Scope:** 1.0.5 keeps rows 61, 62 and 74 and the update-ledger items (672/689, 717). Lanes D and W and the remaining Minors wait until a real mosque has run 1.0.4. Coherence round 3 is dropped. Never cut: prayer-time vectors, red tests, update and rollback rehearsal, offline signing, settings migration tests, honest residual lines.
+875. **The 1.0.4 gate: go for `4f8d413f`, once ci, the start gates, clock-set, acceptance and soak B are green.**
+    - The guide's two Enter exceptions (lines 99 and 622) and a RESIDUAL-RISKS line for the installer's firewall check go in after the tag, docs only. The card's step 3 («وإن ظهر السؤال») goes to 1.0.5.
+    - K m3 is closed: no control that is focused by default and out of view does harm on Enter (ruling 639 covers the single «نعم» of a trusted time); a 1.0.5 line.
 
 ---
 
