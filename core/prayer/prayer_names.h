@@ -19,7 +19,7 @@ inline constexpr Name kDhuhr{"dhuhr", "الظهر", nullptr};
 inline constexpr Name kAsr{"asr", "العصر", nullptr};
 inline constexpr Name kMaghrib{"maghrib", "المغرب", nullptr};
 inline constexpr Name kIsha{"isha", "العشاء", nullptr};
-inline constexpr Name kMidnight{"midnight", "منتصف الليل", "الليل"};   // the wall's seventh cell shows the short form (G11)
+inline constexpr Name kMidnight{"midnight", "منتصف الليل", "الليل"};   // the wall's seventh cell shows the short form (G11; the glossary lint's exemption is keyed on this line's number)
 inline constexpr Name kJumuah{"jumuah", "الجمعة", nullptr};             // the tracker's Friday prayer
 
 /// Every name, for the tests that hold the table to the shared vectors.

@@ -290,7 +290,7 @@ Dialect: PCRE2 / Python `re`, UTF-8; only constructs common to both are used, an
 | G24 | «أدعيتي» (phone tab) | S D | `-` | `أدعيتي` | none |
 | G24 | «ما أضفته أنت» | S D | `-` | `ما أضفته أنت` | none |
 | G24 | «مكتبتك الخاصة / ما أضفتَه من أدعية / الأدعية التي أضفتموها» | S D | `-` | `مكتبتك الخاصة&#124;ما أضفتَه من أدعية&#124;الأدعية التي أضفتموها` | none |
-| G25 | «متابعة الركعات / تتبّع الركعات / عدّ الركعات» as the feature name | S D | `-` | `متابعة الركعات&#124;تتبّع الركعات&#124;عدّ الركعات` | `^app/tracker/strings_ar\.cpp:35:`: «تتبّع الركعات» at app/tracker/strings_ar.cpp:34 is the kept mode label |
+| G25 | «متابعة الركعات / تتبّع الركعات / عدّ الركعات» as the feature name | S D | `-` | `متابعة الركعات&#124;تتبّع الركعات&#124;عدّ الركعات` | `^app/tracker/strings_ar\.cpp:35:`: «تتبّع الركعات» at app/tracker/strings_ar.cpp:35 is the kept mode label |
 | G25 | «المتابعة مغلقة» (phone status) | S D | `-` | `المتابعة مغلقة` | none |
 | G26 | «جعفري» (no article) | S | `-` | `(?<!ال)جعفري` | none |
 | G26 | «الإسلامي المدني» | S | `-` | `الإسلامي المدني` | none |

@@ -53,7 +53,7 @@ private slots:
         const QStringList words = {QStringLiteral("الفجر"), QStringLiteral("الشروق"), QStringLiteral("الظهر"), QStringLiteral("العصر"),
                                    QStringLiteral("المغرب"), QStringLiteral("العشاء"), QStringLiteral("الليل")};
         for (int i = 0; i < keys.size(); ++i) QCOMPARE(wall::strings::prayerName(keys[i]), words[i]);
-        QCOMPARE(wall::strings::all().mid(0, 7), words);
+        QCOMPARE(QStringList(wall::strings::all().mid(0, 7)), words);
         for (const char* other : {"jumuah", "Fajr", "x", ""}) QVERIFY2(wall::strings::prayerName(QLatin1String(other)).isEmpty(), other);
         QCOMPARE(wall::strings::weekdayName(5), QStringLiteral("الجمعة"));   // the weekday is the wall's own list, not a prayer's name
     }
