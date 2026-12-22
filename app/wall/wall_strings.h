@@ -11,9 +11,6 @@ namespace mithnah::wall::strings {
 QString prayerName(const QString& key);   // fajr sunrise dhuhr asr maghrib isha midnight (midnight is shown as الليل, as the old app)
 QString nextPrayerLabel();                // الصلاة القادمة
 QString countdownPrefix();                // بعد
-QString hoursWord();                      // ساعة
-QString minutesWord();                    // دقيقة
-QString secondsWord();                    // ثانية
 QString andWord();                        // و
 QString amSuffix();                       // ص
 QString pmSuffix();                       // م

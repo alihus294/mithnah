@@ -1,5 +1,7 @@
 #include "integration/strings_ar.h"
 
+#include "common/count_text.h"
+
 #include "text/arabic_digits.h"
 
 namespace mithnah::integration::strings {
@@ -13,11 +15,7 @@ QString usbYes() { return QStringLiteral("نعم"); }
 QString usbNo() { return QStringLiteral("لا"); }
 QString usbArrowThen(const QString& arrow, const QString& key) { return QStringLiteral("%1 ثم %2").arg(arrow, key); }
 QString usbClosesBy(int minutes) {
-    QString span;
-    if (minutes == 1) span = QStringLiteral("دقيقة واحدة");
-    else if (minutes == 2) span = QStringLiteral("دقيقتين");
-    else if (minutes >= 3 && minutes <= 10) span = QStringLiteral("%1 دقائق").arg(text::arabicIndicNumber(minutes));
-    else span = QStringLiteral("%1 دقيقة").arg(text::arabicIndicNumber(minutes));
+    const QString span = common::minutesText(minutes);
     return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
 }
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }

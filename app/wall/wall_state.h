@@ -90,7 +90,7 @@ struct WallState {
     QString nextLabel;            ///< the line above the next block (B16: it names a time, not a prayer, for sunrise and midnight); set and cleared with nextName
     QString nextName;
     QString nextTime;
-    QString countdown;            ///< "بعد ٣ ساعة و ٢٥ دقيقة"
+    QString countdown;            ///< "بعد ٣ ساعات و ٢٥ دقيقة"
     qint64 nextAtMs = 0;
 
     // footer

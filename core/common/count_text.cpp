@@ -14,7 +14,21 @@ Noun nounFor(int n) {
     return Noun::Accusative;
 }
 
-QString easternDigits(int n) {
+/// One, two, 3 to 10, 11 and over (one is the noun itself, two the dual, 3 to 10 the plural, 11 to 99 the singular, in the accusative where it shows).
+struct UnitForms {
+    const char* one;
+    const char* two;
+    const char* few;
+    const char* many;
+};
+constexpr UnitForms kUnits[4] = {
+    {"يوم", "يومين", "أيام", "يوماً"},
+    {"ساعة", "ساعتين", "ساعات", "ساعة"},
+    {"دقيقة", "دقيقتين", "دقائق", "دقيقة"},
+    {"ثانية", "ثانيتين", "ثوانٍ", "ثانية"},
+};
+
+QString easternDigits(std::int64_t n) {
     QString s = QString::number(n);
     for (QChar& c : s)
         if (c.unicode() >= '0' && c.unicode() <= '9') c = QChar(static_cast<ushort>(0x0660 + (c.unicode() - '0')));
@@ -36,11 +50,18 @@ QString dayCountText(int n) {
     return QStringLiteral("بعد ") + easternDigits(n) + QLatin1Char(' ') + noun;
 }
 
+QString countedUnit(Unit unit, std::int64_t n) {
+    const UnitForms& f = kUnits[static_cast<int>(unit)];
+    if (n == 1) return QString::fromUtf8(f.one);
+    if (n == 2) return QString::fromUtf8(f.two);
+    // from 100 on the last two digits decide: 100, 101, 102 take the plain noun («١٠٠ يوم»), 103 to 110 the plural («١٠٣ أيام»), 111 to 199 the accusative
+    const std::int64_t r = n % 100;
+    const char* noun = r <= 2 ? f.one : r <= 10 ? f.few : f.many;
+    return easternDigits(n) + QLatin1Char(' ') + QString::fromUtf8(noun);
+}
+
 QString minutesText(int n) {
-    if (n <= 1) return QStringLiteral("دقيقة واحدة");
-    if (n == 2) return QStringLiteral("دقيقتين");
-    const QString noun = nounFor(n) == Noun::Plural ? QStringLiteral("دقائق") : QStringLiteral("دقيقة");
-    return easternDigits(n) + QLatin1Char(' ') + noun;
+    return n <= 1 ? QStringLiteral("دقيقة واحدة") : countedUnit(Unit::Minute, n);
 }
 
 }  // namespace mithnah::common

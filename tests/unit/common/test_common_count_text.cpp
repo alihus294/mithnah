@@ -53,6 +53,20 @@ private slots:
         }
     }
 
+    /// Ruling 865 U3: hours, minutes and seconds, from the rows the phone page's twin reads too.
+    void aCountedUnitAgreesWithItsNumber() {
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonArray rows = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("countedUnit")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(rows.size() >= 15);
+        for (const QJsonValue& v : rows) {
+            const QJsonObject row = v.toObject();
+            const QString unit = row.value(QStringLiteral("unit")).toString();
+            const common::Unit u = unit == QLatin1String("hour") ? common::Unit::Hour : unit == QLatin1String("minute") ? common::Unit::Minute : common::Unit::Second;
+            QCOMPARE(common::countedUnit(u, row.value(QStringLiteral("n")).toInt()), row.value(QStringLiteral("text")).toString());
+        }
+    }
+
     /// Row 6.8: the minutes of the PIN lock agree with their number (the lock is 1 to 15 minutes).
     void theMinutesAgreeWithTheirNumber() {
         QCOMPARE(common::minutesText(1), QStringLiteral("دقيقة واحدة"));

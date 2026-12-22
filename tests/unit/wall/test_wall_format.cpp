@@ -38,12 +38,20 @@ private slots:
     }
 
     void countdownWording() {
-        QCOMPARE(countdownText(3 * 3600000LL + 25 * 60000LL + 59000LL), QStringLiteral("٣ ساعة و ٢٥ دقيقة"));   // seconds are not shown with hours
-        QCOMPARE(countdownText(3600000LL), QStringLiteral("١ ساعة و ٠ دقيقة"));
-        QCOMPARE(countdownText(59 * 60000LL + 1000), QStringLiteral("٥٩ دقيقة و ١ ثانية"));
-        QCOMPARE(countdownText(60000LL), QStringLiteral("١ دقيقة و ٠ ثانية"));
+        // ruling 865 U3: 1, 2, 3 to 10 and 11 and over, for hours, minutes and seconds; a zero part is not said
+        QCOMPARE(countdownText(3 * 3600000LL + 25 * 60000LL + 59000LL), QStringLiteral("٣ ساعات و ٢٥ دقيقة"));   // seconds are not shown with hours
+        QCOMPARE(countdownText(3600000LL), QStringLiteral("ساعة"));
+        QCOMPARE(countdownText(3600000LL + 60000LL), QStringLiteral("ساعة و دقيقة"));
+        QCOMPARE(countdownText(2 * 3600000LL + 2 * 60000LL), QStringLiteral("ساعتين و دقيقتين"));
+        QCOMPARE(countdownText(3 * 3600000LL + 15 * 60000LL), QStringLiteral("٣ ساعات و ١٥ دقيقة"));
+        QCOMPARE(countdownText(10 * 3600000LL + 10 * 60000LL), QStringLiteral("١٠ ساعات و ١٠ دقائق"));
+        QCOMPARE(countdownText(11 * 3600000LL + 11 * 60000LL), QStringLiteral("١١ ساعة و ١١ دقيقة"));
+        QCOMPARE(countdownText(59 * 60000LL + 1000), QStringLiteral("٥٩ دقيقة و ثانية"));
+        QCOMPARE(countdownText(3 * 60000LL + 2000), QStringLiteral("٣ دقائق و ثانيتين"));
+        QCOMPARE(countdownText(60000LL), QStringLiteral("دقيقة"));
         QCOMPARE(countdownText(59999), QStringLiteral("٥٩ ثانية"));
-        QCOMPARE(countdownText(1999), QStringLiteral("١ ثانية"));
+        QCOMPARE(countdownText(10999), QStringLiteral("١٠ ثوانٍ"));
+        QCOMPARE(countdownText(1999), QStringLiteral("ثانية"));
         QCOMPARE(countdownText(999), QStringLiteral("٠ ثانية"));
         QCOMPARE(countdownText(-5000), QStringLiteral("٠ ثانية"));   // already passed
     }

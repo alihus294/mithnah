@@ -75,7 +75,7 @@ enum class Str {
 /// Gregorian weekday (0 = Sunday) and month (1..12) names. The months are the wall's own (wall::strings::gregorianMonthName: يناير ... ديسمبر, G40).
 QString weekdayName(int weekday0);
 QString monthName(int month1);
-enum class Unit { Day, Hour, Minute, Second };
+using Unit = common::Unit;
 /// «٣ ساعات», «ساعتان», «ساعة»: a count with its unit in Arabic counting.
 QString countedUnit(Unit unit, std::int64_t n);
 /// A length of time for a sentence: its two largest units («٣ ساعات و١٠ دقائق»), rounded to the minute, never less than a minute.
