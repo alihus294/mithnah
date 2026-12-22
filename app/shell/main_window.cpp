@@ -95,14 +95,22 @@ void MainWindow::setWall(QWidget* wall) {
     update();
 }
 
-void MainWindow::showWall(bool fullscreen, const QSize& size) {
+std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& size) {
+    std::optional<front::Report> taken;
     if (fullscreen) {
         showFullScreen();
+        // Now, not at the first expose: Qt creates the window at the size of the screen and calls ShowWindow before showFullScreen() returns, and has then
+        // asked for the front itself (activateWindow), so what Windows refused is known here. The offscreen platform has no HWND.
+        if (!frontAsked_ && QGuiApplication::platformName() == QLatin1String("windows")) {
+            frontAsked_ = true;
+            taken = front::takeFront(winId());
+        }
     } else {
         resize(size);
         show();
     }
     setFocus(Qt::OtherFocusReason);
+    return taken;
 }
 
 void MainWindow::relayoutAll() {

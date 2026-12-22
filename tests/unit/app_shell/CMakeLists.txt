@@ -16,6 +16,15 @@ mithnah_add_unit_test(test_app_place_text LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_check TIMEOUT 300 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_worker TIMEOUT 120 LIBRARIES mithnah_app_shell)
 
+# The order in which a restarted wall takes the front. Plain C++, no Qt, no QtTest.
+add_executable(test_app_front test_app_front.cpp "${PROJECT_SOURCE_DIR}/app/shell/front.cpp")
+target_include_directories(test_app_front PRIVATE "${PROJECT_SOURCE_DIR}/app")
+set_target_properties(test_app_front PROPERTIES AUTOMOC OFF)
+mithnah_target_defaults(test_app_front)
+add_test(NAME test_app_front COMMAND test_app_front)
+set_tests_properties(test_app_front PROPERTIES TIMEOUT 60
+  ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
+
 # tests/visual/text: the corpus test (own pack build, see its CMakeLists.txt)
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/text" "${CMAKE_CURRENT_BINARY_DIR}/visual_text")
 

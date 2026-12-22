@@ -134,7 +134,9 @@ int runApp(int argc, char** argv) {
         runtime.logger().info(QStringLiteral("app"), QStringLiteral("ignored environment: %1").arg(environment.removed.join(QLatin1Char(' '))));
 
     mithnah::shell::MainWindow& window = runtime.window();
-    window.showWall(!cli.hasSize, cli.size);
+    // WARNING because the log keeps nothing below it (CONVENTIONS section 5); not a fault.
+    if (const auto front = window.showWall(!cli.hasSize, cli.size))
+        runtime.logger().warning(QStringLiteral("app"), QString::fromStdString(mithnah::shell::front::logLine(*front)));
 
     guard.listen(
         &window,

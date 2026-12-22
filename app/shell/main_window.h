@@ -11,10 +11,12 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 
 #include "security/secrets_store.h"
 #include "shell/error_presenter.h"
 #include "shell/floating_menu.h"
+#include "shell/front.h"
 #include "shell/idle_monitor.h"
 #include "shell/key_router.h"
 #include "shell/overlay_manager.h"
@@ -40,8 +42,9 @@ public:
     /// Replaces the base layer (the window owns it and deletes the previous one).
     void setWall(QWidget* wall);
 
-    /// Fullscreen (the real run) or a plain frameless window of `size` (tests, CI).
-    void showWall(bool fullscreen, const QSize& size);
+    /// Fullscreen (the real run) or a plain frameless window of `size` (tests, CI). The first time full screen on Windows it also takes the front
+    /// (shell/front.h) and returns how; nothing otherwise.
+    std::optional<front::Report> showWall(bool fullscreen, const QSize& size);
 
     /// What a close request does: opens the quit dialog.
     void requestQuit();
@@ -87,6 +90,7 @@ private:
     bool allowClose_ = false;
     bool firstPaintSeen_ = false;
     bool cursorHidden_ = false;
+    bool frontAsked_ = false;
     std::function<void(int)> exit_;
     std::function<QString()> quitSupportContact_;
 };

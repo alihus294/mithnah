@@ -1,0 +1,128 @@
+#include "shell/front.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace mithnah::shell::front {
+
+namespace {
+
+class Attached {
+public:
+    explicit Attached(Calls& calls) : calls_(calls), on_(calls.attach()) {}
+    ~Attached() {
+        if (on_) calls_.detach();
+    }
+    Attached(const Attached&) = delete;
+    Attached& operator=(const Attached&) = delete;
+    explicit operator bool() const { return on_; }
+
+private:
+    Calls& calls_;
+    const bool on_;
+};
+
+Obstacle askAttached(Calls& calls) {
+    if (!calls.holderAnswers()) return Obstacle::NoAnswer;
+    const Attached attached(calls);
+    if (!attached) return Obstacle::AttachRefused;   // a program with higher rights, for instance
+    calls.ask();
+    return Obstacle::None;
+}
+
+}  // namespace
+
+Report takeFrontOnce(Calls& calls) {
+    const Holder before = calls.holder();
+    if (before == Holder::Wall) return {Way::Already, Obstacle::None};
+
+    Obstacle obstacle = Obstacle::None;
+    if (before == Holder::Nobody) calls.ask();
+    else obstacle = askAttached(calls);
+    // Read after the detach: what counts is what stays.
+    if (calls.holder() == Holder::Wall) return {before == Holder::Nobody ? Way::Direct : Way::Attached, Obstacle::None};
+    if (obstacle == Obstacle::None) obstacle = Obstacle::NotGiven;
+
+    const bool raised = calls.setTopmost(true);
+    // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
+    if (!calls.setTopmost(false)) calls.setTopmost(false);
+    return {raised ? Way::Raised : Way::Failed, obstacle};
+}
+
+std::string logLine(const Report& report) {
+    std::string line = "event=wall.front way=";
+    switch (report.way) {
+    case Way::Already: line += "already"; break;
+    case Way::Direct: line += "direct"; break;
+    case Way::Attached: line += "attached"; break;
+    case Way::Raised: line += "raised"; break;
+    case Way::Failed: line += "failed"; break;
+    }
+    switch (report.obstacle) {
+    case Obstacle::None: break;
+    case Obstacle::NoAnswer: line += " obstacle=no_answer"; break;
+    case Obstacle::AttachRefused: line += " obstacle=attach_refused"; break;
+    case Obstacle::NotGiven: line += " obstacle=not_given"; break;
+    }
+    return line;
+}
+
+#ifdef _WIN32
+
+namespace {
+
+constexpr UINT kAnswerMs = 250;
+
+class WindowsCalls : public Calls {
+public:
+    explicit WindowsCalls(HWND wall) : wall_(wall) {}
+
+    Holder holder() override {
+        front_ = GetForegroundWindow();
+        if (front_ == wall_) return Holder::Wall;
+        thread_ = front_ ? GetWindowThreadProcessId(front_, nullptr) : 0;
+        return thread_ == 0 || thread_ == GetCurrentThreadId() ? Holder::Nobody : Holder::OtherThread;
+    }
+
+    bool holderAnswers() override {
+        DWORD_PTR ignored = 0;
+        return SendMessageTimeoutW(front_, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, kAnswerMs, &ignored) != 0;
+    }
+
+    bool attach() override {
+        attachedTo_ = thread_;
+        return AttachThreadInput(GetCurrentThreadId(), attachedTo_, TRUE) != 0;
+    }
+    void detach() override { AttachThreadInput(GetCurrentThreadId(), attachedTo_, FALSE); }
+
+    void ask() override {
+        SetForegroundWindow(wall_);
+        SetFocus(wall_);
+    }
+
+    bool setTopmost(bool on) override {
+        return SetWindowPos(wall_, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0;
+    }
+
+private:
+    const HWND wall_;
+    HWND front_ = nullptr;
+    DWORD thread_ = 0;
+    DWORD attachedTo_ = 0;
+};
+
+}  // namespace
+
+std::optional<Report> takeFront(std::uintptr_t window) {
+    WindowsCalls calls(reinterpret_cast<HWND>(window));
+    return takeFrontOnce(calls);
+}
+
+#else
+
+std::optional<Report> takeFront(std::uintptr_t) { return std::nullopt; }
+
+#endif
+
+}  // namespace mithnah::shell::front
