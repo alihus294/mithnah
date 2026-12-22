@@ -260,6 +260,25 @@ def is_topmost(hwnd):
     return bool(ctypes.windll.user32.GetWindowLongW(wintypes.HWND(hwnd), -20) & 0x8)
 
 
+def made_active(pid):
+    """Whether a visible window of the process is the active window of its own thread, which it is once it was shown or lifted the activating way, also when
+    Windows refused it the foreground. None: no visible window, or not readable (Windows only)."""
+    hwnd = next((hwnd for owner, _, hwnd in visible_windows() if owner == pid), None)
+    if not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD)] + \
+                   [(name, wintypes.HWND) for name in ("hwndActive", "hwndFocus", "hwndCapture", "hwndMenuOwner", "hwndMoveSize", "hwndCaret")] + [("rcCaret", wintypes.RECT)]
+    info = GuiThreadInfo(cbSize=ctypes.sizeof(GuiThreadInfo))
+    thread = ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), None)
+    if not thread or not ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info)):
+        return None
+    return info.hwndActive == hwnd
+
+
 def pids_of(exe):
     """Process ids of every process of that exe file name (Windows only)."""
     if not IS_WINDOWS:

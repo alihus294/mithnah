@@ -35,7 +35,7 @@ wine --version
 wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win7 /f >/dev/null 2>&1
 echo "Wine Windows version: $(wine reg query 'HKCU\Software\Wine' /v Version 2>/dev/null | tr -d '\r' | grep -i Version)"
 LOCALAPPDATA_WIN="$(wine cmd /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r\n')"
-INST="$(winepath -u "$LOCALAPPDATA_WIN")/Programs/Mithnah"
+INST="$(timeout 60 winepath -u "$LOCALAPPDATA_WIN")/Programs/Mithnah"
 timeout 300 wine cmd /c "start /wait Z:\\in\\setup.exe /S" >/out/install.log 2>&1
 t_inst=$(date +%s)
 for f in launcher.exe app/mithnah.exe; do
