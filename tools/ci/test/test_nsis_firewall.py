@@ -223,6 +223,16 @@ class NsisFirewall(unittest.TestCase):
         self.assertLess(code.index("Call ConfirmFirewallRules"), code.index('"${TXT_FW_ASK}"'))
         self.assertRegex(code, r'\$\{Else\}\s+Call AddFirewallRule\s+\$\{EndIf\}\s+fw_done:', "/FIREWALL adds the rules as before, without looking first")
 
+    def test_a_disabled_rule_counts_as_missing(self):
+        # netsh's words for «enabled» are Windows' language; the registry string of a rule is not translated (installer_lifecycle.ps1 3b1 is the real check)
+        confirm = "\n".join(self.code_lines(function_body(self.text, "ConfirmFirewallRules")))
+        self.assertEqual(confirm.count("Call RuleDisabled"), 2, "both programs")
+        for program in ("$INSTDIR\\app\\mithnah.exe", "$INSTDIR\\app.old\\mithnah.exe"):
+            self.assertIn('StrCpy $R0 "%s"' % program, confirm)
+        body = "\n".join(self.code_lines(function_body(self.text, "RuleDisabled")))
+        for word in ('"|Name=${FW_RULE}|"', '"|App=$R0|"', '"|Active=FALSE|"'):
+            self.assertIn(word, body)
+
 
 if __name__ == "__main__":
     unittest.main()
