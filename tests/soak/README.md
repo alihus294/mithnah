@@ -35,7 +35,7 @@ beside `launcher.exe`; on Linux a missing record counts as the rule under `--tes
 tests/soak/request-<anything>.txt
 which=both        # a, b or both
 hours=5           # soak B length, 0.1 to 5.5 (one job is limited to 345 minutes)
-run=              # ci run id whose mithnah-installer artifact soak B installs; it must be a successful ci run of THIS commit (ruling 165), empty = the one for this commit
+run=              # ci run id whose mithnah-installer artifact soak B installs; it must be a ci run of THIS commit (ruling 165), green or still running (ruling 877), empty = the one for this commit
 ```
 
 Delete the file afterwards (a later push that changes it starts another run). Evidence: artifacts `soak-a` and `soak-b` (CSV, JSON, logs).
