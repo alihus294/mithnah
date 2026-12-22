@@ -1041,7 +1041,7 @@ What this verdict does not say: nothing was measured on a mosque's PC, on Window
 - Soak B: run 50847699994 on the same SHA, 5 hours, 9 of 9 PASS (0 restarts, memory +0.41 MB, 4784 of 4784 phone commands).
 - Review: critical-reviewer APPROVED, no blocker or major in the code; six wording findings in the release notes, all applied. Gate: ruling 875.
 - Release run 50905222877 success; signed offline with key A (key B refuses, as expected); published 2026-12-22 05:22 UTC. Published-release check: all 7 files downloaded from the public URLs equal the signed ones, signatures and feed OK, both packages answer a range request with 206. The published card differs from the repository's only in line endings (CRLF), as in 1.0.3.
-- **Owed: both rehearsal walls** (1.0.3 by the delta, 1.0.2 by the full package), in the nightly run of 00:30 Riyadh on 2026-12-23.
+- Both rehearsal walls PASS, in the nightly run 51176116032 of 2026-12-23 (started 00:36 Riyadh): 1.0.3 to 1.0.4 by the delta package, armed 02:00:10; 1.0.2 to 1.0.4 by the full package, armed 02:00:55. Both armed by the window rule, confirmed the trial, had no rollback, and left `config.json` unchanged. On GitHub's Windows runners, not on a mosque's PC; a download cut in the middle and «install now» on the real feed are not shown (rulings 262, 263).
 
 ### Reconciliation of 1.0.4 (rulings 853, 870, 873)
 
@@ -1185,3 +1185,31 @@ Every row marked MOVED or RODE above is a 1.0.5 line, with the ruling in its row
 - T items 61 and 62 (the splash with an always-on-top window, a foreign window from boot, and the look on Windows 7 and 10): run in 1.0.4, not measured (61) and partly (62); they need two acceptance stages. RESIDUAL-RISKS, section ح, the row of ruling 849, says they are unmeasured.
 - The reviewer's minor 2 (the review of the top-edge clip fix, `74da2652` and `f92118d7`): a tall row that is not a sentence and is cut by one edge is hidden whole. It is not a regression.
 - The owner's offers, carried unchanged from the rulings into the handover written at the gate: O1, the sleep run (ruling 854); the power events on a real Windows and on modern standby (854, 867); M7's interactive check (855); and Q1, Q4 and Q5 with their pictures (859 B5, 871).
+
+## 1.0.5 gate: record and reconciliation
+
+- SHA of record `550f83c1`, tag `v1.0.5`. Ci run 51134022139, attempt 1, 17 of 17 success; `START GATES: MEASURED, PASS` (runner quiet, control cold median 456 ms); clock-set accepted; acceptance 0 failed, 0 waiting, no INCONCLUSIVE in the stage `front`.
+- Two earlier runs of the same SHA, both kept: 51091070711 attempt 1 (16 of 17; `linux-asan (UTC)` was cut by its 90-minute limit after its last test had passed; start gates MEASURED, PASS, 394 ms) and attempt 2 (17 of 17, start gates NOT MEASURED, a noisy runner at 1477 ms, so the release would have refused it).
+- The Windows 10 trials used the installer of attempt 1 (`e060e730`). Its `mithnah.exe` differs from attempt 2's in 29 bytes, all build times and the checksum; every other file is identical.
+- Review: critical-reviewer APPROVED WITH MINORS (three log items, to 1.0.6). Gate: GO, with the signed update on Windows 10 as a condition of publishing.
+- Soak: run 51106075364 on the same SHA. A: 730 simulated days, memory +0.05 MB. B: 5 hours, 9 of 9 PASS (0 restarts, memory +0.66 MB, 4784 of 4784 phone commands).
+- Release run 51171654852 success; signed offline with key A (key B refuses, as expected).
+- The signed update on Windows 10 (a virtual machine, 1.0.4 with the launcher of 1.0.3, the signed delta on a virtual USB stick): the wall came back whole, no taskbar, F3 without a click; the same after one forced end; `event=wall.front way=attached` both times.
+- Published 2026-12-22 23:02 UTC, after the rehearsal of 1.0.4 had ended. Published-release check: all 7 files downloaded from the public URLs equal the signed ones, `releases/latest` is `v1.0.5`, the feed and both packages verify with key A, and both packages answer a range request with 206.
+- **Owed: both rehearsal walls of 1.0.5** (1.0.4 by the delta, 1.0.3 by the full package), in the next nightly run (00:30 Riyadh on 2026-12-24).
+
+### Reconciliation of 1.0.5 (rulings 873, 874, 876, 877)
+
+Every commit named here is an ancestor of `550f83c1` and not of `v1.0.4` (checked with `git merge-base --is-ancestor`).
+
+| Row | What it asked | State | Commit |
+|---|---|---|---|
+| 61 | the splash beside an always-on-top window and a foreign window from boot | CLOSED, measured on Windows Server 2022 | 0bf07b34, 831a4ef1, 8753eb39 (ci 50985701420) |
+| 62 | the look of the splash on Windows 7 and 10 | CLOSED for Windows 10 only (a virtual machine); Windows 7 stays open, with one picture under Wine | 77d9ef3c, and the trials of 2026-12-22 |
+| 74 | one table of prayer names | CLOSED | 5d0aa9b7, 7009189f |
+| 865 U3 | the countdown's hours and minutes agree with their number | CLOSED | 0a1981e7, e7d5ea16 |
+| 877 A | after an update or a stop the wall stands whole, with the keyboard | BUILT; tried on Windows 10 only | 27cf2e77, b7369e3c, 4d78780f |
+| 877 B | the splash covers the screen as it is now | BUILT; reaches a standing wall only through the installer | 01c65af9 |
+| small lane | the undo line; «نعم، صحيحان» at the largest text; the pairing screen's last line; a disabled firewall rule; Edge's two warnings in the guide; the card's step 3 | BUILT | b0169cbb, 5e62368c, 84ba20e0, 533ff6d7, 9a29cd23, 321e32c6, e84914ac |
+
+672, 689 and 717 were closed in 1.0.4 (the ledger). Every other row that the reconciliation of 1.0.4 marks "1.0.5" has no commit in this release and moves to 1.0.6 by the cut of ruling 874: lanes D and W, rows 14, 15, 17, 19, 20, 22 (the card half), 23, 26, 28, 29, 59, 60, 64, 66, 67, 75, 76, UX-A7, UX-A8, UX-B16, UX-D23, the size part of UX-B18, the full guide of UX-A1, and the lines below that table other than U3 and T items 61 and 62. New for 1.0.6: the three log items of the review, and the time limit of the `linux-asan` job.
