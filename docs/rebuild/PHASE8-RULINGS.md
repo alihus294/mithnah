@@ -2079,6 +2079,7 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 877. **1.0.5 grows by what the Windows 10 and 11 trials found (2026-12-22), and is prepared for publishing.** The wall takes the front once at each full-screen start, also from a window opened in the wait (849 stands: never again while it runs, never topmost for good). After an update or a crash the taskbar had stayed over the wall (Windows 10: 5 of 5, Windows 11: 3 of 3).
     - Two counts: «و» stands apart from a figure and is written on to a word (GLOSSARY, G48). An empty value in the undo line is «(فارغ)».
     - The card's step 3 (875) is «وإن ظهر السؤال». A switched-off firewall rule counts as missing, for the installer and the app.
+    - The soak may start beside the candidate's ci (same commit, run named by hand); the gate still needs both green.
     - Left out: Arabic buttons in the installer's boxes (RESIDUAL-RISKS).
 
 ---
