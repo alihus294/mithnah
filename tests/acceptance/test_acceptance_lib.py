@@ -1416,6 +1416,52 @@ class SplashCases(unittest.TestCase):
             self.assertEqual(len(shots), 1, "the other case still ran")
 
 
+class ScreenOfXvfb(unittest.TestCase):
+    """lib/xwd.py: the Wine image has no screenshot program; Xvfb -fbdir keeps the screen in an xwd file (row 62)."""
+
+    def xwd(self, rows, depth=24, pad=8):
+        w, h, name = len(rows[0]), len(rows), b"Xvfb\0"
+        line = w * 4 + pad
+        head = struct.pack(">25I", 100 + len(name), 7, 2, depth, w, h, 0, 0, 32, 0, 32, 32, line, 4, 0xFF0000, 0xFF00, 0xFF, 8, 256, 2, w, h, 0, 0, 0)
+        pixels = b"".join(b"".join(bytes((b, g, r, 0)) for r, g, b in row) + b"\xEE" * pad for row in rows)
+        return head + name + b"\x11" * 24 + pixels
+
+    def test_to_png(self):
+        import make_splash
+        from lib import xwd
+        rows = [[(1, 2, 3), (4, 5, 6), (7, 8, 9)], [(0x0E, 0x3B, 0x2E), (255, 0, 0), (0, 0, 255)]]
+        with tempfile.TemporaryDirectory() as d:
+            src, png = os.path.join(d, "s"), os.path.join(d, "s.png")
+            with open(src, "wb") as f:
+                f.write(self.xwd(rows))
+            xwd.to_png(src, png)
+            self.assertEqual(make_splash.read_png(png), (3, 2, rows))
+
+    def test_what_it_does_not_know_is_refused(self):
+        from lib import xwd
+        with tempfile.TemporaryDirectory() as d:
+            for data in (b"", self.xwd([[(1, 2, 3)]], depth=16), self.xwd([[(1, 2, 3)]])[:-9]):
+                src = os.path.join(d, "s")
+                with open(src, "wb") as f:
+                    f.write(data)
+                with self.assertRaises(ValueError):
+                    xwd.to_png(src, os.path.join(d, "s.png"))
+                self.assertFalse(os.path.exists(os.path.join(d, "s.png")))
+
+    def test_what_the_picture_shows(self):
+        import acceptance
+        import wine_splash
+        bg, gold = acceptance.make_splash.BG, acceptance.make_splash.FG
+        splash = [[bg] * 640 for _ in range(400)]
+        splash[200][320] = gold
+        for rows, want in (([[(0, 0, 0)] * 640] * 400, "NOT the splash"), ([[bg] * 640] * 400, "NOT the splash"), (splash, "the splash")):
+            with mock.patch.object(acceptance.make_splash, "read_png", lambda path: (640, 400, rows)), \
+                    mock.patch.object(acceptance, "words_on_the_splash", lambda path: "retry"):
+                said = wine_splash.describe_splash("x.png")
+            self.assertTrue(said.startswith(want), said)
+            self.assertIn("retry", said)
+
+
 class Builds(unittest.TestCase):
     """Ruling 135: every stage runs on exactly one build; the four acceptance switches are the acceptance build's."""
 
