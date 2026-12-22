@@ -1,5 +1,7 @@
 #include "place_confirm/strings_ar.h"
 
+#include "prayer/prayer_names.h"
+
 namespace mithnah::place_confirm {
 
 namespace {
@@ -18,11 +20,11 @@ const Entry kTable[] = {
     {Str::NearLine, "قرب: %1، %2 كم"},
     {Str::TimesToday, "أوقات الصلاة اليوم"},
     {Str::ClockUnset, "أوقات الصلاة تظهر بعد ضبط وقت الجهاز"},   // the wall's own sentence (wall::strings::clockUnsetSentence)
-    {Str::Fajr, "الفجر"},
-    {Str::Dhuhr, "الظهر"},
-    {Str::Asr, "العصر"},
-    {Str::Maghrib, "المغرب"},
-    {Str::Isha, "العشاء"},
+    {Str::Fajr, prayer::names::kFajr.ar},
+    {Str::Dhuhr, prayer::names::kDhuhr.ar},
+    {Str::Asr, prayer::names::kAsr.ar},
+    {Str::Maghrib, prayer::names::kMaghrib.ar},
+    {Str::Isha, prayer::names::kIsha.ar},
     {Str::Am, "ص"},
     {Str::Pm, "م"},
     {Str::KeySwitch, "التبديل بين الزرين"},

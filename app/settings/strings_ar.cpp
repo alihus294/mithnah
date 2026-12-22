@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "prayer/prayer_names.h"
 #include "text/arabic_digits.h"
 #include "wall/wall_strings.h"
 
@@ -100,12 +101,12 @@ const Entry kTable[] = {
     {Str::HijriHint, "يُستعمل عند اختلاف رؤية الهلال عن التقويم"},
     {Str::Adjust, "تعديل أوقات الصلاة (بالدقائق)"},
     {Str::AdjustHint, "اليسار يزيد الدقائق واليمين ينقصها"},
-    {Str::Fajr, "الفجر"},
-    {Str::Sunrise, "الشروق"},
-    {Str::Dhuhr, "الظهر"},
-    {Str::Asr, "العصر"},
-    {Str::Maghrib, "المغرب"},
-    {Str::Isha, "العشاء"},
+    {Str::Fajr, prayer::names::kFajr.ar},
+    {Str::Sunrise, prayer::names::kSunrise.ar},
+    {Str::Dhuhr, prayer::names::kDhuhr.ar},
+    {Str::Asr, prayer::names::kAsr.ar},
+    {Str::Maghrib, prayer::names::kMaghrib.ar},
+    {Str::Isha, prayer::names::kIsha.ar},
     {Str::MaghribPivot, "احتساب المناسبات من المغرب إلى المغرب"},
     {Str::Minutes, "دقيقة"},
 

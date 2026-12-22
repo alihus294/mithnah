@@ -492,3 +492,10 @@ test('prayer names: the page says these words', () => {
   assert.deepEqual(pageTable('PRAYER_AR'), { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء', midnight: 'منتصف الليل' });
   assert.deepEqual(pageTable('TRACKER_PRAYER_AR'), { fajr: 'الفجر', dhuhr: 'الظهر', jumuah: 'الجمعة', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' });
 });
+test('prayer names: the page\'s two tables equal remote/protocol/vectors.json prayerNames', () => {
+  const rows = VECTORS.prayerNames.vectors;
+  assert.equal(rows.length, 8);
+  const but = (...keys) => Object.fromEntries(rows.filter((r) => !keys.includes(r.name)).map((r) => [r.name, r.text]));
+  assert.deepEqual(pageTable('PRAYER_AR'), but('jumuah'));
+  assert.deepEqual(pageTable('TRACKER_PRAYER_AR'), but('sunrise', 'midnight'));
+});

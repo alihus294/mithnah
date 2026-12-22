@@ -1,17 +1,16 @@
 #include "wall/wall_strings.h"
-#include "common/count_text.h"   // (no blank line: the glossary lint's exemption of G11 is keyed on line 14 of this file)
+
+#include "common/count_text.h"
+#include "prayer/prayer_names.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::wall::strings {
 
 QString prayerName(const QString& key) {
-    if (key == QLatin1String("fajr")) return QStringLiteral("الفجر");
-    if (key == QLatin1String("sunrise")) return QStringLiteral("الشروق");
-    if (key == QLatin1String("dhuhr")) return QStringLiteral("الظهر");
-    if (key == QLatin1String("asr")) return QStringLiteral("العصر");
-    if (key == QLatin1String("maghrib")) return QStringLiteral("المغرب");
-    if (key == QLatin1String("isha")) return QStringLiteral("العشاء");
-    if (key == QLatin1String("midnight")) return QStringLiteral("الليل");
+    namespace names = prayer::names;
+    // the board's seven cells, by the one table; a cell takes the short form of a name that has one (the night, G11)
+    for (const names::Name& n : {names::kFajr, names::kSunrise, names::kDhuhr, names::kAsr, names::kMaghrib, names::kIsha, names::kMidnight})
+        if (key == QLatin1String(n.key)) return QString::fromUtf8(n.shortAr ? n.shortAr : n.ar);
     return QString();
 }
 

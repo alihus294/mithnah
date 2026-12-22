@@ -1,17 +1,18 @@
 #include "tracker/strings_ar.h"
 
+#include "prayer/prayer_names.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::tracker::strings {
 
 QString prayerName(Prayer p) {
     switch (p) {
-        case Prayer::Fajr: return QStringLiteral("الفجر");
-        case Prayer::Dhuhr: return QStringLiteral("الظهر");
-        case Prayer::Jumuah: return QStringLiteral("الجمعة");
-        case Prayer::Asr: return QStringLiteral("العصر");
-        case Prayer::Maghrib: return QStringLiteral("المغرب");
-        case Prayer::Isha: return QStringLiteral("العشاء");
+        case Prayer::Fajr: return QString::fromUtf8(prayer::names::kFajr.ar);
+        case Prayer::Dhuhr: return QString::fromUtf8(prayer::names::kDhuhr.ar);
+        case Prayer::Jumuah: return QString::fromUtf8(prayer::names::kJumuah.ar);
+        case Prayer::Asr: return QString::fromUtf8(prayer::names::kAsr.ar);
+        case Prayer::Maghrib: return QString::fromUtf8(prayer::names::kMaghrib.ar);
+        case Prayer::Isha: return QString::fromUtf8(prayer::names::kIsha.ar);
     }
     return QString();
 }

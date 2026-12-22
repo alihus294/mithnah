@@ -5,6 +5,8 @@
 
 #include <iterator>
 
+#include "prayer/prayer_names.h"
+
 namespace mithnah::config {
 
 namespace {
@@ -57,9 +59,11 @@ const Label kLabels[] = {
     {"update.auto", "تحديث التطبيق تلقائياً"},
 };
 
-// PRAYER_LABELS_AR, byte for byte.
+// PRAYER_LABELS_AR, byte for byte: the six names with an adjustment, from the one table (the old labels are the same words, test_config_undo.cpp).
+constexpr Label prayerLabel(const prayer::names::Name& n) { return {n.key, n.ar}; }
 const Label kPrayerLabels[] = {
-    {"fajr", "الفجر"}, {"dhuhr", "الظهر"}, {"asr", "العصر"}, {"maghrib", "المغرب"}, {"isha", "العشاء"}, {"sunrise", "الشروق"},
+    prayerLabel(prayer::names::kFajr), prayerLabel(prayer::names::kDhuhr), prayerLabel(prayer::names::kAsr),
+    prayerLabel(prayer::names::kMaghrib), prayerLabel(prayer::names::kIsha), prayerLabel(prayer::names::kSunrise),
 };
 
 const Label kTextSizeValues[] = {{"normal", "عادي"}, {"large", "كبير"}, {"x-large", "كبير جداً"}};

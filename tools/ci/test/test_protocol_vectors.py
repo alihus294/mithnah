@@ -23,6 +23,7 @@ READERS = [
     "tests/unit/app_shell/test_app_error_toast.cpp",       # the wall's error toast: the reading-time rule the phone follows (UX-C12)
     "tests/unit/common/test_common_count_text.cpp",        # the wall's day-count formatter (G48, section dayCount)
     "tests/unit/wall/test_wall_format.cpp",                # the wall's own label for it (daysLabel)
+    "tests/unit/prayer/test_prayer_names.cpp",             # the one table of prayer names (core/prayer/prayer_names.h, section prayerNames)
 ]
 
 
@@ -226,6 +227,37 @@ class DayCount(unittest.TestCase):
             self.assertNotRegex(v["text"], r"[0-9]", v["name"])         # Eastern Arabic digits only
             self.assertNotIn("يومًا", v["text"], v["name"])            # R-TAN: the tanween on the alef, never the phone's old order
             self.assertNotIn("غدًا", v["text"], v["name"])
+
+
+class PrayerNames(unittest.TestCase):
+    """Row 74 (ruling 854 D9): one table of prayer names in core, equal to the rows the page's own tables are held to."""
+
+    HEADER = os.path.join(ROOT, "core", "prayer", "prayer_names.h")
+    TABLE_READERS = ["app/wall/wall_strings.cpp", "app/settings/strings_ar.cpp", "app/place_confirm/strings_ar.cpp", "app/tracker/strings_ar.cpp",
+                     "core/config/diff.cpp"]
+
+    def test_rows(self):
+        # the words, written out once more: a rewrite of the file and of the table together is still seen
+        self.assertEqual([(v["name"], v["text"], v.get("short")) for v in load()["prayerNames"]["vectors"]], [
+            ("fajr", "الفجر", None), ("sunrise", "الشروق", None), ("dhuhr", "الظهر", None), ("asr", "العصر", None), ("maghrib", "المغرب", None),
+            ("isha", "العشاء", None), ("midnight", "منتصف الليل", "الليل"), ("jumuah", "الجمعة", None)])
+
+    def test_the_table_equals_the_rows(self):
+        with open(self.HEADER, encoding="utf-8") as f:
+            entries = re.findall(r'constexpr Name k(\w+)\{"(\w+)", "([^"]+)", (?:"([^"]+)"|nullptr)\};', f.read())
+        self.assertEqual([(key, ar, short or None) for _, key, ar, short in entries],
+                         [(v["name"], v["text"], v.get("short")) for v in load()["prayerNames"]["vectors"]])
+        for const, key, _, _ in entries:
+            self.assertEqual(const.lower(), key)
+
+    def test_the_readers_hold_no_name_of_their_own(self):
+        words = {w for v in load()["prayerNames"]["vectors"] for w in (v["text"], v.get("short")) if w}
+        words.discard("الجمعة")   # also a weekday, which stays in the wall's and the settings' lists of weekdays
+        for path in self.TABLE_READERS:
+            with open(os.path.join(ROOT, *path.split("/")), encoding="utf-8") as f:
+                text = f.read()
+            self.assertIn('#include "prayer/prayer_names.h"', text, path)
+            self.assertEqual(words & set(re.findall(r'"([^"\n]*)"', text)), set(), path)
 
 
 class SchemaAnnotation(unittest.TestCase):

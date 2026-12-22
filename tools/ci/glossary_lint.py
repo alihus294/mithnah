@@ -8,7 +8,7 @@ with "# id<TAB>scope"), read at every run: one source, no second copy. Five colu
   id | scope (S = string literals of app core remote launcher packaging/nsis, and the NAMED KEYS of content/data/methods.json; D = the three docs; P = only the phone page and its protocol messages)
      | path filter (regex on the file path, applies to S units only, - = all) | regex (Python re) | exempt (regex on "path:line:text", - = none)
 What is read, by file type:
-  .cpp  string literals "..." with the comments removed          .js    "..." and '...' with the comments removed
+  .cpp .h  string literals "..." with the comments removed       .js    "..." and '...' with the comments removed
   .html attribute values (placeholder title aria-label alt value content) and the text between tags, comments removed
   .json .nsi  "..." as they stand                                docs/FOR-MOSQUE-OPERATORS.md, docs/CARD-AR.md and docs/card/card-ar.html  every line with an Arabic letter
   content/data/methods.json  only the values of the keys in NAMED_KEYS (ruling 493), never every string of the file
@@ -37,7 +37,7 @@ import sys
 FAIL_ON_HITS = True    # False = report-only (exit 0 whatever is found); True = exit 1 on any hit. The single switch that makes ci fail (see the header).
 ARABIC = re.compile("[؀-ۿ]")
 ROOTS = ("app", "core", "remote", "launcher", "packaging/nsis")
-EXTS = (".cpp", ".js", ".html", ".json", ".nsi")
+EXTS = (".cpp", ".h", ".js", ".html", ".json", ".nsi")
 DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md", "docs/card/card-ar.html")
 # Scope S also reads these keys of these content files, and nothing else in them (ruling 493). methods.json: "ar" is the Arabic label of a
 # calculation method and of a madhab (the Settings screen shows it); its "description" is English developer text with two Arabic quotes, not shown.
@@ -200,7 +200,7 @@ def collect(root):
     for p in scope_files(root):
         nfiles += 1
         t = read(root, p)
-        if p.endswith(".cpp"):
+        if p.endswith((".cpp", ".h")):
             found = literals(strip_comments_cpp(t), False)
         elif p.endswith(".js"):
             found = literals(strip_comments_cpp(t), True)
