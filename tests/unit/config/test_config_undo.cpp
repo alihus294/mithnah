@@ -90,7 +90,7 @@ private slots:
             t.clk.advanceMs(1500);  // sliding window: each keystroke within 2 s of the last
         }
         QCOMPARE(t.store().undoList().size(), 1);
-        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("اسم المسجد: الأصل ← مسجد")});
+        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("اسم المسجد: من الأصل إلى مسجد")});
         t.clk.advanceMs(2001);
         QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("مسجد الكوفة"); }));
         QCOMPARE(t.store().undoList().size(), 2);
@@ -151,7 +151,7 @@ private slots:
             c.hideAsr = true;
         }));
         QCOMPARE(t.store().undoList().size(), 2);
-        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("إخفاء العصر: معطَّل ← مُفعَّل")});
+        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("إخفاء العصر: من معطَّل إلى مُفعَّل")});
         QVERIFY(t.set([](Config& c) { c.features.kioskLock = true; }));
         // Undo everything: the lock stays on, onboarding stays as set.
         QVERIFY(t.store().undo().ok());
@@ -256,7 +256,7 @@ private slots:
         b.location.lat = 26.2;
         const auto d = diffConfigs(a, b);
         QCOMPARE(d.size(), 1);
-        QCOMPARE(summarizeChangeAr(d.at(0)), QStringLiteral("خط العرض: 32.0256 ← 26.2"));
+        QCOMPARE(summarizeChangeAr(d.at(0)), QStringLiteral("خط العرض: من 32.0256 إلى 26.2"));
     }
 
     /// Row 74: the names in the change list, written out here (never read from the shared table). Only the six prayers with an adjustment have a label.
@@ -273,16 +273,16 @@ private slots:
 
     void summaryFormats() {
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("adjustmentsMinutes.fajr"), QJsonValue(0), QJsonValue(2)}),
-                 QStringLiteral("تعديل الفجر: 0 ← 2 د"));
+                 QStringLiteral("تعديل الفجر: من 0 إلى 2 د"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("features.qiblaDisplay"), QJsonValue(false), QJsonValue(true)}),
-                 QStringLiteral("عرض القبلة: معطَّل ← مُفعَّل"));
+                 QStringLiteral("عرض القبلة: من معطَّل إلى مُفعَّل"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("announcementText"), QJsonValue(QString()), QJsonValue(QStringLiteral("أهلاً"))}),
-                 QStringLiteral("نص الإعلان: — ← أهلاً"));
+                 QStringLiteral("نص الإعلان: من (فارغ) إلى أهلاً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("textSize"), QJsonValue(QStringLiteral("large")), QJsonValue(QStringLiteral("x-large"))}),
-                 QStringLiteral("حجم الخط: كبير ← كبير جداً"));
+                 QStringLiteral("حجم الخط: من كبير إلى كبير جداً"));
         QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("hijriCorrection"), QJsonValue(QJsonValue::Null),
                                                QJsonObject{{"year", 1447}, {"month", 9}, {"deltaDays", 1}}}),
-                 QStringLiteral("تصحيح الشهر الهجري الحالي: — ← +1 (1447/9)"));
+                 QStringLiteral("تصحيح الشهر الهجري الحالي: من (فارغ) إلى +1 (1447/9)"));
     }
 };
 

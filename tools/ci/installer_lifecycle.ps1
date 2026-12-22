@@ -185,6 +185,24 @@ $want = if ($before -eq 2) { 'ok' } else { 'skipped' }
 Check "silent install without /FIREWALL, both rules exist: install-info.ini firewall=$want (the rules are confirmed by looking, got '$(Get-InstallInfo $inst 'firewall')', rules counted $(Get-InstallInfo $inst 'firewall_rule_count'))" ((Get-InstallInfo $inst 'firewall') -eq $want)
 Check 'silent install without /FIREWALL: the existing rule is left as it was' ((Get-RuleCount (Get-FirewallRules)) -eq $before)
 Assert-Installed 'upgrade-no-firewall'
+# 3b1: the rules exist but are switched OFF (a user in Windows' firewall window): no phone gets in, so they count as missing. The netsh decision alone
+# passes them (its exit code is printed); the installer also reads the rules' own strings in the registry, printed here as the machine holds them.
+if ($before -eq 2) {
+  $null = (& "$env:SystemRoot\System32\netsh.exe" advfirewall firewall set rule name="$rule" new enable=no 2>&1 | Out-String)
+  Check '3b1: both rules disabled by hand' (@(Get-RuleBlocks (Get-FirewallRules) | Where-Object { $_ -match '(?im)^\s*Enabled:\s+No' }).Count -eq 2)
+  $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
+  (Get-ItemProperty $key).PSObject.Properties | Where-Object { [string]$_.Value -like "*|Name=$rule|*" } | ForEach-Object { Write-Host "INFO  3b1 registry: $($_.Value)" }
+  $sys = "$env:SystemRoot\System32"
+  $old = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\findstr.exe" /i /e /l /c:"' + (Join-Path $inst 'app\mithnah.exe') + '" >nul"'
+  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $old -Wait -PassThru -WindowStyle Hidden
+  Write-Host "INFO  3b1: the netsh listing still names a disabled rule's program: findstr exit $($p.ExitCode) (0 = netsh alone would count it)"
+  $rc = Invoke-Setup $Installer '/S'
+  Check "3b1: silent install over disabled rules: exit code 0 (rc=$rc)" ($rc -eq 0)
+  Check "3b1: disabled rules are not 'ok' (got '$(Get-InstallInfo $inst 'firewall')', show exit $(Get-InstallInfo $inst 'firewall_show_exit'))" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
+  $rc = Invoke-Setup $Installer '/S /FIREWALL'
+  Check "3b1: /S /FIREWALL writes them anew: exit code 0 (rc=$rc)" ($rc -eq 0)
+  Assert-Rule '3b1-enabled-again'
+}
 # 3b2: the rules are gone (a user or a firewall reset removed them) while install-info.ini still says ok: a plain /S must NOT keep that value
 $null = Remove-FirewallRules
 $left = Get-RuleCount (Get-FirewallRules)

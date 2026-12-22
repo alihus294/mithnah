@@ -225,6 +225,30 @@ private slots:
         QCOMPARE(f.backend.closes, 1);  // closing the screen closes pairing: the secrets are forgotten at once
     }
 
+    // After a pairing the screen has one paragraph more; on 1366x768 its last line was cut by the screen's bottom.
+    void everyLineStaysOnTheScreenAfterAPairing_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"})
+                QTest::addRow("%dx%d %s", size.width(), size.height(), textSize) << size << QByteArray(textSize);
+    }
+    void everyLineStaysOnTheScreenAfterAPairing() {
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        PairingFixture f;
+        f.startPairing();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+        f.backend.st = lanState();
+        f.backend.st.lastPairedDevice = QStringLiteral("جوال التجربة");
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        o->grab();
+        QVERIFY(o->textBottom() > 0);
+        QVERIFY2(o->textBottom() <= o->textLimit(), qPrintable(QStringLiteral("text ends at %1, the limit is %2").arg(o->textBottom()).arg(o->textLimit())));
+    }
+
     // ---- FIX-QUEUE 1: pairing opens in aboutToOpen(), and every way out closes it ------------------------------------------------------
 
     void buildingTheScreenOpensNothingUntilTheManagerShowsIt() {

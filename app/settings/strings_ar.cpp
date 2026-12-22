@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "common/count_text.h"
 #include "prayer/prayer_names.h"
 #include "text/arabic_digits.h"
 #include "wall/wall_strings.h"
@@ -342,33 +343,6 @@ QString monthName(int month1) {
     return wall::strings::gregorianMonthName(month1 < 1 ? 1 : month1 > 12 ? 12 : month1);
 }
 
-namespace {
-// One, two, 3 to 10, 11 and over (Arabic counting: one is the noun itself, two the dual, 3 to 10 the plural, 11 and over the singular in the accusative).
-// The dual is the GENITIVE one (ساعتين, not ساعتان): every sentence that counts a length of time puts it after «بمقدار» or «بعد».
-struct UnitForms {
-    const char* one;
-    const char* two;
-    const char* few;
-    const char* many;
-};
-constexpr UnitForms kUnits[4] = {
-    {"يوم", "يومين", "أيام", "يوماً"},
-    {"ساعة", "ساعتين", "ساعات", "ساعة"},
-    {"دقيقة", "دقيقتين", "دقائق", "دقيقة"},
-    {"ثانية", "ثانيتين", "ثوانٍ", "ثانية"},
-};
-}  // namespace
-
-QString countedUnit(Unit unit, std::int64_t n) {
-    const UnitForms& f = kUnits[static_cast<int>(unit)];
-    if (n == 1) return QString::fromUtf8(f.one);
-    if (n == 2) return QString::fromUtf8(f.two);
-    // from 100 on the last two digits decide: 100, 101, 102 take the plain noun («١٠٠ يوم»), 103 to 110 the plural («١٠٣ أيام»), 111 to 199 the accusative
-    const std::int64_t r = n % 100;
-    const char* noun = r <= 2 ? f.one : r <= 10 ? f.few : f.many;
-    return mithnah::text::arabicIndicNumber(n) + QLatin1Char(' ') + QString::fromUtf8(noun);
-}
-
 QString durationText(std::int64_t ms) {
     // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و١٠ دقائق», «ساعتان», «يومان و٣ ساعات»
     const std::int64_t totalMin = (std::max<std::int64_t>(0, ms) + 30000) / 60000;
@@ -403,7 +377,8 @@ QStringList allStrings() {
         s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
         out << s;
     }
-    for (const UnitForms& f : kUnits) out << QString::fromUtf8(f.one) << QString::fromUtf8(f.two) << QString::fromUtf8(f.few) << QString::fromUtf8(f.many);
+    for (const Unit u : {Unit::Day, Unit::Hour, Unit::Minute, Unit::Second})
+        for (const int n : {1, 2, 3, 11}) out << countedUnit(u, n);
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << monthName(m);
     return out;

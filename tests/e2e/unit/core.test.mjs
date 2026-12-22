@@ -98,7 +98,16 @@ test('formatCountdown and retry', () => {
   assert.equal(C.formatCountdown(3600 * 1000 + 61000), '٠١:٠١:٠١');
   assert.equal(C.formatCountdown(-10), '٠٠:٠٠:٠٠');
   assert.equal(C.formatRetry(30), '٣٠ ثانية');
-  assert.equal(C.formatRetry(61), '٢ دقيقة');
+  assert.equal(C.formatRetry(61), 'دقيقتين');
+});
+
+test('a counted hour, minute or second agrees with its number (ruling 865 U3)', () => {
+  const rows = VECTORS.countedUnit.vectors;
+  assert.ok(rows.length >= 15);
+  for (const r of rows) assert.equal(C.countedUnit(r.unit, r.n), r.text, `${r.unit} ${r.n}`);
+  assert.equal(C.formatRetry(1), 'ثانية');
+  assert.equal(C.formatRetry(5), '٥ ثوانٍ');
+  assert.equal(C.formatRetry(300), '٥ دقائق');
 });
 
 test('closeAction follows README 3.3', () => {

@@ -40,6 +40,9 @@ public:
 
     PairingState state() const { return hub_->backend()->state(); }
     const QString& error() const { return error_; }
+    /// Where the last painted line of the code screen ended (the y below it), and the lowest it may end: for the fit test.
+    int textBottom() const { return textBottom_; }
+    int textLimit() const;
     /// The QR of the current pairing URL (nullopt when there is none).
     const std::optional<QrCode>& qr();
     /// "٤٨٢ ٩٣٧": the code as shown.
@@ -84,6 +87,7 @@ private:
     QPointer<PairingBackend> openedOn_;  ///< the backend that opened (the hub may swap it meanwhile)
     bool sawOpen_ = false;     ///< the backend reported open at least once
     QString error_;
+    int textBottom_ = 0;
     QString qrUrl_;
     std::optional<QrCode> qr_;
     shell::KeyMap keys_;

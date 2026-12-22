@@ -229,6 +229,23 @@ class DayCount(unittest.TestCase):
             self.assertNotIn("غدًا", v["text"], v["name"])
 
 
+class CountedUnit(unittest.TestCase):
+    """Ruling 865 U3: hours, minutes and seconds agree with their number, one rule for the wall, the settings and the phone page."""
+
+    FORMS = {"hour": ("ساعة", "ساعتين", "ساعات"), "minute": ("دقيقة", "دقيقتين", "دقائق"), "second": ("ثانية", "ثانيتين", "ثوانٍ")}
+
+    def test_rows(self):
+        rows = load()["countedUnit"]["vectors"]
+        for v in rows:
+            one, two, few = self.FORMS[v["unit"]]
+            n = v["n"]
+            digits = str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+            expected = one if n == 1 else two if n == 2 else digits + " " + (few if 3 <= n % 100 <= 10 else one)
+            self.assertEqual(v["text"], expected, v)
+        for unit in self.FORMS:
+            self.assertTrue({1, 2, 3, 10, 11} <= {v["n"] for v in rows if v["unit"] == unit}, unit)
+
+
 class PrayerNames(unittest.TestCase):
     """Row 74 (ruling 854 D9): one table of prayer names in core, equal to the rows the page's own tables are held to."""
 

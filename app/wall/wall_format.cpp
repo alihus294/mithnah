@@ -29,11 +29,17 @@ QString timeOfDayText(int hour, int minute, bool twelveHour) {
 QString countdownText(qint64 remainingMs) {
     const qint64 total = std::max<qint64>(0, remainingMs / 1000);
     const qint64 h = total / 3600, m = (total % 3600) / 60, s = total % 60;
-    const QString sp = QStringLiteral(" ");
-    const QString and_ = QStringLiteral(" ") + strings::andWord() + QStringLiteral(" ");
-    if (h > 0) return text::arabicIndicNumber(h) + sp + strings::hoursWord() + and_ + text::arabicIndicNumber(m) + sp + strings::minutesWord();
-    if (m > 0) return text::arabicIndicNumber(m) + sp + strings::minutesWord() + and_ + text::arabicIndicNumber(s) + sp + strings::secondsWord();
-    return text::arabicIndicNumber(s) + sp + strings::secondsWord();
+    using common::countedUnit;
+    using common::Unit;
+    // ruling 865 U3: each count agrees with its number; a part that is zero beside a larger one is not said («بعد ساعة», never «ساعة و ٠ دقيقة»)
+    // the «و» is written on to a word («ساعة ودقيقة») and stands apart from a figure («ساعة و ١٥ دقيقة»)
+    const auto two = [](const QString& large, qint64 small, Unit unit) {
+        const QString space = QStringLiteral(" ");
+        return small == 0 ? large : large + space + strings::andWord() + (small <= 2 ? QString() : space) + countedUnit(unit, small);
+    };
+    if (h > 0) return two(countedUnit(Unit::Hour, h), m, Unit::Minute);
+    if (m > 0) return two(countedUnit(Unit::Minute, m), s, Unit::Second);
+    return countedUnit(Unit::Second, s);
 }
 
 qint64 countdownNextChangeMs(qint64 remainingMs) {

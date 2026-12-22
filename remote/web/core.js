@@ -590,10 +590,20 @@
     return toArabicDigits(pad2(h) + ':' + pad2(mm) + ':' + pad2(ss));
   }
 
+  /** A counted hour, minute or second (ruling 865 U3): the twin of the wall's common::countedUnit; the rows of remote/protocol/vectors.json `countedUnit` pin both. */
+  var UNIT_FORMS = { hour: ['ساعة', 'ساعتين', 'ساعات'], minute: ['دقيقة', 'دقيقتين', 'دقائق'], second: ['ثانية', 'ثانيتين', 'ثوانٍ'] };
+  function countedUnit(unit, n) {
+    var f = UNIT_FORMS[unit];
+    if (n === 1) return f[0];
+    if (n === 2) return f[1];
+    var r = n % 100;
+    return toArabicDigits(n) + ' ' + (r >= 3 && r <= 10 ? f[2] : f[0]);
+  }
+
   /** "retry in" text for retryAfterSec. */
   function formatRetry(sec) {
-    if (sec < 60) return toArabicDigits(sec) + ' ثانية';
-    return toArabicDigits(Math.ceil(sec / 60)) + ' دقيقة';
+    if (sec < 60) return countedUnit('second', sec);
+    return countedUnit('minute', Math.ceil(sec / 60));
   }
 
   // ---- reconnect (README 3.3 close codes) ----
@@ -942,6 +952,7 @@
     RevTracker: RevTracker,
     formatLocal: formatLocal,
     formatCountdown: formatCountdown,
+    countedUnit: countedUnit,
     formatRetry: formatRetry,
     closeAction: closeAction,
     effectiveClose: effectiveClose,

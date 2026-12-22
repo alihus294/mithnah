@@ -60,6 +60,9 @@ Unicode true
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 ; FW_RULE and the netsh/cmd command lines of the firewall step: ONE source, packaging/nsis/firewall.json (the app reads it too, ruling 130)
 !include "firewall.nsh"
+!include "WordFunc.nsh"
+; where Windows keeps the firewall rules, one string per rule, the same words in every language of Windows
+!define FIREWALL_STORE_KEY "SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
 ; Written into the install folder before anything else is touched; its presence is what makes a non-empty folder "ours" on the next run.
 !define MARKER ".mithnah-install"
 
@@ -334,8 +337,58 @@ Function AddFirewallRule
   ${EndIf}
 FunctionEnd
 
-; Looks at the rules that exist NOW (nothing is added or changed). Out: $FwShowExit = 0 when both rules (app\ and app.old\) exist, else not 0; the
-; diagnostics $FwShowCount. install-info.ini is never the source of this: a rule a user or a firewall reset removed since the earlier install must not be
+; In: $R0 = a program path. Out: $R0 = "disabled" when the rules of our name for that program include a disabled one and no enabled one, else "".
+; netsh's listing says «Enabled: Yes» in Windows' own language, so the registry string of each rule is read instead (v2.x|...|Active=FALSE|...|App=...|
+; Name=...|): its words are never translated. A rule that cannot be read or has another shape is left to the check by netsh (never "disabled" by guess).
+Function RuleDisabled
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  Push $R6
+  StrCpy $R1 0    ; index of the value
+  StrCpy $R5 ""   ; "1": a disabled rule of ours for this program was seen
+  StrCpy $R6 ""   ; "1": an enabled one was seen
+  ${Do}
+    ClearErrors
+    EnumRegValue $R2 HKLM "${FIREWALL_STORE_KEY}" $R1
+    ${If} ${Errors}
+    ${OrIf} $R2 == ""
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R1 $R1 + 1
+    ReadRegStr $R3 HKLM "${FIREWALL_STORE_KEY}" $R2
+    ; ${WordFind} (case-insensitive) sets the error flag when the word is not there
+    ClearErrors
+    ${WordFind} $R3 "|Name=${FW_RULE}|" "E+1{" $R4
+    ${IfNot} ${Errors}
+      ${WordFind} $R3 "|App=$R0|" "E+1{" $R4
+      ${IfNot} ${Errors}
+        ${WordFind} $R3 "|Active=FALSE|" "E+1{" $R4
+        ${IfNot} ${Errors}
+          StrCpy $R5 "1"
+        ${Else}
+          StrCpy $R6 "1"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${Loop}
+  StrCpy $R0 ""
+  ${If} $R5 == "1"
+  ${AndIf} $R6 != "1"
+    StrCpy $R0 "disabled"
+  ${EndIf}
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+FunctionEnd
+
+; Looks at the rules that exist NOW (nothing is added or changed). Out: $FwShowExit = 0 when both rules (app\ and app.old\) exist and neither is
+; disabled ("disabled" or another non-zero value else); the diagnostics $FwShowCount. install-info.ini is never the source of this: a rule a user or a firewall reset removed since the earlier install must not be
 ; reported as "ok" (the pairing screen shows its hint from that value).
 Function ConfirmFirewallRules
   ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest (not 0).
@@ -347,6 +400,20 @@ Function ConfirmFirewallRules
   nsExec::Exec '$0'
   Pop $1
   StrCpy $FwShowExit $1
+  ; a rule that exists and is switched off lets no phone in: it counts as missing, so the step asks again and AddFirewallRule writes it anew
+  ${If} $FwShowExit == 0
+    Push $R0
+    StrCpy $R0 "$INSTDIR\app\mithnah.exe"
+    Call RuleDisabled
+    ${If} $R0 == ""
+      StrCpy $R0 "$INSTDIR\app.old\mithnah.exe"
+      Call RuleDisabled
+    ${EndIf}
+    ${If} $R0 != ""
+      StrCpy $FwShowExit $R0
+    ${EndIf}
+    Pop $R0
+  ${EndIf}
   ; Diagnostics ONLY (never decides): the same count written to a file and read back with FileRead (no pipe capture involved), for install-info.ini.
   Delete "$TEMP\mithnah-fw-count.txt"
   StrCpy $0 '"$SYSDIR\cmd.exe" ${FW_COUNT_ARGS}'
@@ -523,6 +590,11 @@ Section "Uninstall"
   ; earlier run whose state file is gone, and deleting a rule that does not exist is harmless). Otherwise only when this installation added it
   ; AND somebody is looking at the screen; declining just leaves a harmless rule for a program that no longer exists.
   ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
+  ; rules of an earlier install that somebody switched off are recorded as not there (ConfirmFirewallRules), yet they are ours to remove
+  ReadINIStr $1 "$INSTDIR\install-info.ini" "install" "firewall_show_exit"
+  ${If} $1 == "disabled"
+    StrCpy $2 "ok"
+  ${EndIf}
   ClearErrors
   ${un.GetOptions} $InstArgs "/FIREWALL" $1
   ${IfNot} ${Errors}

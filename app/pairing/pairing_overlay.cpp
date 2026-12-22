@@ -196,6 +196,11 @@ void PairingOverlay::mousePressEvent(QMouseEvent* e) {
     }
 }
 
+int PairingOverlay::textLimit() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return height() - look.px(theme::space::k6);
+}
+
 void PairingOverlay::paintEvent(QPaintEvent*) {
     const kit::Look look(&host_.theme, window()->size());
     QPainter p(this);
@@ -229,38 +234,55 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         const int gap = look.px(theme::space::k6);
         const int qrSide = std::min(content.height(), content.width() * 2 / 5);
         const QRect qrArea(content.left(), content.top() + (content.height() - qrSide) / 2, qrSide, qrSide);
-        QRect text(content.left() + qrSide + gap, content.top(), content.width() - qrSide - gap, content.height());
-        int y = text.top();
-        block(&text, &y, str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary);
-        block(&text, &y, str(Str::StepScan), theme::type::kBody * 0.8, look.pal.textSecondary);
-        block(&text, &y, str(Str::StepType), theme::type::kBody * 0.8, look.pal.textSecondary);
-        y += look.px(4);
-        if (!st.addresses.isEmpty()) {
-            const int lh = kit::linePitch(look, theme::type::kBody);
-            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
-            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, theme::type::kBody, look.pal.accentBright, Qt::AlignLeft));
-            y += lh + look.px(10);
-        }
-        if (!st.code.isEmpty()) {
-            const int lh = kit::linePitch(look, theme::type::kHeading);
-            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
-            // The code reads left to right like on the phone keyboard. Bidi puts the space between two Arabic-Indic digit groups at the
-            // right-to-left level (UAX 9 N1), which swaps the groups; so each group of three is drawn on its own, left to right.
-            text::TextStyle codeStyle = kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignLeft);
-            codeStyle.direction = Qt::LeftToRight;
-            const QString g1 = text::toArabicIndic(st.code.left(3)), g2 = text::toArabicIndic(st.code.mid(3));
-            const text::LaidText laid1 = text::layoutText(g1, codeStyle, 100000);
-            const int w1 = static_cast<int>(std::ceil(laid1.lineWidth(0))) + look.px(28);
-            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), g1, codeStyle);
-            if (!g2.isEmpty()) kit::drawLine(&p, QRect(text.left() + w1, y, text.width() - w1, lh), g2, codeStyle);
-            y += lh + look.px(10);
-        }
-        if (st.codeBlockedForMs > 0) block(&text, &y, str(Str::CodeLocked), theme::type::kSmall, look.pal.dangerText);
-        else if (st.attemptsLeft > 0 && !st.code.isEmpty()) block(&text, &y, str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), theme::type::kSmall, look.pal.textMuted);
-        if (!st.lastPairedDevice.isEmpty()) block(&text, &y, str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
-        block(&text, &y, str(Str::CodeNote), theme::type::kSmall, look.pal.textFaint);
-        if (hub_->firewallStatus() == FirewallStatus::Blocked) block(&text, &y, str(Str::FirewallBlocked), theme::type::kSmall, look.pal.dangerText);
-        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+        // The text column stands beside «إغلاق», not above it, so it may run to the screen's bottom margin. Where it still does not fit (1366x768, large
+        // text, after a pairing: the last line was cut), its sizes and gaps shrink a step at a time until it does.
+        const QRect text(content.left() + qrSide + gap, content.top(), content.width() - qrSide - gap, textLimit() - content.top());
+        auto column = [&](double k, bool draw) {
+            int y = text.top();
+            auto para = [&](const QString& s, double px, const QColor& c) {
+                const text::TextStyle style = kit::style(look, px * k, c, Qt::AlignRight);
+                const int h = kit::blockHeight(s, style, text.width());
+                if (draw) kit::drawBlock(&p, QRect(text.left(), y, text.width(), h), s, style);
+                y += h + qRound(look.px(10) * k);
+            };
+            auto line = [&](const QRect& r, const QString& s, const text::TextStyle& style) {
+                if (draw) kit::drawLine(&p, r, s, style);
+            };
+            para(str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary);
+            para(str(Str::StepScan), theme::type::kBody * 0.8, look.pal.textSecondary);
+            para(str(Str::StepType), theme::type::kBody * 0.8, look.pal.textSecondary);
+            y += qRound(look.px(4) * k);
+            if (!st.addresses.isEmpty()) {
+                const int lh = kit::linePitch(look, theme::type::kBody * k);
+                line(QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, theme::type::kSmall * k, look.pal.textMuted, Qt::AlignRight));
+                line(QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, theme::type::kBody * k, look.pal.accentBright, Qt::AlignLeft));
+                y += lh + qRound(look.px(10) * k);
+            }
+            if (!st.code.isEmpty()) {
+                const int lh = kit::linePitch(look, theme::type::kHeading * k);
+                line(QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, theme::type::kSmall * k, look.pal.textMuted, Qt::AlignRight));
+                // The code reads left to right like on the phone keyboard. Bidi puts the space between two Arabic-Indic digit groups at the
+                // right-to-left level (UAX 9 N1), which swaps the groups; so each group of three is drawn on its own, left to right.
+                text::TextStyle codeStyle = kit::style(look, theme::type::kHeading * k, look.pal.accentBright, Qt::AlignLeft);
+                codeStyle.direction = Qt::LeftToRight;
+                const QString g1 = text::toArabicIndic(st.code.left(3)), g2 = text::toArabicIndic(st.code.mid(3));
+                const text::LaidText laid1 = text::layoutText(g1, codeStyle, 100000);
+                const int w1 = static_cast<int>(std::ceil(laid1.lineWidth(0))) + qRound(look.px(28) * k);
+                line(QRect(text.left(), y, text.width(), lh), g1, codeStyle);
+                if (!g2.isEmpty()) line(QRect(text.left() + w1, y, text.width() - w1, lh), g2, codeStyle);
+                y += lh + qRound(look.px(10) * k);
+            }
+            if (st.codeBlockedForMs > 0) para(str(Str::CodeLocked), theme::type::kSmall, look.pal.dangerText);
+            else if (st.attemptsLeft > 0 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), theme::type::kSmall, look.pal.textMuted);
+            if (!st.lastPairedDevice.isEmpty()) para(str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
+            para(str(Str::CodeNote), theme::type::kSmall, look.pal.textFaint);
+            if (hub_->firewallStatus() == FirewallStatus::Blocked) para(str(Str::FirewallBlocked), theme::type::kSmall, look.pal.dangerText);
+            if (!error_.isEmpty()) para(error_, theme::type::kSmall, look.pal.dangerText);
+            return y - qRound(look.px(10) * k);   // without the gap under the last line
+        };
+        double k = 1.0;
+        while (k > 0.7 && column(k, false) > textLimit()) k -= 0.05;
+        textBottom_ = column(k, true);
         // the QR (dark on white), centred in its area, whole pixels per module
         if (const auto& q = qr()) {
             const int ms = q->moduleSizeFor(qrSide);

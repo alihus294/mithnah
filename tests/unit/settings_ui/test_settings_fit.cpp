@@ -114,6 +114,36 @@ private slots:
         }
     }
 
+    // The ordinary screen (the time trusted, one time): the date and time, the question and «نعم، صحيحان» whole in view when the tab opens, at every window and
+    // text size. On 1366x768 at the largest text the button was cut at its bottom.
+    void theTrustedTimeShowsItsButtonWholeAtEveryWindowAndTextSize_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"})
+                QTest::addRow("%dx%d %s", size.width(), size.height(), textSize) << size << QByteArray(textSize);
+    }
+    void theTrustedTimeShowsItsButtonWholeAtEveryWindowAndTextSize() {
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        const QString report = fitReport(s, QStringLiteral("trusted %1x%2 %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSizeName)));
+        QVERIFY2(s->scrollOffset() == 0, qPrintable(report));
+        for (const char* id : {"time.clock", "time.question", "time.confirm"}) {
+            const QRect r = s->rowRect(QString::fromLatin1(id));
+            QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(report + QStringLiteral(" -- not fully in view: ") + QString::fromLatin1(id)));
+        }
+    }
+
     // Two times: the question with the date in its own line, both times with their labels, ALL THREE answers; «كلاهما خاطئ» keeps the default focus and the
     // opening on it does not scroll the question out. The two «is right» answers stand beside each other (the third below them, or in the same row when 706 b
     // applied). The assertion that all three answers are in view stays in even where it is red.

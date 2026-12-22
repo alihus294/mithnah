@@ -16,9 +16,6 @@ QString prayerName(const QString& key) {
 
 QString nextPrayerLabel() { return QStringLiteral("الصلاة القادمة"); }
 QString countdownPrefix() { return QStringLiteral("بعد"); }
-QString hoursWord() { return QStringLiteral("ساعة"); }
-QString minutesWord() { return QStringLiteral("دقيقة"); }
-QString secondsWord() { return QStringLiteral("ثانية"); }
 QString andWord() { return QStringLiteral("و"); }
 QString amSuffix() { return QStringLiteral("ص"); }
 QString pmSuffix() { return QStringLiteral("م"); }
@@ -75,12 +72,14 @@ QString gregorianMonthName(int m) {
 QStringList all() {
     QStringList out;
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
-    out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
+    out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + andWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
         << eventKindOther() << upcomingEventLabel() << common::dayCountText(0) << common::dayCountText(1) << common::dayCountText(2) << common::dayCountText(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile() << updateDone() << updateRolledBack()
         << timeZoneWarning() << clockDoubtWarning() << clockUnsetWarning() << clockUnsetSentence() << timeUnconfirmed() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);
+    for (const common::Unit u : {common::Unit::Hour, common::Unit::Minute, common::Unit::Second})   // the countdown's words, each form
+        for (const int n : {1, 2, 3, 11}) out << common::countedUnit(u, n);
     out << text::toArabicIndic(QStringLiteral("0123456789:"));
     return out;
 }

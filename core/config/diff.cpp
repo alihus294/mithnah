@@ -78,12 +78,12 @@ QString lookup(const Label* table, std::size_t n, const QString& k) {
 }
 
 QString formatValue(const QString& leafKey, const QJsonValue& v) {
-    if (v.isNull() || v.isUndefined()) return QStringLiteral("—");
+    if (v.isNull() || v.isUndefined()) return QStringLiteral("(فارغ)");
     if (v.isBool()) return v.toBool() ? QStringLiteral("مُفعَّل") : QStringLiteral("معطَّل");
     if (v.isDouble()) return QString::number(v.toDouble(), 'g', 10);
     if (v.isString()) {
         const QString s = v.toString();
-        if (s.isEmpty()) return QStringLiteral("—");
+        if (s.isEmpty()) return QStringLiteral("(فارغ)");
         if (leafKey == QLatin1String("textSize")) {
             const QString ar = lookup(kTextSizeValues, std::size(kTextSizeValues), s);
             if (!ar.isEmpty()) return ar;
@@ -93,7 +93,7 @@ QString formatValue(const QString& leafKey, const QJsonValue& v) {
     if (v.isArray()) {
         QStringList parts;
         for (const QJsonValue& e : v.toArray()) parts.append(e.toString());
-        return parts.isEmpty() ? QStringLiteral("—") : parts.join(QStringLiteral("، "));
+        return parts.isEmpty() ? QStringLiteral("(فارغ)") : parts.join(QStringLiteral("، "));
     }
     if (v.isObject()) {  // hijriCorrection
         const QJsonObject o = v.toObject();
@@ -102,7 +102,7 @@ QString formatValue(const QString& leafKey, const QJsonValue& v) {
                QString::number(o.value(QStringLiteral("year")).toInt()) + QLatin1Char('/') +
                QString::number(o.value(QStringLiteral("month")).toInt()) + QLatin1Char(')');
     }
-    return QStringLiteral("—");
+    return QStringLiteral("(فارغ)");
 }
 
 void flattenInto(FlatConfig& out, const QString& prefix, const QJsonObject& obj) {
@@ -181,7 +181,8 @@ QStringList allLeafKeys() { return flatten(defaultConfig()).keys(); }
 QString summarizeChangeAr(const FieldChange& change) {
     QString label = fieldLabelAr(change.key);
     if (label.isEmpty()) label = change.key;  // not reachable for schema keys (tested); never an empty line
-    QString line = label + QStringLiteral(": ") + formatValue(change.key, change.before) + QStringLiteral(" ← ") +
+    // words, not an arrow: the bundled UI font has no «←» (it drew as an empty box); tools/ci/test/test_ui_glyphs.py holds every string to the font
+    QString line = label + QStringLiteral(": من ") + formatValue(change.key, change.before) + QStringLiteral(" إلى ") +
                    formatValue(change.key, change.after);
     if (change.key.startsWith(kAdjPrefix) || change.key == QLatin1String("maghribDelayMinutes")) line += QStringLiteral(" د");
     return line;

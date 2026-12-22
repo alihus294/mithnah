@@ -477,5 +477,32 @@
       {"name": "midnight", "text": "منتصف الليل", "short": "الليل"},
       {"name": "jumuah", "text": "الجمعة"}
     ]
+  },
+  "countedUnit": {
+    "rule": "A count of hours, minutes or seconds (ruling 865 U3; G48): one is the noun alone, two the genitive dual (every sentence puts it after the word for after), and above two the last two digits decide: three to ten the plural, otherwise the singular.",
+    "vectors": [
+      {"name": "hour 1", "unit": "hour", "n": 1, "text": "ساعة"},
+      {"name": "hour 2", "unit": "hour", "n": 2, "text": "ساعتين"},
+      {"name": "hour 3", "unit": "hour", "n": 3, "text": "٣ ساعات"},
+      {"name": "hour 10", "unit": "hour", "n": 10, "text": "١٠ ساعات"},
+      {"name": "hour 11", "unit": "hour", "n": 11, "text": "١١ ساعة"},
+      {"name": "minute 1", "unit": "minute", "n": 1, "text": "دقيقة"},
+      {"name": "minute 2", "unit": "minute", "n": 2, "text": "دقيقتين"},
+      {"name": "minute 3", "unit": "minute", "n": 3, "text": "٣ دقائق"},
+      {"name": "minute 10", "unit": "minute", "n": 10, "text": "١٠ دقائق"},
+      {"name": "minute 11", "unit": "minute", "n": 11, "text": "١١ دقيقة"},
+      {"name": "second 1", "unit": "second", "n": 1, "text": "ثانية"},
+      {"name": "second 2", "unit": "second", "n": 2, "text": "ثانيتين"},
+      {"name": "second 3", "unit": "second", "n": 3, "text": "٣ ثوانٍ"},
+      {"name": "second 10", "unit": "second", "n": 10, "text": "١٠ ثوانٍ"},
+      {"name": "second 11", "unit": "second", "n": 11, "text": "١١ ثانية"},
+      {"name": "minute 0", "unit": "minute", "n": 0, "text": "٠ دقيقة"},
+      {"name": "second 0", "unit": "second", "n": 0, "text": "٠ ثانية"},
+      {"name": "hour 23", "unit": "hour", "n": 23, "text": "٢٣ ساعة"},
+      {"name": "minute 59", "unit": "minute", "n": 59, "text": "٥٩ دقيقة"},
+      {"name": "minute 100", "unit": "minute", "n": 100, "text": "١٠٠ دقيقة"},
+      {"name": "minute 103", "unit": "minute", "n": 103, "text": "١٠٣ دقائق"},
+      {"name": "minute 111", "unit": "minute", "n": 111, "text": "١١١ دقيقة"}
+    ]
   }
 }
