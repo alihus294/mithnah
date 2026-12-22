@@ -11,6 +11,7 @@
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "wall/ornaments.h"
+#include "wall/wall_format.h"
 #include "wall/wall_strings.h"
 
 namespace mithnah::wall {
@@ -431,7 +432,10 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
         if (clip.intersects(L.countdown)) {
             const double pad = 26 * unit_;
             const QRectF inner = L.countdown.adjusted(pad, 4 * unit_, -pad, -4 * unit_);
-            const int px = fitPx(s.countdown, TextRole::Countdown, inner.width(), inner.height(), 1.0);
+            // sized for the longest countdown too: «بعد ساعة» must not grow for a minute between two longer texts
+            static const QString longest = strings::countdownPrefix() + QLatin1Char(' ') + countdownText((10 * 60 + 59) * 60000LL);
+            const int px = std::min(fitPx(s.countdown, TextRole::Countdown, inner.width(), inner.height(), 1.0),
+                                    fitPx(longest, TextRole::Countdown, inner.width(), inner.height(), 1.0));
             const Run r = shape(s.countdown, TextRole::Countdown, px, pal.textPrimary);
             recordPx(TextRole::Countdown, px);
             const QRectF pill(L.countdown.center().x() - (r.w + 2 * pad) / 2, L.countdown.top() + 2 * unit_, r.w + 2 * pad, L.countdown.height() - 4 * unit_);

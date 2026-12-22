@@ -47,7 +47,7 @@ std::optional<Config> withLeaves(const Config& base, const FlatConfig& leaves);
 QString fieldLabelAr(const QString& leafKey);
 /// Every leaf key of the schema (for tests and for the settings screen).
 QStringList allLeafKeys();
-/// "<label>: <old> ← <new>" (booleans مُفعَّل / معطَّل, empty or null —; adjustments "تعديل <prayer>: a ← b د").
+/// "<label>: من <old> إلى <new>" (booleans مُفعَّل / معطَّل, empty or null (فارغ); adjustments "تعديل <prayer>: من a إلى b د").
 QString summarizeChangeAr(const FieldChange& change);
 QStringList summarizeChangesAr(const QVector<FieldChange>& changes);
 

@@ -402,7 +402,7 @@
   function errorText(m) {
     var p = m.payload;
     var t = p.messageAr || 'حدث خطأ';
-    if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (' + C.formatRetry(p.retryAfterSec) + ')';
+    if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (بعد ' + C.formatRetry(p.retryAfterSec) + ')';
     // UX-C11: a message that says "call support" also says whom (the contact the wall's settings hold, from the dashboard)
     if (C.pointsToSupport(p.code)) {
       var who = C.supportLine(data.dashboard ? data.dashboard.supportContact : undefined);

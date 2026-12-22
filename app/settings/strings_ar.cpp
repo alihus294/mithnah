@@ -377,7 +377,8 @@ QStringList allStrings() {
         s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
         out << s;
     }
-    for (const UnitForms& f : kUnits) out << QString::fromUtf8(f.one) << QString::fromUtf8(f.two) << QString::fromUtf8(f.few) << QString::fromUtf8(f.many);
+    for (const Unit u : {Unit::Day, Unit::Hour, Unit::Minute, Unit::Second})
+        for (const int n : {1, 2, 3, 11}) out << countedUnit(u, n);
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << monthName(m);
     return out;

@@ -229,6 +229,9 @@ class NsisFirewall(unittest.TestCase):
         self.assertEqual(confirm.count("Call RuleDisabled"), 2, "both programs")
         for program in ("$INSTDIR\\app\\mithnah.exe", "$INSTDIR\\app.old\\mithnah.exe"):
             self.assertIn('StrCpy $R0 "%s"' % program, confirm)
+        self.assertRegex(confirm, r'\$\{If\} \$R0 != ""\s+StrCpy \$FwShowExit \$R0\s+\$\{EndIf\}', "what was found decides")
+        uninstall = "\n".join(self.code_lines(self.text.split('Section "Uninstall"')[1].split("SectionEnd")[0]))
+        self.assertRegex(uninstall, r'"firewall_show_exit"\s+\$\{If\} \$1 == "disabled"\s+StrCpy \$2 "ok"', "the uninstaller still removes them")
         body = "\n".join(self.code_lines(function_body(self.text, "RuleDisabled")))
         for word in ('"|Name=${FW_RULE}|"', '"|App=$R0|"', '"|Active=FALSE|"'):
             self.assertIn(word, body)

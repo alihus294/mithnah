@@ -590,6 +590,11 @@ Section "Uninstall"
   ; earlier run whose state file is gone, and deleting a rule that does not exist is harmless). Otherwise only when this installation added it
   ; AND somebody is looking at the screen; declining just leaves a harmless rule for a program that no longer exists.
   ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
+  ; rules of an earlier install that somebody switched off are recorded as not there (ConfirmFirewallRules), yet they are ours to remove
+  ReadINIStr $1 "$INSTDIR\install-info.ini" "install" "firewall_show_exit"
+  ${If} $1 == "disabled"
+    StrCpy $2 "ok"
+  ${EndIf}
   ClearErrors
   ${un.GetOptions} $InstArgs "/FIREWALL" $1
   ${IfNot} ${Errors}

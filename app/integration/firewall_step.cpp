@@ -106,9 +106,11 @@ std::optional<QStringList> firewallRuleProgramsNow(const QString& ruleName) {
         ULONG got = 0;
         if (it->Next(1, &item.v, &got) != S_OK || got != 1) break;
         if (item.v.vt != VT_DISPATCH || !item.v.pdispVal) continue;
-        VariantGuard name, app;
+        VariantGuard name, app, enabled;
         if (!dispCall(item.v.pdispVal, L"Name", DISPATCH_PROPERTYGET, nullptr, 0, &name.v)) continue;
         if (QString::compare(variantString(name.v), ruleName, Qt::CaseInsensitive) != 0) continue;
+        // a rule that is switched off lets no phone in: it is not there, as for the installer (ConfirmFirewallRules)
+        if (dispCall(item.v.pdispVal, L"Enabled", DISPATCH_PROPERTYGET, nullptr, 0, &enabled.v) && enabled.v.vt == VT_BOOL && enabled.v.boolVal == VARIANT_FALSE) continue;
         if (dispCall(item.v.pdispVal, L"ApplicationName", DISPATCH_PROPERTYGET, nullptr, 0, &app.v)) programs << variantString(app.v);
     }
     return programs;

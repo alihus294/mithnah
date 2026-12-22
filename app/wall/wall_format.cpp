@@ -32,8 +32,10 @@ QString countdownText(qint64 remainingMs) {
     using common::countedUnit;
     using common::Unit;
     // ruling 865 U3: each count agrees with its number; a part that is zero beside a larger one is not said («بعد ساعة», never «ساعة و ٠ دقيقة»)
+    // the «و» is written on to a word («ساعة ودقيقة») and stands apart from a figure («ساعة و ١٥ دقيقة»)
     const auto two = [](const QString& large, qint64 small, Unit unit) {
-        return small == 0 ? large : large + QLatin1Char(' ') + strings::andWord() + QLatin1Char(' ') + countedUnit(unit, small);
+        const QString space = QStringLiteral(" ");
+        return small == 0 ? large : large + space + strings::andWord() + (small <= 2 ? QString() : space) + countedUnit(unit, small);
     };
     if (h > 0) return two(countedUnit(Unit::Hour, h), m, Unit::Minute);
     if (m > 0) return two(countedUnit(Unit::Minute, m), s, Unit::Second);
