@@ -343,8 +343,6 @@ QString monthName(int month1) {
     return wall::strings::gregorianMonthName(month1 < 1 ? 1 : month1 > 12 ? 12 : month1);
 }
 
-QString countedUnit(Unit unit, std::int64_t n) { return common::countedUnit(unit, n); }   // the one rule (ruling 865 U3): core/common/count_text.h
-
 QString durationText(std::int64_t ms) {
     // the two largest non-zero units of the difference, rounded to the minute: «٣ ساعات و١٠ دقائق», «ساعتان», «يومان و٣ ساعات»
     const std::int64_t totalMin = (std::max<std::int64_t>(0, ms) + 30000) / 60000;
