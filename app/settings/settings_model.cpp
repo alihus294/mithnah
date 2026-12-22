@@ -614,9 +614,11 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     if (trusted && !two) {
         // nothing to ask: today's screen
         header(Str::TimeTabHeader);
-        clockRow(QStringLiteral("time.clock"), v.wall, QString(), false, false);
-        info(QStringLiteral("time.question"), str(Str::TimeQuestion));
-        action(QStringLiteral("time.confirm"), str(Str::TimeYes));
+        // the date, the question and «نعم» are in view when the tab opens: at the largest text on 1366x768 the button was cut at its bottom, so the
+        // screen yields as a question does (ruling 706's levels), and at level 2 the time is drawn in the compact size
+        clockRow(QStringLiteral("time.clock"), v.wall, QString(), timeFit >= 2, false, true, 1);
+        info(QStringLiteral("time.question"), str(Str::TimeQuestion), false, 1);
+        action(QStringLiteral("time.confirm"), str(Str::TimeYes), false, false, 1);
         header(Str::TimeFixHeader);
         fixBlock(false, true);
         return;
