@@ -480,3 +480,15 @@ test('dayCountText answers every row of remote/protocol/vectors.json dayCount', 
   // a count the wall never sends is still a sentence, not «بعد NaN»
   for (const bad of [NaN, undefined, null, Infinity, 'x']) assert.equal(C.dayCountText(bad), 'اليوم', String(bad));
 });
+
+// Row 74: the page keeps its own two tables of prayer names; the words are written out here, never read from a shared table. The night is «منتصف الليل» in full.
+const pageTable = (name) => {
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  const found = [...app.matchAll(new RegExp(`var ${name} = (\\{[^}]*\\});`, 'g'))];
+  assert.equal(found.length, 1, name);
+  return new Function(`return ${found[0][1]};`)();
+};
+test('prayer names: the page says these words', () => {
+  assert.deepEqual(pageTable('PRAYER_AR'), { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء', midnight: 'منتصف الليل' });
+  assert.deepEqual(pageTable('TRACKER_PRAYER_AR'), { fajr: 'الفجر', dhuhr: 'الظهر', jumuah: 'الجمعة', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' });
+});

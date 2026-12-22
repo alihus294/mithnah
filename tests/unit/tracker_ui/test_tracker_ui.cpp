@@ -395,6 +395,17 @@ private slots:
     }
 
     // --- strings -------------------------------------------------------------------------------------------------------------------------------------
+    /// Row 74: the tracker's six names, written out here (never read from the shared table); Friday's prayer is «الجمعة».
+    void thePrayerNamesAreTheseWords() {
+        QCOMPARE(tracker::strings::prayerName(Prayer::Fajr), QStringLiteral("الفجر"));
+        QCOMPARE(tracker::strings::prayerName(Prayer::Dhuhr), QStringLiteral("الظهر"));
+        QCOMPARE(tracker::strings::prayerName(Prayer::Jumuah), QStringLiteral("الجمعة"));
+        QCOMPARE(tracker::strings::prayerName(Prayer::Asr), QStringLiteral("العصر"));
+        QCOMPARE(tracker::strings::prayerName(Prayer::Maghrib), QStringLiteral("المغرب"));
+        QCOMPARE(tracker::strings::prayerName(Prayer::Isha), QStringLiteral("العشاء"));
+        QCOMPARE(tracker::strings::presetLabel(Prayer::Jumuah), QStringLiteral("الجمعة · ركعتان"));
+    }
+
     void everyTrackerStringHasGlyphsInTheUiFont() {
         QVERIFY(fonts::loadUiFont().ok());
         const QStringList all = tracker::strings::all();

@@ -46,6 +46,18 @@ private slots:
         QVERIFY2(s.size() <= 82, qPrintable(s));   // the longest sentence this row has had
     }
 
+    /// Row 74: the seven cells' names as the wall has always shown them, written out here (never read from the shared table). The night is the short «الليل»;
+    /// a name the board has no cell for is empty, and the list of all strings starts with these seven in the board's order.
+    void thePrayerNamesAreTheseWords() {
+        const QStringList keys = {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"};
+        const QStringList words = {QStringLiteral("الفجر"), QStringLiteral("الشروق"), QStringLiteral("الظهر"), QStringLiteral("العصر"),
+                                   QStringLiteral("المغرب"), QStringLiteral("العشاء"), QStringLiteral("الليل")};
+        for (int i = 0; i < keys.size(); ++i) QCOMPARE(wall::strings::prayerName(keys[i]), words[i]);
+        QCOMPARE(wall::strings::all().mid(0, 7), words);
+        for (const char* other : {"jumuah", "Fajr", "x", ""}) QVERIFY2(wall::strings::prayerName(QLatin1String(other)).isEmpty(), other);
+        QCOMPARE(wall::strings::weekdayName(5), QStringLiteral("الجمعة"));   // the weekday is the wall's own list, not a prayer's name
+    }
+
     void formattedValuesHaveTheirGlyphsToo() {
         QStringList samples;
         for (int h = 0; h < 24; ++h)

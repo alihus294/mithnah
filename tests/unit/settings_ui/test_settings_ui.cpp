@@ -232,6 +232,17 @@ private slots:
         }
     }
 
+    /// Row 74: the names of the six adjustment rows, written out here (never read from the shared table).
+    void thePrayerNamesAreTheseWords() {
+        QCOMPARE(str(Str::Fajr), QStringLiteral("الفجر"));
+        QCOMPARE(str(Str::Sunrise), QStringLiteral("الشروق"));
+        QCOMPARE(str(Str::Dhuhr), QStringLiteral("الظهر"));
+        QCOMPARE(str(Str::Asr), QStringLiteral("العصر"));
+        QCOMPARE(str(Str::Maghrib), QStringLiteral("المغرب"));
+        QCOMPARE(str(Str::Isha), QStringLiteral("العشاء"));
+        QCOMPARE(weekdayName(5), QStringLiteral("الجمعة"));   // the weekday is the settings' own list, not a prayer's name
+    }
+
     void everyStringHasItsGlyphsInTheBundledFont() {
         for (const QString& s : allStrings()) {
             const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);

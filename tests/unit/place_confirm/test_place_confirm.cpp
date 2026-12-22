@@ -53,6 +53,15 @@ private slots:
         qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
     }
 
+    /// Row 74: the names of the card's five times, written out here (never read from the shared table).
+    void thePrayerNamesAreTheseWords() {
+        QCOMPARE(str(Str::Fajr), QStringLiteral("الفجر"));
+        QCOMPARE(str(Str::Dhuhr), QStringLiteral("الظهر"));
+        QCOMPARE(str(Str::Asr), QStringLiteral("العصر"));
+        QCOMPARE(str(Str::Maghrib), QStringLiteral("المغرب"));
+        QCOMPARE(str(Str::Isha), QStringLiteral("العشاء"));
+    }
+
     void stringTableIsInOrderWithGlyphs() {
         QCOMPARE(stringCount(), static_cast<int>(Str::kCount));
         for (int i = 0; i < stringCount(); ++i) {
