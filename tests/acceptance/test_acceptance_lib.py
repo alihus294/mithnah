@@ -1010,7 +1010,7 @@ class Steps(unittest.TestCase):
         import acceptance
         self.assertEqual(set(acceptance.STEPS), set(acceptance.ALL_STEPS))
         self.assertEqual(set(acceptance.TITLES), set(acceptance.ALL_STEPS))
-        for name in ("usb-full", "feed-delta", "ten-minutes", "mid-apply", "unarmed", "bad-version", "kill-hang", "no-firewall", "screens", "city-weak", "mup-check"):
+        for name in ("usb-full", "feed-delta", "ten-minutes", "mid-apply", "unarmed", "bad-version", "kill-hang", "splash-cases", "no-firewall", "screens", "city-weak", "mup-check"):
             self.assertIn(name, acceptance.ALL_STEPS)
 
 
@@ -1222,6 +1222,303 @@ class UpdateSteps(unittest.TestCase):
         self.assertEqual(installed, [real])
 
 
+class SplashCases(unittest.TestCase):
+    """splash-cases (row 61, rulings 849 and 850): what is checked, what is only recorded, and that nothing unmeasured passes."""
+    OURS, NOTE, APP, NOBODY = (7, "launcher.exe"), (9, "notepad.exe"), (21, "mithnah.exe"), (0, "")
+
+    def step(self, call):
+        st = report.Step("splash-cases", "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = call(st)
+        return st, result
+
+    def wait(self, middle, front=None, failures=2, ups=None, **kw):
+        """check_wait over a watch that takes one look for each entry of `middle`; the last entry of `late` is a look after the wait."""
+        import acceptance
+        middle, front, late = list(middle), list(front or middle), kw.pop("late", 0)
+        active = list(kw.pop("active", [False] * len(middle)))
+        looks = {"n": 0}
+
+        def shown_at(x, y):
+            looks["n"] += 1
+            return middle[looks["n"] - 1]
+
+        def watch(read_log, look, failures, timeout, during=None):
+            seen = [look() for _ in middle]
+            return (2.0, seen[:len(seen) - late]) if seen else (None, [])
+        up = iter(ups or [True] * len(middle))
+        with mock.patch.multiple(acceptance.osx, screen_size=lambda: (1024, 768), shown_at=shown_at, foreground=lambda: front[looks["n"] - 1],
+                                 made_active=lambda pid: active[looks["n"] - 1],
+                                 windows_above=lambda pid: ["notepad.exe/Notepad [256,192 512x384]"] if middle[looks["n"] - 1] != self.OURS else [],
+                                 visible_windows=lambda: [(7, "Mithnah", 1)] if next(up) else []), mock.patch.object(acceptance, "watch_wait", watch):
+            return self.step(lambda st: acceptance.check_wait(st, 7, lambda: "", failures, 30, **kw))
+
+    def test_kill_hang_stays_strict_about_the_middle(self):
+        st, _ = self.wait([self.OURS, self.OURS])
+        self.assertEqual([t for _, t in st.checks], ["wait 2 (2.0 s): a window of the launcher is up at each look (2 of 2)",
+                                                     "wait 2: the middle of the screen shows launcher.exe at every look"])
+        self.assertEqual(st.status, "pass")
+        for n in (1, 2, 3, 4):
+            self.assertEqual(self.wait([self.OURS, self.NOTE], failures=n)[0].status, "fail", n)
+        self.assertEqual(self.wait([(8, "launcher.exe")])[0].status, "fail", "another launcher")
+        self.assertEqual(self.wait([self.NOTE], failures=5)[0].status, "pass", "the technician's windows are in front on purpose")
+        self.assertEqual(self.wait([self.OURS, self.OURS], ups=[True, False])[0].status, "fail")
+
+    def test_the_new_stage_records_the_middle(self):
+        st, (fronts, active) = self.wait([self.NOTE, self.OURS, self.NOTE], [self.NOTE, self.NOBODY, self.APP], recorded="a", active=[True, False, None])
+        self.assertEqual(st.status, "pass")
+        self.assertEqual(len(st.checks), 1)
+        self.assertEqual(fronts, [self.NOTE, self.NOBODY, self.APP])
+        self.assertEqual(active, [True, False, None])
+        text = "\n".join(st.notes)
+        for said in ("a, wait 2: THE MIDDLE OF THE SCREEN SHOWS notepad.exe (2), launcher.exe (1); this launcher's window at 1 of 3 looks",
+                     "in front is notepad.exe (1), no window (1), mithnah.exe (1)", "notepad.exe/Notepad [256,192 512x384] (2)", "nothing (1)",
+                     "the splash is the active window of its own thread: yes (1), no (1), not readable (1)"):
+            self.assertIn(said, text)
+        self.assertEqual(st.data["a_wait_2"]["in_front"], 1)
+
+    def test_the_new_stage_still_needs_the_splash_up_and_a_look(self):
+        self.assertEqual(self.wait([self.NOTE, self.NOTE], ups=[True, False], recorded="b")[0].status, "fail")
+        st, _ = self.wait([], recorded="b")
+        self.assertEqual(st.status, "fail")
+        self.assertIn("INCONCLUSIVE", st.checks[0][1])
+
+    def test_a_late_look_is_not_recorded(self):
+        _, seen = self.wait([self.NOTE, self.APP], recorded="a", late=1)
+        self.assertEqual(seen, ([self.NOTE], [False]))
+
+    def test_the_foreground_in_a_re_show(self):
+        import acceptance
+
+        def verdict(before, fronts, active=False):
+            st, _ = self.step(lambda st: acceptance.check_front_not_taken(st, 7, 1, before, fronts, [False] * (len(fronts) - 1) + [active] * bool(fronts)))
+            return st.status, "INCONCLUSIVE" in st.checks[0][1]
+        self.assertEqual(verdict(self.NOTE, [self.NOTE, self.NOTE]), ("pass", False))
+        self.assertEqual(verdict(self.APP, [self.NOBODY, self.NOTE]), ("pass", False), "the app in front was killed: Windows chooses the next")
+        self.assertEqual(verdict(self.NOTE, [self.NOTE, self.OURS]), ("fail", False))
+        self.assertEqual(verdict(self.NOTE, [self.NOTE, self.NOTE], active=True), ("fail", False), "Windows refused it the front, but it was shown the activating way")
+        self.assertEqual(verdict(self.NOTE, [self.NOTE], active=None), ("fail", True), "not readable")
+        self.assertEqual(verdict(self.NOTE, []), ("fail", True), "no look")
+        self.assertEqual(verdict(self.NOBODY, [self.NOBODY]), ("fail", True), "a desktop that shows no foreground at all measures nothing")
+        self.assertEqual(verdict(self.OURS, [self.OURS]), ("fail", True), "it was in front before the splash came back")
+
+    def test_a_picture_counts_only_inside_the_wait(self):
+        import acceptance
+        for taken, inside, want in ((True, True, ("pass", False)), (True, False, ("fail", True)), (False, True, ("fail", True))):
+            with mock.patch.object(acceptance.osx, "desktop_screenshot", lambda path: taken):
+                st, _ = self.step(lambda st: acceptance.picture_in_wait(st, "x/y.png", lambda: inside))
+            self.assertEqual((st.status, "INCONCLUSIVE" in st.checks[0][1]), want)
+
+    def test_supervised(self):
+        import acceptance
+        ev = acceptance.ll.table.ev
+        four = (ev("app.started") + "\n" + ev("app.failed") + " reason=crash code=1\n") * 4
+
+        def verdict(log, running=True):
+            proc = mock.Mock(poll=lambda: None if running else 0)
+            with mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
+                return self.step(lambda st: acceptance.check_supervised(st, "a", proc, lambda: log, 4))[0].status
+        self.assertEqual(verdict(four + ev("app.started")), "pass")
+        self.assertEqual(verdict(four), "fail", "the last restart is missing")
+        self.assertEqual(verdict(four + ev("app.started"), running=False), "fail", "the launcher ended")
+        self.assertEqual(verdict(four.replace("reason=crash", "reason=hang", 1) + ev("app.started")), "fail", "not the failure this case makes")
+
+    def test_the_foreign_window_must_be_where_the_case_needs_it(self):
+        import acceptance
+
+        def verdict(middle, front, topmost, need_front, is_topmost=True):
+            w = acceptance.ForeignWindow("w", topmost)
+            w.proc, w.hwnd = mock.Mock(pid=9, poll=lambda: None), 5
+            with mock.patch.multiple(acceptance.osx, screen_size=lambda: (1024, 768), shown_at=lambda x, y: middle, foreground=lambda: front,
+                                     is_topmost=lambda hwnd: is_topmost), mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
+                st, ok = self.step(lambda st: w.check_ready(st, "x", need_front))
+            self.assertEqual(ok, st.status == "pass")
+            self.assertEqual("INCONCLUSIVE" in st.checks[0][1], not ok)
+            return ok
+        self.assertTrue(verdict(self.NOTE, self.APP, True, False))
+        self.assertFalse(verdict(self.APP, self.NOTE, True, False), "covered")
+        self.assertFalse(verdict(self.NOTE, self.NOTE, True, False, is_topmost=False))
+        self.assertTrue(verdict(self.NOTE, self.NOTE, False, True, is_topmost=False))
+        self.assertFalse(verdict(self.NOTE, self.APP, False, True, is_topmost=False), "it does not hold the front")
+        self.assertFalse(verdict(self.NOTE, self.NOTE, False, True, is_topmost=True), "the other case")
+
+    def test_the_app_must_have_had_the_front_when_it_died(self):
+        import acceptance
+
+        def verdict(before, fronts):
+            st, _ = self.step(lambda st: acceptance.check_front_not_taken(st, 7, 2, before, fronts, [False] * len(fronts), holder=self.APP[0]))
+            return st.status, "INCONCLUSIVE" in st.checks[0][1]
+        self.assertEqual(verdict(self.APP, [self.NOTE, self.NOTE]), ("pass", False))
+        self.assertEqual(verdict(self.APP, [self.NOTE, self.OURS]), ("fail", False))
+        self.assertEqual(verdict(self.NOTE, [self.NOTE]), ("fail", True), "not the case of a real wall")
+
+    def test_a_launcher_the_stopper_cannot_stop_is_ended(self):
+        import acceptance
+        with tempfile.TemporaryDirectory() as tmp:
+            for stop in (mock.Mock(side_effect=RuntimeError("the stopper hangs")), mock.Mock(return_value=None)):
+                proc, foreign, killed = mock.Mock(pid=7, poll=lambda: None), mock.Mock(), []
+                managers = mock.Mock(return_value=[99])
+                with mock.patch.multiple(acceptance, start_launcher=lambda *a, **k: proc, stop_launcher=stop, log_of=lambda inst: ""), \
+                        mock.patch.multiple(acceptance.osx, pids_of=managers, kill_pid=lambda pid, wine=False: killed.append(pid)), \
+                        mock.patch.object(acceptance.ri, "wall_pids", lambda inst: [21]), mock.patch.object(acceptance.traceback, "print_exc", lambda: None):
+                    st, _ = self.step(lambda st: acceptance._splash_case(mock.Mock(shots=tmp, wine=False), st, "a", tmp, tmp, [], foreign, lambda start, log, picture: start()))
+                proc.kill.assert_called_once_with()
+                foreign.close.assert_called_once_with(st)
+                self.assertEqual(killed, [21], "the wall of the case, and no Task Manager: the stage opens none")
+                self.assertEqual(st.status, "fail", "a launcher that had to be ended is said")
+
+    def desk(self, front_in_wait, raise_in=None, app_comes_forward=True, active=False):
+        """The whole stage over a faked desktop: a launcher (7), an app (21) and the foreign window (9). -> (step, [what was closed])."""
+        import acceptance
+        ev = acceptance.ll.table.ev
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = {"log": "", "splash": False, "launcher": None, "foreign": False, "front": self.APP, "case": 0}
+        closed, shots = [], []
+
+        def write(line):
+            d["log"] += time.strftime("%Y-%m-%dT%H:%M:%S.000 ", time.gmtime()) + line + "\n"
+
+        def popen(cmd, **kw):
+            if "notepad" in cmd[0].lower():
+                d["foreign"], d["front"] = True, self.NOTE
+                return mock.Mock(pid=9, poll=lambda: None, kill=lambda: (closed.append("foreign"), d.update(foreign=False)))
+            self.fail("nothing else is started here: %s" % cmd)
+
+        def start(ctx, inst, data, extra, fast=False):
+            self.assertFalse(fast, "real waits")
+            self.assertIsNone(d["launcher"], "the launcher of the case before is still there")
+            d.update(launcher=mock.Mock(pid=7, poll=lambda: None), case=d["case"] + 1, splash=d["case"] == 1)
+            write(ev("app.started"))
+            return d["launcher"]
+
+        def stop(ctx, proc):
+            closed.append("launcher")
+            d.update(launcher=None, splash=False)
+            return 0
+
+        def watch(read_log, look, failures, timeout, during=None):
+            if raise_in == d["case"]:
+                raise RuntimeError("boom")
+            write(ev("app.failed") + " reason=crash code=1")
+            write(ev("backoff") + " ms=60000 failures=%d" % failures)
+            before, d["front"], d["splash"] = d["front"], front_in_wait, True
+            seen = [look()]
+            if during:
+                during()
+            seen.append(look())
+            d["front"], d["splash"] = before, d["case"] == 2
+            write(ev("app.started"))
+            return 60.0, seen
+        ctx = mock.Mock(inst=os.path.join(tmp.name, "inst"), work=tmp.name, shots=tmp.name, wine=False)
+        windows = lambda: [(21, "Mithnah", 3)] * (d["case"] == 1) + ([(7, "Mithnah", 1)] if d["splash"] else []) + ([(9, "x - Notepad", 5)] if d["foreign"] else [])  # noqa: E731
+        with mock.patch.multiple(acceptance.osx, IS_WINDOWS=True, screen_size=lambda: (1024, 768), shown_at=lambda x, y: self.NOTE if d["foreign"] else self.OURS,
+                                 foreground=lambda: d["front"], bring_to_front=lambda hwnd: d.update(front=self.APP) if app_comes_forward and hwnd == 3 else None, windows_above=lambda pid: [], visible_windows=windows, pids_of=lambda exe: [],
+                                 made_active=lambda pid: active, place_window=lambda hwnd, rect, topmost: d.update(topmost=topmost), is_topmost=lambda hwnd: d["topmost"], click=lambda x, y: True,
+                                 kill_pid=lambda pid, wine=False: None, desktop_screenshot=lambda path: shots.append(os.path.basename(path)) or True), \
+                mock.patch.multiple(acceptance, start_launcher=start, stop_launcher=stop, watch_wait=watch, installed_ok=lambda ctx, st: True, log_of=lambda inst: d["log"],
+                                    poll=lambda cond, seconds, step=0: cond()), \
+                mock.patch.multiple(acceptance.ri, wall_pids=lambda inst: [21] if d["launcher"] else [], install=lambda name, files, version: os.path.join(tmp.name, name)), \
+                mock.patch.object(acceptance.s, "version_files", lambda version, **kw: self.assertEqual(kw, {"mode": "crash"}) or {}), \
+                mock.patch.object(acceptance.seed, "write", lambda data: None), mock.patch.object(acceptance.subprocess, "Popen", popen), \
+                mock.patch.object(acceptance.time, "sleep", lambda s: None), mock.patch.object(acceptance.traceback, "print_exc", lambda: None):
+            st, _ = self.step(lambda st: acceptance.step_splash_cases(ctx, st))
+        self.assertFalse(d["foreign"], "the foreign window never stays")
+        return st, closed, shots
+
+    def test_the_stage_runs_to_its_end(self):
+        st, closed, shots = self.desk(self.NOTE)
+        self.assertEqual([t for ok, t in st.checks if not ok], [])
+        self.assertEqual(closed, ["launcher", "foreign"] * 2)
+        self.assertEqual(shots, ["splash-case-a-topmost.png", "splash-case-b-front-from-boot.png"])
+        self.assertEqual({k for k in st.data if "wait" in k}, {"%s_wait_%d" % (c, n) for c in "ab" for n in (1, 2, 3, 4)})
+        self.assertIn("boot", " ".join(st.notes))
+
+    def test_a_splash_that_takes_the_front_fails_only_where_it_is_shown_again(self):
+        st, _, _ = self.desk(self.OURS)
+        bad = [t for ok, t in st.checks if not ok]
+        self.assertEqual(len(bad), 4)
+        self.assertTrue(all(t.startswith("a, wait ") for t in bad), bad)
+
+    def test_a_splash_shown_the_activating_way_fails_though_windows_refuses_it_the_front(self):
+        st, _, _ = self.desk(self.NOTE, active=True)
+        bad = [t for ok, t in st.checks if not ok]
+        self.assertEqual(len(bad), 4, bad)
+        self.assertTrue(all(t.startswith("a, wait ") for t in bad), "in case b it is only recorded: %s" % bad)
+
+    def test_an_app_that_does_not_come_forward_is_inconclusive(self):
+        st, _, _ = self.desk(self.NOTE, app_comes_forward=False)
+        bad = [t for ok, t in st.checks if not ok]
+        self.assertEqual(len(bad), 3, bad)
+        self.assertTrue(all("INCONCLUSIVE: a, wait %d" % n in t for n, t in zip((2, 3, 4), bad)), bad)
+
+    def test_a_case_that_crashes_hides_nothing_and_leaves_nothing(self):
+        for case in (1, 2):
+            st, closed, shots = self.desk(self.NOTE, raise_in=case)
+            self.assertEqual(st.status, "fail")
+            self.assertEqual(closed, ["launcher", "foreign"] * 2)
+            self.assertEqual(len(shots), 1, "the other case still ran")
+
+
+class ScreenOfXvfb(unittest.TestCase):
+    """lib/xwd.py: the Wine image has no screenshot program; Xvfb -fbdir keeps the screen in an xwd file (row 62)."""
+
+    def xwd(self, rows, depth=24, pad=8):
+        w, h, name = len(rows[0]), len(rows), b"Xvfb\0"
+        line = w * 4 + pad
+        head = struct.pack(">25I", 100 + len(name), 7, 2, depth, w, h, 0, 0, 32, 0, 32, 32, line, 4, 0xFF0000, 0xFF00, 0xFF, 8, 256, 2, w, h, 0, 0, 0)
+        pixels = b"".join(b"".join(bytes((b, g, r, 0)) for r, g, b in row) + b"\xEE" * pad for row in rows)
+        return head + name + b"\x11" * 24 + pixels
+
+    def test_to_png(self):
+        import make_splash
+        from lib import xwd
+        rows = [[(1, 2, 3), (4, 5, 6), (7, 8, 9)], [(0x0E, 0x3B, 0x2E), (255, 0, 0), (0, 0, 255)]]
+        with tempfile.TemporaryDirectory() as d:
+            src, png = os.path.join(d, "s"), os.path.join(d, "s.png")
+            with open(src, "wb") as f:
+                f.write(self.xwd(rows))
+            xwd.to_png(src, png)
+            self.assertEqual(make_splash.read_png(png), (3, 2, rows))
+
+    def test_what_it_does_not_know_is_refused(self):
+        from lib import xwd
+        with tempfile.TemporaryDirectory() as d:
+            for data in (b"", self.xwd([[(1, 2, 3)]], depth=16), self.xwd([[(1, 2, 3)]])[:-9]):
+                src = os.path.join(d, "s")
+                with open(src, "wb") as f:
+                    f.write(data)
+                with self.assertRaises(ValueError):
+                    xwd.to_png(src, os.path.join(d, "s.png"))
+                self.assertFalse(os.path.exists(os.path.join(d, "s.png")))
+
+    def test_the_tree_for_wine_is_a_whole_installation(self):
+        import acceptance
+        import wine_splash
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(acceptance.s, "ARGS", None):
+            exe = os.path.join(d, "x.exe")
+            with open(exe, "wb") as f:
+                f.write(b"MZ")
+            root = wine_splash.crash_tree(exe, exe, d)
+            self.assertTrue(os.path.exists(os.path.join(root, "launcher.exe")))
+            self.assertEqual(acceptance.s.tree_version(os.path.join(root, "app")), "1.0.0")
+            with open(os.path.join(root, "app", "fakeapp.ini")) as f:
+                self.assertIn("mode=crash", f.read())
+
+    def test_what_the_picture_shows(self):
+        import acceptance
+        import wine_splash
+        bg, gold = acceptance.make_splash.BG, acceptance.make_splash.FG
+        splash = [[bg] * 640 for _ in range(400)]
+        splash[200][320] = gold
+        for rows, want in (([[(0, 0, 0)] * 640] * 400, "NOT the splash"), ([[bg] * 640] * 400, "NOT the splash"), (splash, "the splash")):
+            with mock.patch.object(acceptance.make_splash, "read_png", lambda path: (640, 400, rows)), \
+                    mock.patch.object(acceptance, "words_on_the_splash", lambda path: "retry"):
+                said = wine_splash.describe_splash("x.png")
+            self.assertTrue(said.startswith(want), said)
+            self.assertIn("retry", said)
+
+
 class Builds(unittest.TestCase):
     """Ruling 135: every stage runs on exactly one build; the four acceptance switches are the acceptance build's."""
 
@@ -1237,7 +1534,7 @@ class Builds(unittest.TestCase):
     def test_the_ruling_135_split(self):
         b = hooks.load_contract()["builds"]
         self.assertEqual(set(b["acceptance"]), {"usb-full", "feed-delta", "bad-version", "mid-apply", "unarmed", "soak-a"})
-        for st in ("install", "ten-minutes", "kill-hang", "no-firewall", "soak-b"):
+        for st in ("install", "ten-minutes", "kill-hang", "splash-cases", "no-firewall", "soak-b"):
             self.assertIn(st, b["shipped"])
 
     def test_only_test_hooks_is_in_the_shipped_exe(self):

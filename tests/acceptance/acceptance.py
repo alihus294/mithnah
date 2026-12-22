@@ -16,6 +16,9 @@ Steps (--only takes a comma list; the CI job runs each as its own workflow step 
   city-weak      ruling 126: the first city search under the weak-PC cap; how long the UI thread was blocked
   kill-hang      the healthy app killed and hung (all threads suspended): the launcher restarts it each time; five failures in a row, its splash up in
                  every wait (ruling 829); then the technician's way out: the Task Manager over the splash, launcher.exe ended, nothing comes back
+  splash-cases   ruling 850: another program's window beside the splash: (a) always on top when the healthy app is killed; (b) in front since before the
+                 launcher started, with an app that never gets healthy. Checked: the splash is up, the launcher goes on, a splash shown again does not
+                 take the foreground. What covers what is recorded only (ruling 849)
   mid-apply      the launcher killed at three points of an apply (build, swap, trial): the next start completes or rolls back, app\\ is complete
   unarmed        a staged update that was never armed is not applied by a launcher restart
   bad-version    a version that never reports healthy rolls back by itself, is marked bad and is not applied again
@@ -34,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from collections import Counter
 from datetime import datetime
 
@@ -54,7 +58,8 @@ from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_ret
 SIZE = ["--size", "1920x1080"]
 SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
 CLICK_SIZE = ["--size", "1024x576"]       # the stages that click (opening the pairing screen) need the whole window on a 1024x768 runner desktop
-ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta", "no-firewall", "screens"]
+ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "splash-cases", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta",
+             "no-firewall", "screens"]
 
 
 # ---- helpers ---------------------------------------------------------------------------------------------------------------------------
@@ -792,15 +797,76 @@ def check_words(st, screenshot, strips=make_splash.STRIPS):
         st.note("wait 4: something is there, but not pixel for pixel one of the two texts: open splash-wait-4.png")
 
 
-def end_leftovers(ctx, managers_before):
-    """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation stays behind for the next steps. -> what was ended."""
-    left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(ctx.inst)]
+def end_leftovers(ctx, managers_before, inst=None):
+    """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation (`inst`: of another one) stays behind for the next steps.
+    `managers_before` None: the stage opens no Task Manager, so none is its to end. -> what was ended."""
+    managers = [] if managers_before is None else [pid for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before]
+    left = [("taskmgr.exe", pid) for pid in managers] + [("mithnah.exe", pid) for pid in ri.wall_pids(inst or ctx.inst)]
     for _, pid in left:
         try:
             osx.kill_pid(pid, ctx.wine)
         except OSError:
             pass   # gone by itself
     return left
+
+
+def launcher_window_up(pid):
+    return any(w[0] == pid for w in osx.visible_windows())
+
+
+def healthy_start(ctx, st, launcher, started, want):
+    """The process ids of start number `want`, once it has sent its healthy signal: only then is the splash gone."""
+    ok = poll(lambda: started() >= want and not launcher_window_up(launcher), 90, 0.25)
+    pids = ri.wall_pids(ctx.inst)
+    st.check(ok and started() == want and len(pids) == 1 and not launcher_window_up(launcher), "start %d: the app is healthy and the splash is gone (%s)" % (want, pids))
+    st.note("start %d: in front is '%s'" % (want, osx.foreground()[1]))   # a note: whether the restarted app has the keyboard is not decided here
+    return pids
+
+
+def _counted(values, nothing):
+    return ", ".join("%s (%d)" % (value or nothing, n) for value, n in Counter(values).most_common())
+
+
+def check_wait(st, launcher, read_log, failures, timeout, during=None, recorded=""):
+    """The wait after failure number `failures` of the launcher with process id `launcher`: its splash is up at each look, and in the first four waits it
+    is what the middle of the screen shows. `recorded` (the letter of a case of splash-cases): the middle is only recorded, with who is in front and what
+    is above the splash at every look. -> ([(pid, exe) in front], [osx.made_active of the splash]), for each look (empty without `recorded`)."""
+    middle = []   # (pid, exe) seen in the middle of the screen, one for each look
+    front = []    # (pid, exe) that has the foreground, one for each look
+    active = []   # whether the splash was made active in its own thread, one for each look
+    above = []    # what stood above the splash: at each look, or at the first that saw something else in the middle
+    name = "%swait %d" % (recorded + ", " if recorded else "", failures)
+
+    def look():
+        w, h = osx.screen_size()
+        middle.append(osx.shown_at(w // 2, h // 2))
+        if recorded:
+            front.append(osx.foreground())
+            active.append(osx.made_active(launcher))
+        if recorded or (middle[-1][0] != launcher and not above):
+            above.append(osx.windows_above(launcher))
+        return launcher_window_up(launcher)
+
+    length, seen = watch_wait(read_log, look, failures, timeout, during)
+    if recorded and not seen:
+        st.check(False, "INCONCLUSIVE: %s: no look inside the wait (%s s)" % (name, length))
+        return [], []
+    st.check(seen and all(seen), "%s (%s s): a window of the launcher is up at each look (%d of %d)" % (name, length, sum(seen), len(seen)))
+    del middle[len(seen):], front[len(seen):], active[len(seen):]   # a look that came too late
+    ours = sum(pid == launcher for pid, _ in middle)
+    st.note("%s: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
+            (name, _counted((exe for _, exe in middle), "nothing known") or "nothing (no look)", ours, len(middle)))
+    if recorded:
+        del above[len(seen):]
+        st.note("%s: in front is %s" % (name, _counted((exe or ("process %d" % pid if pid else "") for pid, exe in front), "no window")))
+        st.note("%s: the splash is the active window of its own thread: %s" % (name, _counted(({True: "yes", False: "no"}.get(a) for a in active), "not readable")))
+        st.note("%s: above the splash, the highest first: %s" % (name, _counted(("no splash seen" if a is None else "; ".join(a) for a in above), "nothing")))
+    elif ours < len(middle) and above:
+        st.note("%s: above the splash, the highest first: %s" % (name, "; ".join(above[0]) or "nothing" if above[0] is not None else "no splash seen"))
+    if failures <= 4 and not recorded:   # in the fifth the technician's windows are in front on purpose
+        st.check(middle and all(exe == "launcher.exe" and pid == launcher for pid, exe in middle), "%s: the middle of the screen shows launcher.exe at every look" % name)
+    st.data[name.replace(", ", "_").replace(" ", "_")] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
+    return front, active
 
 
 def step_kill_hang(ctx, st):
@@ -814,8 +880,6 @@ def step_kill_hang(ctx, st):
     # on Windows the real waits: 1, 2, 5, 10, 30 s
     proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=ctx.wine)
     taken = []
-    middle = []   # (pid, exe) seen in the middle of the screen, one for each look
-    above = []    # what stood above the splash at the first look that saw something else in the middle
 
     def log():
         return log_of(ctx.inst)[log_base:]
@@ -824,43 +888,19 @@ def step_kill_hang(ctx, st):
         return ll.app_starts(log())
 
     def splash_up():
-        return any(w[0] == proc.pid for w in osx.visible_windows())
-
-    def look():
-        w, h = osx.screen_size()
-        middle.append(osx.shown_at(w // 2, h // 2))
-        if middle[-1][0] != proc.pid and not above:
-            above.append(osx.windows_above(proc.pid))
-        return splash_up()
+        return launcher_window_up(proc.pid)
 
     def healthy_app(want):
-        """The process ids of start number `want`, once it has sent its healthy signal: only then is the splash gone."""
-        ok = poll(lambda: started() >= want and not splash_up(), 90, 0.25)
-        pids = ri.wall_pids(ctx.inst)
-        st.check(ok and started() == want and len(pids) == 1 and not splash_up(), "start %d: the app is healthy and the splash is gone (%s)" % (want, pids))
-        st.note("start %d: in front is '%s'" % (want, osx.foreground()[1]))   # a note: whether the restarted app has the keyboard is not decided here
-        return pids
+        return healthy_start(ctx, st, proc.pid, started, want)
 
-    def check_wait(failures, timeout, during=None):
-        del middle[:], above[:]
-        length, seen = watch_wait(log, look, failures, timeout, during)
-        st.check(seen and all(seen), "wait %d (%s s): a window of the launcher is up at each look (%d of %d)" % (failures, length, sum(seen), len(seen)))
-        del middle[len(seen):]   # a look that came too late
-        ours = sum(pid == proc.pid for pid, _ in middle)
-        st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
-                (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
-                 ours, len(middle)))
-        if ours < len(middle) and above:
-            st.note("wait %d: above the splash, the highest first: %s" % (failures, "; ".join(above[0]) or "nothing" if above[0] is not None else "no splash seen"))
-        if failures <= 4:   # in the fifth the technician's windows are in front on purpose
-            st.check(middle and all(exe == "launcher.exe" and pid == proc.pid for pid, exe in middle), "wait %d: the middle of the screen shows launcher.exe at every look" % failures)
-        st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
+    def checked_wait(failures, timeout, during=None):
+        check_wait(st, proc.pid, log, failures, timeout, during)
 
     def kill_healthy(failures, during=None):
         pids = healthy_app(failures)
         killer = threading.Thread(target=lambda: [osx.kill_pid(pid) for pid in pids])   # beside the watch: taskkill takes its time, the first wait is 1 s
         killer.start()
-        check_wait(failures, 30, during)
+        checked_wait(failures, 30, during)
         killer.join()
 
     def picture_of_the_wait():
@@ -907,7 +947,7 @@ def step_kill_hang(ctx, st):
             pids, want = healthy_app(2), 3
         ri.freeze(pids)
         if not ctx.wine:
-            check_wait(2, 60)
+            checked_wait(2, 60)
         st.check(poll(lambda: started() >= want, 120, 0.5) and ll.has(log(), "app.failed", " reason=hang"),
                  "hung (every thread suspended): killed as hung and started again (starts %d)" % started())
         if ctx.wine:
@@ -931,6 +971,193 @@ def step_kill_hang(ctx, st):
             left = end_leftovers(ctx, managers_before)
             if left:
                 st.note("left over and ended: %s" % left)
+
+
+class ForeignWindow:
+    """Another program's window over the middle of the screen, half the screen wide and high, so that the splash is seen around it: Notepad, always on top
+    or an ordinary window. close() belongs in a `finally`: later stages take screenshots."""
+
+    def __init__(self, name, topmost):
+        self.name, self.topmost, self.proc, self.hwnd = name, topmost, None, None
+
+    def _middle(self):
+        w, h = osx.screen_size()
+        return osx.shown_at(w // 2, h // 2)
+
+    def _window(self):
+        self.hwnd = next((hwnd for pid, title, hwnd in osx.visible_windows() if pid == self.proc.pid and title), None)
+        return self.hwnd
+
+    def open(self, ctx):
+        """Opened, put in its place and clicked, as a person would: the click gives it the foreground."""
+        text = os.path.join(ctx.work, self.name + ".txt")
+        with open(text, "w") as f:
+            f.write("acceptance test: %s\n" % self.name)
+        self.proc = subprocess.Popen([os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "notepad.exe"), text])
+        if not poll(self._window, 30, 0.1):
+            return
+        w, h = osx.screen_size()
+        osx.place_window(self.hwnd, (w // 4, h // 4, w // 2, h // 2), self.topmost)
+        if poll(lambda: self._middle()[0] == self.proc.pid, 5, 0.1):
+            osx.click(w // 2, h // 2)
+
+    def check_ready(self, st, when, need_front):
+        """The case is the case only if the window is there, of its kind, seen in the middle and (`need_front`) in front."""
+        there = bool(self.proc and self.hwnd and self.proc.poll() is None)
+        ok = there and poll(lambda: self._middle()[0] == self.proc.pid and osx.is_topmost(self.hwnd) == self.topmost and
+                            (not need_front or osx.foreground()[0] == self.proc.pid), 5, 0.1)
+        state = "%s; the middle shows '%s', in front is '%s'" % (("always on top" if osx.is_topmost(self.hwnd) else "an ordinary window") if there else "NOT THERE",
+                                                                self._middle()[1], osx.foreground()[1])
+        return st.check(ok, "%s%s: the foreign window is where the case needs it (%s)" % ("" if ok else "INCONCLUSIVE: ", when, state))
+
+    def close(self, st):
+        if not self.proc:
+            return
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(timeout=10)
+        st.check(poll(lambda: not launcher_window_up(self.proc.pid), 10, 0.1), "the foreign window is closed")
+
+
+def app_to_front(pid):
+    """The app has the keyboard, as on a real wall; the always-on-top window stays above it all the same."""
+    hwnd = next((hwnd for owner, title, hwnd in osx.visible_windows() if owner == pid and title), None)
+    return bool(hwnd) and poll(lambda: osx.foreground()[0] == pid or (osx.bring_to_front(hwnd) and osx.foreground()[0] == pid), 5, 0.1)
+
+
+def check_front_not_taken(st, launcher, failures, before, fronts, active, holder=None):
+    """A splash that is shown AGAIN is not shown the activating way and leaves the foreground alone (ruling 849(a)). `active` is what tells: when the app
+    dies Windows gives the front to another program at once and refuses it to the launcher, so a splash shown with SW_SHOW never has the front either, but it
+    is active in its own thread (ruling 850; seen in runs 50618691876 and 50619549238). `before`: who had the front before the kill; `holder`: who must have."""
+    name = "a, wait %d" % failures
+    took = sum(pid == launcher for pid, _ in fronts)
+    if not (took or any(active)) and (not fronts or None in active or not before[0] or before[0] == launcher or (holder and before[0] != holder)):
+        return st.check(False, "INCONCLUSIVE: %s: whether the splash takes the foreground (in front before: '%s', %d looks, %d not readable)" %
+                        (name, before[1] or "no window", len(fronts), active.count(None)))
+    if before[0] == launcher:
+        return st.check(False, "INCONCLUSIVE: %s: the splash had the foreground before the app was killed" % name)
+    return st.check(not took and not any(active), "%s: the splash shown again does not take the foreground (it had it at %d, and was made active at %d, of %d looks; before: '%s')" %
+                    (name, took, sum(a is True for a in active), len(fronts), before[1]))
+
+
+def picture_in_wait(st, path, in_wait):
+    taken = osx.desktop_screenshot(path)
+    ok = taken and in_wait()   # the capture takes its time: a next start would be in the picture
+    return st.check(ok, "%sthe picture %s was taken inside the wait%s" % ("" if ok else "INCONCLUSIVE: ", os.path.basename(path), "" if taken else " (no file)"))
+
+
+def check_supervised(st, name, proc, read_log, failures):
+    ok = poll(lambda: ll.app_starts(read_log()) >= failures + 1, 90, 0.1)
+    log = read_log()
+    crashes = sum(" reason=crash" in line for line in ll.lines(log, "app.failed"))
+    return st.check(ok and crashes >= failures and proc.poll() is None, "%s: the launcher goes on: %d starts, %d ends seen as a crash (%d expected), launcher %s" %
+                    (name, ll.app_starts(log), crashes, failures, "running" if proc.poll() is None else "ENDED"))
+
+
+SPLASH_WAITS = 4   # the real waits 1, 2, 5, 10 s; the picture belongs in the last: a capture takes a second or more
+
+
+def _splash_case(ctx, st, name, inst, data, extra, foreign, body):
+    """One launcher of its own on `inst`, body(proc, log), and in any case no launcher, no foreign window and no app of it afterwards."""
+    base, proc = len(log_of(inst)), None
+
+    def log():
+        return log_of(inst)[base:]
+
+    def start():
+        nonlocal proc
+        proc = start_launcher(ctx, inst, data, extra + SIZE)
+        return proc
+
+    def in_last_wait():
+        wait = backoff_of(log(), SPLASH_WAITS, time.time())
+        return bool(wait) and time.time() < wait[0] + wait[1] and ll.app_starts(log()) == SPLASH_WAITS
+
+    try:
+        body(start, log, lambda path: picture_in_wait(st, os.path.join(ctx.shots, path), in_last_wait))
+    except Exception as e:   # the other case still runs
+        traceback.print_exc()
+        st.check(False, "case %s ran to its end (%s: %s)" % (name, type(e).__name__, e))
+    finally:
+        st.note("%s: launcher.log tail: %s" % (name, " | ".join(log().splitlines()[-8:])))
+        try:
+            if proc and proc.poll() is None and stop_launcher(ctx, proc) is None:
+                st.check(False, "%s: the launcher did not stop when asked and was ended" % name)
+        except Exception as e:
+            st.check(False, "%s: the launcher was stopped (%s: %s)" % (name, type(e).__name__, e))
+        finally:
+            try:
+                if proc and proc.poll() is None:
+                    proc.kill()
+                foreign.close(st)
+            finally:
+                left = end_leftovers(ctx, None, inst)
+                if left:
+                    st.note("%s: left over and ended: %s" % (name, left))
+
+
+def _case_topmost(ctx, st):
+    """(a) An always-on-top window is open each time the healthy app is killed. The real app: Windows' own choice of the next foreground window belongs to it.
+    At the first kill the foreign window has the foreground; at the others the app has it, as on a real wall."""
+    foreign = ForeignWindow("foreign-window-always-on-top", True)
+    data = os.path.join(ctx.work, "sc-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+
+    def body(start, log, picture):
+        proc = start()
+        for n in range(1, SPLASH_WAITS + 1):
+            pids = healthy_start(ctx, st, proc.pid, lambda: ll.app_starts(log()), n)
+            if n == 1:
+                foreign.open(ctx)
+            if len(pids) != 1 or not foreign.check_ready(st, "a, before kill %d" % n, need_front=n == 1):
+                return   # said and failed above
+            if n > 1:
+                app_to_front(pids[0])   # what came of it is judged by check_front_not_taken
+                if not foreign.check_ready(st, "a, with the app in front, before kill %d" % n, need_front=False):
+                    return
+            before = osx.foreground()
+            killer = threading.Thread(target=osx.kill_pid, args=(pids[0],))   # beside the watch: taskkill takes its time, the first wait is 1 s
+            killer.start()
+            front, active = check_wait(st, proc.pid, log, n, 30, None if n < SPLASH_WAITS else lambda: picture("splash-case-a-topmost.png") and None, recorded="a")
+            killer.join()
+            check_front_not_taken(st, proc.pid, n, before, front, active, holder=pids[0] if n > 1 else None)
+        check_supervised(st, "a", proc, log, SPLASH_WAITS)
+        foreign.check_ready(st, "a, at the end", need_front=False)
+    _splash_case(ctx, st, "a", ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"], foreign, body)
+
+
+def _case_front_from_boot(ctx, st):
+    """(b) An ordinary window has the foreground before the launcher starts, and the app dies before it ever worked. The fake app's mode is `crash`: with
+    `nohealthy` the app beats, so the launcher hides the splash 15 s later and there is no wait at all. So the splash of the boot stays up through every
+    wait and is never shown again: nothing here is a re-show, and the foreground is recorded only (ruling 849(c) keeps the first show, which activates)."""
+    foreign = ForeignWindow("foreign-window-in-front-from-boot", False)
+    inst = ri.install("splash-case-b", s.version_files("1.0.0", mode="crash"), "1.0.0")
+
+    def body(start, log, picture):
+        foreign.open(ctx)
+        if not foreign.check_ready(st, "b, before the launcher starts", need_front=True):
+            return
+        proc = start()
+        up = poll(lambda: launcher_window_up(proc.pid), 30)
+        front, above = osx.foreground(), osx.windows_above(proc.pid)
+        st.check(up, "b: the splash is up at boot")
+        st.note("b, at the boot show: in front is '%s'; above the splash, the highest first: %s" %
+                (front[1] or "no window", "no splash seen" if above is None else "; ".join(above) or "nothing"))
+        for n in range(1, SPLASH_WAITS + 1):
+            check_wait(st, proc.pid, log, n, 30, None if n < SPLASH_WAITS else lambda: picture("splash-case-b-front-from-boot.png") and None, recorded="b")
+        check_supervised(st, "b", proc, log, SPLASH_WAITS)
+        there = foreign.proc.poll() is None and any(w[2] == foreign.hwnd for w in osx.visible_windows())
+        st.check(there, "%sb, at the end: the foreign window was open throughout" % ("" if there else "INCONCLUSIVE: "))
+    _splash_case(ctx, st, "b", inst, os.path.join(inst, "data"), [], foreign, body)
+
+
+def step_splash_cases(ctx, st):
+    if not osx.IS_WINDOWS or ctx.wine:
+        return st.skip("the windows of other programs and the foreground need real Windows")
+    if installed_ok(ctx, st):
+        _case_topmost(ctx, st)
+        _case_front_from_boot(ctx, st)
 
 
 def _v1(ctx, **kw):
@@ -1407,11 +1634,13 @@ def step_screens(ctx, st):
 
 
 STEPS = {"install": step_install, "mup-check": step_mup_check, "ten-minutes": step_ten_minutes, "city-weak": step_city_weak, "kill-hang": step_kill_hang,
+         "splash-cases": step_splash_cases,
          "mid-apply": step_mid_apply, "unarmed": step_unarmed, "bad-version": step_bad_version, "usb-full": step_usb_full, "feed-delta": step_feed_delta,
          "no-firewall": step_no_firewall, "screens": step_screens}
 TITLES = {"install": "Real installer, silent, no firewall switch", "mup-check": "mup_tool check on the installed tree (ruling 23)",
           "ten-minutes": "Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy",
           "city-weak": "First city search under the weak-PC cap (ruling 126)", "kill-hang": "Kill and hang the app: restarted, the splash up in every wait, the Task Manager opens over it",
+          "splash-cases": "Another program's window beside the splash (ruling 850): what is seen is recorded; the splash is up, the launcher goes on, the foreground is not taken",
           "mid-apply": "Launcher killed at three points mid-apply", "unarmed": "Staged but unarmed update is not applied by a launcher restart",
           "bad-version": "A version that never reports healthy rolls back, is marked bad, is not applied again",
           "usb-full": "Full package from a USB-style folder, applied with the real app", "feed-delta": "Delta package from a local feed, applied with the real app",
@@ -1476,7 +1705,6 @@ def main():
         except hooks.Waits as w:
             st.waits(str(w))
         except Exception as e:     # never silent: a crashing step is a failed step
-            import traceback
             traceback.print_exc()
             st.check(False, "the step ran to its end (%s: %s)" % (type(e).__name__, e))
         ctx.report.end(st)

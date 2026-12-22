@@ -239,6 +239,46 @@ def windows_above(pid):
     return None
 
 
+def place_window(hwnd, rect, topmost):
+    """Put a window of any process at (x, y, w, h), above the other windows; `topmost`: always on top from now on (Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    move = ctypes.windll.user32.SetWindowPos
+    move.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    ok = move(hwnd, -1, *rect, 0x0040)   # HWND_TOPMOST, SWP_SHOWWINDOW
+    return bool(ok and (topmost or move(hwnd, -2, *rect, 0x0040)))   # HWND_NOTOPMOST: above the ordinary windows, no longer always on top
+
+
+def is_topmost(hwnd):
+    """The window is always on top (WS_EX_TOPMOST; Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    return bool(ctypes.windll.user32.GetWindowLongW(wintypes.HWND(hwnd), -20) & 0x8)
+
+
+def made_active(pid):
+    """Whether a visible window of the process is the active window of its own thread, which it is once it was shown or lifted the activating way, also when
+    Windows refused it the foreground. None: no visible window, or not readable (Windows only)."""
+    hwnd = next((hwnd for owner, _, hwnd in visible_windows() if owner == pid), None)
+    if not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD)] + \
+                   [(name, wintypes.HWND) for name in ("hwndActive", "hwndFocus", "hwndCapture", "hwndMenuOwner", "hwndMoveSize", "hwndCaret")] + [("rcCaret", wintypes.RECT)]
+    info = GuiThreadInfo(cbSize=ctypes.sizeof(GuiThreadInfo))
+    thread = ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), None)
+    if not thread or not ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info)):
+        return None
+    return info.hwndActive == hwnd
+
+
 def pids_of(exe):
     """Process ids of every process of that exe file name (Windows only)."""
     if not IS_WINDOWS:
