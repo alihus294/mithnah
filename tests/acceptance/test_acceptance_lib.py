@@ -1275,7 +1275,7 @@ class SplashCases(unittest.TestCase):
                      "in front is notepad.exe (1), no window (1), mithnah.exe (1)", "notepad.exe/Notepad [256,192 512x384] (2)", "nothing (1)",
                      "the splash is the active window of its own thread: yes (1), no (1), not readable (1)"):
             self.assertIn(said, text)
-        self.assertEqual(st.data["a_wait_2"]["in_front"], 1)
+        self.assertEqual(st.data["a_wait_2"]["in_middle"], 1)
 
     def test_the_new_stage_still_needs_the_splash_up_and_a_look(self):
         self.assertEqual(self.wait([self.NOTE, self.NOTE], ups=[True, False], recorded="b")[0].status, "fail")

@@ -868,7 +868,7 @@ def check_wait(st, launcher, read_log, failures, timeout, during=None, recorded=
         st.note("%s: above the splash, the highest first: %s" % (name, "; ".join(above[0]) or "nothing" if above[0] is not None else "no splash seen"))
     if failures <= 4 and not recorded:   # in the fifth the technician's windows are in front on purpose
         st.check(middle and all(exe == "launcher.exe" and pid == launcher for pid, exe in middle), "%s: the middle of the screen shows launcher.exe at every look" % name)
-    st.data[name.replace(", ", "_").replace(" ", "_")] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
+    st.data[name.replace(", ", "_").replace(" ", "_")] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_middle": ours}
     return front, active
 
 
