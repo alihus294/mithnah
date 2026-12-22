@@ -239,6 +239,27 @@ def windows_above(pid):
     return None
 
 
+def place_window(hwnd, rect, topmost):
+    """Put a window of any process at (x, y, w, h), above the other windows; `topmost`: always on top from now on (Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    move = ctypes.windll.user32.SetWindowPos
+    move.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    ok = move(hwnd, -1, *rect, 0x0040)   # HWND_TOPMOST, SWP_SHOWWINDOW
+    return bool(ok and (topmost or move(hwnd, -2, *rect, 0x0040)))   # HWND_NOTOPMOST: above the ordinary windows, no longer always on top
+
+
+def is_topmost(hwnd):
+    """The window is always on top (WS_EX_TOPMOST; Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    return bool(ctypes.windll.user32.GetWindowLongW(wintypes.HWND(hwnd), -20) & 0x8)
+
+
 def pids_of(exe):
     """Process ids of every process of that exe file name (Windows only)."""
     if not IS_WINDOWS:
