@@ -279,6 +279,90 @@ def made_active(pid):
     return info.hwndActive == hwnd
 
 
+def end_process(pid, code):
+    """End one process at once with this exit code, and wait until it is gone (Windows only). No helper process: one could take the foreground."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = wintypes.HANDLE(k32.OpenProcess(0x0001 | 0x00100000, False, pid))   # PROCESS_TERMINATE | SYNCHRONIZE
+    if not h:
+        return False
+    try:
+        return bool(k32.TerminateProcess(h, code)) and k32.WaitForSingleObject(h, 10000) == 0
+    finally:
+        k32.CloseHandle(h)
+
+
+def foreground_lock(ms=None):
+    """How long after a person's input Windows refuses the foreground to a program that is not in front (ForegroundLockTimeout, milliseconds); with `ms`: set
+    it first, for this session only. None: not readable (Windows only)."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    ask = ctypes.windll.user32.SystemParametersInfoW
+    ask.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+    if ms is not None:
+        ask(0x2001, 0, ctypes.c_void_p(ms), 0)   # SPI_SETFOREGROUNDLOCKTIMEOUT: the value itself stands in the pointer
+    value = wintypes.DWORD()
+    return value.value if ask(0x2000, 0, ctypes.byref(value), 0) else None
+
+
+def _devmode():
+    import ctypes
+    from ctypes import wintypes
+
+    class DevMode(ctypes.Structure):   # DEVMODEW, the display's half of its unions
+        _fields_ = [("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD), ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD),
+                    ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD), ("dmPositionX", wintypes.LONG), ("dmPositionY", wintypes.LONG),
+                    ("dmDisplayOrientation", wintypes.DWORD), ("dmDisplayFixedOutput", wintypes.DWORD), ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short),
+                    ("dmYResolution", ctypes.c_short), ("dmTTOption", ctypes.c_short), ("dmCollate", ctypes.c_short), ("dmFormName", wintypes.WCHAR * 32),
+                    ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD), ("dmPelsHeight", wintypes.DWORD),
+                    ("dmDisplayFlags", wintypes.DWORD), ("dmDisplayFrequency", wintypes.DWORD), ("dmRest", wintypes.DWORD * 8)]
+    mode = DevMode()
+    mode.dmSize = ctypes.sizeof(DevMode)
+    return mode
+
+
+def screen_modes():
+    """The (width, height) pairs the display offers, smallest first (Windows only)."""
+    if not IS_WINDOWS:
+        return []
+    import ctypes
+    out, n, mode = set(), 0, _devmode()
+    while ctypes.windll.user32.EnumDisplaySettingsW(None, n, ctypes.byref(mode)):
+        out.add((mode.dmPelsWidth, mode.dmPelsHeight))
+        n += 1
+    return sorted(out)
+
+
+def set_screen_mode(size):
+    """Change the screen's resolution for this session. True when Windows took it (Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    mode = _devmode()
+    mode.dmPelsWidth, mode.dmPelsHeight = size
+    mode.dmFields = 0x80000 | 0x100000   # DM_PELSWIDTH | DM_PELSHEIGHT
+    return ctypes.windll.user32.ChangeDisplaySettingsW(ctypes.byref(mode), 0) == 0
+
+
+def window_rect(pid):
+    """(x, y, w, h) of the first visible window of the process, None when it shows none (Windows only)."""
+    hwnd = next((hwnd for owner, _, hwnd in visible_windows() if owner == pid), None)
+    if not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    if not ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
+        return None
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+
 def pids_of(exe):
     """Process ids of every process of that exe file name (Windows only)."""
     if not IS_WINDOWS:

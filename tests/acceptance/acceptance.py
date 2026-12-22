@@ -19,6 +19,9 @@ Steps (--only takes a comma list; the CI job runs each as its own workflow step 
   splash-cases   ruling 850: another program's window beside the splash: (a) always on top when the healthy app is killed; (b) in front since before the
                  launcher started, with an app that never gets healthy. Checked: the splash is up, the launcher goes on, a splash shown again does not
                  take the foreground. What covers what is recorded only (ruling 849)
+  front          after the app ends (killed, or gone with the restart code 76) the restarted wall stands in front, whole, over the taskbar and over a window
+                 that was open, and F3 works without a click; a window opened over the running wall stays there; the splash fits the screen after a
+                 change of resolution
   mid-apply      the launcher killed at three points of an apply (build, swap, trial): the next start completes or rolls back, app\\ is complete
   unarmed        a staged update that was never armed is not applied by a launcher restart
   bad-version    a version that never reports healthy rolls back by itself, is marked bad and is not applied again
@@ -58,7 +61,7 @@ from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_ret
 SIZE = ["--size", "1920x1080"]
 SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
 CLICK_SIZE = ["--size", "1024x576"]       # the stages that click (opening the pairing screen) need the whole window on a 1024x768 runner desktop
-ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "splash-cases", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta",
+ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "splash-cases", "front", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta",
              "no-firewall", "screens"]
 
 
@@ -1160,6 +1163,211 @@ def step_splash_cases(ctx, st):
         _case_front_from_boot(ctx, st)
 
 
+LOCK_MS = 200000        # Windows' own default of ForegroundLockTimeout, what a wall PC has; the CI runner may have another
+VK_F3 = 0x72
+SCREEN_CHANGED = 0.25   # the settings cover far more of the screen than this; the clock and a cursor far less
+
+
+def changed_share(before, after):
+    """The share (0 to 1) of the pixels that differ between two pictures of the same screen; None when they cannot be compared."""
+    try:
+        (w, h, a), (w2, h2, b) = make_splash.read_png(before), make_splash.read_png(after)
+    except (OSError, ValueError):
+        return None
+    if (w, h) != (w2, h2) or not w * h:
+        return None
+    return sum(p != q for ra, rb in zip(a, b) for p, q in zip(ra, rb)) / float(w * h)
+
+
+def bottom_points(size):
+    """Points of the lowest rows of the screen, where the taskbar stands."""
+    w, h = size
+    return [(w * i // 20, h - d) for d in (2, 20) for i in range(1, 20, 2)]
+
+
+def check_whole_in_front(st, name, app):
+    """The wall `app` has the foreground and is what the lowest rows of the screen show. Reads only: nothing is pressed or clicked before."""
+    in_front = poll(lambda: osx.foreground()[0] == app, 5, 0.1)
+    exe = osx.foreground()[1] or "no window"
+    st.note("%s: the wall is the active window of its own thread: %s; above it, the highest first: %s" %
+            (name, osx.made_active(app), "; ".join(osx.windows_above(app) or ["nothing"])))
+    st.check(in_front, "%s: the wall has the foreground, nobody clicked (in front: '%s')" % (name, exe))
+    seen = [osx.shown_at(x, y) for x, y in bottom_points(osx.screen_size())]
+    ours = sum(pid == app for pid, _ in seen)
+    return st.check(seen and ours == len(seen), "%s: the lowest rows of the screen are the wall's, no taskbar over them (%d of %d points; seen: %s)" %
+                    (name, ours, len(seen), _counted((e for _, e in seen), "no window"))) and in_front
+
+
+def check_f3(ctx, st, name, app):
+    """F3, sent to whatever has the keyboard, opens the settings. When it does not, the same key after the wall was put in front must: else the check is blind."""
+    n = {"n": 0}
+
+    def picture():
+        n["n"] += 1
+        path = os.path.join(ctx.shots, "front-%s-%d.png" % (name.replace(" ", "-"), n["n"]))
+        return path if osx.desktop_screenshot(path) else ""
+
+    def press():
+        before = picture()
+        osx.press_chord(VK_F3)
+        time.sleep(2.5)
+        return changed_share(before, picture())
+    share = press()
+    if share is None:
+        return st.check(False, "INCONCLUSIVE: %s: no two pictures of the screen to compare" % name)
+    if share >= SCREEN_CHANGED:
+        st.check(True, "%s: F3 opens the settings without a click (%d%% of the screen changed)" % (name, 100 * share))
+    else:
+        app_to_front(app)
+        time.sleep(1)
+        control = press()
+        blind = control is None or control < SCREEN_CHANGED
+        st.check(False, "%s%s: F3 opens the settings without a click (%.1f%% of the screen changed; after the wall was put in front by hand: %s)" %
+                 ("INCONCLUSIVE: " if blind else "", name, 100 * share, "not comparable" if control is None else "%.1f%%" % (100 * control)))
+        if blind:
+            return False
+    osx.press_chord(VK_F3)   # closes them again
+    time.sleep(1)
+    return share >= SCREEN_CHANGED
+
+
+def other_mode(modes, now):
+    """The resolution to change to: the largest one that is larger than now in both directions, else the largest that is smaller in both; None: there is none."""
+    larger = [m for m in modes if m[0] > now[0] and m[1] > now[1] and m[0] <= 1920]
+    smaller = [m for m in modes if m[0] < now[0] and m[1] < now[1] and m[0] >= 800]
+    return max(larger) if larger else max(smaller) if smaller else None
+
+
+def check_splash_fits(st, name, launcher, seconds):
+    want = (0, 0) + tuple(osx.screen_size())
+    seen = []
+
+    def fits():
+        rect = osx.window_rect(launcher)
+        if rect and rect not in seen:
+            seen.append(rect)
+        return rect == want
+    ok = poll(fits, seconds, 0.02)
+    return st.check(ok, "%s%s: the splash covers the screen, %s (seen: %s)" % ("" if seen else "INCONCLUSIVE: ", name, want, seen or "no splash"))
+
+
+def step_front(ctx, st):
+    """The app runs full screen, as on a real wall (no --size), and a person's input came shortly before its end: Windows then refuses the foreground to a
+    program that is not in front, for ForegroundLockTimeout. With no input before (kill-hang) or with that time at 0 the restarted app gets it anyway."""
+    if not osx.IS_WINDOWS or ctx.wine:
+        return st.skip("the foreground, the taskbar and the resolution need real Windows")
+    if not installed_ok(ctx, st):
+        return
+    data = os.path.join(ctx.work, "front-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    base, proc, foreign = len(log_of(ctx.inst)), None, None
+    lock, size = osx.foreground_lock(), osx.screen_size()
+    st.note("ForegroundLockTimeout of this machine: %s ms; screen %s; resolutions offered: %s" % (lock, size, osx.screen_modes()))
+    starts = {"n": 0}
+
+    def started():
+        return ll.app_starts(log_of(ctx.inst)[base:])
+
+    def healthy():
+        starts["n"] += 1
+        pids = healthy_start(ctx, st, proc.pid, started, starts["n"])
+        return pids[0] if len(pids) == 1 else None
+
+    def end(app, code, name):
+        st.note("%s: in front before the end: '%s'" % (name, osx.foreground()[1]))
+        return st.check(osx.end_process(app, code), "%s: the app was ended with code %d" % (name, code))
+
+    def click_the_wall(app):
+        """What a person does; the wall has the last input and the foreground, as before the kills on the Windows 11 PC."""
+        app_to_front(app)
+        osx.click(osx.screen_size()[0] // 2, 6)
+        ok = poll(lambda: osx.foreground()[0] == app, 5, 0.1)
+        return st.check(ok, "%sthe wall was clicked and is in front (in front: '%s')" % ("" if ok else "INCONCLUSIVE: ", osx.foreground()[1]))
+
+    def after(name):
+        app = healthy()
+        if app:
+            check_whole_in_front(st, name, app)
+            check_f3(ctx, st, name, app)
+        return app
+
+    def legs():
+        nonlocal foreign
+        app = healthy()
+        if not app:
+            return
+        app_to_front(app)   # the right to change the setting belongs to whoever has just sent input
+        if not st.check(osx.foreground_lock(LOCK_MS) == LOCK_MS, "ForegroundLockTimeout is Windows' default for this stage (%s ms)" % osx.foreground_lock()):
+            return
+        for name, code in (("after a kill", 1), ("after the restart code", 76)):
+            if not click_the_wall(app) or not end(app, code, name):
+                return
+            app = after(name)
+            if not app:
+                return
+        foreign = ForeignWindow("foreign-window-over-the-wall", False)
+        foreign.open(ctx)
+        if not foreign.check_ready(st, "a window over the wall, before the kill", need_front=True) or not end(app, 1, "after a kill with a window in front"):
+            return
+        app = after("after a kill with a window in front")
+        if not app:
+            return
+        foreign.close(st)
+        foreign = ForeignWindow("foreign-window-over-the-running-wall", False)
+        foreign.open(ctx)
+        if foreign.check_ready(st, "a window opened over the running wall", need_front=True):
+            time.sleep(20)
+            foreign.check_ready(st, "20 s later the running wall has not taken the front back", need_front=True)
+        foreign.close(st)
+        foreign = None
+        resolution(app)
+
+    def resolution(app):
+        mode = other_mode(osx.screen_modes(), size)
+        if not st.check(mode and osx.set_screen_mode(mode) and poll(lambda: osx.screen_size() == mode, 10, 0.1),
+                        "%sthe screen changes from %s to %s while the wall runs" % ("" if mode else "INCONCLUSIVE: no other resolution: ", size, mode)):
+            return
+        time.sleep(3)
+        st.note("the wall after the change: %s" % (osx.window_rect(app),))
+        if end(app, 1, "after the change of resolution"):
+            check_splash_fits(st, "after the change of resolution, the splash that comes back", proc.pid, 1.0)
+            osx.desktop_screenshot(os.path.join(ctx.shots, "front-splash-resolution.png"))
+            app = healthy()
+        if not app or not end(app, 1, "a second end"):   # the waits have grown to 5 s and more by the next one: long enough to change the screen in it
+            return
+        app = healthy()
+        if not app or not end(app, 1, "before the change in the wait"):
+            return
+        if poll(lambda: osx.window_rect(proc.pid) is not None, 3, 0.05) and st.check(osx.set_screen_mode(size), "the screen changes back to %s in the wait" % (size,)):
+            poll(lambda: osx.screen_size() == size, 5, 0.05)
+            check_splash_fits(st, "a change while the splash is up", proc.pid, 2.0)
+
+    try:
+        proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"])
+        legs()
+    finally:
+        st.note("launcher.log tail: " + " | ".join(log_of(ctx.inst)[base:].splitlines()[-12:]))
+        try:
+            if osx.screen_size() != size:
+                st.check(osx.set_screen_mode(size) and poll(lambda: osx.screen_size() == size, 10, 0.1), "the screen is back at %s" % (size,))
+            if lock is not None and osx.foreground_lock() != lock:
+                now = osx.foreground_lock(lock)
+                st.note("ForegroundLockTimeout put back: %s ms (was %s)" % (now, lock))
+        finally:
+            try:
+                if foreign:
+                    foreign.close(st)
+            finally:
+                try:
+                    if proc and proc.poll() is None:
+                        stop_launcher(ctx, proc)
+                finally:
+                    left = end_leftovers(ctx, None)
+                    if left:
+                        st.note("left over and ended: %s" % left)
+
+
 def _v1(ctx, **kw):
     return s.version_files("1.0.0", run_ms=kw.pop("run_ms", "800"), **kw)
 
@@ -1634,13 +1842,14 @@ def step_screens(ctx, st):
 
 
 STEPS = {"install": step_install, "mup-check": step_mup_check, "ten-minutes": step_ten_minutes, "city-weak": step_city_weak, "kill-hang": step_kill_hang,
-         "splash-cases": step_splash_cases,
+         "splash-cases": step_splash_cases, "front": step_front,
          "mid-apply": step_mid_apply, "unarmed": step_unarmed, "bad-version": step_bad_version, "usb-full": step_usb_full, "feed-delta": step_feed_delta,
          "no-firewall": step_no_firewall, "screens": step_screens}
 TITLES = {"install": "Real installer, silent, no firewall switch", "mup-check": "mup_tool check on the installed tree (ruling 23)",
           "ten-minutes": "Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy",
           "city-weak": "First city search under the weak-PC cap (ruling 126)", "kill-hang": "Kill and hang the app: restarted, the splash up in every wait, the Task Manager opens over it",
           "splash-cases": "Another program's window beside the splash (ruling 850): what is seen is recorded; the splash is up, the launcher goes on, the foreground is not taken",
+          "front": "The restarted wall is in front, whole, with the keyboard, and the splash fits the screen after a change of resolution",
           "mid-apply": "Launcher killed at three points mid-apply", "unarmed": "Staged but unarmed update is not applied by a launcher restart",
           "bad-version": "A version that never reports healthy rolls back, is marked bad, is not applied again",
           "usb-full": "Full package from a USB-style folder, applied with the real app", "feed-delta": "Delta package from a local feed, applied with the real app",

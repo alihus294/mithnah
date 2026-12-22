@@ -1010,7 +1010,7 @@ class Steps(unittest.TestCase):
         import acceptance
         self.assertEqual(set(acceptance.STEPS), set(acceptance.ALL_STEPS))
         self.assertEqual(set(acceptance.TITLES), set(acceptance.ALL_STEPS))
-        for name in ("usb-full", "feed-delta", "ten-minutes", "mid-apply", "unarmed", "bad-version", "kill-hang", "splash-cases", "no-firewall", "screens", "city-weak", "mup-check"):
+        for name in ("usb-full", "feed-delta", "ten-minutes", "mid-apply", "unarmed", "bad-version", "kill-hang", "splash-cases", "front", "no-firewall", "screens", "city-weak", "mup-check"):
             self.assertIn(name, acceptance.ALL_STEPS)
 
 
@@ -1460,6 +1460,71 @@ class SplashCases(unittest.TestCase):
             self.assertEqual(len(shots), 1, "the other case still ran")
 
 
+class RestartedWallInFront(unittest.TestCase):
+    """The stage `front`: what counts as the wall standing whole in front, F3 answered, and the splash fitting the screen."""
+    APP = (21, "mithnah.exe")
+    BAR = (4, "explorer.exe")
+
+    def step(self, f):
+        from lib import report
+        st = report.Step("front", "")
+        with mock.patch("builtins.print"):
+            f(st)
+        return st
+
+    def desk(self, front, bar_rows=()):
+        import acceptance
+        at = lambda x, y: self.BAR if y in bar_rows else self.APP  # noqa: E731
+        with mock.patch.multiple(acceptance.osx, foreground=lambda: front, shown_at=at, screen_size=lambda: (1366, 768), made_active=lambda pid: True,
+                                 windows_above=lambda pid: []), mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
+            return [ok for ok, _ in self.step(lambda st: acceptance.check_whole_in_front(st, "x", 21)).checks]
+
+    def test_in_front_and_whole(self):
+        self.assertEqual(self.desk(self.APP), [True, True])
+        self.assertEqual(self.desk(self.BAR, (766, 748)), [False, False], "seen on Windows 11: the taskbar has the keyboard and stands over the wall")
+        self.assertEqual(self.desk(self.APP, (766,)), [True, False])
+        self.assertEqual(self.desk((22, "mithnah.exe")), [False, True], "another process of that name is not this wall")
+
+    def test_f3(self):
+        import acceptance
+
+        def run(shares):
+            keys, left = [], iter(shares)
+            with mock.patch.multiple(acceptance.osx, press_chord=lambda *vk: keys.append(vk), desktop_screenshot=lambda path: True), \
+                    mock.patch.multiple(acceptance, changed_share=lambda a, b: next(left), app_to_front=lambda pid: keys.append("by hand")), \
+                    mock.patch.object(acceptance.time, "sleep", lambda s: None):
+                st = self.step(lambda st: acceptance.check_f3(mock.Mock(shots="x"), st, "x", 21))
+            return st.status, "INCONCLUSIVE" in st.checks[0][1], keys
+        f3 = (0x72,)
+        self.assertEqual(run([0.8]), ("pass", False, [f3, f3]))
+        self.assertEqual(run([0.01, 0.8]), ("fail", False, [f3, "by hand", f3, f3]))
+        self.assertEqual(run([0.01, 0.01])[:2], ("fail", True), "a key that never does anything measures nothing")
+        self.assertEqual(run([None])[:2], ("fail", True))
+
+    def test_changed_share(self):
+        import acceptance
+        black, half = (4, 2, [[(0, 0, 0)] * 4] * 2), (4, 2, [[(0, 0, 0)] * 4, [(9, 9, 9)] * 4])
+        pictures = {"a": black, "b": half, "c": (2, 2, [[(0, 0, 0)] * 2] * 2)}
+        with mock.patch.object(acceptance.make_splash, "read_png", lambda p: pictures[p]):
+            self.assertEqual([acceptance.changed_share("a", x) for x in "abc"], [0.0, 0.5, None])
+        self.assertIsNone(acceptance.changed_share("no such file", "no such file"))
+
+    def test_the_other_resolution(self):
+        import acceptance
+        modes = [(640, 480), (800, 600), (1024, 768), (1280, 720), (1280, 1024), (1920, 1080), (3840, 2160)]
+        self.assertEqual(acceptance.other_mode(modes, (1024, 768)), (1920, 1080))
+        self.assertEqual(acceptance.other_mode(modes, (3840, 2160)), (1920, 1080))
+        self.assertIsNone(acceptance.other_mode([(1024, 768)], (1024, 768)))
+
+    def test_the_splash_fits(self):
+        import acceptance
+        for rect, ok, told in (((0, 0, 1920, 1080), True, True), ((0, 0, 1024, 768), False, True), (None, False, False)):
+            with mock.patch.multiple(acceptance.osx, screen_size=lambda: (1920, 1080), window_rect=lambda pid, r=rect: r), \
+                    mock.patch.object(acceptance, "poll", lambda cond, seconds, step=0: cond()):
+                st = self.step(lambda st: acceptance.check_splash_fits(st, "x", 7, 1))
+            self.assertEqual((st.status == "pass", "INCONCLUSIVE" not in st.checks[0][1]), (ok, told))
+
+
 class ScreenOfXvfb(unittest.TestCase):
     """lib/xwd.py: the Wine image has no screenshot program; Xvfb -fbdir keeps the screen in an xwd file (row 62)."""
 
@@ -1534,7 +1599,7 @@ class Builds(unittest.TestCase):
     def test_the_ruling_135_split(self):
         b = hooks.load_contract()["builds"]
         self.assertEqual(set(b["acceptance"]), {"usb-full", "feed-delta", "bad-version", "mid-apply", "unarmed", "soak-a"})
-        for st in ("install", "ten-minutes", "kill-hang", "splash-cases", "no-firewall", "soak-b"):
+        for st in ("install", "ten-minutes", "kill-hang", "splash-cases", "front", "no-firewall", "soak-b"):
             self.assertIn(st, b["shipped"])
 
     def test_only_test_hooks_is_in_the_shipped_exe(self):

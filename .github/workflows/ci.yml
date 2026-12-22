@@ -1452,6 +1452,12 @@ jobs:
         shell: pwsh
         run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\splash-cases --only splash-cases
 
+      - name: 'Acceptance - after the app ends the restarted wall is in front, whole, with the keyboard; the splash fits the screen after a change of resolution'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        shell: pwsh
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\front --only front
+
       - name: 'Acceptance - launcher killed at three points mid-apply; unarmed update not applied; never-healthy version rolls back and is marked bad'
         if: ${{ !cancelled() }}
         timeout-minutes: 40
