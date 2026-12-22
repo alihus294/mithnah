@@ -1198,8 +1198,10 @@ def check_whole_in_front(st, name, app):
     """The wall `app` has the foreground and is what the lowest rows of the screen show. Reads only: nothing is pressed or clicked before."""
     in_front = poll(lambda: osx.foreground()[0] == app, 5, 0.1)
     exe = osx.foreground()[1] or "no window"
-    st.note("%s: the wall is the active window of its own thread: %s; above it, the highest first: %s" %
-            (name, osx.made_active(app), "; ".join(osx.windows_above(app) or ["nothing"])))
+    st.note("%s: the wall is the active window of its own thread: %s" % (name, osx.made_active(app)))
+    # The front is not the order: on Windows 10 a wall that had the keyboard stayed under an open Notepad.
+    on_top = poll(lambda: not osx.windows_above(app), 5, 0.1)
+    st.check(on_top, "%s: no window is left above the wall (above it, the highest first: %s)" % (name, "; ".join(osx.windows_above(app) or ["nothing"])))
     st.check(in_front, "%s: the wall has the foreground, nobody clicked (in front: '%s')" % (name, exe))
     seen = [osx.shown_at(x, y) for x, y in bottom_points(osx.screen_size())]
     ours = sum(pid == app for pid, _ in seen)
