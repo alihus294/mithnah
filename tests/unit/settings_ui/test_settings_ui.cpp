@@ -4716,8 +4716,10 @@ private slots:
         // the tab opens on «neither»; Enter and Space confirm nothing
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
         const std::int64_t correction = store.correctionMs();
+        f.guardRuns = true;   // the Space comes at once: it does not press the step that «neither» went to
         f.key(Qt::Key_Return);
         f.key(Qt::Key_Space);
+        f.guardRuns = false;
         QCOMPARE(store.correctionMs(), correction);
         QVERIFY(store.lastSeen()->ms > now.ms);
         // Windows' time is chosen with a deliberate move: the correction goes, the wall shows what Windows showed, and the question is gone
@@ -5622,7 +5624,8 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
-        f.key(Qt::Key_Return);   // the freshly opened tab: Enter is "no", which only shows the steps
+        f.guardRuns = true;
+        f.key(Qt::Key_Return);   // the freshly opened tab: Enter is "no", which goes to the first step, and the same press does not press that one
         f.key(Qt::Key_Enter);
         f.key(Qt::Key_Space);
         QCOMPARE(store.lastSeen()->ms, ahead.ms);   // acknowledgeClock() would have replaced it with now
@@ -5634,12 +5637,17 @@ private slots:
         QVERIFY2(warned, "the warning is still there");
         QVERIFY2(step2, "«no» shows the rest of the steps in place");
         QVERIFY(!f.win().toasts()->isShowing());
-        // «yes» needs a deliberate move: the arrow towards it, then Enter
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)));
+        f.guardNowMs += kClickGuardMs;
+        // «yes» needs a deliberate move: back to the answers, the arrow towards it, then Enter
+        s->focusRow(QStringLiteral("time.no"));
         f.key(Qt::Key_Left);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
         f.key(Qt::Key_Right);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
         f.key(Qt::Key_Left);
+        s->grab();   // the list goes to the button first
         f.key(Qt::Key_Return);
         QCOMPARE(store.lastSeen()->ms, f.clock.read().utc.ms);
     }
