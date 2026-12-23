@@ -158,6 +158,9 @@ export async function openDeckViaLibrary(page, deck) {
   await expect(item).toHaveCount(1);
   await item.click();
   await expect(page.locator('#toast')).toContainText('فُتح على الشاشة');
+  await expect(page.locator('#panel-ctrl')).toBeVisible();   // UX-C17: a dua that opened shows its controls
+  await page.waitForTimeout(await page.evaluate(() => window.MithnahCore.TIME_CARD_TAP_GAP_MS) + 50);   // the double-tap length in which the controls ignore a press
+  await tab(page, 'lib');
   await page.fill('#lib-search', '');
 }
 
@@ -172,6 +175,12 @@ export async function chooseCity(item) {
 export async function waitOutTwoTapGap(page) {
   const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
   await page.waitForTimeout(gap + 150);
+}
+
+/** P-1: the next press of the same previous/next button, after the page's gap (read from the page). */
+export async function stepAgain(page, selector) {
+  await page.waitForTimeout(await page.evaluate(() => window.MithnahCore.NAV_TAP_GAP_MS) + 50);
+  await page.click(selector);
 }
 
 /** The page's clock, paused: from here time moves only by page.clock.fastForward, so the specs about the one-second guard and the ten-second window cannot be moved by a slow runner (N5).

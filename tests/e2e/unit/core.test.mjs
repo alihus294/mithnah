@@ -477,7 +477,8 @@ for (const [name, what] of [['a two-tap button', 'the second tap'], ['the city l
 test('app.js builds the three guards from the shared helper and keeps no raw clock subtraction', () => {
   const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
   assert.equal((app.match(/C\.tapGuard\(C\.TWO_TAP_MIN_GAP_MS, true\)/g) || []).length, 2, 'the two-tap handler and the city arm');
-  assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 1);
+  assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 2, 'the time card and the moved controls tab');
+  assert.equal((app.match(/C\.tapGuard\(C\.NAV_TAP_GAP_MS, false\)/g) || []).length, 1, 'one builder, called once per previous/next button');
   assert.equal(/Date\.now\(\) - \w+ </.test(app), false, 'no guard compares Date.now() - stamp by itself');
 });
 
@@ -507,4 +508,15 @@ test('prayer names: the page\'s two tables equal remote/protocol/vectors.json pr
   const but = (...keys) => Object.fromEntries(rows.filter((r) => !keys.includes(r.name)).map((r) => [r.name, r.text]));
   assert.deepEqual(pageTable('PRAYER_AR'), but('jumuah'));
   assert.deepEqual(pageTable('TRACKER_PRAYER_AR'), but('sunrise', 'midnight'));
+});
+
+// C-6: the wall ignores a proposal under 2 minutes, so from 60 s on «matches» would not be true.
+test('time proposal ignored: «matches» only under a minute', () => {
+  for (const ms of [0, 59999, -59999]) assert.equal(C.timeIgnoredText(ms), 'وقت الشاشة مطابق لهذا الجوال');
+  for (const ms of [60000, -60000, 100000, 119999]) assert.equal(C.timeIgnoredText(ms), 'بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.');
+});
+
+// P-2: a PC with a new address leaves the old page retrying for ever; after 3 failed retries it says to scan again.
+test('the lost-connection banner gains its second sentence, the first one unchanged', () => {
+  assert.equal(C.CONN_LOST_LONG, C.CONN_LOST + ' وإن طال الانقطاع فافتح «إقران الجوال» على الشاشة وامسح الصورة المربعة من جديد.');
 });

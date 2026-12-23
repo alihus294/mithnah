@@ -100,3 +100,12 @@ test('the page has none of the words 1.0.4 retired, in html, css and both script
     for (const w of words) assert.equal(text.includes(w), false, `${f}: ${w}`);
   }
 });
+
+// P-14: an engine without `inset-inline` must still place the tab bar and the toast across the screen. A-13: one spelling of «جارٍ».
+test('the tab bar and the toast use left and right, and «جارٍ» is written one way', () => {
+  const css = read('app.css');
+  assert.equal(css.includes('inset-inline'), false);
+  assert.match(css, /\.nav \{[^}]*\bleft: 0; right: 0;/);
+  assert.match(css, /\.toast \{[^}]*\bleft: 14px; right: 14px;/);
+  for (const f of ['app.js', 'core.js', 'index.html']) assert.equal(read(f).includes('جاري'), false, f);
+});

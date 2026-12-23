@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, useFont, expectFontDrawn, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, useFont, expectFontDrawn, waitOutTwoTapGap, stepAgain, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -19,13 +19,13 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
 
   await page.click('#ss-next');
   await expect(page_(page)).toContainText(pageText(2, D.kumayl.pages));
-  await page.click('#ss-next');
+  await stepAgain(page, '#ss-next');
   await expect(page_(page)).toContainText(pageText(3, D.kumayl.pages));
   await page.click('#ss-prev');
   await expect(page_(page)).toContainText(pageText(2, D.kumayl.pages));
   await page.click('#ss-last');
   await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
-  await page.click('#ss-next');                                  // at the end: stays, no error
+  await stepAgain(page, '#ss-next');                             // at the end: stays, no error
   await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
   await page.click('#ss-first');
   await expect(page_(page)).toContainText(pageText(1, D.kumayl.pages));
@@ -87,16 +87,16 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٣');
   await expect(page.locator('[data-rakahs="3"]')).toHaveAttribute('aria-pressed', 'true');
   await page.click('#tr-next');
-  await page.click('#tr-next');
+  await stepAgain(page, '#tr-next');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٣ من ٣');
-  await page.click('#tr-next');
+  await stepAgain(page, '#tr-next');
   await expect(page.locator('#tr-status')).toHaveText('تسبيح الزهراء');
   await page.click('#tr-prev');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٣ من ٣');
   await page.click('[data-rakahs="2"]');                 // open: changes the rakah count, no second open
   await expect(page.locator('[data-rakahs="2"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tr-status')).toContainText('من ٢');
-  await page.click('#tr-next');
+  await stepAgain(page, '#tr-next');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٢');
 
   await page.click('#tr-reset');                         // first tap arms, nothing changes
@@ -125,6 +125,8 @@ test('commands carry ifRev only where a stale screen is dangerous (close, reset)
   await page.click('#ss-blank');
   await expect(page.locator('#ss-blank')).toHaveAttribute('aria-pressed', 'true');
   await confirmTap(page, '#ss-close');
+  await expect(page.locator('#ss-next')).toBeHidden();
+  await page.waitForTimeout(750);                        // the rows left and the prayer card moved up: a press there is ignored for a double tap's length
   await page.click('#tr-open');
   await confirmTap(page, '#tr-reset');
   await expect(page.locator('#tr-status')).toContainText('الركعة ١');
@@ -193,6 +195,7 @@ for (const v of PHONE_VIEWS) {
   test(`UX-C20: previous and next arrows point away from each other, in the slideshow and in the prayer tracker (${v.name})`, async ({ page, wall }) => {
     await phoneView(page, v);
     await pairedPage(page, wall);
+    await openDeckViaLibrary(page, D.kumayl);   // UX-C18: with nothing open the slideshow's buttons are not there
     await tab(page, 'ctrl');
     for (const [prev, next] of [['#ss-prev', '#ss-next'], ['#tr-prev', '#tr-next']]) {
       await page.locator(prev).scrollIntoViewIfNeeded();

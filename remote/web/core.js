@@ -330,6 +330,8 @@
   var TWO_TAP_MIN_GAP_MS = 1000;
   /** The gap after the banner's tap (ruling 801) in which a press of the time card's button is taken for the second half of a double tap and proposes nothing. Shorter than TWO_TAP_MIN_GAP_MS on purpose: here the first tap is only a trip to the card, nothing to read before acting, so a deliberate press soon after must work; the gap only has to outlast one double tap. */
   var TIME_CARD_TAP_GAP_MS = 700;
+  /** P-1: previous and next act on the wall at once, so a double tap turned two pages or skipped a rakah. The gap after a tap that was sent, per button; long enough for a double tap, short enough for steady paging. */
+  var NAV_TAP_GAP_MS = 450;
   /** Is a press `elapsedMs` after its first tap inside the gap? True only for 0 <= elapsed < gap: a negative elapsed (the phone's clock stepped back) is outside it, so a guard never goes silent until the clock catches up. */
   function insideGap(elapsedMs, gapMs) { return elapsedMs >= 0 && elapsedMs < gapMs; }
   /**
@@ -416,7 +418,13 @@
   var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
   /** Ruling 742: the connection banners name the commonest cause first. A lost connection: is the screen working and on the same Wi-Fi; a full screen (4503, «wait»): nothing is wrong with the Wi-Fi, so none is advised. */
   var CONN_LOST = 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.';
+  /** C-6: the wall ignores a proposal under 2 minutes from its own time (`ignored`); only under 1 minute is that a match. */
+  function timeIgnoredText(offsetMs) {
+    return Math.abs(offsetMs) < 60000 ? 'وقت الشاشة مطابق لهذا الجوال' : 'بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.';
+  }
   var CONN_BUSY = 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.';
+  /** P-2: a PC whose address changed leaves this page retrying the old one for ever; after 3 failed retries it also says how to get back. */
+  var CONN_LOST_LONG = CONN_LOST + ' وإن طال الانقطاع فافتح «إقران الجوال» على الشاشة وامسح الصورة المربعة من جديد.';
   var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
@@ -918,6 +926,7 @@
     TWO_TAP_MS: TWO_TAP_MS,
     TWO_TAP_MIN_GAP_MS: TWO_TAP_MIN_GAP_MS,
     TIME_CARD_TAP_GAP_MS: TIME_CARD_TAP_GAP_MS,
+    NAV_TAP_GAP_MS: NAV_TAP_GAP_MS,
     insideGap: insideGap,
     tapGuard: tapGuard,
     TIME_UNCERTAIN: TIME_UNCERTAIN,
@@ -946,6 +955,8 @@
     PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
     PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
     CONN_LOST: CONN_LOST,
+    CONN_LOST_LONG: CONN_LOST_LONG,
+    timeIgnoredText: timeIgnoredText,
     CONN_BUSY: CONN_BUSY,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,

@@ -44,6 +44,8 @@
   var manualStop = false;     // no automatic reconnect (4409, 4401 after rate limit)
   var currentScreen = null;
   var lastRetryAfter = 0;
+  var lostRuns = 0;           // lost-connection waits since the wall last answered: the loss itself, then one per failed retry (not reset by reconnectSoon, which only restarts the delays)
+  function lostText() { return lostRuns > 3 ? C.CONN_LOST_LONG : C.CONN_LOST; }
 
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
@@ -92,7 +94,8 @@
       el.appendChild(d);
     }
   }
-  function toast(text, isErr) {
+  /** `ms`: how long a neutral line stays, when three seconds are too short for its words. */
+  function toast(text, isErr, ms) {
     var t = $('toast');
     toastHeld = false;
     fillLines(t, text, isErr);
@@ -105,9 +108,15 @@
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
+    // a tall header that scrolls with the page (head--flow) may still be in view, with «إعادة الاتصال» in it: the toast goes under what is left of it
+    var head = $('head');
+    var headBottom = head.classList.contains('head--flow') ? head.getBoundingClientRect().bottom : 0;
+    t.style.top = headBottom > 0 ? Math.ceil(headBottom) + 8 + 'px' : '';
     fitNumbers();
+    var nav = document.querySelector('.nav');
+    if (t.offsetTop + t.offsetHeight > window.innerHeight - (nav ? nav.offsetHeight : 0) - 8) t.className += ' toast--tall';
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
+    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : ms || 3000);
   }
   /** The reading time is over. An error whose text somebody is holding selected (to copy the support number) stays up, and is asked again in 5 s (ruling 596). */
   function endToast(isErr) {
@@ -162,11 +171,12 @@
   }
 
   var applyNavHeight = function () {};   // set by keepRoomForTheTabBar
+  var applyHeadHeight = function () {};  // set by keepRoomForTheHeader
   function showScreen(name) {
     currentScreen = name;
     $('screen-pair').hidden = name !== 'pair';
     $('screen-app').hidden = name !== 'app';
-    if (name === 'app') applyNavHeight();   // the bar has a height only now (F10)
+    if (name === 'app') { applyNavHeight(); applyHeadHeight(); }   // the bars have a height only now (F10)
   }
 
   var noNetworkShown = false;   // the «no network» banner is up while the socket may still be alive (F5): the next answer from the wall takes it down
@@ -175,7 +185,9 @@
     var c = $('conn');
     c.textContent = text;
     c.className = 'conn' + (bad ? ' bad' : '');
+    $('screen-app').classList[bad ? 'add' : 'remove']('off');   // P-8: the controls look as they are
     $('btn-reconnect').hidden = !showBtn;
+    applyHeadHeight();
   }
 
   // Scroll a message into view only when it is not wholly visible with a little room (a status that touches the bottom edge, or by a fraction of a pixel under it, is not seen).
@@ -300,13 +312,14 @@
     // start() opens the pairing screen itself when there is no token: here this page was paired, and the token is gone: another tab cleared it (the tabs share the storage), or the browser never kept it. Say why, never a silent screen (UX-C21)
     if (!token) { showPair(C.PAIR_UNKNOWN_PHONE); return; }
     manualStop = false;
-    setConn('جاري الاتصال…', true, false);
+    setConn(lostRuns > 3 ? C.CONN_LOST_LONG : 'جارٍ الاتصال…', true, false);   // P-2: the advice stays up while the page keeps trying
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
   }
 
   function scheduleReconnect(ms, busyWall) {
     clearTimers();
-    setConn(busyWall ? C.CONN_BUSY : C.CONN_LOST, true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
+    lostRuns = busyWall ? 0 : lostRuns + 1;   // a busy wall answered: its address is right
+    setConn(busyWall ? C.CONN_BUSY : lostText(), true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
     reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
   }
 
@@ -316,11 +329,11 @@
     sock = null;
     authed = false;
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
-    var lostText = 'انقطع الاتصال قبل وصول الرد';
+    var cutText = 'انقطع الاتصال قبل وصول الرد';
     var betweenRetries = !!(cityRun && cityRun.active && cityRun.timer);   // no request is pending then, so failPending has nothing to say
     cancelCityRun();   // a retry waiting for the city list is not re-sent on the next connection
-    failPending(wasAuthed ? lostText : null);
-    if (betweenRetries && wasAuthed) toast(lostText, true);   // else the person thinks the city was set
+    failPending(wasAuthed ? cutText : null);
+    if (betweenRetries && wasAuthed) toast(cutText, true);   // else the person thinks the city was set
 
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
@@ -483,6 +496,7 @@
   function onAuthed(p) {
     authed = true;
     attempt = 0;
+    lostRuns = 0;
     manualStop = false;
     if (revs.epoch !== null && revs.epoch !== p.epoch) { revs.reset(); }
     showScreen('app');
@@ -607,7 +621,7 @@
       lsSet(LS_NAME, qrName);
       var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
       $('pair-submit').disabled = true;
-      pairStatus('جاري إقران الجوال…', false);
+      pairStatus('جارٍ إقران الجوال…', false);
       openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: qrName } });
       return;
     }
@@ -617,7 +631,7 @@
     if (!codeName) { refuseEmptyName(); return; }
     lsSet(LS_NAME, codeName);
     $('pair-submit').disabled = true;
-    pairStatus('جاري إقران الجوال…', false);
+    pairStatus('جارٍ إقران الجوال…', false);
     openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: codeName } });
   });
 
@@ -652,6 +666,26 @@
     applyNavHeight = apply;
     apply();
     if (window.ResizeObserver) new ResizeObserver(apply).observe(nav);
+    window.addEventListener('resize', apply);
+  })();
+  // P-8 and P-M4: the header with the connection line stays at the top, and the toast goes under it. A header taller than 2/5 of the screen (a long warning at a large text size) scrolls away
+  // with the page instead of covering it. --top-h is what stays at the top.
+  (function keepRoomForTheHeader() {
+    var head = $('head');
+    var sheet = null;
+    for (var si = 0; si < document.styleSheets.length && !sheet; si++) if (/app\.css/.test(document.styleSheets[si].href || '')) sheet = document.styleSheets[si];
+    if (!sheet) return;
+    var rule = sheet.cssRules[sheet.insertRule(':root { --top-h: 76px; }', sheet.cssRules.length)];
+    var apply = function () {
+      var h = Math.ceil(head.getBoundingClientRect().height);
+      if (h <= 0) return;
+      var flow = h > window.innerHeight * 0.4;
+      head.classList[flow ? 'add' : 'remove']('head--flow');
+      rule.style.setProperty('--top-h', (flow ? 0 : h) + 'px');
+    };
+    applyHeadHeight = apply;
+    apply();
+    if (window.ResizeObserver) new ResizeObserver(apply).observe(head);
     window.addEventListener('resize', apply);
   })();
   var navBtns = document.querySelectorAll('[data-tab]');
@@ -754,8 +788,8 @@
     timeCardGuard.mark();
     var card = $('time-card'), btn = $('time-sync');
     if (!card || !btn) return;
-    var top = document.querySelector('.top'), nav = document.querySelector('.nav');
-    var topH = top ? Math.ceil(top.getBoundingClientRect().height) : 0;
+    var top = $('head'), nav = document.querySelector('.nav');
+    var topH = top && !top.classList.contains('head--flow') ? Math.ceil(top.getBoundingClientRect().height) : 0;
     var navH = nav ? Math.ceil(nav.getBoundingClientRect().height) : 0;
     var base = window.pageYOffset || 0;
     var cardAtTop = base + card.getBoundingClientRect().top - topH - 8;                         // the card's top just under the bar
@@ -780,6 +814,10 @@
     $('ss-title').textContent = has ? s.deck.titleAr : 'لا يوجد عرض مفتوح';
     $('ss-page').textContent = has ? 'الصفحة ' + C.toArabicDigits(s.page + 1) + ' من ' + C.toArabicDigits(s.pageCount) + (s.blanked ? ' — الشاشة مخفية' : '') : '';
     $('ss-hint').hidden = has;
+    if ($('ss-controls').hidden === has) {                                  // UX-C18: no dead buttons over the prayer card
+      $('ss-controls').hidden = !has;
+      if (!$('panel-ctrl').hidden) movedGuard.mark();
+    }
     var ids = ['ss-prev', 'ss-next', 'ss-first', 'ss-last', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
@@ -805,8 +843,31 @@
 
   function rev(topic) { return revs.last[topic]; }
 
-  onTap('ss-prev', function () { return cmd('slideshow.prev', {}); });
-  onTap('ss-next', function () { return cmd('slideshow.next', {}); });
+  // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the slideshow card's rows come and go (UX-C18). For the length of a double tap
+  // after that, a press on this tab does nothing (the same idea as ruling 801's time card).
+  var movedGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);
+  $('panel-ctrl').addEventListener('click', function (ev) {
+    if (movedGuard.tooSoon()) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+
+  // P-1: previous and next of the two cards. One guard per button, so «السابق» right after «التالي» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
+  // by the taps it ignored. The button is dimmed for the gap (the sign that the tap was taken) and never disabled.
+  function onStepTap(id, type) {
+    var guard = C.tapGuard(C.NAV_TAP_GAP_MS, false);
+    var dim = null;
+    onTap(id, function (el) {
+      if (guard.tooSoon()) return;
+      var rid = cmd(type, {});
+      if (!rid) return;
+      guard.mark();
+      el.setAttribute('aria-busy', 'true');
+      if (dim) clearTimeout(dim);
+      dim = setTimeout(function () { el.removeAttribute('aria-busy'); }, C.NAV_TAP_GAP_MS);
+      return rid;
+    });
+  }
+  onStepTap('ss-prev', 'slideshow.prev');
+  onStepTap('ss-next', 'slideshow.next');
   onTap('ss-first', function () { return cmd('slideshow.first', {}); });
   onTap('ss-last', function () { return cmd('slideshow.last', {}); });
   onTap('ss-blank', function () {
@@ -825,8 +886,8 @@
   });
 
   onTap('tr-open', function () { return cmd('tracker.open', {}); });
-  onTap('tr-prev', function () { return cmd('tracker.prev', {}); });
-  onTap('tr-next', function () { return cmd('tracker.next', {}); });
+  onStepTap('tr-prev', 'tracker.prev');
+  onStepTap('tr-next', 'tracker.next');
   onTwoTap('tr-close', 'اضغط مرة أخرى للإغلاق', function () { cmd('tracker.close', { ifRev: rev('tracker') }); });
   onTwoTap('tr-reset', 'اضغط مرة أخرى للإعادة', function () { cmd('tracker.reset', { ifRev: rev('tracker') }); });
   var rakahBtns = document.querySelectorAll('[data-rakahs]');
@@ -895,7 +956,13 @@
     if (inFlight('lib')) return;
     var title = b.querySelector('.item__t');
     var name = title ? title.firstChild.nodeValue : '';
-    busy.lib = cmd('library.open', { kind: b.getAttribute('data-deck-kind'), id: b.getAttribute('data-deck-id') }, 'فُتح على الشاشة: ' + name);
+    busy.lib = cmd('library.open', { kind: b.getAttribute('data-deck-kind'), id: b.getAttribute('data-deck-id') }, 'فُتح على الشاشة: ' + name, function (m) {
+      // UX-C17: on success he goes to the dua's controls, unless he has already gone elsewhere; an error leaves him on the list
+      if (m.type === 'error' || currentTab !== 'lib') return;
+      switchTab('ctrl');
+      $('tab-ctrl').focus();   // the pressed row is hidden now: without this a keyboard or a screen reader starts from the top of the page
+      movedGuard.mark();
+    });
   });
   onTap('lib-more', function () { return loadLib(false); });
   var tabBtns = document.querySelectorAll('[data-libtab]');
@@ -913,6 +980,7 @@
 
   // ---------------------------------------------------------------- settings
   var annDirty = false;
+  var annBoxChosen = false;     // he set the «show» box himself in this draft: editing the text leaves it alone
 
   function updateAnnCount() {
     // UTF-16 units, as the wall counts them (ruling 442, X1): an emoji is two, so 240 of them would be refused
@@ -952,23 +1020,25 @@
 
   $('ann-text').addEventListener('input', function () {
     annDirty = true;
+    // a new text is for showing: the wall switches an ended notice off, and a text saved under an unticked box would never appear
+    if (!annBoxChosen) $('ann-enabled').checked = true;
     var t = $('ann-text');
     if (C.utf16Length(t.value) > C.ANNOUNCEMENT_MAX_UNITS) t.value = C.clipUtf16(t.value, C.ANNOUNCEMENT_MAX_UNITS);
     updateAnnCount();
   });
-  $('ann-enabled').addEventListener('change', function () { annDirty = true; });
+  $('ann-enabled').addEventListener('change', function () { annDirty = true; annBoxChosen = true; });
 
   onTap('ann-save', function () {
     var text = C.sanitizeWallText($('ann-text').value);
     if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصاً يحتوي على حرف أو رقم', true); return; }
     var enabled = text ? $('ann-enabled').checked : false;
     return cmd('announcement.set', { text: text, enabled: enabled }, 'تم حفظ نص الإعلان', function (m) {
-      if (m.type !== 'error') annDirty = false;
+      if (m.type !== 'error') { annDirty = false; annBoxChosen = false; }
     });
   });
   onTwoTap('ann-clear', 'اضغط مرة أخرى للمسح', function () {
     cmd('announcement.set', { text: '', enabled: false }, 'تم مسح الإعلان', function (m) {
-      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
+      if (m.type !== 'error') { annDirty = false; annBoxChosen = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
     });
   });
 
@@ -1172,6 +1242,7 @@
       armedCityGuard.mark();
       announceArmed(ask, 'city');
       showArmed(b);
+      showArmed(b.querySelector('.item__ask') || b);   // at a very large text size the row is taller than the room left: then its question is what must be seen
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
@@ -1224,7 +1295,7 @@
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
-      if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الجوال', false);
+      if (o === 'ignored') toast(C.timeIgnoredText(m.payload.offsetMs), false, C.errorReadingMs(C.timeIgnoredText(m.payload.offsetMs)));
       else if (o === 'wall_confirm') toast('وصل اقتراح الوقت إلى الشاشة. اطلب من القائم على الشاشة أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
@@ -1282,7 +1353,7 @@
     updateAnnCount();
     renderControls();
     if (token) { startQrPairing(token); return; }
-    if (lsGet(LS_TOKEN)) { showScreen('app'); setConn('جاري الاتصال…', true, false); resumeNow(); return; }
+    if (lsGet(LS_TOKEN)) { showScreen('app'); setConn('جارٍ الاتصال…', true, false); resumeNow(); return; }
     showPair();
   }
   // the QR opened in a page that is already loaded (same document, new fragment)

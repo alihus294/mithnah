@@ -14,10 +14,10 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: var(--nav-h, 76px); }   /* scrollIntoView keeps an element above the fixed tab bar, not under it (N1); exactly the bar, no more: a tap that was visible stays on the same element after the scroll */
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--top-h, 0px); scroll-padding-bottom: var(--nav-h, 76px); }   /* scrollIntoView keeps an element above the fixed tab bar, not under it (N1); exactly the bar, no more: a tap that was visible stays on the same element after the scroll */
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 20px/1.6 var(--font);
+  font: 1.25rem/1.6 var(--font);   /* 20 px at the default text size, and larger with the phone's setting (UX-C19) */
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
@@ -27,7 +27,7 @@ h2 { font-size: 1.15rem; color: var(--green); }
 p { margin: 0 0 12px; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 .muted { color: var(--muted); }
-.small { font-size: 0.85rem; }
+.small { font-size: 1rem; }
 .center { text-align: center; padding: 12px; }
 .big { font-size: 1.3rem; font-weight: 700; }
 
@@ -36,11 +36,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 12px 0 16px; }
 .brand__glyph { width: 56px; height: 56px; border-radius: 50%; background: var(--green); color: var(--green-ink); display: flex; align-items: center; justify-content: center; font-size: 2rem; }
-.brand__name { font-size: 1.8rem; font-weight: 700; color: var(--green); }
+.brand__name { font-size: 1.8rem; font-size: min(1.8rem, 10vw); font-weight: 700; color: var(--green); }   /* the name is decoration: at 200 % it must not push «إقران» off the screen */
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 0 14px 14px; }
 .screen:not(.screen--app) .card { margin: 0 0 14px; }
 
+#pair-title { font-size: 1.5rem; font-size: min(1.5rem, 8vw); }   /* at 200 % the words above the form must not push «إقران» off the screen, in a wide font either */
+#pair-help { font-size: 1.25rem; font-size: min(1.25rem, 7vw); }
 .label { display: block; font-weight: 700; margin: 12px 0 4px; }
 .input {
   width: 100%; min-height: 56px; padding: 10px 12px; font: inherit; color: var(--ink);
@@ -66,7 +68,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .btn--icon { flex: 0 0 56px; font-size: 1.6rem; padding: 0; }
 /* UX-C10: the refresh button says its word, so a person told to refresh knows which button it is (it asks the wall for its state; it does not reload the page) */
 .btn--refresh { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 64px; flex-direction: column; gap: 0; font-size: 1.5rem; line-height: 1.1; padding: 4px 8px; }
-.btn--refresh .btn__word { font-size: 0.8rem; font-weight: 700; }
+.btn--refresh .btn__word { font-size: 1rem; font-weight: 700; }
 .btn--seg { min-height: 56px; }
 .btn--seg[aria-pressed="true"] { background: var(--green); color: var(--green-ink); }
 
@@ -87,10 +89,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .status { min-height: 1.6em; margin-top: 10px; font-weight: 700; }
 .status.err, .toast.err { color: var(--red); }
 
-.top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--green); color: var(--green-ink); position: sticky; top: 0; z-index: 3; }
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--green); color: var(--green-ink); }
+.head { position: sticky; top: 0; z-index: 3; background: var(--bg); }
+.head--flow { position: static; }
+.off .panels .btn, .off .panels .item, .off .btn--refresh { opacity: 0.45; }   /* P-8: not connected; not disabled, a tap still answers */
 .top__name { flex: 1; font-size: 1.2rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .btn { color: var(--green-ink); background: transparent; border-color: var(--green-ink); }
-.conn { padding: 4px 14px; font-size: 0.85rem; color: var(--muted); min-height: 1.9em; }
+.conn { padding: 4px 14px; font-size: 1rem; color: var(--muted); background: var(--bg); min-height: 1.9em; }
 .conn.bad { background: #fbe9d0; color: #6b3d00; font-weight: 700; font-size: 1rem; line-height: 1.5; padding: 8px 14px; }   /* UX-C9: a fault is read at body size, not as a 13.6 px note */
 .conn__btn { width: calc(100% - 28px); margin: 6px 14px; }
 
@@ -108,9 +113,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .prayers .p:last-child { border-bottom: 0; }
 .prayers .p.next { font-weight: 700; color: var(--green); }
 .plain li { padding: 6px 0; }
-.plain .when { color: var(--muted); font-size: 0.85rem; }
+.plain .when { color: var(--muted); font-size: 1rem; }
 
-.list { margin: 8px 14px; }
+ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) */
 .list li { margin: 0 0 8px; padding: 0; }
 .item {
   display: block; width: 100%; min-height: 64px; padding: 10px 12px; font: inherit; text-align: start;
@@ -119,10 +124,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .item:active { background: #eef3ef; }
 .item__t { font-weight: 700; }
 .toast, .support, #set-support, .item__t { overflow-wrap: break-word; overflow-wrap: anywhere; }   /* F2: the operator's own text (the support contact, a deck or city title) may hold one long unbroken word: it breaks inside the word, not past the border */
-.item__s { color: var(--muted); font-size: 0.85rem; }
+.item__s { color: var(--muted); font-size: 1rem; }
 .item.armed { background: #fbe9d0; box-shadow: inset 4px 0 0 var(--gold); }   /* UX-C2: a result that waits for its second tap */
-.item__ask { margin-top: 4px; font-weight: 700; color: #6b3d00; }
-.item__b { display: inline-block; margin-inline-start: 8px; font-size: 0.75rem; color: #6b3d00; background: #fbe9d0; border-radius: 6px; padding: 0 6px; }
+.item__ask { margin-top: 4px; font-size: 1.25rem; font-size: min(1.25rem, 7vw); font-weight: 700; color: #6b3d00; }
+.item__b { display: inline-block; margin-inline-start: 8px; font-size: 1rem; color: #6b3d00; background: #fbe9d0; border-radius: 6px; padding: 0 6px; }
 #panel-lib > .input, #panel-lib > .muted, #panel-lib > .btn { margin-inline: 14px; }
 #panel-lib > .input { width: calc(100% - 28px); }
 #panel-lib > .btn--big { width: calc(100% - 28px); }
@@ -137,15 +142,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .kv span:last-child { font-weight: 700; text-align: end; overflow-wrap: break-word; overflow-wrap: anywhere; }
 
-.toast { position: fixed; inset-inline: 14px; bottom: calc(var(--nav-h, 70px) + 14px); z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
+.toast { font-size: 1.25rem; font-size: min(1.25rem, 7vw); }   /* a long message at 200 % text filled the whole screen */
+.toast { position: fixed; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(-8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
+.toast--tall { top: 8px !important; max-height: calc(100% - 16px); overflow-y: auto; }
 .toast.err { background: #fdecec; color: var(--red); border: 2px solid var(--red); }
 .toast.show.err { pointer-events: auto; cursor: pointer; }   /* UX-C12: tap anywhere on an error to dismiss it ... */
 .toast.show.err .support { cursor: text; user-select: text; -webkit-user-select: text; }   /* ... except the support lines (ruling 596): the number can be selected */
 
-.nav { position: fixed; inset-inline: 0; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap;   /* UX-C7: at a large text size a tab that does not fit goes to a second row, never off the screen */
+.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap;   /* UX-C7: at a large text size a tab that does not fit goes to a second row, never off the screen */
    background: #fff; border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-.nav__btn { flex: 1 1 0; min-width: max-content; min-height: 68px; padding: 6px 8px; font: inherit; font-size: min(0.85rem, 5vw); font-weight: 700; color: var(--muted); background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+.nav__btn { flex: 1 1 0; min-width: max-content; min-height: 68px; padding: 6px 8px; font: inherit; font-size: min(1rem, 5vw); font-weight: 700; color: var(--muted); background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
 .nav__btn[aria-selected="true"] { color: var(--green); box-shadow: inset 0 3px 0 var(--green); }
 .nav__icon { font-size: min(1.5rem, 8vw); line-height: 1; }
 .nav__btn:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
@@ -159,6 +166,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .support a.num, #set-support a.num { white-space: nowrap; }   /* A1: a number with spaces stays on one line: the line breaks before or after it, not inside */
 .support a.num.long, #set-support a.num.long { white-space: normal; }   /* ... unless it is longer than the line itself: it breaks inside (fitNumbers) rather than run past the border */
 #set-support { min-width: 0; }   /* the value may be narrower than a nowrap number: fitNumbers then lets that number break */
+#btn-forget { margin-top: 10px; }   /* room under the number's hit band: the text grows with the phone's setting (UX-C19) */
 #set-support a { padding-bottom: 4px; margin-bottom: -4px; }   /* F3: in the settings the next thing below is «إلغاء إقران هذا الجوال»: the band below the number stops at 4 px (the line box's own half-leading in a wide font), so it never reaches the button; a tap there would dial */
 /* R2: since ruling 770 a tap beside the number hides the message instead of calling, so the link reaches ~10 px above and below its text and 4 px sideways: padding with an equal negative
    margin (no change of the line or the layout; the padding of an inline box takes no room). position: relative puts that padding above the next block: in a wide font (DejaVu Sans) the line
