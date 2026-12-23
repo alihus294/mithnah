@@ -929,6 +929,7 @@
 
   // ---------------------------------------------------------------- settings
   var annDirty = false;
+  var annBoxChosen = false;     // he set the «show» box himself in this draft: editing the text leaves it alone
 
   function updateAnnCount() {
     // UTF-16 units, as the wall counts them (ruling 442, X1): an emoji is two, so 240 of them would be refused
@@ -968,23 +969,25 @@
 
   $('ann-text').addEventListener('input', function () {
     annDirty = true;
+    // a new text is for showing: the wall switches an ended notice off, and a text saved under an unticked box would never appear
+    if (!annBoxChosen) $('ann-enabled').checked = true;
     var t = $('ann-text');
     if (C.utf16Length(t.value) > C.ANNOUNCEMENT_MAX_UNITS) t.value = C.clipUtf16(t.value, C.ANNOUNCEMENT_MAX_UNITS);
     updateAnnCount();
   });
-  $('ann-enabled').addEventListener('change', function () { annDirty = true; });
+  $('ann-enabled').addEventListener('change', function () { annDirty = true; annBoxChosen = true; });
 
   onTap('ann-save', function () {
     var text = C.sanitizeWallText($('ann-text').value);
     if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصاً يحتوي على حرف أو رقم', true); return; }
     var enabled = text ? $('ann-enabled').checked : false;
     return cmd('announcement.set', { text: text, enabled: enabled }, 'تم حفظ نص الإعلان', function (m) {
-      if (m.type !== 'error') annDirty = false;
+      if (m.type !== 'error') { annDirty = false; annBoxChosen = false; }
     });
   });
   onTwoTap('ann-clear', 'اضغط مرة أخرى للمسح', function () {
     cmd('announcement.set', { text: '', enabled: false }, 'تم مسح الإعلان', function (m) {
-      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
+      if (m.type !== 'error') { annDirty = false; annBoxChosen = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
     });
   });
 
