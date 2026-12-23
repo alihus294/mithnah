@@ -283,7 +283,8 @@ const Entry kTable[] = {
     {Str::TimeOpenFailed, "تعذّر فتح ضبط التاريخ والوقت. افتحه كما هو مكتوب تحت الزر."},
     {Str::TimeThenYes, "بعد التصحيح ارجع إلى هنا واضغط «نعم، صحيحان»."},
     {Str::TimeThenChoose, "بعد التصحيح ارجع إلى هنا واختر الوقت الصحيح."},
-    {Str::TimeBattery, "قد تكون بطارية ساعة الجهاز فارغة. اطلب من فنّي تغييرها."},
+    {Str::TimeBattery, "قد تكون بطارية ساعة الجهاز فارغة، ويلزم تغييرها."},   // whom to call stands under it (time.contact)
+    {Str::TimePair, "إقران الجوال"},   // the menu's name of the screen it opens; in place of the phone step while no phone is paired (1.0.6, E-5)
     {Str::CalcHeader, "تفاصيل الحساب"},
     {Str::FajrAngle, "زاوية الفجر الفلكي"},
 

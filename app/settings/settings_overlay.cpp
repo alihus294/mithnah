@@ -215,6 +215,9 @@ void SettingsOverlay::applyGate(const GateStatus& s) {
         model_.unlock();
         panel_->hide();
         ensureFocus(currentRows());
+        // While the clock is not set the wall shows no prayer times, and «الوقت» is the one tab that mends it: settings opens there (1.0.6, E-1a). Only Unset:
+        // a doubt is asked about on the wall and leaves the times up. The focus is never on a button that confirms a time (ensureFocus).
+        if (model_.clockIsUnset()) setTab(Tab::Time);
     } else {
         panel_->setMessage(s.message);
         panel_->setMode(s.kind == GateStatus::Kind::Unavailable ? PinEntryPanel::Mode::Unavailable : PinEntryPanel::Mode::Entry);
@@ -913,6 +916,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {
         answerTime(model_.useWindowsTime());
+    } else if (rowId == QLatin1String("time.pair")) {
+        host_.overlays().open(QString::fromLatin1(shell::ids::kPairing));   // one panel at a time: the pairing screen takes the place of this one
     } else if (rowId == QLatin1String("time.open")) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
         model_.expectManualSet();   // before the dialog, whatever the launcher answers

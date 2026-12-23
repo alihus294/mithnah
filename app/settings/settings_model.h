@@ -241,6 +241,9 @@ public:
     /// minute while it is shown, never while painting. No reading (null view) when the app has no clock. All the times of the view come from
     /// this one reading.
     void refreshClock();
+    /// The clock is Unset now, asked of the source itself: the tab's own reading (clockView) is not touched, so the first reading of the tab stays its first.
+    /// Settings opens on «الوقت» then (1.0.6, E-1a). False without a source.
+    bool clockIsUnset() const;
     const std::optional<ClockView>& clockView() const { return clock_; }
     /// "The date and time shown are right": the port's acknowledgeClock(). Needs unlock(). Nothing is answered (kClockMoved) when the time
     /// under the buttons is not the one that was read: Windows' clock was set meanwhile.

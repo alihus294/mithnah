@@ -55,7 +55,7 @@ enum class Str {
     // the question of the time tab (core/time/README.md): which time is right, the zone that changed, the answers
     TimeWarnDoubt, TimeZoneChanged, TimeBeforeChange, TimeWhich, TimeCapWall, TimeCapWindows, TimeKeepWall, TimeTakeWindows, TimeNeither, TimeKeepWallShort, TimeTakeWindowsShort, TimeWarnZoneShort, TimeWarnZoneShorter, TimeTenMinutes, TimeMoved,
     // the way to put the time right: a paired phone, or Windows' own dialog behind a button (ruling 379: the typed steps stay beneath it)
-    TimeStepPhone, TimeStepZone, TimeOpen, TimeOpenNote, TimeOpenFailed, TimeThenYes, TimeThenChoose, TimeBattery,
+    TimeStepPhone, TimeStepZone, TimeOpen, TimeOpenNote, TimeOpenFailed, TimeThenYes, TimeThenChoose, TimeBattery, TimePair,
     // ruling 204: the details the other tabs do not show (the zone, the Fajr angle)
     CalcHeader, FajrAngle,
     // diagnostics: the second copy of a file is not being refreshed

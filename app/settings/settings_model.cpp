@@ -336,6 +336,11 @@ QString SettingsModel::lastSeenText(std::int64_t lastSeenUtcMs) const {
     return str(Str::DeviceLastSeen).arg(formatWall(wall, false));
 }
 
+bool SettingsModel::clockIsUnset() const {
+    TimePort* p = port();
+    return p && time::trustOf(p->read().warnings) == time::TimeTrust::Unset;
+}
+
 void SettingsModel::refreshClock() {
     TimePort* p = port();
     if (!p) {
@@ -596,7 +601,9 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     // comes first (ruling 706 c: with a zone warning its step is below the view).
     auto fixBlock = [&](bool zoneStep, bool phoneStep, int phoneEssential = 0) {
         if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
-        if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone), false, zoneStep ? 0 : phoneEssential);
+        // no phone is paired: the words cannot be followed, so the button that pairs one stands in their place (1.0.6, E-5)
+        if (phoneStep && env_.secrets->devices().isEmpty()) action(QStringLiteral("time.pair"), str(Str::TimePair), false, false, zoneStep ? 0 : phoneEssential);
+        else if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone), false, zoneStep ? 0 : phoneEssential);
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
         info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
     };
@@ -683,7 +690,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         }
     }
     if (v.question == time::TimeQuestion::ZoneChanged && v.wallBeforeChange && timeFit >= 4) beforeLine();   // below the answers (ruling 736): it stays on the tab
-    if (unset) info(QStringLiteral("time.battery"), str(Str::TimeBattery));
+    if (unset) {
+        info(QStringLiteral("time.battery"), str(Str::TimeBattery));
+        info(QStringLiteral("time.contact"), shell::ErrorPresenter::contactLine(env_.config->config().supportContact, false));   // whom to call for it; never empty
+    }
     if (asks) {
         fixBlock(zoneBit, true, pair ? 0 : 2);   // (the first step of a doubt with one time is in view at normal and large text, ruling 691)
         info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
