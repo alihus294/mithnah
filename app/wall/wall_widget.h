@@ -63,6 +63,9 @@ private:
     void syncBannerTimers();
     void onHideDue();
     void onMarqueeTick();
+    /// What the clock and the large line cover on the screen for the current state and drift.
+    QRectF clockOnScreen();
+    QRectF lineOnScreen();
     void setHover(bool inside, bool onClose);
 
     WallController* controller_;
@@ -74,6 +77,9 @@ private:
     WallLayout layout_;
     LayoutInput input_;
     WallPainter painter_;
+    QRectF clockPainted_;       ///< what the last paint of the clock and of the line covered: a change repaints it and where they are now
+    QRectF linePainted_;
+    bool zoneChanged_ = true;   ///< the clock or the line changed since the last paint
     AnnouncementBanner banner_;
     QTimer marqueeTimer_;
     QTimer hideTimer_;

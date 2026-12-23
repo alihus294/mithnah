@@ -270,7 +270,11 @@ private slots:
                 ++ok;
                 QVERIFY2(w.state.prayers == wall::PrayerAvailability::Available, qPrintable(when));
                 const QJsonObject t = times(d);
-                QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("fajr")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.schedule.fajr->ms);
+                // W-4: once the day's last time is over the wall's fajr cell is the NEXT fajr, whatever the zone or the season; the phone lists the same instant
+                const bool dayOver = w.state.hasNext && w.state.nextAtMs > w.schedule.maghrib->ms && w.state.cells.first().next;
+                const std::int64_t fajr = dayOver ? w.state.nextAtMs : w.schedule.fajr->ms;
+                if (dayOver) QVERIFY2(fajr > a.clock.read().utc.ms && fajr > w.schedule.fajr->ms, qPrintable(when));
+                QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("fajr")).toObject().value(QStringLiteral("utcMs")).toDouble()), fajr);
                 QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("asr")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.schedule.asr->ms);
                 QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("maghrib")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.maghribToday->ms);
                 for (const wall::PrayerCell& cell : w.state.cells) {   // the wall writes 12-hour or 24-hour Arabic digits; the config here says 24

@@ -60,6 +60,11 @@ public:
     /// `textScale` is the operator's setting; the layout may have used less (WallLayout::textScale) and that is what draws.
     void paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& palette, double textScale, const BannerFrame& banner);
 
+    /// Where the clock's digits and suffix can be (at any minute), and the pill of the one large line as `state` has it, in the layout's coordinates before
+    /// the drift: what the widget repaints for a minute, instead of the whole zone. Empty where the layout has none.
+    QRectF clockArea(const WallState& state, const WallLayout& layout, double textScale);
+    QRectF nextLineArea(const WallState& state, const WallLayout& layout);
+
     /// Drops every cache (the text size or the window size changed).
     void invalidate();
 
@@ -85,6 +90,10 @@ private:
     void recordPx(TextRole role, int px);
     void note(const QString& what, const QRectF& ink, const QRectF& box);
     double baselineFor(const QRectF& box, TextRole role, int px) const;
+    /// Takes the sizes from `layout` (unit, scales) for what follows; paint() and the two area functions start with it.
+    void useLayout(const WallLayout& layout);
+    /// The width of the clock's group at `px` with every digit the widest one, so it does not change with the minute.
+    double clockGroupWidth(int px, bool withSuffix) const;
     int referenceClockPx(const WallLayout& layout, bool withSuffix, double textScale);
     /// The one size of the five times (M-G2 D3): the largest px at which «٠٠:٠٠» in the widest digit (and the wider of ص / م at 0.6 of it, with the 12 h
     /// clock) fits `box`, capped by the size the layout gave the times.
@@ -100,6 +109,8 @@ private:
     void paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintClockZone(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     /// The one large line in its pill: the next time's name and how long, or that the time is not confirmed.
+    /// Its size and its pill, for the painting and for nextLineArea().
+    QRectF nextLinePill(const WallState& s, const WallLayout& L, int* px);
     void paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintEventStrip(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);

@@ -307,6 +307,8 @@ namespace {
 
 /// The space at each side of the clock's colon (M-G2 B14): spacing alone, between three runs, never a space character inside the time.
 constexpr double kColonSpaceEm = 0.12;
+/// Between the next time's name and the rest of the large line.
+constexpr double kNextNameGapEm = 0.28;
 
 /// The largest px in [lo, hi] whose width fits `w`, given the width grows with px.
 template <class Width>
@@ -323,29 +325,29 @@ int largestFitting(int lo, int hi, double w, Width width) {
 
 }  // namespace
 
+double WallPainter::clockGroupWidth(int px, bool withSuffix) const {
+    const QChar w = widestDigit();
+    const Run h = shape(QString(w) + w, TextRole::Clock, px, Qt::white);
+    const Run c = shape(QStringLiteral(":"), TextRole::Clock, px, Qt::white);
+    double width = h.inset + h.w + c.w + h.w + 2 * kColonSpaceEm * px + h.inset;   // hours and minutes are each the widest pair
+    if (withSuffix) {
+        const int sp = std::max(6, static_cast<int>(px * 0.3));
+        const Run a = shape(strings::amSuffix(), TextRole::Clock, sp, Qt::white);
+        const Run m = shape(strings::pmSuffix(), TextRole::Clock, sp, Qt::white);
+        width += px * 0.14 + std::max(a.w, m.w);
+    }
+    return width;
+}
+
 int WallPainter::referenceClockPx(const WallLayout& L, bool withSuffix, double textScale) {
     const QString key = QStringLiteral("clock|%1|%2|%3|%4").arg(rectKey(L.clock)).arg(withSuffix).arg(textScale).arg(unit_);
     const auto hit = fitCache_.constFind(key);
     if (hit != fitCache_.constEnd()) return hit.value();
     // the widest digit decides the width, so the size does not change with the minute; the hours, the colon and the minutes are three runs (B14)
-    const QChar w = widestDigit();
-    const QString pair = QString(w) + w;
     const RoleSpec spec = roleSpec(TextRole::Clock);
     // the clock's cap is the operator's setting S, not the secondary scale s (M-G2 D1): the box decides the rest
     const int maxPx = std::max(8, static_cast<int>(std::floor(std::min(spec.designAt(textScale) * unit_, L.clock.height() / spec.bandEm()))));
-    auto groupW = [&](int px) {
-        const Run h = shape(pair, TextRole::Clock, px, Qt::white);
-        const Run c = shape(QStringLiteral(":"), TextRole::Clock, px, Qt::white);
-        double width = h.inset + h.w + c.w + h.w + 2 * kColonSpaceEm * px + h.inset;   // hours and minutes are each the widest pair
-        if (withSuffix) {
-            const int sp = std::max(6, static_cast<int>(px * 0.3));
-            const Run a = shape(strings::amSuffix(), TextRole::Clock, sp, Qt::white);
-            const Run m = shape(strings::pmSuffix(), TextRole::Clock, sp, Qt::white);
-            width += px * 0.14 + std::max(a.w, m.w);
-        }
-        return width;
-    };
-    const int best = largestFitting(std::max(8, maxPx / 4), maxPx, L.clock.width(), groupW);
+    const int best = largestFitting(std::max(8, maxPx / 4), maxPx, L.clock.width(), [&](int px) { return clockGroupWidth(px, withSuffix); });
     fitCache_.insert(key, best);
     return best;
 }
@@ -439,8 +441,7 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
     p->restore();
 }
 
-void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {
-    if (s.countdown.isEmpty()) return;
+QRectF WallPainter::nextLinePill(const WallState& s, const WallLayout& L, int* pxOut) {
     const QRectF box = L.nextBlock.adjusted(0, 2 * unit_, 0, -2 * unit_);
     const double pad = std::max(30 * unit_, box.height() * 0.34);   // the pill's round ends stay clear of the text
     // sized for the longest line too, so the size does not change with the minute or the name
@@ -449,22 +450,48 @@ void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayou
     const QString whole = s.nextName.isEmpty() ? s.countdown : s.nextName + QLatin1Char(' ') + s.countdown;
     const double avail = box.width() - 2 * pad;
     const int px = std::min(fitPx(whole, TextRole::NextLine, avail, box.height(), 1.0), fitPx(longest, TextRole::NextLine, avail, box.height(), 1.0));
+    double total = shape(s.countdown, TextRole::NextLine, px, Qt::white).w;
+    if (!s.nextName.isEmpty()) total += kNextNameGapEm * px + shape(s.nextName, TextRole::NextLine, px, Qt::white).w;
+    if (pxOut) *pxOut = px;
+    return QRectF(box.center().x() - total / 2 - pad, box.top(), total + 2 * pad, box.height());
+}
+
+QRectF WallPainter::clockArea(const WallState& s, const WallLayout& L, double textScale) {
+    if (L.clock.isEmpty()) return QRectF();
+    useLayout(L);
+    const double w = clockGroupWidth(referenceClockPx(L, s.twelveHour, textScale), s.twelveHour) + 16 * unit_;
+    layout_ = nullptr;
+    return QRectF(L.clock.center().x() - w / 2, L.clock.top(), w, L.clock.height());
+}
+
+QRectF WallPainter::nextLineArea(const WallState& s, const WallLayout& L) {
+    if (L.nextBlock.isEmpty()) return L.unavailable;
+    if (s.countdown.isEmpty()) return QRectF();
+    useLayout(L);
+    const QRectF pill = nextLinePill(s, L, nullptr);
+    layout_ = nullptr;
+    return pill;
+}
+
+void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {
+    if (s.countdown.isEmpty()) return;
+    int px = 0;
+    const QRectF pill = nextLinePill(s, L, &px);
     recordPx(TextRole::NextLine, px);
     const Run rest = shape(s.countdown, TextRole::NextLine, px, pal.textPrimary);
     Run name;
     double total = rest.w;
-    const double gap = px * 0.28;
+    const double gap = kNextNameGapEm * px;
     if (!s.nextName.isEmpty()) {
         name = shape(s.nextName, TextRole::NextLine, px, pal.accentBrightText);
         total += gap + name.w;
     }
-    const QRectF pill(box.center().x() - total / 2 - pad, box.top(), total + 2 * pad, box.height());
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setPen(QPen(pal.hairlineBright, std::max(1.5, unit_ * 2)));
     p->setBrush(withAlpha(pal.bgSurface, 0.7));
     p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
-    const double base = baselineFor(box, TextRole::NextLine, px);
-    const double left = box.center().x() - total / 2;   // the name starts on the right, the rest follows to its left
+    const double base = baselineFor(pill, TextRole::NextLine, px);
+    const double left = pill.center().x() - total / 2;   // the name starts on the right, the rest follows to its left
     const QPointF restTl(left - rest.inset, base - rest.laid.geometry().baseline());
     rest.laid.paint(p, restTl);
     note(s.countdown, rest.laid.inkBounds(0).translated(restTl), pill);
@@ -674,19 +701,23 @@ void WallPainter::paintBanner(QPainter* p, const WallLayout& L, const theme::Pal
     p->restore();
 }
 
-void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale, const BannerFrame& banner) {
+void WallPainter::useLayout(const WallLayout& layout) {
     unit_ = layout.unit;
-    pxDrawn_.clear();
-    clockRuns_.clear();
-    inks_.clear();
-    warningTexts_.clear();
-    scale_ = std::max(kLowestTextScale, layout.textScale);   // the layout's secondary scale s (never more than `textScale`)
+    scale_ = std::max(kLowestTextScale, layout.textScale);   // the layout's secondary scale s (never more than the operator's)
     layout_ = &layout;                                       // every role's size comes from it (designOf), the times at r, the soft floors as lowered
     const QString scaleKey = QStringLiteral("%1|%2|%3|%4").arg(unit_).arg(scale_).arg(layout.timesScale).arg(layout.softFloorScale);
     if (scaleKey != textKeyScale_) {
         fitCache_.clear();
         textKeyScale_ = scaleKey;
     }
+}
+
+void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale, const BannerFrame& banner) {
+    pxDrawn_.clear();
+    clockRuns_.clear();
+    inks_.clear();
+    warningTexts_.clear();
+    useLayout(layout);
     ensureBackground(state, layout, pal);
     QRectF clip = dirtyRect(p);
     const QRectF full(QPointF(0, 0), QSizeF(layout.size));

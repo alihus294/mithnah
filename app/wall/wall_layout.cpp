@@ -194,6 +194,9 @@ WallLayout bisect(double lo, double hi, At at, Fits fits) {
     return best;
 }
 
+/// What one step of the text-size setting changes the five times by, at least (UX-B9).
+constexpr double kTextStep = 1.10;
+
 WallLayout atStage(WallLayout L, int stage) {
     L.stage = stage;
     L.emergency = stage >= 5;
@@ -267,8 +270,19 @@ WallLayout computeLayout(const LayoutInput& in) {
     if (in.prayersAvailable) {
         LayoutKnobs b = k;
         b.r = rFloor;
-        if (fitsEmergency(layoutAt(in, b)))
-            return atStage(bisect(rFloor, S, [&](double r) { LayoutKnobs c = k; c.r = r; return layoutAt(in, c); }, fitsEmergency), 6);
+        if (fitsEmergency(layoutAt(in, b))) {
+            const auto times = [&](double r) { LayoutKnobs c = k; c.r = r; return layoutAt(in, c); };
+            WallLayout best = bisect(rFloor, S, times, fitsEmergency);
+            // each step of the text-size setting shows in the five times (UX-B9): in this corner the middle setting stays a step under the largest one,
+            // which may be at its own floor already. The room it leaves goes to the clock.
+            if (S < theme::kMaxTextScale) {
+                LayoutInput larger = in;
+                larger.textScale = theme::kMaxTextScale;
+                const double cap = std::max(rFloor, computeLayout(larger).timesScale / kTextStep);
+                if (best.timesScale > cap && S >= 1.25) best = times(cap);
+            }
+            return atStage(best, 6);
+        }
     }
     k.r = rFloor;
     // 7: the soft floors, all lowered together from their full value to half (the secondary roles end at 0.5 x their size, today's lowest);

@@ -415,7 +415,7 @@ private slots:
     /// px outside its cell) reaches into the strip's repaint margin. Repainting any one group's region alone must leave what a full paint shows:
     /// the row is painted wherever its glow is inside the clip, not only where its cells are (the stale glow at maghrib, step 106).
     void aGroupRepaintedAloneKeepsTheNextCellsGlow() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));   // the replay test's wall: banner, upcoming strip, 1280x720, large
+        Fixture f(baghdadUtc(2027, 1, 1, 10, 0, 0), bannerConfig(0));   // banner, 1280x720, large, and an event in two days: the strip is shown (kEventStripDays)
         const WallLayout& L = f.widget->layout();
         QVERIFY2(L.tileBand.isEmpty() && !L.eventStrip.isEmpty(), "the tile band has yielded and the strip is shown");
         bool next = false;
