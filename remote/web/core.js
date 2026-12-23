@@ -423,6 +423,8 @@
     return Math.abs(offsetMs) < 60000 ? 'وقت الشاشة مطابق لهذا الجوال' : 'بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.';
   }
   var CONN_BUSY = 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.';
+  /** P-2: a PC whose address changed leaves this page retrying the old one for ever; after 3 failed retries it also says how to get back. */
+  var CONN_LOST_LONG = CONN_LOST + ' وإن طال الانقطاع فافتح «إقران الجوال» على الشاشة وامسح الصورة المربعة من جديد.';
   var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
@@ -953,6 +955,7 @@
     PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
     PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
     CONN_LOST: CONN_LOST,
+    CONN_LOST_LONG: CONN_LOST_LONG,
     timeIgnoredText: timeIgnoredText,
     CONN_BUSY: CONN_BUSY,
     strictParse: strictParse,

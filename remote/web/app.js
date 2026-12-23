@@ -44,6 +44,8 @@
   var manualStop = false;     // no automatic reconnect (4409, 4401 after rate limit)
   var currentScreen = null;
   var lastRetryAfter = 0;
+  var lostRuns = 0;           // lost-connection waits since the wall last answered: the loss itself, then one per failed retry (not reset by reconnectSoon, which only restarts the delays)
+  function lostText() { return lostRuns > 3 ? C.CONN_LOST_LONG : C.CONN_LOST; }
 
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
@@ -300,13 +302,14 @@
     // start() opens the pairing screen itself when there is no token: here this page was paired, and the token is gone: another tab cleared it (the tabs share the storage), or the browser never kept it. Say why, never a silent screen (UX-C21)
     if (!token) { showPair(C.PAIR_UNKNOWN_PHONE); return; }
     manualStop = false;
-    setConn('جاري الاتصال…', true, false);
+    setConn(lostRuns > 3 ? C.CONN_LOST_LONG : 'جاري الاتصال…', true, false);   // P-2: the advice stays up while the page keeps trying
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
   }
 
   function scheduleReconnect(ms, busyWall) {
     clearTimers();
-    setConn(busyWall ? C.CONN_BUSY : C.CONN_LOST, true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
+    lostRuns = busyWall ? 0 : lostRuns + 1;   // a busy wall answered: its address is right
+    setConn(busyWall ? C.CONN_BUSY : lostText(), true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
     reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
   }
 
@@ -483,6 +486,7 @@
   function onAuthed(p) {
     authed = true;
     attempt = 0;
+    lostRuns = 0;
     manualStop = false;
     if (revs.epoch !== null && revs.epoch !== p.epoch) { revs.reset(); }
     showScreen('app');
