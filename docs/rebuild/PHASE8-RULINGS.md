@@ -1,4 +1,4 @@
-# Rulings 316–886 (after 1.0.0's first release run; phase 8)
+# Rulings 316–884 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2092,8 +2092,6 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 882. **After «لا، غير صحيحين» the view goes to the first step of that state and the focus to its control**, in place of the scroll to the last line: «اضبط التاريخ والوقت هنا», or under a zone warning the zone's step (693). The press that answered «لا» presses nothing there. 691's "first step" is the step that stands first in the state; what lies below stays marked as below.
 883. **An acting key on a row out of view only scrolls to it** (875 K m3, 701). The arrows open the list of a choice row and do nothing on a switch; they still repeat on minutes.
 884. **The saved message names the setting** (818), and the first-run question names the city: «هل المسجد في مدينة الهفوف؟» (174, the owner's answer). «نعم» saves the place that was asked about, whatever was stored.
-885. **The wall (382, 385, 871 A, G11, G42), left to us by the owner's four criteria: even, tidy, easy to read, restful.** One large line («الظهر بعد ساعة و ٥١ دقيقة») in a pill that stands still under the arch and is never narrower than it; the hour without a leading zero; «منتصف الليل»; an occasion from three days before; no dotted band. Only the digits drift. A clock stands in the corner of the dua and rakah screens.
-886. **In doubt the wall names no next prayer («الوقت غير مؤكد»); the phone keeps the name and its time without a countdown** (696 stands for the phone).
 
 ---
 
