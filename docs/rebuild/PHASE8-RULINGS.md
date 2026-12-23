@@ -2091,7 +2091,8 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 881. **732 and 854 amended.** On a PC with no time.json only an open question is written at once. Leaving Unset is asked about when the «الوقت» tab was shown in Unset in this run; the start-up reason stands.
 882. **After «لا، غير صحيحين» the view goes to the first step of that state and the focus to its control**, in place of the scroll to the last line: «اضبط التاريخ والوقت هنا», or under a zone warning the zone's step (693). The press that answered «لا» presses nothing there. 691's "first step" is the step that stands first in the state; what lies below stays marked as below.
 883. **An acting key on a row out of view only scrolls to it** (875 K m3, 701). The arrows open the list of a choice row and do nothing on a switch; they still repeat on minutes.
-884. **The saved message names the setting** (818), and the first-run question names the city: «هل المسجد في مدينة الهفوف؟» (174, the owner's answer). «نعم» saves the place that was asked about, whatever was stored.
+884. **The first-run question names the city:** «هل المسجد في مدينة الهفوف؟» (174, the owner's answer). «نعم» saves the place that was asked about, whatever was stored.
+    - Not built in 1.0.6: the saved message that names the setting (818); it moves to a later release.
 
 ---
 
