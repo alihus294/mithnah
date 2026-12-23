@@ -3048,6 +3048,29 @@ private slots:
         }
     }
 
+    // The time tab was seen while the clock was not set (it sends a man to Windows' clock), the time was typed at the wall instead, and Windows is repaired
+    // later: one question, by either answer, and no other after it (B2).
+    void windowsRepairedAfterATypedTimeAsksOnce() {
+        for (const bool windowsTime : {false, true}) {
+            EntryPc pc(at(2010, 1, 1, 0, 0), "Asia/Riyadh", 10800);
+            (void)pc.ts.read();
+            pc.ts.expectManualSet();
+            pc.type(typed(2027, 3, 1, 13, 0));
+            pc.ts.expectManualSet();   // the tab is still open: it is not Unset any more
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+            pc.clock.setUtc(at(2027, 3, 1, 10, 2));
+            pc.checkWall(typed(2027, 3, 1, 13, 2));
+            QVERIFY(pc.ts.read().question == TimeQuestion::Confirm);
+            QVERIFY((windowsTime ? pc.ts.useWindowsTime() : pc.ts.acknowledgeClock()).ok());
+            for (int hour = 0; hour < 3; ++hour) {
+                QVERIFY(pc.ts.read().question == TimeQuestion::None);
+                pc.clock.advanceMs(3600000);
+            }
+            pc.store.reload();
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        }
+    }
+
     void aTypedHourReplacesAPhonesTime() {
         EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
         QVERIFY(pc.ts.confirmProposal(pc.ts.proposeFromPhone(at(2027, 3, 1, 11, 0)).id).ok());

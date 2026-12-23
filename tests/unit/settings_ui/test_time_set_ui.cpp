@@ -6,6 +6,8 @@
 #include "settings/strings_ar.h"
 #include "settings/time_set_dialog.h"
 #include "settings_fixture.h"
+#include "shell/toast_host.h"
+#include "storage/file_ops.h"
 #include "time/time_source.h"
 #include "time/zone.h"
 
@@ -447,13 +449,72 @@ private slots:
         TimeSetDialog* d = openOn(f, &port);
         QVERIFY(d);
         toReview(f, d);
-        port.result = common::Status::failure("storage.write_failed", "no room");
+        port.result = common::Status::failure(storage::kErrNoSpace, "no room");
         f.key(Qt::Key_Left);
         f.key(Qt::Key_Return);
         QCOMPARE(port.saved.size(), 0);
         QVERIFY(f.ov().isOpen(timeSetId()));
         QCOMPARE(n(d->flow().step()), n(Step::Review));
         QCOMPARE(n(d->flow().focus()), n(Item::Back));
+        const shell::ToastSpec* said = f.win().toasts()->current();
+        QVERIFY(said);
+        QCOMPARE(said->title, QStringLiteral("مساحة القرص ممتلئة"));
+        QVERIFY2(said->hint.contains(QStringLiteral("إعداداتك المحفوظة لم تتغيّر")), qPrintable(said->hint));
+    }
+
+    /// B2: the time tab was seen while the clock was not set, the time was set at the wall, and Windows is repaired later: one question at most.
+    void windowsRepairedAfterTheTimeWasSetHereAsksOnce() {
+        common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+        QVERIFY(zone.ok());
+        common::CivilDateTime build;
+        build.date = common::CivilDate{2026, 1, 1};   // the fixture's clock is in October 2025
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->tab() == Tab::Time);   // seen: a manual set of Windows is expected
+        TimeSetDialog* d = s->openTimeSet();
+        QVERIFY(d);
+        paint(d);
+        toReview(f, d);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(int(ts.read().question), int(time::TimeQuestion::None));
+        common::CivilDateTime repaired;
+        repaired.date = common::CivilDate{2027, 3, 15};
+        repaired.hour = 6;
+        repaired.minute = 7;
+        f.clock.setUtc(common::utcMsFromUtcFields(repaired));
+        s->refreshClock();
+        QVERIFY(s->model()->clockView());
+        QCOMPARE(int(s->model()->clockView()->question), int(time::TimeQuestion::Confirm));
+        s->activateRow(QStringLiteral("time.confirm"));
+        QCOMPARE(int(ts.read().question), int(time::TimeQuestion::None));
+        f.clock.advanceMs(3600000);
+        s->refreshClock();
+        QCOMPARE(int(s->model()->clockView()->question), int(time::TimeQuestion::None));
+        QCOMPARE(int(s->model()->clockView()->trust), int(time::TimeTrust::Trusted));
+    }
+
+    /// B4: a phone's time is asked about over the wall itself, with the settings closed.
+    void aPhonesTimeIsAskedAboutOverTheWall() {
+        PhoneBackend phone;
+        SettingsFixture f;
+        f.startSettings();
+        f.hub->setTimeProposalBackend(&phone);
+        QVERIFY(!f.ov().isOpen(settingsId()));
+        TimeProposalInfo info;
+        info.id = 7;
+        phone.set(info);
+        const QString panel = QString::fromLatin1(dialog_ids::kTimeConfirm);
+        QVERIFY(f.ov().isOpen(panel));
+        QCOMPARE(f.ov().top(), f.ov().find(panel));
+        QVERIFY(f.ov().find(panel)->isVisible());
+        QVERIFY(!f.ov().isOpen(settingsId()));
+        phone.set(std::nullopt);
+        QVERIFY(!f.ov().isOpen(panel));
     }
 
     /// Everything is in the card, the card in the window, no target under 48 px and no target or line over another, with the longest refusal and both warnings.
