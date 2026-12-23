@@ -69,6 +69,9 @@ private slots:
         f.start({{"wall", &wallWithTheSharedTime}});
         auto* w = f.win().findChild<wall::WallWidget*>();
         QVERIFY(w);
+        // a place of its own: on the factory one the default-location row is drawn after the time's row, and the last warning painted would be that one
+        QVERIFY(f.rt->host().config.update([](config::Config& c) { c.location.lat += 0.5; }).ok());
+        QTRY_VERIFY(!w->controller()->state().defaultLocation);
         QVERIFY(w->controller()->state().timeWarning == wall::TimeWarning::ClockUnset);
         const auto row = [w] {
             w->grab();

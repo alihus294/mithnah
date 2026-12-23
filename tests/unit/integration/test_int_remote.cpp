@@ -271,9 +271,11 @@ private slots:
                 QVERIFY2(w.state.prayers == wall::PrayerAvailability::Available, qPrintable(when));
                 const QJsonObject t = times(d);
                 // W-4: once the day's last time is over the wall's fajr cell is the NEXT fajr, whatever the zone or the season; the phone lists the same instant
-                const bool dayOver = w.state.hasNext && w.state.nextAtMs > w.schedule.maghrib->ms && w.state.cells.first().next;
+                // "over" is read from the day's last time, never from the highlighted cell: while the time is in doubt the wall highlights none, and its fajr
+                // cell is tomorrow's all the same
+                const bool dayOver = a.clock.read().utc.ms > static_cast<std::int64_t>(t.value(QStringLiteral("midnight")).toObject().value(QStringLiteral("utcMs")).toDouble());
                 const std::int64_t fajr = dayOver ? w.state.nextAtMs : w.schedule.fajr->ms;
-                if (dayOver) QVERIFY2(fajr > a.clock.read().utc.ms && fajr > w.schedule.fajr->ms, qPrintable(when));
+                if (dayOver) QVERIFY2(w.state.hasNext && fajr > a.clock.read().utc.ms && fajr > w.schedule.fajr->ms, qPrintable(when));
                 QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("fajr")).toObject().value(QStringLiteral("utcMs")).toDouble()), fajr);
                 QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("asr")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.schedule.asr->ms);
                 QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("maghrib")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.maghribToday->ms);

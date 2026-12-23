@@ -197,21 +197,6 @@ QVector<Scene> extraScenes() {
         s.goldenSize = size;
         out.push_back(s);
     }
-    // option (c) of the question: the strip on the ordinary wall too, whatever the days left (kEventStripDays leaves it out). A picture for the owner only.
-    for (const QSize& size : goldenSizes()) {
-        Scene s = scene(QStringLiteral("option-c-strip-always"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0));
-        const auto up = events::upcomingEvents(*walltest::data().events, walltest::jafari(), common::CivilDate{2027, 3, 15});
-        if (up.ok() && !up.value().empty()) {
-            const events::UpcomingEvent& u = up.value().front();
-            s.state.hasEvent = true;
-            s.state.event.today = false;
-            s.state.event.title = u.event.titleAr;
-            s.state.event.honorific = wall::isHonorific(u.event.titleAr);
-            s.state.event.daysLabel = wall::daysLabel(u.daysAway);
-        }
-        s.goldenSize = size;
-        out.push_back(s);
-    }
     // the clock is not set and no phone is paired (E Missed 3), and the last minutes of the day (W-4: the fajr cell shows tomorrow's)
     for (const QSize& size : goldenSizes()) {
         Scene s = scene(QStringLiteral("clock-unset-no-phone"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild);
