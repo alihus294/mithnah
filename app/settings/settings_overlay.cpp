@@ -217,7 +217,10 @@ void SettingsOverlay::applyGate(const GateStatus& s) {
         ensureFocus(currentRows());
         // While the clock is not set the wall shows no prayer times, and «الوقت» is the one tab that mends it: settings opens there (1.0.6, E-1a). Only Unset:
         // a doubt is asked about on the wall and leaves the times up. The focus is never on a button that confirms a time (ensureFocus).
-        if (model_.clockIsUnset()) setTab(Tab::Time);
+        if (model_.clockIsUnset()) {
+            startTimeGuard();   // the second press of a double click on «الإعدادات» falls on this tab, where Windows' time may be offered
+            setTab(Tab::Time);
+        }
     } else {
         panel_->setMessage(s.message);
         panel_->setMode(s.kind == GateStatus::Kind::Unavailable ? PinEntryPanel::Mode::Unavailable : PinEntryPanel::Mode::Entry);

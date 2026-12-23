@@ -4613,6 +4613,27 @@ private slots:
         QVERIFY(!rowNamed(s->currentRows(), "time.warn"));
     }
 
+    /// The screen that opens by itself on «الوقت» holds its answers back: the second press of a double click on «الإعدادات» accepts nothing.
+    void theSecondPressOnSettingsDoesNotAcceptWindowsTime() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::SavedTime wrong;
+        wrong.tiedMs = -std::int64_t(400) * 24 * 3600 * 1000;   // a lost correction: the wall is before the build, Windows after it
+        store.put(wrong);
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        f.guardRuns = true;
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->tab() == Tab::Time);
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);
+        QCOMPARE(store.saved().tiedMs.value_or(0), wrong.tiedMs.value_or(1));
+        f.guardNowMs += kClickGuardMs;
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+    }
+
     void aDateBeforeTheBuildOffersNoYesAndCoreRefusesIt() {
         SettingsFixture f;
         f.startSettings();
