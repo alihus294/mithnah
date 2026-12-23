@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-hajj.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَهِلَّنِيْ لِتَأْدِيَةِ الْمَنَاسِكِ وَنَحْرِ الْهَدْيِ التَّوَامِكِ"
+      "ar": "وَأَهِّلني لِتَأْدِيَةِ الْمَنَاسِكِ وَنَحْرِ الْهَدْيِ التَّوَامِكِ"
     },
     {
       "kind": "text",

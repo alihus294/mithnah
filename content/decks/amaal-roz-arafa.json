@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/amaal-roz-arafa.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -84,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَهُوَ عَلٰي كُلِّ شَئْيٍ قَدِيْرُ"
+      "ar": "وَهُوَ عَلٰي كُلِّ شَيْءٍ قَدِيْرٌ"
     },
     {
       "kind": "text",

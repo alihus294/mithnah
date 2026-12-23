@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -296,7 +296,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ انْفَعْنَا بِالْعِلْمِ وَزَيِّنَا بِالْحِلْمِ"
+      "ar": "اَللّٰهُمَّ انْفَعْنَا بِالْعِلْمِ وَزَيِّنَّا بِالْحِلْمِ"
     },
     {
       "kind": "text",

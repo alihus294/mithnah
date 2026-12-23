@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/modifications-in-hadees.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,15 +20,15 @@
     },
     {
       "kind": "text",
-      "ar": "يَا اَللّٰهُ يَا رَحْمٰنُ يَا رَحِيْمُ، يَا مُقَّلِبَ الْقُلُوْبِ، ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ"
+      "ar": "يَا اَللّٰهُ يَا رَحْمٰنُ يَا رَحِيْمُ، يَا مُقَلِّبَ الْقُلُوْبِ، ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ"
     },
     {
       "kind": "text",
-      "ar": "يَا مُقَّلِبَ الْقُلُوْبِ وَالْاَبْصَارِ، ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ۔"
+      "ar": "يَا مُقَلِّبَ الْقُلُوْبِ وَالْاَبْصَارِ، ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ۔"
     },
     {
       "kind": "text",
-      "ar": "يَا مُقَّلِبَ الْقُلُوْبِ ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ۔"
+      "ar": "يَا مُقَلِّبَ الْقُلُوْبِ ثَبِّتْ قَلْبِيْ عَلٰي دِيْنِكَ۔"
     }
   ]
 }

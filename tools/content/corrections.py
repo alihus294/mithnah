@@ -19,7 +19,7 @@ CORRECTIONS_HEADER = ["deck", "slide", "word", "before", "after", "class", "reas
 SOURCES_HEADER = ["deck", "category", "classes", "title", "printed_heading", "book", "pages", "checked_percent",
                   "corrected", "open", "note", "source"]
 CLASSES = ("ERROR", "TYPO", "VOWEL", "INCOMPLETE", "SPACE")
-LEGACY_ORIGIN = "src/main/shia-content/"   # the tables speak about the legacy corpus only, not about a deck a test makes up
+LEGACY_CORPUS = "/shia-content/"   # the tables speak about the legacy corpus only, not about a deck a test makes up
 
 Tables = collections.namedtuple("Tables", "corrections sources")
 NONE = Tables({}, {})

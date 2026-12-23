@@ -231,7 +231,7 @@ def build(items, log=None, have=None, tables=None):
         conv = convert_value(deck, cnt)
         conv = drop_decorative(conv, cat, log)
         ncorr = 0
-        if origin.startswith(corrections.LEGACY_ORIGIN):
+        if corrections.LEGACY_CORPUS in origin:
             fixed, ncorr = corrections.apply(conv, tables)
             log["corrected"].update(histogram(t for _, _, t in D.iter_text(fixed)))
             log["corrected"].subtract(histogram(t for _, _, t in D.iter_text(conv)))
