@@ -17,12 +17,16 @@ struct Slot {
     const char* file;
     const char* family;
     const char* licence;
-    int id = -1;
     bool loaded = false;
 };
 
 Slot& uiSlot() {
     static Slot s{"NotoNaskhArabic-Regular.ttf", theme::kUiFamily, "OFL-NotoNaskhArabic.txt"};
+    return s;
+}
+/// The family's own bold cut (ruling 887): a second file of the same family, never a synthesised weight.
+Slot& uiBoldSlot() {
+    static Slot s{"NotoNaskhArabic-Bold.ttf", theme::kUiFamily, "OFL-NotoNaskhArabic.txt"};
     return s;
 }
 Slot& readingSlot() {
@@ -41,7 +45,6 @@ common::Status load(Slot& slot) {
         QFontDatabase::removeApplicationFont(id);
         return common::Status::failure(errors::kWrongFamily, std::string("unexpected family in ") + slot.file);
     }
-    slot.id = id;
     slot.loaded = true;
     return common::Status::success();
 }
@@ -55,9 +58,13 @@ QByteArray resourceBytes(const QString& fileName) {
     return f.readAll();
 }
 
-common::Status loadUiFont() { return load(uiSlot()); }
+common::Status loadUiFont() {
+    auto regular = load(uiSlot());
+    if (!regular.ok()) return regular;
+    return load(uiBoldSlot());   // without its file Qt would draw a synthesised bold: a missing one is an error like any other
+}
 common::Status loadReadingFont() { return load(readingSlot()); }
-bool uiFontLoaded() { return uiSlot().loaded; }
+bool uiFontLoaded() { return uiSlot().loaded && uiBoldSlot().loaded; }
 bool readingFontLoaded() { return readingSlot().loaded; }
 
 common::Status ensureLoaded(const QString& family) {

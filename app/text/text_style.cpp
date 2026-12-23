@@ -13,7 +13,8 @@ QFont makeFont(const TextStyle& style) {
     f.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias | QFont::NoFontMerging));
     f.setHintingPreference(QFont::PreferNoHinting);
     f.setKerning(true);
-    f.setWeight(QFont::Normal);
+    const bool hasBoldFile = style.family == QLatin1String(theme::kUiFamily);
+    f.setWeight(hasBoldFile ? style.weight : QFont::Normal);
     return f;
 }
 

@@ -15,6 +15,7 @@ struct TextStyle {
     QColor color = QColor(0xf5, 0xec, 0xd2);
     Qt::Alignment align = Qt::AlignHCenter;                 ///< within the block width; AlignLeft/AlignRight are PHYSICAL (measured: Qt does not flip them for RTL)
     Qt::LayoutDirection direction = Qt::RightToLeft;        ///< base direction of every paragraph (the app is RTL; the "latin" line is LTR)
+    QFont::Weight weight = QFont::Normal;                   ///< Normal, or Bold in the UI family (its own bold file; the reading family has Regular only)
 };
 
 inline TextStyle readingStyle(int pixelSize, QColor color = QColor(0xf5, 0xec, 0xd2)) {
@@ -31,8 +32,9 @@ inline TextStyle uiStyle(int pixelSize, QColor color = QColor(0xf5, 0xec, 0xd2))
     return s;
 }
 
-/// The QFont of a style: the bundled family only (no system fallback: QFont::NoFontMerging), no hinting, Regular weight (never bold:
-/// synthetic bold would change the ink bounds the line-box policy was measured with). Loads the family on first use
+/// The QFont of a style: the bundled family only (no system fallback: QFont::NoFontMerging), no hinting. Bold is
+/// the UI family's own bold file (same ascent and descent as its Regular, so the line box is the same); never synthesised: a bold asked of any
+/// other family is drawn Regular, because a synthetic bold would change the ink bounds the line-box policy was measured with. Loads the family on first use
 /// (fonts::ensureLoaded), so a slideshow never draws before its font exists.
 QFont makeFont(const TextStyle& style);
 
