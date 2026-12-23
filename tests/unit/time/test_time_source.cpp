@@ -2112,6 +2112,107 @@ private slots:
         }
     }
 
+    // Ruling 854 as amended for 1.0.6 (E-2): a person was sent to set Windows' clock while the wall was Unset, so the set that ends Unset is asked about
+    // once. Without expectManualSet() nothing changes (leavingUnsetIsNotAJump above).
+    void aManualSetThatLeavesUnsetIsAsked() {
+        // awake; a sleep Windows reports; a sleep only the ticks show: asking is the safe side in all three
+        enum class Sleep { None, Event, Ticks };
+        for (const bool smallTie : {false, true}) {
+            for (const Sleep sleep : {Sleep::None, Sleep::Event, Sleep::Ticks}) {
+                common::FakeClock clock(at(2010, 1, 1, 0, 5), 10800);
+                MemoryTimeStore store;
+                const std::int64_t tie = smallTie ? 5 * common::kMsPerMinute : 0;
+                if (smallTie) {
+                    store.put(tied(tie));
+                    store.reload();
+                }
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                int heard = 0;
+                ts.setJumpObserver([&heard](const ClockJump&) { ++heard; });
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Unset);
+                ts.expectManualSet();
+                clock.advanceMs(common::kMsPerMinute);
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Unset);   // the flag itself asks nothing
+                QVERIFY(!store.saved().unconfirmed);
+                if (sleep == Sleep::Event) {
+                    ts.powerEvent(TimeSource::PowerEvent::Suspend);
+                    ts.powerEvent(TimeSource::PowerEvent::Resume);
+                }
+                if (sleep == Sleep::Ticks) clock.sleepMs(10 * common::kMsPerMinute, false, true);
+                clock.setUtc(at(2027, 4, 1, 12, 0));   // a month too far: nothing on the PC can tell
+                const TimeReading r = ts.read();
+                QVERIFY(trustOf(r.warnings) == TimeTrust::Doubt);
+                QVERIFY(r.question == TimeQuestion::Confirm);
+                QCOMPARE(r.utc.ms, at(2027, 4, 1, 12, 0).ms + tie);          // the saved tie is not moved by the set
+                QCOMPARE(store.saved().tiedMs.has_value(), smallTie);
+                QCOMPARE(store.saved().tiedMs.value_or(0), tie);
+                QVERIFY(!store.lastSeen());                                  // a time nobody confirmed moves no stamp
+                QVERIFY(ts.lastJump() && ts.lastJump()->outcome == ClockJump::Outcome::Asked);
+                QCOMPARE(heard, 1);
+
+                {   // a restart before the answer still asks
+                    MemoryTimeStore next;
+                    next.put(store.saved());
+                    next.reload();
+                    TimeSource after(clock, zone("Asia/Baghdad"), kBuild, next);
+                    QVERIFY(trustOf(after.read().warnings) == TimeTrust::Doubt);
+                }
+                QVERIFY(ts.acknowledgeClock().ok());   // one answer ends it
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+                clock.setUtc(at(2010, 1, 1, 0, 0));    // the flag was for one set: the next repair, by the time service, is silent again
+                ts.read();
+                QVERIFY(ts.lastJump()->number == std::uint64_t(2));
+                store.put(smallTie ? tied(tie) : SavedTime{});
+                clock.setUtc(at(2027, 4, 1, 12, 30));
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+                QCOMPARE(ts.lastJump()->number, std::uint64_t(2));
+            }
+        }
+    }
+
+    void aManualSetStillBeforeTheBuildKeepsTheFlag() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        ts.expectManualSet();
+        clock.setUtc(at(2017, 3, 1, 12, 0));   // a wrong year
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Unset);
+        QVERIFY(!ts.lastJump() && !store.saved().unconfirmed);
+        clock.setUtc(at(2027, 3, 1, 12, 0));
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+    }
+
+    /// Raised only while Unset: asked for in any other trust it does nothing, so a dead battery later in the same run is repaired in silence as before.
+    void aManualSetIsExpectedOnlyWhileUnset() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+        ts.expectManualSet();
+        clock.setUtc(at(2010, 1, 1, 0, 0));
+        ts.read();
+        store.put(SavedTime{});
+        clock.setUtc(at(2027, 3, 1, 12, 5));
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+    }
+
+    /// A phone's time of this run only is ended by ruling 613, flag or not: the question is the one it always left, and no jump is counted.
+    void aManualSetUnderATimeOfThisRunOnlyIsRuling613s() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        ts.expectManualSet();
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(store.onlyThisRun());
+        clock.setUtc(at(2027, 3, 1, 12, 30));
+        const TimeReading r = ts.read();
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 30).ms);
+        QVERIFY(trustOf(r.warnings) == TimeTrust::Doubt);
+        QVERIFY(!ts.lastJump());
+    }
+
     void aSecondJumpAsksNoSecondQuestion() {
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;

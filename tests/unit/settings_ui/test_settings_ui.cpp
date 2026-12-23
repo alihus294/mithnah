@@ -5619,6 +5619,58 @@ private slots:
         QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
     }
 
+    /// 1.0.6, E-2: whoever has seen «الوقت» while the wall is Unset, whether he goes by the button or by the typed steps, is asked once whether the time
+    /// Windows was set to is right. Before the change: a wrong month was Trusted without a word.
+    void aClockSetAfterTheTabWasSeenUnsetIsAskedAbout() {
+        for (const bool button : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            f.clock.setJudgesJumps(true);   // the shell's fixture has it off
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            QVERIFY(s->model()->clockView());
+            QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);
+            if (button) s->activateRow(QStringLiteral("time.open"));
+            f.clock.setUtc(utcAt(2027, 4, 1, 9, 0));
+            s->refreshClock();
+            QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Doubt);
+            QVERIFY(rowNamed(s->currentRows(), "time.confirm") && rowNamed(s->currentRows(), "time.no"));
+            QVERIFY(s->focusedRowId() != QStringLiteral("time.confirm"));
+        }
+    }
+
+    /// The source hears of it before Windows' dialog opens, whatever the launcher answers, and only while the time is Unset.
+    void theManualSetIsExpectedBeforeTheLauncherAndOnlyWhileUnset() {
+        struct CountingPort final : FakePort {
+            void expectManualSet() override { ++expected; }
+            int expected = 0;
+        };
+        for (const bool unset : {true, false}) {
+            for (const bool opens : {true, false}) {
+                SettingsFixture f;
+                f.startSettings();
+                CountingPort port;
+                port.reading = unset ? readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild)
+                                     : readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+                int atLaunch = -1;
+                f.hub->services.openWindowsTime = [&port, &atLaunch, opens] {
+                    atLaunch = port.expected;
+                    return opens;
+                };
+                SettingsOverlay* s = f.openSettings();
+                s->model()->setTimePort(&port);
+                s->setTab(Tab::Time);
+                const int shown = port.expected;
+                QCOMPARE(shown > 0, unset);   // seeing the tab is enough: the typed steps have no button
+                s->activateRow(QStringLiteral("time.open"));
+                QCOMPARE(atLaunch, unset ? shown + 1 : 0);
+            }
+        }
+    }
+
     void aZoneWarningAloneShowsTheZoneStepAndTheLauncherAndNothingToCorrectTheTime() {
         SettingsFixture f;
         f.startSettings();
