@@ -50,17 +50,31 @@ void TimeSource::setZone(Zone zone) {
     SavedTime s = store_.saved();
     const std::int64_t before = zoneDiffMs(r);
     const UtcMs shownBefore = shownUtc(savedTime(), r);
+    const common::CivilDateTime wallBefore = zone_.wallAt(shownBefore);
     zone_ = std::move(zone);
     entry_.reset();   // it was typed for the zone before
-    // Item 69: the place was corrected and the wall moved back with it (a plain or old time; a tied one does not move). The stamp moves back as far,
+    // A typed time is a wall hour: the fields on the wall are read again in the new zone, so that the hour he read stays. First of all, and for a time of
+    // this run too: item 69's stamp below must see the instant it moved to.
+    const bool typed = s.typedAtWall && s.tiedMs && !absurd(s);
+    if (typed) {
+        const common::Result<WallMapping> m = zone_.fromWall(wallBefore);
+        if (m.ok()) *s.tiedMs += common::diffMs(m.value().utc, shownBefore);
+        if (!m.ok() || m.value().kind != WallKind::Unique) s.unconfirmed = true;   // no such hour there, or two of them: asked, not guessed
+        s.correctionMs = *s.tiedMs - s.zoneDiffMs.value_or(0);
+        store_.jumpJudged();   // a file that is read only later still holds the hour of the zone before
+    }
+    // Item 69: the place was corrected and the time shown moved back with it (a plain, old or typed time; a phone's does not move). The stamp moves back as far,
     // never below the build and never forward, whatever is saved: else the right time would look earlier than a time already shown.
-    const std::int64_t moved = common::diffMs(shownUtc(savedTime(), r), shownBefore);
+    const std::int64_t moved = common::diffMs(shownUtc(absurd(s) ? SavedTime{} : s, r), shownBefore);
     if (const std::optional<UtcMs> seen = storedLastSeen(); moved < 0 && seen) {
         UtcMs back = common::plusMs(*seen, moved);
         if (back < buildTime_) back = buildTime_;
         if (back < *seen) store_.moveLastSeenBack(back);
     }
-    if (!s.zoneDiffMs || absurd(s) || !zonesTracked(s)) return;
+    if (!s.zoneDiffMs || absurd(s) || !zonesTracked(s)) {
+        if (typed) store_.keep(s, true);
+        return;
+    }
     *s.zoneDiffMs += zoneDiffMs(r) - before;
     if (s.tiedMs) s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
     store_.keep(s, true);
@@ -330,7 +344,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
             decline(nowMs, shown);
             return Error{"time.proposal_expired", "the time shown has changed since the phone agreed with it"};
         }
-        const Status saved = saveShownTime(r);
+        const Status saved = saveShownTime(r, true);
         if (!saved.ok()) return saved;  // the proposal stays pending
         timeConfirmed();
         return {};
@@ -338,7 +352,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     // From Windows' time as it is now, not as it was when the phone asked: somebody may have set it in between.
     // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
     // future must not leave every correct time looking "too early" forever), in the same write as the correction.
-    const Status saved = saveTied(phoneNow, r);
+    const Status saved = saveTied(phoneNow, r, false);
     if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
     timeConfirmed();
     return {};
@@ -351,8 +365,9 @@ void TimeSource::decline(std::int64_t atMs, const TimeReading& now) {
 
 void TimeSource::discardProposal() { decline(clock_.monotonicMs(), evaluate(readClock())); }
 
-Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
+Status TimeSource::saveTied(UtcMs now, const ClockReading& r, bool typedAtWall) {
     SavedTime s;
+    s.typedAtWall = typedAtWall;
     s.tiedMs = common::diffMs(now, r.utc);
     s.perRun = deriveFromOs(r).osDerivedUtc < buildTime_;
     s.zoneDiffMs = zoneDiffMs(r);
@@ -369,17 +384,17 @@ Status TimeSource::savePlain(const ClockReading& r) {
     return store_.confirmTime(s, windows);
 }
 
-Status TimeSource::saveShownTime(const ClockReading& r) {
+Status TimeSource::saveShownTime(const ClockReading& r, bool byPhone) {
     const UtcMs now = evaluate(r).utc;
     if (now < buildTime_) return clockBeforeBuild();
     const SavedTime s = savedTime();
-    return s.tiedMs || s.oldForm() ? saveTied(now, r) : savePlain(r);
+    return s.tiedMs || s.oldForm() ? saveTied(now, r, s.typedAtWall && !byPhone) : savePlain(r);
 }
 
 Status TimeSource::acknowledgeClock() {
     const ClockReading r = readClock();
     if (trustOf(evaluate(r).warnings) == TimeTrust::Unset) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
-    const Status saved = saveShownTime(r);
+    const Status saved = saveShownTime(r, false);
     if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
     timeConfirmed();  // ruling 7: the operator at the wall has just stated the time
     return {};
@@ -456,7 +471,7 @@ Status TimeSource::setTimeAtWall(std::uint64_t id) {
     const std::optional<UtcMs> now = entryUtc(r);
     if (!now || entry_->id != id || *now < buildTime_ || absurd(common::diffMs(*now, r.utc)))
         return Error{"time.no_pending_proposal", "no typed time waits for this answer"};
-    const Status saved = saveTied(*now, r);
+    const Status saved = saveTied(*now, r, true);
     if (!saved.ok()) return saved;   // nothing changed; the entry is still held
     timeConfirmed();
     return {};

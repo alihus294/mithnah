@@ -65,7 +65,8 @@ inline constexpr std::int64_t kDoubtCorrectionMs = common::kMsPerDay;
 
 /// The time that was last confirmed, as it is kept across restarts (ruling 597). With O = Windows' UTC and zoneDiffMs = what Windows' wall
 /// fields, read with the mosque's rules, are ahead of O (0 when the zones agree; both at Windows' own date), it has one of three forms:
-///   tied    tiedMs set                          the wall is O + tiedMs. A phone's time. Nobody's zone moves it; 0 is a value like any other.
+///   tied    tiedMs set                          the wall is O + tiedMs. A phone's time, or one typed at the wall (typedAtWall). Windows' zone moves neither, the mosque's
+///                                               only the typed one; 0 is a value like any other.
 ///   plain   tiedMs absent, correctionMs 0       the wall is what Windows' wall fields say: no correction, or Windows' own time.
 ///   old     tiedMs absent, correctionMs not 0   a file of 1.0.0-1.0.2: Windows' wall fields + correctionMs, as that app showed it. It may carry the
 ///                                               error of a zone that was wrong then, so it is asked about; the answer ties it.
@@ -77,6 +78,10 @@ struct SavedTime {
     /// the last difference stays here until the question about it is answered: it says that this is the question (ZoneChanged), and in the run of
     /// the change it gives the time before it.
     std::optional<std::int64_t> zoneDiffMs;
+    /// Tied by a man who typed the hour at the wall, not by a phone: a wall hour, as Windows' own fields are, and not an instant. Nothing but a correction of
+    /// the mosque's place asks for it: setZone() then moves tiedMs so that the hour on the wall stays. «نعم» at the wall keeps it (he read the wall's
+    /// face); a phone's time, its agreement or Windows' time ends it. Never set without tiedMs.
+    bool typedAtWall = false;
     bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
     /// Not asked now, but at the next start: Windows' zone has changed in this run, under a tied time or before the confirmation, plain or tied
@@ -141,6 +146,7 @@ public:
     /// A set clock was judged against the time in force (absorbed, or asked about: M-J plan 2.4). A store whose file is not read yet must keep the
     /// question when it is read, whatever the file says: the time shown meanwhile was not the file's. Pure on purpose: a store that forgot it would
     /// let a plain wall moved hours by a set clock pass for confirmed once a late read of an intact file came (row 26).
+    /// The same for a typed hour when the mosque's place is corrected: a file read later still holds the hour of the zone before.
     virtual void jumpJudged() = 0;
     /// The operator confirmed the time `now`, kept as `time`: both are on the disk, in ONE write, before this returns, so they can never disagree
     /// after a power cut. On failure nothing changes, and the question stays up.
@@ -345,8 +351,9 @@ public:
     /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while any warning is up).
     TimeReading read();
 
-    /// The mosque's zone changed (settings). A tied time stays what it is. It raises no question about a zone and leaves no mark: the place was
-    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain or old wall that moves backwards with
+    /// The mosque's zone changed (settings). A phone's time stays what it is; under a typed one the hour on the wall stays, and is asked
+    /// about only when the new zone skips or repeats that hour (typedAtWall). It raises no question about a zone and leaves no mark: the place was
+    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain, old or typed time that moves backwards with
     /// it moves the last-seen stamp back as far (never below the build, never forward; item 69), so it is not asked about for that; a stamp that was
     /// ahead for another reason (a clock set back before) still is.
     void setZone(Zone zone);
@@ -432,11 +439,11 @@ private:
     TimeReading evaluate(const common::ClockReading& r) const;
     /// Ties the wall to Windows' UTC so that it shows `now` at `r`. Whether it holds for this run only (perRun) follows from Windows' own time,
     /// never from who asked (ruling 546).
-    common::Status saveTied(common::UtcMs now, const common::ClockReading& r);
+    common::Status saveTied(common::UtcMs now, const common::ClockReading& r, bool typedAtWall);
     /// The wall follows Windows' wall fields from now on.
     common::Status savePlain(const common::ClockReading& r);
     /// The time shown at `r` is right. It keeps its form; only the old one becomes tied.
-    common::Status saveShownTime(const common::ClockReading& r);
+    common::Status saveShownTime(const common::ClockReading& r, bool byPhone);
     /// What the wall shows at `r` with `s`, as an instant.
     common::UtcMs shownUtc(const SavedTime& s, const common::ClockReading& r) const;
     /// SavedTime::zoneDiffMs at `r`. Windows' offset and the mosque's at ONE instant, Windows' own: the time shown may lie on the other side of a switch

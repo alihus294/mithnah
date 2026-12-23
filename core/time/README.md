@@ -42,7 +42,7 @@ The table at the top of `time_source.h` says which sets are judged. What the scr
   clock while the time is Unset calls `expectManualSet()`: the set that ends Unset then asks `Confirm`, once.
 - **The countdown** (item 70) is `countsDown(trustOf(warnings), tied)`: a confirmed time, or a phone's kept time under a zone warning. Never in Doubt
   or Unset.
-- **A corrected place** that moves a plain wall back moves the last-seen stamp back as far (item 69): it asks nothing.
+- **A corrected place** leaves the hour of a time typed at the wall as it is, and asks only when the new zone skips or repeats that hour. One that moves a plain wall back moves the last-seen stamp back as far (item 69): it asks nothing.
 
 ## Rules for the screen
 
