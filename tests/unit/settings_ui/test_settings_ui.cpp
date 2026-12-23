@@ -48,6 +48,7 @@
 #include "settings/restore_marker.h"
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
+#include "settings/time_set_dialog.h"
 #include "settings_fixture.h"
 #include "time_tab_support.h"
 #include "settings/kit.h"
@@ -4398,12 +4399,12 @@ private slots:
         QVERIFY2(clock->label.contains(QStringLiteral("٢٠٢٥")) && clock->value.contains(QStringLiteral("٥٣")), qPrintable(clock->label + clock->value));
         QCOMPARE(yes->label, str(Str::TimeYes));
         QCOMPARE(questions, 1);
-        // two buttons, both wanted: the answer, and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
+        // three buttons, all wanted: the answer, the date and time set here (last on a trusted time, 1.0.6), and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
         // Phase 3 B; the typed steps stay under it for a PC where the dialog does not open). Named by id, not counted.
         QStringList buttons;
         for (const Row& r : rows)
             if (r.kind == RowKind::Action) buttons << r.id;
-        QCOMPARE(buttons, (QStringList{QStringLiteral("time.confirm"), QStringLiteral("time.open")}));
+        QCOMPARE(buttons, (QStringList{QStringLiteral("time.confirm"), QStringLiteral("time.open"), QStringLiteral("time.set")}));
         QVERIFY(!clock->focusable());
     }
 
@@ -5459,7 +5460,8 @@ private slots:
             f.key(Qt::Key_Return);
             f.key(Qt::Key_Enter);
             f.key(Qt::Key_Space);
-            QVERIFY2(port.acks == 0 && port.windows == 0, c.name);
+            QVERIFY2(port.acks == 0 && port.windows == 0 && port.saved.isEmpty(), c.name);
+            f.ov().forceClose(QString::fromLatin1(dialog_ids::kTimeSet));   // Enter opens it where the time is not set
         }
     }
 
@@ -5829,11 +5831,13 @@ private slots:
         s->setTab(Tab::Time);
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);   // the clock, the question and the yes button are all in view when the tab opens
-        f.key(Qt::Key_Down);               // the launcher button is the next control; past the last one the list scrolls to the note under it
+        f.key(Qt::Key_Down);               // the launcher button is the next control, and the time set here the last, under the note
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
         f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));
         s->grab();
         QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the steps are reached with the arrow keys");
+        f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         s->grab();
@@ -5907,7 +5911,7 @@ private slots:
         QVERIFY(rowNamed(rows, "time.open") && rowNamed(rows, "time.fix2"));
         QVERIFY(!rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.no") && !rowNamed(rows, "time.fix3"));
         QCOMPARE(launches, 0);
-        QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // the way that needs neither a phone nor Windows
         s->activateRow(QStringLiteral("time.open"));
         QCOMPARE(launches, 1);
         QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
@@ -6010,7 +6014,7 @@ private slots:
             QVERIFY(!pair->answersTime);
             QVERIFY(!phoneWords());
         }
-        QCOMPARE(s->focusedRowId(), QStringLiteral("time.pair"));   // Unset: the first thing to do
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // Unset: the first thing to do
         port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
         s->refreshClock();
         QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
@@ -6118,6 +6122,7 @@ private slots:
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepZone));
         QVERIFY(rowNamed(rows, "time.zone") && rowNamed(rows, "time.open"));
         QVERIFY(!rowNamed(rows, "time.battery") && !rowNamed(rows, "time.fix3") && !rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.windows"));
+        QVERIFY2(!rowNamed(rows, "time.set"), "a zone warning is not mended by a typed time");
         for (const Row& r : rows) QVERIFY2(r.hint != str(Str::TimeStepPhone), "a zone warning is not mended from a phone");
         f.key(Qt::Key_Return);   // the tab opens on the launcher: the one control, and the one thing there is to do
         QCOMPARE(launches, 1);
@@ -6139,7 +6144,8 @@ private slots:
         const int iNo = order.indexOf(QStringLiteral("time.no")), iYes = order.indexOf(QStringLiteral("time.confirm"));
         const int iFix = order.indexOf(QStringLiteral("time.fix")), iOpen = order.indexOf(QStringLiteral("time.open"));
         const int iNote = order.indexOf(QStringLiteral("time.fix2")), iThen = order.indexOf(QStringLiteral("time.fix3"));
-        QVERIFY(iNo >= 0 && iYes == iNo + 1 && iFix > iYes && iOpen > iFix && iNote > iOpen && iThen > iNote);
+        QCOMPARE(order.indexOf(QStringLiteral("time.set")), iYes + 1);
+        QVERIFY(iNo >= 0 && iYes == iNo + 1 && iFix > iYes + 1 && iOpen > iFix && iNote > iOpen && iThen > iNote);
         QCOMPARE(rowNamed(rows, "time.fix3")->hint, str(Str::TimeThenYes));
         QCOMPARE(rowNamed(rows, "time.warn")->hint, str(Str::TimeWarnDoubt));
     }

@@ -97,6 +97,54 @@ private slots:
         QVERIFY(f.ov().isOpen(timeSetId()));
     }
 
+    /// The button on the time tab: right under the answers where a time is needed, last on a trusted one, never under a zone warning alone. The tab opens on it
+    /// only where the time is not set. One press opens the screen, and its second press does nothing there.
+    void theButtonStandsWhereTheStateNeedsATime() {
+        struct Case { const char* name; time::TimeReading reading; const char* above; const char* focus; };
+        const Case cases[] = {
+            {"unset", readingOf(in2027(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild), "time.clock", "time.set"},
+            {"unset, Windows offered", readingOf(in2027(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, in2027(13, 0)), "time.windows", "time.set"},
+            {"doubt", doubt(), "time.confirm", "time.no"},
+            {"doubt, two times", readingOf(in2027(12, 0), kDoubtBits, time::TimeQuestion::Confirm, in2027(13, 0)), "time.no", "time.no"},
+            {"trusted", trusted(), "time.fix2", "time.confirm"},
+            {"trusted, two times", readingOf(in2027(12, 0), 0, time::TimeQuestion::None, in2027(13, 0)), "time.fix2", "time.no"},
+            {"zone alone", readingOf(in2027(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None), nullptr, "time.open"},
+        };
+        for (const Case& c : cases) {
+            FakePort port;
+            port.reading = c.reading;
+            SettingsFixture f;
+            f.startSettings();
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->refreshClock();
+            QStringList ids;
+            for (const Row& r : s->currentRows()) ids << r.id;
+            const int at = ids.indexOf(QStringLiteral("time.set"));
+            QVERIFY2((at >= 0) == (c.above != nullptr), c.name);
+            QVERIFY2(s->focusedRowId() == QLatin1String(c.focus), qPrintable(QString::fromLatin1(c.name) + QStringLiteral(": ") + s->focusedRowId()));
+            if (!c.above) continue;
+            QVERIFY2(at > 0 && ids[at - 1] == QLatin1String(c.above), qPrintable(QString::fromLatin1(c.name) + QStringLiteral(": ") + ids.join(QLatin1Char(' '))));
+            s->focusRow(QStringLiteral("time.set"));
+            s->grab();
+            f.guardRuns = true;
+            f.guardNowMs += TimeSetFlow::kGuardMs;
+            const QPoint p = s->rowRect(QStringLiteral("time.set")).center();
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, p);
+            auto* d = qobject_cast<TimeSetDialog*>(f.ov().find(timeSetId()));
+            QVERIFY2(d, c.name);
+            paint(d);
+            QTest::mouseDClick(d, Qt::LeftButton, Qt::NoModifier, p);
+            QCOMPARE(n(d->flow().step()), n(Step::Entry));
+            QCOMPARE(n(d->flow().focus()), n(Item::Day));
+            for (const Box b : {Box::Hour, Box::Minute, Box::Meridiem}) QCOMPARE(boxValue(d, b), -1);
+            QVERIFY(f.ov().isOpen(timeSetId()));
+            QCOMPARE(port.acks + port.windows, 0);
+        }
+    }
+
     /// The time boxes always start empty; the date only from a time that is believed. «التالي» on an empty box says so and goes to it.
     void emptyBoxesAreSaidAndTheFirstOneHasTheFocus() {
         for (const bool unset : {true, false}) {

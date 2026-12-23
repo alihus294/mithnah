@@ -101,9 +101,9 @@ private slots:
             const QString mark = markProblem(s);
             QVERIFY2(mark.isEmpty(), qPrintable(report + QStringLiteral(" -- ") + mark));
             if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
-                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
+                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.set"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
             // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
-            for (const char* id : {"time.no", "time.confirm", "time.open"}) {
+            for (const char* id : {"time.no", "time.confirm", "time.set", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
                 QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
@@ -115,15 +115,16 @@ private slots:
         }
     }
 
-    // The same doubt with no paired phone (1.0.6, E-5): the first step is the button «إقران الجوال», and rulings 691 and 706 hold for it as for the words.
-    void aDoubtWithNoPairedPhoneShowsThePairingButtonAsTheFirstStep_data() {
+    // The same doubt with no paired phone (1.0.6, E-5): the button «إقران الجوال» stands where the phone's step does, after «اضبط التاريخ والوقت هنا», which
+    // is the first step now (E-1b) and what ruling 691 keeps in view.
+    void aDoubtWithNoPairedPhoneShowsThePairingButtonAfterTheFirstStep_data() {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<QByteArray>("textSizeName");
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
             for (const char* textSize : {"normal", "large", "x-large"})
                 QTest::addRow("%dx%d %s", size.width(), size.height(), textSize) << size << QByteArray(textSize);
     }
-    void aDoubtWithNoPairedPhoneShowsThePairingButtonAsTheFirstStep() {
+    void aDoubtWithNoPairedPhoneShowsThePairingButtonAfterTheFirstStep() {
         QFETCH(QSize, size);
         QFETCH(QByteArray, textSizeName);
         SettingsFixture f;
@@ -144,8 +145,9 @@ private slots:
             QVERIFY2(!r.isEmpty() && view.contains(r), qPrintable(report + QStringLiteral(" -- not fully in view: ") + QString::fromLatin1(id)));
         }
         const QRect pair = s->rowRect(QStringLiteral("time.pair"));
-        QVERIFY2(!pair.isEmpty(), qPrintable(report));
-        if (textSizeName != "x-large") QVERIFY2(view.contains(pair), qPrintable(report + QStringLiteral(" -- the pairing button is not fully in view")));
+        const QRect set = s->rowRect(QStringLiteral("time.set"));
+        QVERIFY2(!pair.isEmpty() && set.bottom() < pair.top(), qPrintable(report));
+        if (textSizeName != "x-large") QVERIFY2(view.contains(set), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
         s->focusRow(QStringLiteral("time.pair"));
         s->grab();
         QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.pair"))), qPrintable(report));
@@ -223,7 +225,7 @@ private slots:
             if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(report + QStringLiteral(" -- the date line is not in view")));
             const QString mark = markProblem(s);
             QVERIFY2(mark.isEmpty(), qPrintable(report + QStringLiteral(" -- ") + mark));
-            for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
+            for (const char* id : {"time.confirm", "time.windows", "time.no", "time.set", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
                 QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
