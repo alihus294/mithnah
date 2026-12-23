@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "config/region_profile.h"
+
 namespace mithnah::onboarding {
 
 std::optional<double> parseDecimal(const QString& text) {
@@ -91,10 +93,21 @@ common::Status skipOnboarding(config::ConfigStore& store) {
     return common::Status();
 }
 
+void applyRegionDefault(config::Config& c) {
+    const config::RegionProfile& r = config::buildRegion();
+    if (std::abs(c.location.lat - r.lat) > 1e-9 || std::abs(c.location.lng - r.lng) > 1e-9) c.method = r.method;
+    c.location.lat = r.lat;
+    c.location.lng = r.lng;
+    c.location.name = r.placeNameAr;
+    c.zone = r.zone;
+    c.locationAccuracyMeters.reset();
+}
+
 common::Status confirmDefaultLocation(config::ConfigStore& store, const common::Clock& clock) {
     const QString fixedAt = isoUtc(clock);
     const auto r = store.update(
         [&](config::Config& c) {
+            applyRegionDefault(c);
             c.locationSource = QStringLiteral("city");
             c.locationFixedAt = fixedAt;
             c.onboardingCompleted = true;

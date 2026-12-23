@@ -1,7 +1,7 @@
 // The location screen, used twice:
 //   Mode::Onboarding  the first-run screen (overlay id "onboarding", shown while config.onboardingCompleted is false);
 //   Mode::Settings    the picker opened from the settings Location tab (overlay id "location-picker").
-// Stages: Region (first run only, ruling 174: one question «هل المسجد في {الاسم}؟» about the place the build was made for; focus on «نعم», which
+// Stages: Region (first run only, ruling 174: one question «هل المسجد في مدينة {الاسم}؟» about the city the build was made for; focus on «نعم», which
 // confirms the default and finishes; «لا» goes to Search; Esc asks to skip), Search (shortcut cities, or the results of the typed name,
 // offline) -> Confirm -> save; or Coords (typed latitude / longitude / name)
 // -> save; and, only in Onboarding, SkipConfirm ("تخطّي" asks once). Esc goes back one stage; at the first stage it asks to skip (first run) or
@@ -12,6 +12,8 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QVector>
+
+#include <cstdint>
 
 #include "geo/nearest_place.h"
 #include "onboarding/city_search.h"
@@ -80,6 +82,9 @@ public:
     QLineEdit* lngEdit() { return lng_; }
     QLineEdit* nameEdit() { return name_; }
     int button() const { return button_; }
+    QString buttonText(int i) const { return buttonLabel(i); }
+    /// The line that says how to answer with the keys (UX-A6): first-run question stages only, empty elsewhere.
+    QRect hintRect() const { return computeLayout().hint; }
     /// The first screen shows the profile's villages as tiles (ruling 191) instead of the list of 16 cities. Only while a profile has places.
     bool tiles() const { return tiles_; }
     bool hasPlaces() const;
@@ -131,6 +136,7 @@ private:
     struct Layout {
         QRect title, subtitle, field, list, message, buttons[2], card;
         QRect coordLabel[3], coordField[3];
+        QRect hint;
         int rowHeight = 0, visibleRows = 0;
         int cols = 1, tileGap = 0, tileW = 0, tileH = 0;   // the village grid (tiles_)
     };
@@ -138,6 +144,10 @@ private:
     void layoutWidgets();
     void setError(const QString& message);   // sets the message and places the boxes again (the line above them may give way)
     void setStage(Stage s);
+    /// UX-A7: what is on the screen changed. No Enter, Space or click answers it before kClickGuardMs from its first paint, so the second press of
+    /// a double press answers nothing. Esc and the arrows are never held.
+    void holdAnswers() { painted_ = false; }
+    bool answersHeld() const;
     void rebuildKeys();
     void rebuildItems();
     void prepareConfirm();
@@ -172,6 +182,8 @@ private:
     std::optional<City> pending_;
     QString error_;
     bool done_ = false;
+    bool painted_ = false;
+    std::int64_t paintedAtMs_ = 0;
     shell::KeyMap keys_;
     QueryEdit* query_;
     QLineEdit* lat_;

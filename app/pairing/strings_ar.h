@@ -8,7 +8,7 @@ namespace mithnah::pairing {
 
 enum class Str {
     Title, GateTitle, GateText, GateHint, StepScan, StepType, ScanCaption, AddressLabel, CodeLabel, CodeNote, AttemptsLeft, CodeLocked, Paired,
-    OfflineTitle, OfflineText, OfflineFirewall, HotspotButton, HotspotNote, StoppedTitle, StoppedText, OpenFailed, Close, KeyHotspot, QrTooLong, FirewallBlocked,
+    OfflineTitle, OfflineText, OfflineHotspot, OfflineFirewall, HotspotButton, HotspotNote, StoppedTitle, StoppedText, OpenFailed, Close, KeyHotspot, QrTooLong, FirewallBlocked,
     FirewallMissingTitle, FirewallMissingText, FirewallMissingNote, FirewallButton, FirewallAskingTitle, FirewallAskingText,
     kCount
 };

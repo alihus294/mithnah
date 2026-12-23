@@ -8,20 +8,19 @@
 @page { size: A4; margin: 6mm 9mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-body { font-family: Tahoma, "Segoe UI", Arial, "Noto Naskh Arabic", "DejaVu Sans", sans-serif; font-size: 16pt; line-height: 1.3; color: #000; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: Tahoma, "Segoe UI", Arial, "Noto Naskh Arabic", "DejaVu Sans", sans-serif; font-size: 16pt; line-height: 1.18; color: #000; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .page { width: 192mm; margin: 0 auto; }
-h1 { font-size: 22pt; margin: 0 0 0.5mm 0; line-height: 1.2; }
-.sub { font-size: 16pt; margin: 0 0 2mm 0; }
-h2 { font-size: 17pt; margin: 2mm 0 0.8mm 0; padding: 0.3mm 2mm; background: #e6e6e6; border-right: 2mm solid #000; line-height: 1.25; break-after: avoid; }
+h1 { font-size: 22pt; margin: 0; line-height: 1.15; }
+h2 { font-size: 17pt; margin: 1.5mm 0 0.5mm 0; padding: 0 2mm; background: #e6e6e6; border-right: 2mm solid #000; line-height: 1.2; break-after: avoid; }
 ol { margin: 0; padding: 0 9mm 0 0; list-style-type: arabic-indic; }
-li { margin: 0 0 0.5mm 0; break-inside: avoid; }
+li { margin: 0 0 0.2mm 0; break-inside: avoid; }
 li::marker { font-weight: bold; }
 .k { font-family: Consolas, "Courier New", monospace; font-weight: bold; unicode-bidi: isolate; direction: ltr; padding: 0 1mm; border: 0.3mm solid #000; border-radius: 1mm; }
-.msg { margin-top: 2mm; border: 0.8mm solid #000; padding: 1mm 3mm; break-inside: avoid; }
+.msg { margin-top: 1.5mm; border: 0.8mm solid #000; padding: 1mm 3mm; break-inside: avoid; }
 .msg h2 { margin: 0 0 1mm 0; padding: 0; background: none; border: 0; }
 .msg p { margin: 0; }
-.note { margin: 1.5mm 0 0 0; }
-.fill { margin-top: 2mm; display: flex; break-inside: avoid; }
+.note { margin: 1mm 0 0 0; }
+.fill { margin-top: 1mm; display: flex; break-inside: avoid; }
 .fill p { margin: 0 0 0 8mm; font-size: 18pt; font-weight: bold; flex: 1; white-space: nowrap; display: flex; }
 .fill p:last-child { margin-left: 0; }
 .fill .line { display: block; margin-right: 2mm; flex: 1; border-bottom: 0.5mm solid #000; height: 1em; vertical-align: baseline; }
@@ -32,6 +31,7 @@ li::marker { font-weight: bold; }
 <body>
 <div class="page">
 <h1>بطاقة شاشة «مئذنة» (Mithnah)</h1>
+<section class="fill"><p>الدعم: الاسم <span class="line"></span></p><p>الدعم: الرقم <span class="line"></span></p></section>
 <section>
 <h2>١. التثبيت (من الفلاش)</h2>
 <ol>
@@ -39,7 +39,7 @@ li::marker { font-weight: bold; }
 <li>التحذير: <b>«مزيد من المعلومات»</b> ثم <b>«تشغيل على أي حال»</b>. لا يظهر الزر؟ اتصل بالدعم.</li>
 <li>انتظر الشريط، وإن ظهر السؤال عن <b>«الجوال»</b> فاضغط <b>«نعم»</b>.</li>
 <li>نافذة إذن ويندوز، اسمها في الغالب <bdi dir="ltr" class="k">Windows Command Processor</bdi> (<b>طبيعي وآمن</b>): <b>«نعم»</b>. تطلب كلمة سر المدير ولا تملكها؟ <b>«لا»</b>.</li>
-<li>تظهر رسالة <b>«تم تثبيت مئذنة (Mithnah).»</b>: أغلقها بزرها، فيبدأ التطبيق: <b>«مرحباً بك في مئذنة»</b>. <b>«هل المسجد في الأحساء؟»</b>: <b>«نعم، المسجد هنا»</b> (الأحساء المدينة)، وإلا <b>«لا، اختيار موقع آخر»</b> ثم قريتك.</li>
+<li>تظهر رسالة <b>«تم تثبيت مئذنة (Mithnah).»</b>: أغلقها بزرها، فيبدأ التطبيق: <b>«مرحباً بك في مئذنة»</b>. <b>«هل المسجد في مدينة الهفوف؟»</b>: <b>«نعم، في الهفوف»</b>، وإلا <b>«لا، في مدينة أو قرية أخرى»</b> ثم قريتك.</li>
 </ol>
 </section>
 <section>
@@ -47,6 +47,8 @@ li::marker { font-weight: bold; }
 <ol>
 <li><b>أخرج الفلاش.</b> إن بقي ظهر سؤال عنه عند كل تشغيل. ظهر؟ اضغط <bdi dir="ltr" class="k">Esc</bdi> أو انقر «لا»، أو انتظر ٥ دقائق فيُغلق وحده، ثم أخرجه.</li>
 <li>الإعدادات: <bdi dir="ltr" class="k">F3</bdi> أو <b>«القائمة»</b> ثم <b>«الإعدادات»</b>. «الأساسية»: <b>«اسم المسجد»</b>. «متقدّم»: <b>«الدعم (رقم أو اسم)»</b>، والرقم بلا مسافات ولا شرطات. الحروف إنجليزية؟ <bdi dir="ltr" class="k">Alt</bdi>+<bdi dir="ltr" class="k">Shift</bdi>.</li>
+<li><b>قارن التاريخ والوقت على الشاشة بجوالك.</b> مختلف؟ <bdi dir="ltr" class="k">F3</bdi> ثم <b>«الوقت»</b>.</li>
+<li>قبل أن تغادر، <b>مرة واحدة</b>: أطفئ الجهاز من ويندوز، وبعد أن ينطفئ افصل عنه الكهرباء عشر ثوانٍ ثم أعدها. يجب أن يشتغل الجهاز وتظهر الشاشة وحدها دون أن تلمس شيئاً. لم تظهر؟ اتصل بالدعم.</li>
 </ol>
 </section>
 <section>
@@ -62,19 +64,15 @@ li::marker { font-weight: bold; }
 <ol>
 <li>المفروض: يشتغل الجهاز ويدخل ويندوز وتظهر الشاشة، كل ذلك وحده.</li>
 <li>بقي عند <b>شاشة دخول ويندوز</b>؟ اتصل بمن ثبّت الجهاز (الدعم) ليضبط الدخول التلقائي.</li>
-<li>عادت <b>«مرحباً بك في مئذنة»</b>؟ أجب كما في الخطوة ٥ أو اتصل بالدعم.</li>
+<li>عادت <b>«مرحباً بك في مئذنة»</b>؟ المسجد في مدينة الهفوف: <b>«نعم، في الهفوف»</b>. غير ذلك: <b>«لا، في مدينة أو قرية أخرى»</b> ثم قريتك. لا تعرف؟ اتصل بالدعم.</li>
 </ol>
 </section>
 <section class="msg">
 <h2>إن ظهرت رسالة</h2>
 <p>اقرأها <b>إلى آخرها</b> وافعل ما تقوله. إن قالت «اتصل بالدعم» فاتصل. <b>«رمز الدعم»</b>: <b>اقرأ الرقم كما هو</b>.</p>
-<p>إن ظهر سطر عن الوقت: <bdi dir="ltr" class="k">F3</bdi> ثم <b>«الوقت»</b>.</p>
+<p>إن ظهر سطر عن الوقت: <bdi dir="ltr" class="k">F3</bdi> ثم <b>«الوقت»</b>. للعودة إلى الشاشة: <bdi dir="ltr" class="k">Esc</bdi>.</p>
 </section>
 <p class="note">خطوات ويندوز لم تُجرَّب على كل جهاز.</p>
-<section class="fill">
-<p>الدعم: الاسم <span class="line"></span></p>
-<p>الدعم: الرقم <span class="line"></span></p>
-</section>
 </div>
 </body>
 </html>

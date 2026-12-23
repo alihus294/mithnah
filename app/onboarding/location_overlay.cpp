@@ -7,12 +7,14 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 #include "config/region_profile.h"
 #include "geo/coordinate_text.h"
 #include "text/arabic_digits.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "shell/error_presenter.h"
 #include "shell/place_text.h"
@@ -23,6 +25,14 @@ namespace mithnah::onboarding {
 namespace kit = mithnah::settings::kit;
 
 namespace {
+
+/// The place that stays when the first run is skipped: the stored one, which an import may have made another than the build's.
+QString skipPlace(const config::Config& c) {
+    const config::RegionProfile& r = config::buildRegion();
+    const bool other = std::abs(c.location.lat - r.lat) > 1e-9 || std::abs(c.location.lng - r.lng) > 1e-9;
+    return other && !c.location.name.isEmpty() ? c.location.name : r.placeNameAr;
+}
+
 constexpr int kMaxResults = 40;
 constexpr int kCoordsRowId = -1;
 constexpr int kSecondRowId = -2;  // skip (first run) or close (settings)
@@ -85,7 +95,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
         rebuildItems();
         update();
     });
-    connect(query_, &QLineEdit::returnPressed, this, [this] { activate(); });
+    connect(query_, &QLineEdit::returnPressed, this, [this] { if (!answersHeld()) activate(); });
     connect(query_, &QueryEdit::moveRequested, this, [this](int d) { moveSelection(d); });
     connect(query_, &QueryEdit::sideRequested, this, [this](int dir) { queueSide(dir); });
     for (QLineEdit* e : {lat_, lng_}) connect(e, &QLineEdit::textEdited, this, [e](const QString& t) {
@@ -131,16 +141,17 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
 }
 
 void LocationOverlay::prepareRegionCard() {
-    const config::Config& c = host_.config.config();
+    config::Config c = host_.config.config();
+    applyRegionDefault(c);   // the card shows what «نعم» saves, not a place an import or an unfinished run left
     place_confirm::PointInput in;
-    in.name = config::buildRegion().placeNameAr;
+    in.name = c.location.name;
     in.lat = c.location.lat;
     in.lng = c.location.lng;
     in.zone = c.zone;
     place_confirm::Sources src;
     src.regions = hub_ ? hub_->regions() : nullptr;
     regionTrust_ = host_.timeTrust();
-    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), regionTrust_);   // the config's own method: «نعم» keeps it
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), regionTrust_);   // with the method «نعم» saves
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
@@ -149,6 +160,7 @@ bool LocationOverlay::hasPlaces() const { return !config::buildRegion().places.i
 
 void LocationOverlay::showOtherCities() {
     if (stage_ != Stage::Search) return;
+    holdAnswers();
     tiles_ = false;
     query_->tilesMode = false;
     query_->setPlaceholderText(str(Str::SearchHint));
@@ -163,6 +175,7 @@ void LocationOverlay::showOtherCities() {
 
 void LocationOverlay::showPlaces() {
     if (stage_ != Stage::Search || !hasPlaces()) return;
+    holdAnswers();
     tiles_ = true;
     query_->tilesMode = true;
     query_->setPlaceholderText(str(Str::PlacesHint));
@@ -233,6 +246,7 @@ void LocationOverlay::rebuildItems() {
 
 void LocationOverlay::setStage(Stage s) {
     stage_ = s;
+    holdAnswers();
     error_.clear();
     button_ = (s == Stage::Search) ? -1 : 0;
     rebuildItems();
@@ -275,8 +289,8 @@ void LocationOverlay::rebuildKeys() {
 QString LocationOverlay::buttonLabel(int i) const {
     switch (stage_) {
         case Stage::Search:
-            return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(config::buildRegion().placeNameAr) : str(Str::Close));
-        case Stage::Region: return i == 0 ? str(Str::RegionYes) : str(Str::RegionNo);
+            return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(skipPlace(host_.config.config())) : str(Str::Close));
+        case Stage::Region: return i == 0 ? str(Str::RegionYes).arg(config::buildRegion().placeNameAr) : str(Str::RegionNo);
         case Stage::Confirm: return i == 0 ? place_confirm::str(place_confirm::Str::Yes) : place_confirm::str(place_confirm::Str::No);
         case Stage::Coords: return i == 0 ? str(Str::Save) : str(Str::Back);
         case Stage::SkipConfirm: return i == 0 ? str(Str::SkipNo) : str(Str::SkipYes);
@@ -415,7 +429,9 @@ void LocationOverlay::activate() {
 bool LocationOverlay::onAction(const QString& a) {
     if (a == QLatin1String("up")) moveSelection(-1);
     else if (a == QLatin1String("down")) moveSelection(1);
-    else if (a == QLatin1String("activate")) activate();
+    else if (a == QLatin1String("activate")) {
+        if (!answersHeld()) activate();
+    }
     else if (a == QLatin1String("switch")) {
         if (stage_ == Stage::Search) {
             if (button_ >= 0) { button_ = 1 - button_; update(); }
@@ -426,6 +442,8 @@ bool LocationOverlay::onAction(const QString& a) {
     } else return false;
     return true;
 }
+
+bool LocationOverlay::answersHeld() const { return !painted_ || settings::guard::nowMs() - paintedAtMs_ < settings::kClickGuardMs; }
 
 // ---- stage actions ---------------------------------------------------------------------------------------------------------------
 
@@ -656,7 +674,16 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
         }
         case Stage::Region:
         case Stage::Confirm:
-        case Stage::SkipConfirm: l.card = QRect(x0, y, W, std::max(0, contentBottom - y)); break;
+        case Stage::SkipConfirm: {
+            int cardBottom = contentBottom;
+            if (mode_ == Mode::Onboarding) {   // UX-A6: the line that says how to answer stands between the card and the buttons
+                const int hintH = kit::blockHeight(str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
+                l.hint = QRect(x0, contentBottom - hintH, W, hintH);
+                cardBottom = l.hint.top() - look.px(theme::space::k2);
+            }
+            l.card = QRect(x0, y, W, std::max(0, cardBottom - y));
+            break;
+        }
     }
     return l;
 }
@@ -693,6 +720,10 @@ void LocationOverlay::showEvent(QShowEvent*) {
 }
 
 void LocationOverlay::paintEvent(QPaintEvent*) {
+    if (!painted_) {   // counted from the first paint, not from the change: a slow PC draws it late
+        painted_ = true;
+        paintedAtMs_ = settings::guard::nowMs();
+    }
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = computeLayout();
     QPainter p(this);
@@ -763,7 +794,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
         }
         case Stage::SkipConfirm:
             kit::drawCard(&p, look, l.card);
-            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(config::buildRegion().placeNameAr), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(skipPlace(host_.config.config())), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;
         case Stage::Coords: {
             if (!l.card.isEmpty()) kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
@@ -778,6 +809,8 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             break;
         }
     }
+    if (error_.isEmpty() && !l.hint.isEmpty())
+        kit::drawBlock(&p, l.hint, str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
     if (!error_.isEmpty())
         kit::drawBlock(&p, l.message, error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter));
     for (int i = 0; i < 2; ++i) {
@@ -811,6 +844,7 @@ void LocationOverlay::drawTiles(QPainter& p, const kit::Look& look, const Layout
 }
 
 void LocationOverlay::mousePressEvent(QMouseEvent* e) {
+    if (answersHeld()) return;   // also the double-click event, which Qt hands on to here
     const Layout l = computeLayout();
     for (int i = 0; i < 2; ++i) {
         if (!l.buttons[i].contains(e->pos())) continue;

@@ -44,8 +44,12 @@ common::Status applyLocation(config::ConfigStore& store, const common::Clock& cl
 /// onboardingCompleted = true and nothing else.
 common::Status skipOnboarding(config::ConfigStore& store);
 
-/// "Yes, the mosque is in the region the build was made for" (ruling 174): the default place stays as it is (its coordinates, zone and the
-/// explicit method of the profile are not touched) and becomes a CHOSEN place: locationSource "city", locationFixedAt now,
+/// Makes the place of `c` the one the build was made for: point, name and zone of the profile, no GPS accuracy; and its method when the point was
+/// another one (the method of another region goes with that region). On a fresh install every value is already equal.
+void applyRegionDefault(config::Config& c);
+
+/// "Yes, the mosque is in the region the build was made for" (ruling 174): that place, whatever was stored (an import from the old app or an
+/// unfinished run may hold another one, and the question named this one), becomes a CHOSEN place: locationSource "city", locationFixedAt now,
 /// onboardingCompleted true, in ONE update. The default-location warning is gone because the place now has a source.
 common::Status confirmDefaultLocation(config::ConfigStore& store, const common::Clock& clock);
 

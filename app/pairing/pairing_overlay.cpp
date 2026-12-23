@@ -157,6 +157,20 @@ void PairingOverlay::requestFirewallRule() { hub_->requestFirewallRule(); }
 
 void PairingOverlay::openHotspotSettings() { hub_->backend()->openHotspotSettings(); }
 
+bool PairingOverlay::hotspotOffered() const {
+    const PairingState st = state();
+    return st.network == PairingState::Network::Offline && st.hotspotPossible;
+}
+
+QStringList PairingOverlay::offlineParagraphs() const {
+    const bool hotspot = state().hotspotPossible;
+    QStringList out{str(Str::OfflineText)};
+    if (hotspot) out << str(Str::OfflineHotspot);
+    out << str(Str::OfflineFirewall);
+    if (hotspot) out << str(Str::HotspotNote);
+    return out;
+}
+
 bool PairingOverlay::handleKey(QKeyEvent* e) {
     if (!open_) {
         panel_->handleKey(e);
@@ -168,7 +182,7 @@ bool PairingOverlay::handleKey(QKeyEvent* e) {
 bool PairingOverlay::onAction(const QString& a) {
     if (a == QLatin1String("hotspot")) {   // Enter presses the one button the screen shows
         if (hub_->firewallStatus() == FirewallStatus::Missing) requestFirewallRule();
-        else if (state().network == PairingState::Network::Offline) openHotspotSettings();
+        else if (hotspotOffered()) openHotspotSettings();
         return true;
     }
     return false;
@@ -190,7 +204,7 @@ void PairingOverlay::mousePressEvent(QMouseEvent* e) {
         if (QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH).contains(e->pos())) requestFirewallRule();
         return;
     }
-    if (state().network == PairingState::Network::Offline) {
+    if (hotspotOffered()) {
         const QRect hotspot(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH);
         if (hotspot.contains(e->pos())) openHotspotSettings();
     }
@@ -297,11 +311,14 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         QRect text = content;
         int y = text.top();
         block(&text, &y, str(Str::OfflineTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
-        block(&text, &y, str(Str::OfflineText), theme::type::kBody, look.pal.textSecondary);
-        block(&text, &y, str(Str::OfflineFirewall), theme::type::kBody, look.pal.textMuted);
-        block(&text, &y, str(Str::HotspotNote), theme::type::kSmall, look.pal.textFaint);
+        for (const QString& s : offlineParagraphs()) {
+            const bool note = s == str(Str::HotspotNote);
+            const bool firewall = s == str(Str::OfflineFirewall);
+            block(&text, &y, s, note ? theme::type::kSmall : theme::type::kBody, note ? look.pal.textFaint : firewall ? look.pal.textMuted : look.pal.textSecondary);
+        }
         if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
-        kit::drawButton(&p, look, QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH), str(Str::HotspotButton), kit::ButtonKind::Primary, true);
+        if (hotspotOffered())
+            kit::drawButton(&p, look, QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH), str(Str::HotspotButton), kit::ButtonKind::Primary, true);
     } else {
         QRect text = content;
         int y = text.top();

@@ -617,9 +617,11 @@ private slots:
         f.startPairing();
         PairingState s;
         s.network = PairingState::Network::Offline;
+        s.hotspotPossible = true;
         f.backend.st = s;
         PairingOverlay* o = f.openPairing();
         QVERIFY(!o->qr());
+        QCOMPARE(o->offlineParagraphs(), (QStringList{str(Str::OfflineText), str(Str::OfflineHotspot), str(Str::OfflineFirewall), str(Str::HotspotNote)}));
         f.key(Qt::Key_Return);
         QCOMPARE(f.backend.hotspot, 1);
         // when a LAN appears the same screen shows the code
@@ -628,6 +630,43 @@ private slots:
         QVERIFY(o->qr());
         f.key(Qt::Key_Return);
         QCOMPARE(f.backend.hotspot, 1);  // Enter does nothing on a screen that has a code
+    }
+
+    /// P-4, P-M1. Before the change: every PC with no network is told to turn on the mobile hotspot and given a button that does nothing there.
+    void withoutAHotspotTheOfflineScreenSpeaksOfTheNetworkOnly() {
+        PairingFixture f;
+        f.startPairing();
+        PairingState s;
+        s.network = PairingState::Network::Offline;
+        f.backend.st = s;
+        PairingOverlay* o = f.openPairing();
+        QCOMPARE(str(Str::OfflineText),
+                 QStringLiteral("الجهاز غير متصل بأي شبكة. صِله بالواي فاي أو بسلك الشبكة، ثم صِل الجوال بنفس الواي فاي."));
+        QCOMPARE(o->offlineParagraphs(), (QStringList{str(Str::OfflineText), str(Str::OfflineFirewall)}));
+        f.key(Qt::Key_Return);
+        for (int x = 0; x < o->width(); x += 40)   // wherever the button stood
+            for (int y = o->height() / 2; y < o->height(); y += 20) {
+                const QPoint at(x, y);
+                if (at.x() < o->width() / 2) continue;   // «إغلاق» is on the left
+                QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
+            }
+        QCOMPARE(f.backend.hotspot, 0);
+    }
+
+    void theHotspotNeedsWindows10AWifiAdapterAndAConnectionToShare() {
+        const Adapter wifiIdle{true, false, false}, cable{false, true, true}, cableDown{false, false, true}, noRoute{false, true, false};
+        QVERIFY(hotspotCanWork(true, {wifiIdle, cable}));
+        QVERIFY(!hotspotCanWork(false, {wifiIdle, cable}));   // Windows 7 has no such page
+        QVERIFY(!hotspotCanWork(true, {cable}));              // a desktop with no Wi-Fi adapter
+        QVERIFY(!hotspotCanWork(true, {wifiIdle}));           // nothing to share: Windows greys the hotspot out
+        QVERIFY(!hotspotCanWork(true, {wifiIdle, cableDown, noRoute}));
+        QVERIFY(!hotspotCanWork(true, {}));
+    }
+
+    /// P-6: the screen closes itself after ten quiet minutes, so the line after a pairing says how to leave.
+    void afterAPairingTheScreenSaysHowToLeave() {
+        QCOMPARE(str(Str::Paired), QStringLiteral("تم إقران «%1». يمكنك إقران جوال آخر بالرمز الجديد، أو اضغط «إغلاق» إن انتهيت"));
+        QVERIFY(str(Str::Paired).contains(str(Str::Close)));   // the word is the button's own
     }
 
     void aStoppedServerShowsAMessageNotAnError() {

@@ -15,6 +15,7 @@
 #include "onboarding/location_overlay.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
@@ -63,6 +64,19 @@ struct OnboardingFixture : SettingsFixture {
     LocationOverlay* firstRun() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(shell::ids::kOnboarding))); }
     LocationOverlay* picker() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(ids::kLocationPicker))); }
     OnboardingHub* oh() { return win().findChild<OnboardingHub*>(); }
+    /// UX-A7: a screen is answered only after it has been painted; offscreen that happens on demand. The guard's clock always passes unless `guardRuns`.
+    void paintNow() {
+        if (LocationOverlay* o = firstRun()) o->repaint();
+        else if (LocationOverlay* p = picker()) p->repaint();
+    }
+    void key(int k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        paintNow();
+        SettingsFixture::key(k, m);
+    }
+    void hold(int k) {
+        paintNow();
+        SettingsFixture::hold(k);
+    }
 };
 
 QByteArray contentFile(const char* rel) {
@@ -93,6 +107,76 @@ private slots:
             const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
             QVERIFY2(t.stats().missing == 0, qPrintable(s));
             QVERIFY2(t.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(s));
+        }
+    }
+
+    // ---- UX-A7, UX-A6: one press answers one question ----------------------------------------------------------------------------------
+
+    /// Before the change: a double click on «لا» presses «تخطّي…» under the finger, a double click on that presses «نعم، تخطّي», and Enter twice
+    /// on a village saves it.
+    void onePressNeverAnswersTwoFirstRunQuestions() {
+        OnboardingFixture f;
+        f.guardRuns = true;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        const auto click = [o](int button) { o->repaint(); QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->buttonRect(button).center()); };
+        const auto secondPress = [o](int button) { o->repaint(); QTest::mouseDClick(o, Qt::LeftButton, Qt::NoModifier, o->buttonRect(button).center()); };
+
+        // the question has only just appeared: neither a click nor a key answers it
+        click(0);
+        f.key(Qt::Key_Return);
+        f.guardNowMs += settings::kClickGuardMs - 1;
+        click(0);
+        f.key(Qt::Key_Space);
+        QVERIFY(log.changes.isEmpty());
+        QCOMPARE(o->stage(), Stage::Region);
+        f.guardNowMs += 1;
+
+        click(1);                       // «لا»
+        secondPress(1);                 // lands on «تخطّي…»
+        QCOMPARE(o->stage(), Stage::Search);
+        f.guardNowMs += settings::kClickGuardMs;
+        click(1);                       // «تخطّي…», meant
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        secondPress(1);                 // lands on «نعم، تخطّي»
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        QVERIFY(log.changes.isEmpty());
+        f.key(Qt::Key_Escape);          // Esc is never delayed
+        QCOMPARE(o->stage(), Stage::Search);
+        f.guardNowMs += settings::kClickGuardMs;
+
+        f.key(Qt::Key_Return);          // the highlighted village
+        QCOMPARE(o->stage(), Stage::Confirm);
+        f.key(Qt::Key_Return);          // the same press again
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(log.changes.isEmpty());
+        f.guardNowMs += settings::kClickGuardMs;
+        f.key(Qt::Key_Return);
+        QCOMPARE(log.changes.size(), 1);
+        QVERIFY(f.cfg().config().onboardingCompleted);
+    }
+
+    void theFirstRunQuestionsSayHowToAnswerWithTheKeys() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        QCOMPARE(str(Str::ChooseHint), QStringLiteral("اختر بالأسهم ثم زر الإدخال (\u2066Enter\u2069)، أو انقر على جوابك"));
+        for (const QSize size : {QSize(1280, 720), QSize(1920, 1080)}) {
+            f.win().resize(size);
+            for (const Stage stage : {Stage::Region, Stage::SkipConfirm}) {
+                if (stage == Stage::SkipConfirm) o->askSkip();
+                QCOMPARE(o->stage(), stage);
+                QVERIFY(!o->hintRect().isEmpty());
+                QVERIFY(o->rect().contains(o->hintRect()));
+                QVERIFY(!o->hintRect().intersects(o->buttonRect(0)));
+                QVERIFY(!o->hintRect().intersects(o->buttonRect(1)));
+                if (stage == Stage::SkipConfirm) o->skipNo();
+            }
         }
     }
 
@@ -221,7 +305,11 @@ private slots:
         QCOMPARE(o->button(), 0);   // «نعم»
         const QString name = config::buildRegion().placeNameAr;
         QVERIFY(!name.isEmpty());
-        QCOMPARE(str(Str::RegionTitle).arg(name), QStringLiteral("هل المسجد في %1؟").arg(name));
+        // F-1: the question names a city and both answers say what they mean; the default place is the profile's first place, which is that city
+        QCOMPARE(name, config::buildRegion().places.value(0).nameAr);
+        QCOMPARE(str(Str::RegionTitle).arg(name), QStringLiteral("هل المسجد في مدينة %1؟").arg(name));
+        QCOMPARE(o->buttonText(0), QStringLiteral("نعم، في %1").arg(name));
+        QCOMPARE(o->buttonText(1), QStringLiteral("لا، في مدينة أو قرية أخرى"));
         QVERIFY(str(Str::Skip).arg(name).contains(name));       // the skip label and its question name the same place
         QVERIFY(str(Str::SkipText).arg(name).contains(name));
         // the question is first only on a first run; the picker of the settings goes straight to the search
@@ -246,6 +334,7 @@ private slots:
         const config::Config& c = f.cfg().config();
         QVERIFY(c.onboardingCompleted);
         QCOMPARE(*c.locationSource, QStringLiteral("city"));
+        QCOMPARE(c.location.name, r.places.value(0).nameAr);   // F-1: the wall names the city that was asked about
         QCOMPARE(c.location.lat, r.lat);      // the place, its time and its method are the profile's, untouched
         QCOMPARE(c.location.lng, r.lng);
         QCOMPARE(c.zone, r.zone);
@@ -689,6 +778,63 @@ private slots:
     }
 
     // ---- VIS-2 polish (rulings 203-209) ------------------------------------------------------------------------------------------
+
+    /// «نعم، في الهفوف» over a config that holds another place (an import from the old app, an unfinished run) saves the place that was asked about, and
+    /// the card showed its times. Before: the name asked about stood over the stored place's times, and the stored place stayed.
+    void yesSavesThePlaceThatWasAskedAboutWhateverWasStored_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<double>("lat");
+        QTest::addColumn<double>("lng");
+        QTest::addColumn<QString>("zone");
+        const config::RegionProfile& r = config::buildRegion();
+        QTest::newRow("another country") << QStringLiteral("Medina") << 24.4672 << 39.6111 << QStringLiteral("Africa/Cairo");
+        QTest::newRow("the old name of the same point") << QStringLiteral("الأحساء") << r.lat << r.lng << r.zone;
+    }
+    void yesSavesThePlaceThatWasAskedAboutWhateverWasStored() {
+        QFETCH(QString, name);
+        QFETCH(double, lat);
+        QFETCH(double, lng);
+        QFETCH(QString, zone);
+        const config::RegionProfile& r = config::buildRegion();
+        QStringList right;   // the times a fresh install shows
+        {
+            OnboardingFixture fresh;
+            fresh.keepRegionQuestion = true;
+            fresh.startAll();
+            for (const place_confirm::TimeCell& cell : fresh.firstRun()->regionCard().times) right << cell.time;
+        }
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll([&](const QString& dir) {
+            config::Config c = config::defaultConfig();
+            c.location.name = name;
+            c.location.lat = lat;
+            c.location.lng = lng;
+            c.zone = zone;
+            if (lat != r.lat) c.method = QStringLiteral("Egyptian");
+            c.locationAccuracyMeters = 25;
+            QFile file(dir + QStringLiteral("/config.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(config::configToJson(c)).toJson());
+        });
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        QCOMPARE(o->stage(), Stage::Region);
+        QCOMPARE(f.cfg().config().location.name, name);   // the stored place was read, so the case is real
+        QCOMPARE(o->regionCard().name, r.placeNameAr);
+        QStringList shown;
+        for (const place_confirm::TimeCell& cell : o->regionCard().times) shown << cell.time;
+        QCOMPARE(shown, right);
+        f.key(Qt::Key_Return);   // «نعم»
+        const config::Config& c = f.cfg().config();
+        QVERIFY(c.onboardingCompleted);
+        QCOMPARE(c.location.name, r.placeNameAr);
+        QCOMPARE(c.location.lat, r.lat);
+        QCOMPARE(c.location.lng, r.lng);
+        QCOMPARE(c.zone, r.zone);
+        QCOMPARE(c.method, r.method);
+        QVERIFY(!c.locationAccuracyMeters.has_value());
+    }
 
     void theRegionCardHasThePlaceAndTodaysTimesAndNoRawValues() {
         OnboardingFixture f;

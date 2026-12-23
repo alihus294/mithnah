@@ -65,9 +65,14 @@ private slots:
         b.st.network = PairingState::Network::Offline;
         b.st.pairingUrl.clear();
         b.st.addresses.clear();
+        b.st.hotspotPossible = true;
         emit b.changed();
         QCoreApplication::processEvents();
         SHOT(o, "pairing-no-network-hotspot");
+        b.st.hotspotPossible = false;
+        emit b.changed();
+        QCoreApplication::processEvents();
+        SHOT(o, "pairing-no-network");
         b.st.network = PairingState::Network::Stopped;
         emit b.changed();
         QCoreApplication::processEvents();
