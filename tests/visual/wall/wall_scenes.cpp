@@ -190,6 +190,12 @@ QVector<Scene> extraScenes() {
         s.goldenSize = size;
         out.push_back(s);
     }
+    // 1.0.6, the wall's question (PLAN-106 section 5): an ordinary 10:00 two days before an event (the scene "shahadah" is on 2027-01-03).
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("near-event"), walltest::najafConfig(), baghdadUtc(2027, 1, 1, 10, 0));
+        s.goldenSize = size;
+        out.push_back(s);
+    }
     // M-G2 B14 and ruling 383.1 (addendum section 5.2): times made of zeros, where the colon and the zeros have the same shape: the cells at ٠٥:٠٠ ص, ٠٦:٠٠ ص,
     // ١٢:٠٠ م, ٠٦:٠٠ م, ١٠:٠٠ م and the clock at ١٠:٠٠ (the normal scene's instant), at the three sizes, the smallest too.
     {
