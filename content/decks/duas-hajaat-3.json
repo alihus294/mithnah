@@ -2,14 +2,14 @@
   "id": "duas-hajaat-3",
   "title": "حصه سوم",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان، ص 769–776",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 769–776",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-3.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1172,7 +1172,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا أوّلاً قَبْلَ كُلِّ شَيْءٍ، وَيَا اٰخِرًا بَعْدَ كُلِّ شَيْءٍ"
+      "ar": "يَا أَوَّلَ اَقَبْلَ كُلِّ شَيْءٍ، وَيَا اٰخِرًا بَعْدَ كُلِّ شَيْءٍ"
     },
     {
       "kind": "text",

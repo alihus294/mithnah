@@ -2,14 +2,14 @@
   "id": "dua-after-ziarat-imams-2",
   "title": "زيارت ائمه كے بعد دعا",
   "subtitle": "ملحقات مفاتيح الجنان",
-  "source": "مفاتيح الجنان، ص 636–640",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 636–640",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-after-ziarat-imams-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -92,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتُحْيِيَنِي مَا أَحْيَيْتَنِيْ عَلٰي طَاعَتِهِمْ"
+      "ar": "وَتُحْيِيَنِ مَا أَحْيَيْتَنِيْ عَلٰي طَاعَتِهِمْ"
     },
     {
       "kind": "text",

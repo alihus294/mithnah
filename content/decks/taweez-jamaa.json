@@ -2,14 +2,14 @@
   "id": "taweez-jamaa",
   "title": "جماع نه كر سكنے والے كا تعويذ",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان، ص 740",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 740",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-jamaa.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ اٰيَاتِهٖ أَنْ خَلَقَ لَكُمْ مِنْ أَنْفُسِكُمْ أَزْوَاجًا"
+      "ar": "وَمِنْ اٰيَاتِهٖ أَنْ جَعَلَ لَكُمْ مِنْ أَنْفُسِكُمْ أَزْوَاجًا"
     },
     {
       "kind": "text",

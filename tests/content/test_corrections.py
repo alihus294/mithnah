@@ -68,7 +68,8 @@ class CorrectionTableTests(unittest.TestCase):
     def test_a_changed_word_has_two_witnesses_or_the_quran(self):
         for r in self.rows:
             if r["class"] in ("ERROR", "INCOMPLETE"):
-                books = {w.split(" ص")[0].split(" ج")[0] for w in r["witnesses"].split(" | ")}
+                # the two printings of Mafatih are one text, so an older book must stand beside them
+                books = {w.split(" ص")[0].split(" ج")[0].split(" (")[0] for w in r["witnesses"].split(" | ")}
                 self.assertTrue(len(books) >= 2 or "القرآن الكريم" in r["witnesses"], r)
 
     def test_no_code_point_the_library_did_not_have(self):
