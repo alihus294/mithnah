@@ -371,6 +371,18 @@ private slots:
         }
     }
 
+    /// The help page (F1) says what the left and right keys do since 1.0.6: they move the minutes of a stepper and open a list; they switch nothing on or off
+    /// and pick no value. Before the change: «زيادة القيمة أو تفعيلها أو القيمة التالية».
+    void theHelpSaysWhatTheLeftAndRightKeysDo() {
+        QString more, less;
+        for (const shell::KeyBinding& b : SettingsOverlay::helpKeys().bindings()) {
+            if (b.key == Qt::Key_Left) more = b.descriptionAr;
+            if (b.key == Qt::Key_Right) less = b.descriptionAr;
+        }
+        QCOMPARE(more, QStringLiteral("زيادة الدقائق، أو فتح القائمة"));
+        QCOMPARE(less, QStringLiteral("إنقاص الدقائق، أو فتح القائمة"));
+    }
+
     // Decision 3: the four toggles are gone from the screen and from the model; the reserved keys keep their values untouched.
     void decision3_theFourTogglesHaveNoRowAndTheirKeysStayReserved() {
         SettingsFixture f;
