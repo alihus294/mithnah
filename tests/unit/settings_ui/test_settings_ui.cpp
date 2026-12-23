@@ -4496,6 +4496,8 @@ private slots:
         s->activateRow(QStringLiteral("time.windows"));   // not a row of this screen
         QCOMPARE(port.windows, 0);
         QCOMPARE(port.acks, 0);
+        QVERIFY(port.saved.isEmpty());   // Enter also opens the screen for a typed time (1.0.6)
+        f.ov().forceClose(QString::fromLatin1(dialog_ids::kTimeSet));
     }
 
     // Beside ruling 690 (no button «وقت ويندوز صحيح» there): with the zone warning alone the tab shows no line and no clock of Windows' time either, so it is the
