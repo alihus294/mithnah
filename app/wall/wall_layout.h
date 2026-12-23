@@ -19,8 +19,8 @@ namespace mithnah::wall {
 /// A text role: its nominal size and the band of ink around the baseline, in em (above, below). Digits have no marks and no descenders;
 /// words reach the alef/lam height and the descender of ي and ق; vocalised text (the salawat, an announcement) needs the tashkeel room.
 enum class TextRole {
-    Masthead, Location, Warning, Dates, Clock, NextLabel, Countdown, NextName, NextTime,
-    EventKind, EventTitle, EventDays, EventMeta, CellName, CellTime, Salawat, Banner, Unavailable,
+    Masthead, Location, Warning, Dates, Clock, NextLine,
+    EventKind, EventTitle, EventDays, CellName, CellTime, Salawat, Banner, Unavailable,
 };
 struct RoleSpec {
     double designPx;   ///< nominal size at text scale 1.0 on a 1920x1080 wall
@@ -41,6 +41,10 @@ inline constexpr double kClockMinDesignPx = 150;
 /// The clock's late emergency step (rule R1, M-G2 stage 5): only after every other yield but the five times', in the crowded corners.
 inline constexpr double kClockEmergencyDesignPx = 132;
 inline constexpr double kLowestTextScale = 0.5;
+/// The gap between two rows at the wall's targets, and the nominal gap between the large line's pill and what is under it: one number, so that the pill, an
+/// event's strip and the five cells stand evenly on an ordinary day and on an occasion.
+inline constexpr double kRowGapDesignPx = 12;
+inline constexpr double kNextPadDesignPx = 30;
 
 struct LayoutInput {
     QSize size;
@@ -68,7 +72,7 @@ struct WallLayout {
     double textScale = 1;      ///< the secondary scale s: every role but the five times; the operator's, reduced as the wall yields room (M-G2 D1)
     double timesScale = 1;     ///< the five times' scale r: the operator's, lowered only at stage 6 and never below 1 + 0.5 (S - 1) (rule R2)
     double softFloorScale = 0; ///< how much of the soft floors this layout keeps (RoleSpec::designAt): 1 normally, below 1 only when `crowded`
-    int stage = 0;             ///< the ladder stage that gave this layout (computeLayout): 0 targets, 1 tile band, 2 secondary text, 3 upcoming strip,
+    int stage = 0;             ///< the ladder stage that gave this layout (computeLayout): 0 targets, 1 the pill's room, 2 secondary text, 3 upcoming strip,
                                ///< 4 compaction, 5 clock emergency, 6 five times, 7 soft floors off, 8 degraded
     bool eventHidden = false;  ///< an upcoming event's strip yielded its room (stage 3; never on the event's own day)
     bool emergency = false;    ///< the clock may be below clockMin, down to clockEmergency (stage 5 and after)
@@ -87,9 +91,9 @@ struct WallLayout {
     QRectF menuPill;           ///< the shell's menu pill («القائمة»), always there; a zone the rows keep clear of only while `pillRoom` (B15)
     bool pillRoom = true;      ///< the rows keep clear of the pill; the first room the ladder gives up (ruling 864), after which it lies over the corner as in 1.0.3
     QRectF clockZone, clock;
-    QRectF nextBlock, nextLabel, countdown, nextPair, unavailable;
+    QRectF nextBlock, countdown, unavailable;   ///< the next line: one box, `countdown` is all of it (the widget repaints either)
     QRectF eventStrip;
-    QRectF tileBand, prayerRow;
+    QRectF prayerRow;
     QVector<QRectF> cells;
     QRectF salawat;
 
@@ -100,16 +104,15 @@ struct WallLayout {
 };
 
 /// One point of the ladder: the knobs a layout is computed at (M-G2 section 3). `gap` is the row gap and `nextPad` the next block's padding, in
-/// design px; `tile` and `event` say whether the tile band and the event strip keep their room, `pillRoom` whether the rows keep clear of the
+/// design px; `event` says whether the event strip keeps its room, `pillRoom` whether the rows keep clear of the
 /// menu pill.
 struct LayoutKnobs {
     double s = 1.25;
     double r = 1.25;
-    bool tile = true;
     bool event = true;
     bool pillRoom = true;
-    double gap = 8;
-    double nextPad = 36;
+    double gap = kRowGapDesignPx;
+    double nextPad = kNextPadDesignPx;
     double softFloorScale = 1;
 };
 

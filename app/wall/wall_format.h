@@ -12,11 +12,11 @@
 namespace mithnah::wall {
 
 struct ClockText {
-    QString time;     ///< "٠٧:٣٠" (hour padded to two digits, as the old formatClock)
+    QString time;     ///< "٧:٣٠" in 12 h (no leading zero), "٠٧:٣٠" in 24 h (two digits)
     QString suffix;   ///< "ص" / "م" in 12 h, empty in 24 h
 };
 ClockText clockText(int hour, int minute, bool twelveHour);
-/// "٠٧:٣٠ ص" / "١٩:٣٠": the time of a prayer cell.
+/// "٧:٣٠ ص" / "١٩:٣٠": the time of a prayer cell.
 QString timeOfDayText(int hour, int minute, bool twelveHour);
 
 /// The countdown without its "بعد" prefix: hours > 0: "N ساعة و M دقيقة"; else minutes > 0: "M دقيقة و S ثانية"; else "S ثانية". Seconds
@@ -42,6 +42,10 @@ enum class MarqueeDirection { Leftwards, Rightwards };
 MarqueeDirection marqueeDirection(const QString& text);
 /// clamp(14, round(len / 3), 60) seconds for one pass.
 int marqueeSeconds(int length);
+
+/// The upcoming event's strip is on the wall from this many days before the event (0 is the day itself): PLAN-106, the owner's question 2, option (b).
+/// Option (c), the strip always, is any number above a year.
+inline constexpr int kEventStripDays = 3;
 
 /// Burn-in protection: the clock zone shifts by up to +-8 design px, a function of the minute (x: period 300 s, y: period 420 s), so the
 /// same pixels do not carry the same ink all day. Pure in the instant.

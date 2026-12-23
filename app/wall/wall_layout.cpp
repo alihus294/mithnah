@@ -11,7 +11,6 @@ namespace mithnah::wall {
 RoleSpec roleSpec(TextRole role) {
     constexpr double kDigitsAbove = 0.72, kDigitsBelow = 0.10;
     constexpr double kWordAbove = 0.92, kWordBelow = 0.45;
-    constexpr double kTimeBelow = 0.42;   // digits followed by the letter ص / م, which hangs below the baseline
     // The five times' suffix is drawn at 0.6 of the digits' size (M-G2 D3, rule R7), so it hangs less far below the baseline (an assumption of the
     // plan; the overflow test proves it once the painter draws the suffix as its own run, Phase 3).
     constexpr double kCellTimeBelow = 0.25;
@@ -22,20 +21,16 @@ RoleSpec roleSpec(TextRole role) {
     // The soft floors (M-G2 section 3, stage 2): what secondary text keeps while the wall yields room; the roles already under 30 at scale 1.0
     // keep their scale-1.0 size. The five times have no soft floor: they yield only at stage 6, to 74 x (1 + 0.5 (S - 1)) (rule R2).
     switch (role) {
-        case TextRole::Masthead: return {56, kWordAbove, kWordBelow, 0, 36};
-        case TextRole::Location: return {24, kWordAbove, kWordBelow, kReadableFloor};
+        case TextRole::Masthead: return {52, kWordAbove, kWordBelow, 0, 36};
+        case TextRole::Location: return {33, kWordAbove, kWordBelow, kReadableFloor};
         case TextRole::Warning: return {24, kWordAbove, kWordBelow, kReadableFloor};
-        case TextRole::Dates: return {30, kWordAbove, kWordBelow, 0, 30};
+        case TextRole::Dates: return {36, kWordAbove, kWordBelow, 0, 30};
         case TextRole::Clock: return {280, kDigitsAbove, kDigitsBelow};
-        case TextRole::NextLabel: return {26, kWordAbove, kWordBelow, 0, 26};
-        case TextRole::Countdown: return {38, kWordAbove, kWordBelow, 0, 30};
-        case TextRole::NextName: return {42, kWordAbove, kWordBelow, 0, 34};
-        case TextRole::NextTime: return {42, kDigitsAbove, kTimeBelow, 0, 34};   // drawn at the name's size (wall_painter paintClockZone)
+        case TextRole::NextLine: return {72, kWordAbove, kWordBelow, 0, 56};   // one line in place of the label, the countdown, the name and the time
         case TextRole::EventKind: return {26, kWordAbove, kWordBelow, 0, 26};
         case TextRole::EventTitle: return {36, kWordAbove, kWordBelow, 0, 30};
         case TextRole::EventDays: return {26, kWordAbove, kWordBelow, 0, 26};
-        case TextRole::EventMeta: return {22, kWordAbove, kWordBelow, 0, 22};
-        case TextRole::CellName: return {34, kWordAbove, kWordBelow, 0, 30};   // D2: 30 -> 34
+        case TextRole::CellName: return {44, kWordAbove, kWordBelow, 0, 36};
         case TextRole::CellTime: return {74, kDigitsAbove, kCellTimeBelow};    // D2: 52 -> 74
         case TextRole::Salawat: return {36, kMarkAbove, kMarkBelow, 0, 30};
         case TextRole::Banner: return {36, kMarkAbove, kMarkBelow, 0, 30};
@@ -75,7 +70,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const double sideCorner = 170 * u;                    // rows that pass the corner ornaments keep clear of them
     const double sideLogo = (56 + 132 + 28) * u;          // and of the logo, symmetric so the centred rows stay centred
     const double headSide = in.hasLogo ? sideLogo : sideCorner;
-    const double gap = k.gap * u;                         // the row gap: 8 design px, 5 when compacted (stage 4)
+    const double gap = k.gap * u;                         // the row gap: kRowGapDesignPx, 5 when compacted (stage 4)
     double y = 56 * u;
 
     auto row = [&](double side, double h) {
@@ -93,7 +88,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         L.bannerText = QRectF(L.banner.left() + btn + 8 * u, L.banner.top(), L.banner.width() - btn - 8 * u, L.banner.height());
     }
     const double logoTop = y;
-    L.masthead = row(headSide, rowHeight(TextRole::Masthead, 12));
+    L.masthead = row(headSide, rowHeight(TextRole::Masthead, 0));
     const double starBox = std::min(L.masthead.height(), 56 * u);
     const double ruleW = std::min(220 * u, L.masthead.width() * 0.12);
     // the title takes the middle; two stars and two rules flank it
@@ -108,7 +103,12 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     if (in.timeWarning) L.timeWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.restoreWarning || in.updateNotice || in.securityFile) L.restoreWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.defaultLocationWarning) L.defaultWarning = row(headSide, rowHeight(TextRole::Warning, 8));
-    L.dates = row(headSide, rowHeight(TextRole::Dates, 12));
+    // with nothing between them the date stands nearer the place than the arch (1.0.6): its row is lifted by the row gap and cut by 6, both given back
+    // under it, so that the clock zone and its arch start where they would
+    const bool dateUnderPlace = !L.location.isEmpty() && y == L.location.bottom() + gap;
+    if (dateUnderPlace) y -= gap;
+    L.dates = row(headSide, rowHeight(TextRole::Dates, dateUnderPlace ? 6 : 12));
+    if (dateUnderPlace) y += gap + 6 * u;
     const double topEnd = y;
 
     // ---- the logo takes the top-right corner: physical right, as the spec says (the old app's CSS used inset-inline-end, which under dir=rtl
@@ -119,7 +119,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     //      FloatingMenu::relayout places the widget with). The wall includes the shell; the shell never includes the wall. ----
     L.menuPill = QRectF(shell::menuPillRect(in.size));
 
-    // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
+    // ---- bottom, upwards: salawat, prayer row, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
     //      width only, no cost in height); the rows above keep clear of the pill only while its room is kept (the first room given up, ruling 864) ----
     double yb = H - 56 * u;
     const double salawatH = rowHeight(TextRole::Salawat, 10) * u;
@@ -129,16 +129,12 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     yb = (k.pillRoom ? std::min(L.salawat.top(), L.menuPill.top()) : L.salawat.top()) - gap;   // the rows above end above both, or above the salawat
     if (in.prayersAvailable) {
         const RoleSpec time = roleSpec(TextRole::CellTime);
-        const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 40) * u;
+        const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 32) * u;
         L.prayerRow = QRectF(sideWide, yb - rowH, W - 2 * sideWide, rowH);
         yb = L.prayerRow.top() - gap;
-        if (k.tile) {   // the decorative band yields first (stage 1)
-            L.tileBand = QRectF(sideWide, yb - 14 * u, W - 2 * sideWide, 14 * u);
-            yb = L.tileBand.top() - gap;
-        }
     }
     if (in.hasEvent && (k.event || in.eventToday)) {   // an upcoming event's strip may yield (stage 3); today's never does (D5)
-        const double h = (2 * design(TextRole::EventDays) * roleSpec(TextRole::EventTitle).bandEm() + 30) * u;
+        const double h = rowHeight(TextRole::EventTitle, 12) * u;   // one line: the kind or the days left, then the title
         L.eventStrip = QRectF(sideWide, yb - h, W - 2 * sideWide, h);
         yb = L.eventStrip.top() - gap;
     }
@@ -146,12 +142,15 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
 
     // ---- the clock zone: everything left in between ----
     const double drift = kDriftAmplitude * u;
+    // the large line stands still (1.0.6): the zone ends the pill's inset (2) lower than the row gap, so that the pill itself stands one gap above the strip,
+    // or above the cells, as the strip does above the cells
+    yb += 2 * u;
     L.clockZone = QRectF(sideWide, topEnd, W - 2 * sideWide, std::max(0.0, yb - topEnd));
-    const double usable = std::max(0.0, L.clockZone.height() - 2 * drift);
-    // the next block's padding (36 design px: 24 around the countdown, 12 under the pair) is compacted with the gaps (stage 4)
-    const double countdownPad = k.nextPad * 24.0 / 36.0, pairPad = k.nextPad * 12.0 / 36.0;
+    // only the digits drift: they alone keep room for it, over them (the row gap and the arch hold it under them)
+    const double usable = std::max(0.0, L.clockZone.height() - drift);
+    // the next line's padding (two thirds of the knob: 20 design px at the targets) is compacted with the gaps (stage 4)
     double nextH = 0.0;
-    if (in.hasNext) nextH = ((design(TextRole::NextLabel) + design(TextRole::Countdown) + design(TextRole::NextName)) * 1.3 + k.nextPad) * u;
+    if (in.hasNext) nextH = rowHeight(TextRole::NextLine, k.nextPad * 24.0 / 36.0) * u;
     else if (!in.prayersAvailable) nextH = rowHeight(TextRole::Unavailable, 12) * u;
     const double clockH = std::max(0.0, usable - nextH - gap);
     const double zx = L.clockZone.left(), zw = L.clockZone.width(), zy = L.clockZone.top() + drift;
@@ -159,15 +158,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const double ny = zy + clockH + gap;
     if (in.hasNext) {
         L.nextBlock = QRectF(zx + drift, ny, std::max(0.0, zw - 2 * drift), nextH);
-        const double lh = rowHeight(TextRole::NextLabel, 0) * u;
-        const double ch = rowHeight(TextRole::Countdown, countdownPad) * u;
-        const double ph = rowHeight(TextRole::NextName, pairPad) * u;
-        double yy = L.nextBlock.top();
-        L.nextLabel = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), lh);
-        yy += lh;
-        L.countdown = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), std::min(ch, std::max(0.0, L.nextBlock.bottom() - yy - ph)));
-        yy = L.countdown.bottom();
-        L.nextPair = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), std::max(0.0, L.nextBlock.bottom() - yy));
+        L.countdown = L.nextBlock;
     } else if (!in.prayersAvailable) {
         L.unavailable = QRectF(zx + drift, ny, std::max(0.0, zw - 2 * drift), nextH);
     }
@@ -208,6 +199,9 @@ WallLayout bisect(double lo, double hi, At at, Fits fits) {
     return best;
 }
 
+/// What one step of the text-size setting changes the five times by, at least (UX-B9).
+constexpr double kTextStep = 1.10;
+
 WallLayout atStage(WallLayout L, int stage) {
     L.stage = stage;
     L.emergency = stage >= 5;
@@ -244,8 +238,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     // the room kept for the menu pill is the first thing given up, before any stage that shrinks the clock, lets the five times yield or hides
     // the strip: B15 is a rider and does not move rules R1-R3 (ruling 864). From here the pill lies over the corner as in 1.0.3.
     k.pillRoom = false;
-    // 1: the tile band
-    k.tile = false;
+    // 1: the pill's room alone (the decorative band that yielded here is gone with 1.0.6)
     L = layoutAt(in, k);
     if (fitsMin(L)) return atStage(L, 1);
     // 2: the secondary text, from S down, each role to its soft floor (location and warnings at their hard 31)
@@ -259,17 +252,13 @@ WallLayout computeLayout(const LayoutInput& in) {
     // 3: an upcoming event's strip (never today's); stages 1-2 restart from the targets without it: the give-back
     if (in.hasEvent && !in.eventToday) {
         k.event = false;
-        k.tile = true;
-        L = layoutAt(in, k);
-        if (fitsMin(L)) return atStage(L, 3);
-        k.tile = false;
         L = layoutAt(in, k);
         if (fitsMin(L)) return atStage(L, 3);
         if (secondary(k, 3, &L)) return L;
     }
     // 4: compaction, the row gaps 8 -> 5 and the next block's padding 36 -> 18, with the secondary text at its soft floors
     k.s = kLowestTextScale;
-    auto compacted = [&](double t) { LayoutKnobs b = k; b.gap = 8 - 3 * t; b.nextPad = 36 - 18 * t; return layoutAt(in, b); };
+    auto compacted = [&](double t) { LayoutKnobs b = k; b.gap = kRowGapDesignPx - (kRowGapDesignPx - 5) * t; b.nextPad = kNextPadDesignPx - (kNextPadDesignPx - 18) * t; return layoutAt(in, b); };
     if (fitsMin(compacted(1))) return atStage(bisect(0, 1, [&](double t) { return compacted(1 - t); }, fitsMin), 4);
     k.gap = 5;
     k.nextPad = 18;
@@ -281,8 +270,19 @@ WallLayout computeLayout(const LayoutInput& in) {
     if (in.prayersAvailable) {
         LayoutKnobs b = k;
         b.r = rFloor;
-        if (fitsEmergency(layoutAt(in, b)))
-            return atStage(bisect(rFloor, S, [&](double r) { LayoutKnobs c = k; c.r = r; return layoutAt(in, c); }, fitsEmergency), 6);
+        if (fitsEmergency(layoutAt(in, b))) {
+            const auto times = [&](double r) { LayoutKnobs c = k; c.r = r; return layoutAt(in, c); };
+            WallLayout best = bisect(rFloor, S, times, fitsEmergency);
+            // each step of the text-size setting shows in the five times (UX-B9): in this corner the middle setting stays a step under the largest one,
+            // which may be at its own floor already. The room it leaves goes to the clock.
+            if (S < theme::kMaxTextScale) {
+                LayoutInput larger = in;
+                larger.textScale = theme::kMaxTextScale;
+                const double cap = std::max(rFloor, computeLayout(larger).timesScale / kTextStep);
+                if (best.timesScale > cap && S >= 1.25) best = times(cap);
+            }
+            return atStage(best, 6);
+        }
     }
     k.r = rFloor;
     // 7: the soft floors, all lowered together from their full value to half (the secondary roles end at 0.5 x their size, today's lowest);

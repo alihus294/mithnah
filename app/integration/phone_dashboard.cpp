@@ -81,7 +81,12 @@ QJsonObject prayerJson(const Day& day) {
     if (!day.today) return why(day.availability == wall::PrayerAvailability::UnavailableHere ? "not_here" : "no_data");
     // The schema wants all seven times or none; the midnight is missing only next to a day without prayer times (far north).
     if (!day.today->midnight) return why("not_here");
-    const prayer::PrayerDay& p = *day.today;
+    prayer::PrayerDay p = *day.today;
+    // The wall's fajr cell (W-4): from the last time of the day until civil midnight the next fajr is tomorrow's, and both show that one. Everything else
+    // here (the night, the Hijri day) goes on reading today's.
+    if (!prayer::nextPrayerWithinDay(p, in.now.utc)) {
+        if (const auto tomorrow = wall::prayerDayFor(*in.config, *in.data, common::addDays(d, 1)).day) p.fajr = tomorrow->fajr;
+    }
     QJsonObject times;
     const std::pair<const char*, common::UtcMs> all[] = {{"fajr", p.fajr}, {"sunrise", p.sunrise}, {"dhuhr", p.dhuhr}, {"asr", p.asr},
                                                          {"maghrib", p.maghrib}, {"isha", p.isha}, {"midnight", *p.midnight}};

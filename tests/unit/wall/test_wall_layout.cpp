@@ -96,7 +96,6 @@ LayoutKnobs everyYieldButTheTimes(const LayoutInput& in, double setting) {
     LayoutKnobs k;
     k.s = kLowestTextScale;   // with the full soft floors this is every secondary role at its soft floor
     k.r = setting;
-    k.tile = false;
     k.event = in.eventToday;   // an upcoming strip has yielded; today's never does
     k.pillRoom = false;        // the pill's room went first of all (ruling 864)
     k.gap = 5;
@@ -431,7 +430,6 @@ private slots:
                 LayoutKnobs k;
                 k.s = kLowestTextScale;
                 k.r = c.scale;
-                k.tile = false;
                 k.pillRoom = false;   // given up before the tile band (ruling 864)
                 k.softFloorScale = 1;
                 QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
@@ -443,6 +441,7 @@ private slots:
             LayoutInput in;
             in.size = QSize(1280, 720);
             in.textScale = setting;
+            in.bannerVisible = true;   // the one-line strip (1.0.6) is so low that three rows alone hide it no more at 1.25
             in.restoreWarning = in.defaultLocationWarning = in.timeWarning = true;
             const WallLayout L = computeLayout(in);
             QVERIFY2(L.eventHidden && L.eventStrip.isEmpty(), qPrintable(QStringLiteral("three rows at 720p, setting %1").arg(setting)));
@@ -480,6 +479,18 @@ private slots:
 
     /// No layout of the domain is degraded (the plan's invariant over every combination): the end of the ladder always leaves the clock 132. The
     /// tight case is named: the banner with one shared row and today's strip at 1080p (addendum section 1.3: 156 against 150 in the model).
+    /// The next line is one box, all of it, and its size is never under its soft floor (56) before stage 7 (PLAN-106, draft-2 section 2 lane B).
+    void theNextLineKeepsItsFloor() {
+        for (const Case& c : cases()) {
+            const WallLayout L = computeLayout(inputOf(c));
+            if (!c.next) continue;
+            const QString why = describe(c) + QStringLiteral(" stage %1").arg(L.stage);
+            QCOMPARE(L.countdown, L.nextBlock);
+            if (L.stage < 7) QVERIFY2(L.designPx(TextRole::NextLine) >= 56 - kEps, qPrintable(why));
+            QVERIFY2(L.nextBlock.height() >= wordRowDesign(L.designPx(TextRole::NextLine), 12) * L.unit - kEps, qPrintable(why));
+        }
+    }
+
     void neverDegradedInDomain() {
         for (const Case& c : cases()) {
             const WallLayout L = computeLayout(inputOf(c));
@@ -495,6 +506,58 @@ private slots:
             const WallLayout L = computeLayout(tight);
             QVERIFY2(!L.degraded && !L.eventStrip.isEmpty() && L.timesScale >= timesFloorScale(setting) - kEps, qPrintable(QStringLiteral("setting %1").arg(setting)));
             QVERIFY2(L.clock.height() >= kClockEmergencyDesignPx * L.unit - 0.01, qPrintable(QStringLiteral("setting %1").arg(setting)));
+        }
+    }
+
+    /// 1.0.6: the pill of the large line, an event's strip and the cells stand evenly, by the same gap as the tile band of an ordinary day, so nothing seems to
+    /// jump when the strip appears. The pill is drawn 2 design px inside its box, and its place at rest is what counts.
+    void thePillTheStripAndTheCellsStandEvenly() {
+        for (const QSize& sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
+            for (int event : {0, 1, 2}) {
+                LayoutInput in;
+                in.size = sz;
+                in.hasEvent = event > 0;
+                in.eventToday = event == 2;
+                const WallLayout L = computeLayout(in);
+                const QString why = QStringLiteral("%1x%2 event=%3").arg(sz.width()).arg(sz.height()).arg(event);
+                QCOMPARE(L.eventStrip.isEmpty(), event == 0);
+                // with no strip the pill stands straight above the cells, with one above the strip, and the strip above the cells: the same gap
+                const double above = ((event > 0 ? L.eventStrip.top() : L.prayerRow.top()) - L.nextBlock.bottom()) / L.unit + 2;
+                const double below = event > 0 ? (L.prayerRow.top() - L.eventStrip.bottom()) / L.unit : above;
+                QVERIFY2(std::abs(above - below) < 0.01 && std::abs(below - 12) < 0.01, qPrintable(why + QStringLiteral(" above %1 below %2").arg(above).arg(below)));
+                LayoutKnobs k;   // and compacted (stage 4): the pill follows the rows' gap
+                k.s = k.r = in.textScale;
+                k.softFloorScale = 1;
+                k.gap = 5;
+                const WallLayout C = layoutWith(in, k);
+                const double tight = ((event > 0 ? C.eventStrip.top() : C.prayerRow.top()) - C.nextBlock.bottom()) / C.unit + 2;
+                QVERIFY2(std::abs(tight - 5) < 0.01, qPrintable(why + QStringLiteral(" compacted: %1").arg(tight)));
+            }
+    }
+
+    /// 1.0.6: the place and the date are read from the hall too: at the default size at least 40 design px each, beside the cell names' 55, on the ordinary wall
+    /// 1.0.6: the date belongs to the head, under the place: its row is lifted to the place's and cut by 6, and the clock zone (with its arch) stays where
+    /// it was: the row gap, the lift and the cut under the date.
+    void theDateStandsNearerThePlaceThanTheArch() {
+        for (const QSize& sz : {QSize(1280, 720), QSize(1920, 1080), QSize(3840, 2160)}) {
+            LayoutInput in;
+            in.size = sz;
+            const WallLayout L = computeLayout(in);
+            const double toPlace = (L.dates.top() - L.location.bottom()) / L.unit, toZone = (L.clockZone.top() - L.dates.bottom()) / L.unit;
+            QVERIFY2(std::abs(toPlace) < 0.01 && std::abs(toZone - 30) < 0.01, qPrintable(QStringLiteral("%1 above, %2 under").arg(toPlace).arg(toZone)));
+        }
+    }
+
+    /// and on one with an event.
+    void thePlaceAndTheDateAreNearTheCellNames() {
+        for (int event : {0, 1, 2}) {
+            LayoutInput in;
+            in.size = QSize(1920, 1080);
+            in.hasEvent = event > 0;
+            in.eventToday = event == 2;
+            const WallLayout L = computeLayout(in);
+            for (TextRole role : {TextRole::Location, TextRole::Dates})
+                QVERIFY2(L.designPx(role) >= 0.72 * L.designPx(TextRole::CellName) && L.designPx(role) < L.designPx(TextRole::CellName), qPrintable(QStringLiteral("event=%1 %2").arg(event).arg(L.designPx(role))));
         }
     }
 
@@ -597,9 +660,9 @@ private slots:
         int labels = 0;
         for (const Case& c : cases()) {
             const WallLayout L = computeLayout(inputOf(c));
-            if (L.nextLabel.isEmpty()) continue;
+            if (L.nextBlock.isEmpty()) continue;
             ++labels;
-            const double at = L.nextLabel.center().y() / c.size.height();
+            const double at = L.nextBlock.center().y() / c.size.height();
             QVERIFY2(at >= 0.35, qPrintable(describe(c) + QStringLiteral(": the label's centre is at %1 H").arg(at)));
         }
         QVERIFY2(labels > 0, "no wall has a next-prayer label: the test would prove nothing");
@@ -619,8 +682,9 @@ private slots:
             else ++without;
             if (!L.pillRoom && c.available) {   // nothing above the salawat is pushed up for the pill: one row gap, whatever the gap is now
                 const QRectF lowest = L.prayerRow;
-                const QRectF above = !L.tileBand.isEmpty() ? L.tileBand : !L.eventStrip.isEmpty() ? L.eventStrip : L.clockZone;
-                const double gapPx = lowest.top() - above.bottom();
+                // with no strip the zone runs 2 design px into the gap, for the pill's inset: the drawn pill is one gap above the cells
+                const double above = !L.eventStrip.isEmpty() ? L.eventStrip.bottom() : L.clockZone.bottom() - 2 * L.unit;
+                const double gapPx = lowest.top() - above;
                 QVERIFY2(std::abs((L.salawat.top() - lowest.bottom()) - gapPx) < 0.01, qPrintable(why));
             }
         }

@@ -138,6 +138,9 @@ config::Config bannerConfig(int autoHide, const QString& text = QStringLiteral("
     return c;
 }
 
+/// An announcement wider than any banner: it scrolls (a short one stands still, W-8).
+QString longAnnouncement() { return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء، والدعوة عامة للجميع. ").repeated(3).trimmed(); }
+
 struct Fixture {
     explicit Fixture(common::UtcMs t, const config::Config& cfg = najafConfig(), const QString& logo = QString(), QSize size = QSize(1280, 720))
         : rig(t, 10800, cfg) {
@@ -366,7 +369,7 @@ private slots:
     }
 
     void bannerMarqueeRunsOnlyWhileVisibleAndAutoHides() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1, longAnnouncement()));
         QVERIFY(f.widget->banner().visible());
         QVERIFY(f.widget->marqueeRunning());
         QVERIFY(f.widget->autoHideDelayMs() > 0 && f.widget->autoHideDelayMs() <= 1100);
@@ -392,7 +395,9 @@ private slots:
     /// Ruling 864 (6), M-G2 D5: an upcoming strip that yielded its room yesterday (the banner and a notice row at 720p hide it, stage 3) is back on the event's
     /// own day. The day changes no row, so only eventToday tells the widget to lay the wall out again (sameInput).
     void aStripHiddenYesterdayIsBackOnItsDay() {
-        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), bannerConfig(0));   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
+        config::Config cfg = bannerConfig(0);
+        cfg.locationSource.reset();   // the default-location row: with the one-line strip of 1.0.6 the banner and one row no longer hide it
+        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), cfg);   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
         f.controller->setRestoreWarning(true);
         settle();
         const WallState& before = f.controller->state();
@@ -409,13 +414,13 @@ private slots:
         QVERIFY(f.widget->layout().eventStrip == fresh.eventStrip && f.widget->layout().clock == fresh.clock);   // the widget's layout is not a stale one
     }
 
-    /// Once the tile band has yielded (stage 1 on), the upcoming strip sits one gap above the five times, and the next cell's glow (8 design
+    /// The upcoming strip sits one gap above the five times, and the next cell's glow (8 design
     /// px outside its cell) reaches into the strip's repaint margin. Repainting any one group's region alone must leave what a full paint shows:
     /// the row is painted wherever its glow is inside the clip, not only where its cells are (the stale glow at maghrib, step 106).
     void aGroupRepaintedAloneKeepsTheNextCellsGlow() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));   // the replay test's wall: banner, upcoming strip, 1280x720, large
+        Fixture f(baghdadUtc(2027, 1, 1, 10, 0, 0), bannerConfig(0));   // banner, 1280x720, large, and an event in two days: the strip is shown (kEventStripDays)
         const WallLayout& L = f.widget->layout();
-        QVERIFY2(L.tileBand.isEmpty() && !L.eventStrip.isEmpty(), "the tile band has yielded and the strip is shown");
+        QVERIFY2(!L.eventStrip.isEmpty(), "the strip is shown");
         bool next = false;
         for (const PrayerCell& c : f.controller->state().cells) next = next || c.next;
         QVERIFY(next);
@@ -424,8 +429,8 @@ private slots:
         const QImage truth = shadow.full();
         const QPointF drift(f.controller->state().drift.x() * L.unit, f.controller->state().drift.y() * L.unit);
         const QVector<QPair<const char*, QRectF>> groups = {
-            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable).translated(drift)},
-            {"countdown", L.countdown.translated(drift)}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
+            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable)},
+            {"countdown", L.countdown}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
         for (const auto& g : groups) {
             QImage canvas = truth;
             shadow.paint(&canvas, QRegion(g.second.adjusted(-3, -3, 3, 3).toAlignedRect()));   // what WallWidget::onState asks for
@@ -433,6 +438,36 @@ private slots:
             const int stale = differingPixels(canvas, truth, &where, kStrongDiff);
             QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 repainted alone: %2 stale pixels inside %3,%4 %5x%6")
                                                 .arg(QLatin1String(g.first)).arg(stale).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
+        }
+    }
+
+    /// W-8: an announcement that fits its banner stands still, drawn once and centred, with no timer; only a longer one scrolls.
+    void onlyALongAnnouncementScrolls() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1920, 1080)}) {
+            Fixture still(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0), QString(), sz);
+            QVERIFY(still.widget->banner().visible());
+            QVERIFY(!still.widget->marqueeRunning());
+            const WallLayout& L = still.widget->layout();
+            WallPainter painter;
+            painter.setReportOverflow(true);
+            QImage a(sz, QImage::Format_RGB32), b(sz, QImage::Format_RGB32);
+            BannerFrame frame = still.widget->bannerFrame();
+            for (QImage* img : {&a, &b}) {   // two places of the cycle: the same picture
+                frame.phase = img == &a ? 0.1 : 0.6;
+                QPainter p(img);
+                painter.paint(&p, still.controller->state(), L, theme::paletteFor(theme::Occasion::Normal), 1.25, frame);
+            }
+            QCOMPARE(a, b);
+            QVERIFY2(painter.overflows().isEmpty(), qPrintable(painter.overflows().join(QLatin1Char('\n'))));
+            int drawn = 0;
+            for (const auto& ink : painter.inks())
+                if (ink.first == frame.text) {
+                    ++drawn;
+                    QVERIFY(std::abs(ink.second.center().x() - L.banner.center().x()) < 8 * L.unit);
+                }
+            QCOMPARE(drawn, 1);
+            Fixture runs(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, longAnnouncement()), QString(), sz);
+            QVERIFY(runs.widget->marqueeRunning());
         }
     }
 
@@ -449,7 +484,7 @@ private slots:
         QVERIFY(f.rig.store.update([](config::Config& c) { c.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
         QVERIFY(!f.widget->banner().visible());
         // another text does
-        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان جديد"); }).ok());
+        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementText = longAnnouncement(); }).ok());
         QVERIFY(f.widget->banner().visible());
         QVERIFY(f.widget->marqueeRunning());
         // the feature switched off hides it and stops the timer
@@ -489,7 +524,7 @@ private slots:
     }
 
     void hoveringPausesTheMarqueeAndTheAutoHide() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30, longAnnouncement()));
         QVERIFY(f.widget->marqueeRunning());
         const int armed = f.widget->autoHideDelayMs();
         QVERIFY(armed > 29000 && armed <= 31000);

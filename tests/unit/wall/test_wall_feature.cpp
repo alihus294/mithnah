@@ -8,6 +8,7 @@
 #include "time/time_source.h"
 #include "time/zone.h"
 #include "wall/feature.h"
+#include "wall/wall_strings.h"
 #include "wall/wall_widget.h"
 
 using namespace mithnah;
@@ -58,6 +59,32 @@ private slots:
         QVERIFY(f.win().findChild<wall::WallWidget*>());
         QVERIFY(f.rt->host().timeSource() == nullptr);
         QCOMPARE(f.rt->host().buildTime().ms, 1767225600000LL);
+    }
+
+    /// E Missed 3: with the clock not set and no phone paired, the wall's row sends nobody to a phone; pairing one changes the row at once, removing it back.
+    void theUnsetRowNamesThePhoneOnlyWhenOneIsPaired() {
+        g_setBuildTime = true;
+        g_buildTime = common::UtcMs{4000000000000LL};   // later than any clock here: the time is certainly wrong
+        ShellFixture f;
+        f.start({{"wall", &wallWithTheSharedTime}});
+        auto* w = f.win().findChild<wall::WallWidget*>();
+        QVERIFY(w);
+        // a place of its own: on the factory one the default-location row is drawn after the time's row, and the last warning painted would be that one
+        QVERIFY(f.rt->host().config.update([](config::Config& c) { c.location.lat += 0.5; }).ok());
+        QTRY_VERIFY(!w->controller()->state().defaultLocation);
+        QVERIFY(w->controller()->state().timeWarning == wall::TimeWarning::ClockUnset);
+        const auto row = [w] {
+            w->grab();
+            return w->painter().lastText(wall::TextRole::Warning);
+        };
+        QVERIFY(!w->painter().phonePaired());
+        QCOMPARE(row(), wall::strings::clockUnsetWarningNoPhone());
+        security::SecretsStore& secrets = f.rt->host().secrets;
+        const auto added = secrets.addDevice(QStringLiteral("جوال"));
+        QVERIFY(added.ok());
+        QCOMPARE(row(), wall::strings::clockUnsetWarning());
+        QVERIFY(secrets.revokeDevice(secrets.devices().first().id).ok());
+        QCOMPARE(row(), wall::strings::clockUnsetWarningNoPhone());
     }
 
     void theBuildTimeSetOnTheHostIsKept() {

@@ -14,10 +14,12 @@ void star(QPainter* p, const QRectF& box, const QColor& color);
 void starOutline(QPainter* p, const QPointF& centre, double radius);
 /// An arabesque corner motif. quadrant 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right; `box` is the square it fills.
 void corner(QPainter* p, const QRectF& box, int quadrant, const QColor& line, const QColor& fill);
-/// A pointed mihrab arch (two nested outlines) filling `box`.
-void mihrab(QPainter* p, const QRectF& box, const QColor& line);
-/// A row of small diamonds across `box` (the tile band above the prayer row).
-void tileBand(QPainter* p, const QRectF& box, const QColor& color);
+/// The inner line of the arch stands this far inside the outer one.
+inline constexpr double kArchInsetDesignPx = 12;
+/// The mihrab around the clock: two lines on the sides and the top of `box`, open below; the head takes `rise` of its height.
+void mihrab(QPainter* p, const QRectF& box, double rise, double unit, const QColor& line);
+/// How far below its apex the arch's line is at `x` from its axis (at the sides: the rise). What stands under the arch is sized with it.
+double archDepth(double halfWidth, double rise, double x);
 /// A horizontal rule that fades out toward `fadeTo` (true: toward the right edge).
 void fadingRule(QPainter* p, const QRectF& box, const QColor& color, bool fadeRight);
 /// A location pin (teardrop with a hole) in `box`.

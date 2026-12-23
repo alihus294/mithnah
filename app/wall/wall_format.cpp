@@ -18,7 +18,7 @@ QString hhmm(int hour, int minute) { return text::arabicIndicPadded(hour, 2) + Q
 ClockText clockText(int hour, int minute, bool twelveHour) {
     if (!twelveHour) return {hhmm(hour, minute), QString()};
     const int h12 = hour % 12 == 0 ? 12 : hour % 12;
-    return {hhmm(h12, minute), hour < 12 ? strings::amSuffix() : strings::pmSuffix()};
+    return {text::arabicIndicNumber(h12) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2), hour < 12 ? strings::amSuffix() : strings::pmSuffix()};
 }
 
 QString timeOfDayText(int hour, int minute, bool twelveHour) {

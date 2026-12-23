@@ -12,6 +12,7 @@
 #include <QFile>
 
 #include "fonts/font_set.h"
+#include "wall/wall_format.h"
 #include "wall/wall_layout.h"
 #include "wall_scenes.h"
 
@@ -61,7 +62,16 @@ private slots:
             QVERIFY2(scenes[i].state.hasEvent && scenes[i].state.event.today, qPrintable(scenes[i].name));
             QCOMPARE(scenes[i].state.autoOccasion, scenes[i].state.occasion);
         }
-        QVERIFY2(scenes[0].state.hasEvent && !scenes[0].state.event.today, "the normal day shows an upcoming event");
+        QVERIFY2(!scenes[0].state.hasEvent, "the normal day is more than 3 days before its next event");
+        int nearScenes = 0;
+        for (const Scene& sc : extraScenes()) {
+            if (sc.name == QLatin1String("near-event")) {
+                ++nearScenes;
+                QVERIFY(sc.state.hasEvent && !sc.state.event.today);
+                QCOMPARE(sc.state.event.daysLabel, wall::daysLabel(2));
+            }
+        }
+        QCOMPARE(nearScenes, 4);   // the three golden sizes and 3840x2160
     }
 
     /// B11: the 1366x768 scene really lays out and paints five cells, with the maghrib one highlighted.
@@ -128,8 +138,9 @@ private slots:
         QCOMPARE(sizes.value(QStringLiteral("security-file-crowded")), 3);
     }
 
-    /// M-G2 row 25 and B15 (addendum section 5.2): notice-shahadah is a shahadah day with the default-location row and the security file's row; menu-faded is R4's
-    /// corner (stage 7) with the faded pill over it, where the night cell reaches under the pill's top edge. Three sizes each.
+    /// M-G2 row 25 and B15 (addendum section 5.2): notice-shahadah is a shahadah day with the default-location row and the security file's row; menu-faded is the most
+    /// crowded wall (every secondary text given up to its floor, the pill's room gone) with the faded pill over the corner, the night cell ending at the
+    /// pill's top edge. Three sizes each. (1.0.6 needs less room, so that wall no longer reaches the ladder's R4 stage.)
     void theMenuAndNoticeScenesAreWhatTheirNamesSay() {
         QMap<QString, int> sizes;
         for (const Scene& sc : extraScenes()) {
@@ -143,8 +154,8 @@ private slots:
             QVERIFY(!L.restoreWarning.isEmpty() && !L.defaultWarning.isEmpty());
             if (menu) {
                 QVERIFY(sc.state.timeWarning != wall::TimeWarning::None && sc.banner && sc.logo && sc.textScale == 1.5);
-                QVERIFY2(L.crowded && L.stage == 7, qPrintable(QStringLiteral("%1 stage %2").arg(sc.name).arg(L.stage)));
-                QVERIFY2(!L.cells.isEmpty() && L.cells.last().intersects(L.menuPill), "the night cell reaches under the pill");
+                QVERIFY2(L.stage >= 5 && !L.pillRoom && L.salawat.bottom() > L.menuPill.top(), qPrintable(QStringLiteral("%1 stage %2").arg(sc.name).arg(L.stage)));
+                QVERIFY2(!L.cells.isEmpty() && L.cells.last().bottom() - L.menuPill.top() < 2, "the night cell is at the pill's top edge at most (1.0.6: the lower rows of the one-line wall end above it)");
             }
         }
         QCOMPARE(sizes.value(QStringLiteral("notice-shahadah")), 3);

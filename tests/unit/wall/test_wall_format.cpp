@@ -7,6 +7,8 @@
 #include <QtTest>
 
 #include "text/arabic_digits.h"
+#include "common/clock.h"
+#include "shell/corner_clock.h"
 #include "wall/wall_format.h"
 #include "wall_test_support.h"
 
@@ -22,11 +24,15 @@ private slots:
         QCOMPARE(clockText(11, 59, true).suffix, QStringLiteral("ص"));
         QCOMPARE(clockText(12, 0, true).time, QStringLiteral("١٢:٠٠"));
         QCOMPARE(clockText(12, 0, true).suffix, QStringLiteral("م"));
-        QCOMPARE(clockText(13, 7, true).time, QStringLiteral("٠١:٠٧"));
+        QCOMPARE(clockText(13, 7, true).time, QStringLiteral("١:٠٧"));   // no leading zero in 12 h; 24 h keeps it
+        QCOMPARE(clockText(4, 7, false).time, QStringLiteral("٠٤:٠٧"));
+        QCOMPARE(clockText(0, 0, true).time, QStringLiteral("١٢:٠٠"));
+        QCOMPARE(clockText(0, 0, true).suffix, QStringLiteral("ص"));
+        QCOMPARE(clockText(12, 0, true).suffix, QStringLiteral("م"));
         QCOMPARE(clockText(23, 30, true).time, QStringLiteral("١١:٣٠"));
         QCOMPARE(clockText(13, 7, false).time, QStringLiteral("١٣:٠٧"));
         QVERIFY(clockText(13, 7, false).suffix.isEmpty());
-        QCOMPARE(timeOfDayText(4, 30, true), QStringLiteral("٠٤:٣٠ ص"));
+        QCOMPARE(timeOfDayText(4, 30, true), QStringLiteral("٤:٣٠ ص"));
         QCOMPARE(timeOfDayText(16, 30, false), QStringLiteral("١٦:٣٠"));
         // no Latin digit survives in anything shown
         for (int h = 0; h < 24; ++h)
@@ -79,6 +85,22 @@ private slots:
         QVERIFY(isHonorific(QStringLiteral("مبعث النبي الأكرم")));
         QVERIFY(!isHonorific(QStringLiteral("رأس السنة الهجرية")));
         QVERIFY(!isHonorific(QStringLiteral("عيد الفطر المبارك")));
+    }
+
+    /// The corner clock of the dua and rakah screens (shell/corner_clock.h): the wall's form of the time, nothing while the clock is not set.
+    void theCornerClockSaysTheWallsTime() {
+        const auto at = [](int h, int m) { return common::FakeClock(common::UtcMs{(h * 60LL + m) * 60000LL}, 0); };
+        const common::FakeClock midnight = at(0, 0), dawn = at(4, 35), noon = at(12, 0), evening = at(23, 9);
+        const auto text = [](const common::Clock& c, bool twelve, bool unset) {
+            return shell::cornerClockText({&c, [twelve] { return twelve; }, [unset] { return unset; }});
+        };
+        QCOMPARE(text(midnight, true, false), timeOfDayText(0, 0, true));
+        QCOMPARE(text(dawn, true, false), timeOfDayText(4, 35, true));
+        QCOMPARE(text(noon, true, false), timeOfDayText(12, 0, true));
+        QCOMPARE(text(evening, true, false), timeOfDayText(23, 9, true));
+        QCOMPARE(text(dawn, false, false), timeOfDayText(4, 35, false));
+        QVERIFY(text(dawn, true, true).isEmpty());
+        QVERIFY(shell::cornerClockText({}).isEmpty());
     }
 
     void daysLabels() {

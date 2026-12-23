@@ -50,6 +50,7 @@ WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme
     connect(theme_, &theme::ThemeController::changed, this, [this] {
         painter_.invalidate();
         relayout();
+        syncBannerTimers();   // another text size: the announcement may fit now, or no longer
         update();
     });
     connect(controller_, &WallController::changed, this, &WallWidget::onState);
@@ -75,6 +76,17 @@ LayoutInput WallWidget::layoutInput() const {
 void WallWidget::relayout() {
     input_ = layoutInput();
     layout_ = computeLayout(input_);
+    zoneChanged_ = true;
+}
+
+QRectF WallWidget::clockOnScreen() {
+    const WallState& s = controller_->state();
+    return painter_.clockArea(s, layout_, theme_->textScale()).translated(s.drift.x() * layout_.unit, s.drift.y() * layout_.unit);
+}
+
+QRectF WallWidget::lineOnScreen() {
+    const WallState& s = controller_->state();
+    return painter_.nextLineArea(s, layout_);
 }
 
 BannerFrame WallWidget::bannerFrame() const {
@@ -93,10 +105,16 @@ BannerFrame WallWidget::bannerFrame() const {
 void WallWidget::resizeEvent(QResizeEvent*) {
     painter_.invalidate();
     relayout();
+    syncBannerTimers();
+}
+
+void WallWidget::setPhonePaired(bool paired) {
+    painter_.setPhonePaired(paired);
+    if (!layout_.timeWarning.isEmpty()) update(layout_.timeWarning.toAlignedRect());
 }
 
 void WallWidget::syncBannerTimers() {
-    if (banner_.visible() && !banner_.paused()) {
+    if (banner_.visible() && !banner_.paused() && !painter_.bannerFits(banner_.text(), layout_)) {   // a text that fits stands still: no timer (W-8)
         if (!marqueeTimer_.isActive()) {
             marqueeStartMs_ = mono_();
             marqueeTimer_.start();
@@ -132,33 +150,43 @@ void WallWidget::onState(unsigned groups) {
     const LayoutInput in = layoutInput();
     const bool relayoutNeeded = !sameInput(in, input_);
     if (relayoutNeeded) relayout();
-    if (bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
+    if (relayoutNeeded || bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
     if (relayoutNeeded || (groups & (kGroupLook | kGroupBanner))) {
         update();
         return;
     }
-    const QPointF drift(s.drift.x() * layout_.unit, s.drift.y() * layout_.unit);
     auto add = [this](const QRectF& r) {
         if (!r.isEmpty()) update(r.adjusted(-3, -3, 3, 3).toAlignedRect());
     };
     if (groups & kGroupMasthead) add(layout_.masthead.united(layout_.location).united(layout_.restoreWarning).united(layout_.defaultWarning).united(layout_.timeWarning));
     if (groups & kGroupDates) add(layout_.dates);
-    if (groups & kGroupClock) add(layout_.clock.translated(drift));
-    if (groups & kGroupNextBlock) add(layout_.nextBlock.united(layout_.unavailable).translated(drift));
-    if (groups & kGroupCountdown) add(layout_.countdown.translated(drift));
+    // the clock and the line apart, each where it was (the drift moves the digits almost every minute) and where it is now: never the zone's empty sides
+    if (groups & kGroupClock) {
+        add(clockPainted_);
+        add(clockOnScreen());
+    }
+    if (groups & (kGroupNextBlock | kGroupCountdown)) {
+        add(linePainted_);
+        add(lineOnScreen());
+    }
+    if (groups & (kGroupClock | kGroupNextBlock | kGroupCountdown)) zoneChanged_ = true;
     // the highlighted cell's glow reaches 8 design px outside its cell and the cell's border half its width more: repaint a margin
     if (groups & kGroupRow) {
         const double halo = kRowHaloDesignPx * layout_.unit;
         add(layout_.prayerRow.adjusted(-halo, -halo, halo, halo));
     }
     if (groups & kGroupEvent) add(layout_.eventStrip);
-    if (groups & kGroupClock && (groups & kGroupNextBlock) && (groups & kGroupCountdown)) add(layout_.clockZone);   // the zone moved
 }
 
 void WallWidget::paintEvent(QPaintEvent* event) {
     QPainter p(this);
     p.setClipRegion(event->region());
     painter_.paint(&p, controller_->state(), layout_, theme_->palette(), theme_->textScale(), bannerFrame());
+    if (zoneChanged_) {   // every change of the zone asked for both places, so what is on the screen now is the state's
+        zoneChanged_ = false;
+        clockPainted_ = clockOnScreen();
+        linePainted_ = lineOnScreen();
+    }
 }
 
 void WallWidget::setHover(bool inside, bool onClose) {

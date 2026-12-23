@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "shell/paint_util.h"
 #include "slideshow/reading_layout.h"
@@ -54,6 +55,9 @@ SlideshowOverlay::SlideshowOverlay(appstate::AppState* state, theme::ThemeContro
     connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
     connect(state_, &appstate::AppState::changed, this, [this](int, qint64) { update(); });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+
+    minuteTimer_.setSingleShot(true);
+    connect(&minuteTimer_, &QTimer::timeout, this, [this] { update(); });
 
     keys_ = helpKeys();
 }
@@ -116,6 +120,11 @@ ReadingGeometry SlideshowOverlay::geometry() const {
 void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
     resumed_ = resumed;
     if (resumed) connect(resumed, &ResumedDeck::changed, this, [this] { update(); });
+    update();
+}
+
+void SlideshowOverlay::setCornerClock(shell::CornerClock clock) {
+    cornerClock_ = std::move(clock);
     update();
 }
 
@@ -229,11 +238,20 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
 
     // deck title band (one line, shrunk to fit)
     {
-        const QRectF band(g.stage.left(), m.px(36), g.stage.width(), m.px(96));
+        QRectF band(g.stage.left(), m.px(36), g.stage.width(), m.px(96));
+        if (cornerClock_.clock) {   // a long title keeps clear of the corner clock, on both sides so that it stays centred
+            const double side = std::max(0.0, m.px(shell::kCornerClockLeftPx + shell::kCornerClockWidthPx + 16) - band.left());
+            band.adjust(side, 0, -side, 0);
+        }
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.accent);
         const text::FitResult fr = text::fitToBox(snap.deck.title, st, band.size(), 20, st.pixelSize, 1);
         st.pixelSize = fr.pixelSize;
         shell::drawCentered(&p, snap.deck.title, st, band);
+    }
+
+    if (cornerClock_.clock) {
+        if (!chromeVisible_) shell::paintCornerClock(&p, cornerClock_, m, pal.textPrimary);
+        if (!minuteTimer_.isActive()) minuteTimer_.start(shell::msToNextMinute(cornerClock_));   // armed by a paint only: a hidden screen wakes nobody
     }
 
     // the page

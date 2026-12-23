@@ -52,10 +52,22 @@ public:
     enum class ClockColon { Plain, SpacedDim };
     void setClockColonStyle(ClockColon style) { colon_ = style; }
 
+    /// Whether a phone is paired: without one the "clock is not set" row does not send anybody to a phone. True until told, the sentence of 1.0.5.
+    void setPhonePaired(bool paired) { phonePaired_ = paired; }
+    bool phonePaired() const { return phonePaired_; }
+
     /// Paints what intersects the painter's clip. The static ornaments come from a cached pixmap that is rebuilt when the layout or the
     /// occasion changes.
     /// `textScale` is the operator's setting; the layout may have used less (WallLayout::textScale) and that is what draws.
     void paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& palette, double textScale, const BannerFrame& banner);
+
+    /// Where the clock's digits and suffix can be (at any minute), and the pill of the one large line as `state` has it, in the layout's coordinates before
+    /// the drift: what the widget repaints for a minute, instead of the whole zone. Empty where the layout has none.
+    QRectF clockArea(const WallState& state, const WallLayout& layout, double textScale);
+    QRectF nextLineArea(const WallState& state, const WallLayout& layout);
+
+    /// Whether the announcement `text` fits its banner: it then stands still, centred, and nothing has to scroll (W-8).
+    bool bannerFits(const QString& text, const WallLayout& layout);
 
     /// Drops every cache (the text size or the window size changed).
     void invalidate();
@@ -67,6 +79,10 @@ public:
     QList<int> drawnPx(TextRole role) const { return pxDrawn_.value(static_cast<int>(role)); }
     /// The ink of the clock's three runs the last paint drew (hours, colon, minutes, left to right), or nothing if the clock was drawn as one run (no colon).
     const QVector<QRectF>& clockRuns() const { return clockRuns_; }
+    /// The ink of the clock's suffix the last paint drew (empty: none), and the arch of the plan it was painted with (empty: none) with its rise.
+    QRectF suffixInk() const { return suffixInk_; }
+    QRectF archBox() const { return clockPlan_.arch; }
+    double archRise() const { return clockPlan_.rise; }
     /// The warning lines the last paint drew, in the order it drew them (the time row first, then the masthead's shared notice row, then the default-location row;
     /// row 24, ruling 834), and the last of them. Recorded for the warnings only: a test proves the row says the sentence it should, not another one, and in its place.
     QStringList warningTexts() const { return warningTexts_; }
@@ -82,7 +98,22 @@ private:
     void recordPx(TextRole role, int px);
     void note(const QString& what, const QRectF& ink, const QRectF& box);
     double baselineFor(const QRectF& box, TextRole role, int px) const;
-    int referenceClockPx(const WallLayout& layout, bool withSuffix, double textScale);
+    /// Takes the sizes from `layout` (unit, scales) for what follows; paint() and the two area functions start with it.
+    void useLayout(const WallLayout& layout);
+    /// The width of the clock's group at `px` with every digit the widest one, so it does not change with the minute.
+    /// The box the announcement's text stands or runs in, and its size.
+    QRectF bannerTextBox(const WallLayout& L) const;
+    int bannerPx(const WallLayout& L) const;
+    double clockGroupWidth(int px, bool withSuffix) const;
+    /// The clock and the arch around it, one plan for every minute: the arch goes round the widest time with room for the drift, and the digits are as large
+    /// as fits under it. No arch where the wall is so crowded that the digits would come near the five times' size: the digits take the room.
+    struct ClockPlan {
+        int px = 0;
+        double baseline = 0;
+        QRectF arch;       ///< empty: none
+        double rise = 0;
+    };
+    ClockPlan clockPlan(const WallLayout& layout, bool withSuffix, double textScale);
     /// The one size of the five times (M-G2 D3): the largest px at which «٠٠:٠٠» in the widest digit (and the wider of ص / م at 0.6 of it, with the 12 h
     /// clock) fits `box`, capped by the size the layout gave the times.
     int referenceCellPx(const QRectF& box, bool withSuffix);
@@ -91,11 +122,15 @@ private:
     /// The design size of a role in the layout being painted (the secondary scale s or the times' r, and the soft floors as the layout lowered them).
     double designOf(TextRole role) const;
 
-    void ensureBackground(const WallState& state, const WallLayout& layout, const theme::Palette& pal);
+    void ensureBackground(const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale);
     void paintBanner(QPainter* p, const WallLayout& L, const theme::Palette& pal, double textScale, const BannerFrame& banner);
     void paintMasthead(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintClockZone(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
+    /// The one large line in its pill: the next time's name and how long, or that the time is not confirmed.
+    /// Its size and its pill, for the painting and for nextLineArea().
+    QRectF nextLinePill(const WallState& s, const WallLayout& L, int* px);
+    void paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintEventStrip(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintSalawat(QPainter* p, const WallLayout& L, const theme::Palette& pal);
@@ -110,8 +145,11 @@ private:
     QPixmap background_;
     QString backgroundKey_;
     QHash<QString, int> fitCache_;
+    QString clockPlanKey_;
+    ClockPlan clockPlan_;
     QHash<int, QList<int>> pxDrawn_;
     QVector<QRectF> clockRuns_;
+    QRectF suffixInk_;
     QStringList warningTexts_;
     bool reportOverflow_ = false;
     QStringList overflows_;
@@ -121,6 +159,7 @@ private:
     double scale_ = 1;                     ///< the layout's secondary scale s
     const WallLayout* layout_ = nullptr;   ///< the layout being painted (only during paint())
     ClockColon colon_ = ClockColon::Plain;
+    bool phonePaired_ = true;
 };
 
 }  // namespace mithnah::wall

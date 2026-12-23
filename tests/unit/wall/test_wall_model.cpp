@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 
+#include "prayer/prayer_names.h"
 #include "text/arabic_digits.h"
 #include "time/time_source.h"
 #include "wall/wall_format.h"
@@ -53,7 +54,7 @@ private slots:
         for (const PrayerCell& cell : s.cells) keys << cell.key;
         QCOMPARE(keys, (QStringList{"fajr", "sunrise", "dhuhr", "maghrib", "midnight"}));
         QCOMPARE(s.cells[0].name, QStringLiteral("الفجر"));
-        QCOMPARE(s.cells[4].name, QStringLiteral("الليل"));
+        QCOMPARE(s.cells[4].name, QString::fromUtf8(prayer::names::kMidnight.ar));   // the painter shortens it where it does not fit
         for (const PrayerCell& cell : s.cells) {
             QVERIFY2(cell.time.endsWith(QStringLiteral("ص")) || cell.time.endsWith(QStringLiteral("م")), qPrintable(cell.time));
             QVERIFY(cell.time != QStringLiteral("--:--"));
@@ -72,7 +73,7 @@ private slots:
         QVERIFY(c.schedule.fajr && c.schedule.dhuhr && c.schedule.asr && c.schedule.maghrib && c.schedule.isha && c.schedule.yesterdayIsha);
         QVERIFY(!c.schedule.todayIsFriday);   // a Monday
         QVERIFY(c.maghribToday.has_value());
-        QVERIFY(s.hasEvent);   // today's or an upcoming one
+        QVERIFY(!s.hasEvent);   // the next event is more than 3 days away: no strip
     }
 
     void twentyFourHourClock() {
@@ -117,7 +118,7 @@ private slots:
         }
         const WallState doubt = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeLastSeen)).state;
         QVERIFY(doubt.hasNext);
-        QCOMPARE(doubt.nextLabel, strings::nextPrayerLabel());   // in doubt the block still names the next prayer, so the label follows the name
+        QVERIFY(doubt.nextLabel.isEmpty() && doubt.nextName.isEmpty() && doubt.nextTime.isEmpty());   // in doubt nothing is named as next (E Missed 2)
         const WallState unset = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild)).state;
         QVERIFY(!unset.hasNext && unset.nextName.isEmpty());
         QVERIFY2(unset.nextLabel.isEmpty(), qPrintable(unset.nextLabel));
@@ -137,13 +138,40 @@ private slots:
         const WallState ashura = computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 10, 0))).state;   // the golden scene "shahadah": an event today
         QVERIFY(ashura.hasEvent && ashura.event.today);
         QVERIFY(layoutInputFor(ashura, QSize(1280, 720), 1.25, false, false).eventToday);
-        const WallState ordinary = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        const WallState ordinary = computeWall(ctx, momentAt(baghdadUtc(2027, 1, 1, 10, 0))).state;   // two days before it
         QVERIFY(ordinary.hasEvent);
         QCOMPARE(layoutInputFor(ordinary, QSize(1280, 720), 1.25, false, false).eventToday, ordinary.event.today);
         WallState none = ordinary;
         none.hasEvent = false;
         none.event.today = true;   // a stale flag without an event says nothing
         QVERIFY(!layoutInputFor(none, QSize(1280, 720), 1.25, false, false).eventToday);
+    }
+
+    /// PLAN-106 question 2 (b): an upcoming event has its strip on the 3 days before it and not on the 4th.
+    void theUpcomingEventIsShownFromThreeDaysBefore() {
+        const WallContext ctx = contextFor(najafConfig());
+        const WallState four = computeWall(ctx, momentAt(baghdadUtc(2026, 12, 30, 10, 0))).state;   // the event is on 2027-01-03
+        QVERIFY2(!four.hasEvent, qPrintable(four.event.title + four.event.daysLabel));
+        for (int day = 0; day < 3; ++day) {
+            const common::UtcMs at = common::plusMs(baghdadUtc(2026, 12, 31, 10, 0), day * 24 * common::kMsPerHour);
+            const WallState s = computeWall(ctx, momentAt(at)).state;
+            QVERIFY(s.hasEvent && !s.event.today);
+            QCOMPARE(s.event.daysLabel, daysLabel(3 - day));
+        }
+    }
+
+    /// W-4: from the night's middle to civil midnight the highlighted fajr cell shows the fajr that is next, tomorrow's, the instant counted down to.
+    void theFajrCellShowsTheNextFajrLateInTheEvening() {
+        const WallContext ctx = contextFor(najafConfig());
+        const WallState day = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        const WallState late = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 23, 59))).state;
+        const WallState tomorrow = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 0, 1))).state;
+        QCOMPARE(late.cells.size(), 5);
+        QVERIFY(late.cells[0].next);
+        QCOMPARE(late.cells[0].time, late.nextTime);
+        QCOMPARE(late.cells[0].time, tomorrow.cells[0].time);
+        QVERIFY2(late.cells[0].time != day.cells[0].time, "the two days' fajr differ, or this proves nothing");
+        for (int i = 1; i < 5; ++i) QCOMPARE(late.cells[i].time, day.cells[i].time);
     }
 
     void fridayIsFlaggedForTheTracker() {
@@ -259,8 +287,8 @@ private slots:
             for (int i = 0; i < c.state.cells.size(); ++i) QCOMPARE(c.state.cells[i].time, sure.state.cells[i].time);
             QVERIFY(c.state.prayers == PrayerAvailability::Available);
             QVERIFY(c.state.hasNext);
-            QCOMPARE(c.state.nextName, sure.state.nextName);
-            QCOMPARE(c.state.nextTime, sure.state.nextTime);
+            QVERIFY(!sure.state.nextName.isEmpty());
+            QVERIFY(c.state.nextName.isEmpty() && c.state.nextTime.isEmpty());   // E Missed 2
             QCOMPARE(c.state.clockTime, sure.state.clockTime);
             QCOMPARE(c.state.hijri, sure.state.hijri);
             QVERIFY(c.nextChangeMs > 1000);   // and nothing wakes every second for a countdown that is not there
