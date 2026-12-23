@@ -423,7 +423,7 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
     if (!L.clock.isEmpty() && clip.intersects(L.clock)) {
         const ClockPlan plan = clockPlan(L, s.twelveHour, textScale);
         const int px = plan.px;
-        const QColor ink = pal.textSecondary;   // the largest shapes of the wall are its softer cream: easy on the eye in a dark hall, 7.6:1 or more
+        const QColor digitColour = pal.textSecondary;   // the largest shapes of the wall are its softer cream: easy on the eye in a dark hall, 7.6:1 or more
         recordPx(TextRole::Clock, px);
         // three runs placed left to right as the digits read (B14): hours, colon, minutes; no space characters inside the string (they would reorder the
         // digit runs at the paragraph's RTL level, and ١٠:٠٠ would show as 00:10)
@@ -432,14 +432,14 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
         runs.reserve(3);
         QStringList texts;
         if (at > 0 && at < s.clockTime.size() - 1) {
-            const QColor colon = colon_ == ClockColon::SpacedDim ? withAlpha(pal.accentText, 0.7) : ink;
+            const QColor colon = colon_ == ClockColon::SpacedDim ? withAlpha(pal.accentText, 0.7) : digitColour;
             texts << s.clockTime.left(at) << QStringLiteral(":") << s.clockTime.mid(at + 1);
-            runs.push_back(shape(texts[0], TextRole::Clock, px, ink));
+            runs.push_back(shape(texts[0], TextRole::Clock, px, digitColour));
             runs.push_back(shape(texts[1], TextRole::Clock, px, colon));
-            runs.push_back(shape(texts[2], TextRole::Clock, px, ink));
+            runs.push_back(shape(texts[2], TextRole::Clock, px, digitColour));
         } else {
             texts << s.clockTime;
-            runs.push_back(shape(s.clockTime, TextRole::Clock, px, ink));
+            runs.push_back(shape(s.clockTime, TextRole::Clock, px, digitColour));
         }
         const int count = static_cast<int>(runs.size());
         const double space = count == 3 ? kColonSpaceEm * px : 0.0;
