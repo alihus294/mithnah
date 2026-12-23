@@ -295,7 +295,8 @@ void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
         const QVector<Prayer> shown = shownPresets();
         for (int i = 0; i < shown.size(); ++i)
             if (l.presets[i].contains(pt)) {
-                d_.state->trackerSelectPrayer(shown[i]);
+                // The one that is lit already: choosing it again would send the count back to the first rakah. «إعادة» is the button for that.
+                if (d_.state->tracker().snapshot().prayer != shown[i]) d_.state->trackerSelectPrayer(shown[i]);
                 break;
             }
     }
