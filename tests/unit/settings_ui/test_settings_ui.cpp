@@ -485,15 +485,96 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         QVERIFY(m.addImam(QStringLiteral("الشيخ أحمد")).ok());
-        QCOMPARE(log.lastKeys(), QStringList{QStringLiteral("imamList")});
+        QCOMPARE(log.lastKeys(), (QStringList{QStringLiteral("imamList"), QStringLiteral("imamName")}));   // a name added is the name shown (1.0.6, S-3)
         QVERIFY(m.addImam(QStringLiteral("الشيخ علي")).ok());
-        QVERIFY(m.setChoice(QStringLiteral("imamName"), QStringLiteral("الشيخ علي")).ok());
+        QCOMPARE(f.cfg().config().imamName, QStringLiteral("الشيخ علي"));
         QVERIFY(m.removeImam(QStringLiteral("الشيخ علي")).ok());
         QCOMPARE(f.cfg().config().imamName, QStringLiteral("الشيخ أحمد"));
         QVERIFY(m.removeImam(QStringLiteral("الشيخ أحمد")).ok());
         QCOMPARE(f.cfg().config().imamName, QString());
         QVERIFY(m.addImam(QStringLiteral("   ")).ok());  // blank: nothing
         QVERIFY(m.imams().isEmpty());
+    }
+
+    /// 1.0.6, S-3: a name is added because it is the imam's name now: it is selected in the same change, so one undo takes both back. A name that is in the list
+    /// already (in any letter case) is selected as the list has it. Before the change: the wall went on showing the old name.
+    void anAddedImamIsSelectedInTheSameChange() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        QVERIFY(m.addImam(QStringLiteral("Ahmad")).ok());
+        ChangeLog log(f.cfg());
+        QVERIFY(m.addImam(QStringLiteral("  الشيخ علي ")).ok());
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(f.cfg().config().imamList, (QStringList{QStringLiteral("Ahmad"), QStringLiteral("الشيخ علي")}));
+        QCOMPARE(f.cfg().config().imamName, QStringLiteral("الشيخ علي"));
+        QVERIFY(m.undo().ok());
+        QCOMPARE(f.cfg().config().imamList, QStringList{QStringLiteral("Ahmad")});
+        QCOMPARE(f.cfg().config().imamName, QStringLiteral("Ahmad"));
+        QVERIFY(m.addImam(QStringLiteral("الشيخ علي")).ok());
+        QVERIFY(m.addImam(QStringLiteral("AHMAD")).ok());
+        QCOMPARE(f.cfg().config().imamList.size(), 2);
+        QCOMPARE(f.cfg().config().imamName, QStringLiteral("Ahmad"));   // a name of the list, never one that only looks like it
+    }
+
+    /// Row 37: the 41st name is refused in words, and nothing changes. The person is told before he types a name, and the list stays open so that he can delete
+    /// one. Before the change: the name was dropped without a word.
+    void aFullImamListSaysSo() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    for (int i = 0; i < config::kMaxImamList; ++i) c.imamList << QStringLiteral("الشيخ %1").arg(i);
+                    c.imamName = c.imamList.first();
+                }).ok());
+        const QStringList full = f.cfg().config().imamList;
+        QCOMPARE(int(full.size()), int(config::kMaxImamList));
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        ChangeLog log(f.cfg());
+        const common::Status refused = s->model()->addImam(QStringLiteral("الشيخ الجديد"));
+        QVERIFY(!refused.ok());
+        const QString words = QStringLiteral("القائمة ممتلئة. احذف اسماً ثم أضف الاسم الجديد.");
+        QCOMPARE(SettingsOverlay::errorToast(refused.error(), QString()).title, words);
+        QVERIFY(log.changes.isEmpty());
+        s->activateRow(QStringLiteral("imam.list"));
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        list->choose(0);   // «إضافة إمام»
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(list));   // no name is typed for nothing
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t);
+        QCOMPARE(t->title, words);
+        QCOMPARE(f.cfg().config().imamList, full);
+        // a name that is there already needs no room: it is selected
+        QVERIFY(s->model()->addImam(full.last()).ok());
+        QCOMPARE(f.cfg().config().imamName, full.last());
+    }
+
+    /// The imam list says what a press on a name does, and its button closes it: nothing there is cancelled, every change is saved already. Other lists keep «إلغاء».
+    void theImamListSaysWhatAPressDoesAndItsButtonCloses() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->activateRow(QStringLiteral("imam.list"));
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        QCOMPARE(list->cancelLabel(), QStringLiteral("إغلاق"));
+        QCOMPARE(list->footer(), QString());   // no name to press yet
+        list->choose(0);
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("الشيخ أحمد"));
+        d->submit();
+        QCOMPARE(list->footer(), QStringLiteral("اضغط على اسم لحذفه من القائمة"));
+        list->choose(1);
+        auto* question = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(question && question != list);
+        QCOMPARE(question->cancelLabel(), QStringLiteral("إلغاء"));
+        question->choose(1);
+        QVERIFY(f.cfg().config().imamList.isEmpty());
+        QCOMPARE(list->footer(), QString());
     }
 
     void textTooLongIsRefusedAndNothingChanges() {

@@ -40,6 +40,8 @@ void ListDialog::setFooter(const QString& footer) {
     update();
 }
 
+QString ListDialog::cancelLabel() const { return str(Str::Cancel); }
+
 void ListDialog::setItems(const QVector<ListItem>& items, int selected) {
     items_ = items;
     selected_ = items_.isEmpty() ? 0 : std::clamp(selected, 0, static_cast<int>(items_.size()) - 1);
@@ -169,7 +171,7 @@ void ListDialog::paintEvent(QPaintEvent*) {
                       kit::style(look, 36, c, Qt::AlignRight));
         if (detailW) kit::drawLine(&p, QRect(r.left() + pad, r.top(), detailW, r.height()), it.detail, kit::style(look, 28, look.pal.textMuted, Qt::AlignLeft));
     }
-    kit::drawButton(&p, look, l.cancel.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
+    kit::drawButton(&p, look, l.cancel.translated(o), cancelLabel(), kit::ButtonKind::Normal, false);
 }
 
 void ListDialog::mousePressEvent(QMouseEvent* e) {

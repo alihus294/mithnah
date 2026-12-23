@@ -110,6 +110,12 @@ private slots:
         s->setTab(Tab::Basics);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics-announcement-off");
+        // 1.0.6, S-3 and row 37: the imam list, with the line that says what a press on a name does and «إغلاق» under it
+        s->activateRow(QStringLiteral("imam.list"));
+        auto* imams = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(imams);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(imams->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-imam-list");
     }
 
     // Rulings 629, 630: the rows that draw typed text, with a telephone number in it, in the typed order. One picture per ROW, cropped to the row:

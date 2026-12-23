@@ -47,6 +47,7 @@ public:
     const QVector<ListItem>& items() const { return items_; }
     const QString& footer() const { return footer_; }   ///< the text under the list (the confirmation question); for tests
     int selected() const { return selected_; }
+    QString cancelLabel() const;                        ///< the words on the button under the list
     void select(int index);
 
     /// Called with the chosen index; return true to close the dialog (the usual case), false to stay (a folder was entered: setItems()).
