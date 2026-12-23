@@ -7,6 +7,8 @@
 #include <QtTest>
 
 #include "text/arabic_digits.h"
+#include "common/clock.h"
+#include "shell/corner_clock.h"
 #include "wall/wall_format.h"
 #include "wall_test_support.h"
 
@@ -83,6 +85,22 @@ private slots:
         QVERIFY(isHonorific(QStringLiteral("مبعث النبي الأكرم")));
         QVERIFY(!isHonorific(QStringLiteral("رأس السنة الهجرية")));
         QVERIFY(!isHonorific(QStringLiteral("عيد الفطر المبارك")));
+    }
+
+    /// The corner clock of the dua and rakah screens (shell/corner_clock.h): the wall's form of the time, nothing while the clock is not set.
+    void theCornerClockSaysTheWallsTime() {
+        const auto at = [](int h, int m) { return common::FakeClock(common::UtcMs{(h * 60LL + m) * 60000LL}, 0); };
+        const common::FakeClock midnight = at(0, 0), dawn = at(4, 35), noon = at(12, 0), evening = at(23, 9);
+        const auto text = [](const common::Clock& c, bool twelve, bool unset) {
+            return shell::cornerClockText({&c, [twelve] { return twelve; }, [unset] { return unset; }});
+        };
+        QCOMPARE(text(midnight, true, false), timeOfDayText(0, 0, true));
+        QCOMPARE(text(dawn, true, false), timeOfDayText(4, 35, true));
+        QCOMPARE(text(noon, true, false), timeOfDayText(12, 0, true));
+        QCOMPARE(text(evening, true, false), timeOfDayText(23, 9, true));
+        QCOMPARE(text(dawn, false, false), timeOfDayText(4, 35, false));
+        QVERIFY(text(dawn, true, true).isEmpty());
+        QVERIFY(shell::cornerClockText({}).isEmpty());
     }
 
     void daysLabels() {

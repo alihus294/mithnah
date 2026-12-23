@@ -59,6 +59,9 @@ TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     chromeTimer_.setInterval(kChromeHideMs);
     connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
 
+    minuteTimer_.setSingleShot(true);
+    connect(&minuteTimer_, &QTimer::timeout, this, [this] { update(); });
+
     imam_->setFocusPolicy(Qt::NoFocus);
     imam_->setLayoutDirection(Qt::RightToLeft);
     imam_->setMaxVisibleItems(8);
@@ -430,6 +433,13 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
                 centred(src, QRectF(hr.left(), hr.bottom() - srcH, hr.width(), srcH), text::uiStyle(smallPx, pal.textMuted));
             }
         }
+    }
+
+    if (d_.clock) {   // the small time in the top corner (PLAN-106, question 2): the controls are at the bottom, so it stays with them
+        const shell::CornerClock corner{d_.clock, [this] { return d_.config->config().clockFormat == QLatin1String("12"); },
+                                        [this] { return d_.timeTrust && d_.timeTrust() == time::TimeTrust::Unset; }};
+        shell::paintCornerClock(&p, corner, m, pal.textSecondary);
+        if (!minuteTimer_.isActive()) minuteTimer_.start(shell::msToNextMinute(corner));
     }
 
     if (!chromeVisible_) return;

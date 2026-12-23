@@ -25,6 +25,7 @@
 #include "config/config_store.h"
 #include "content/deck_builder.h"
 #include "shell/error_presenter.h"
+#include "shell/corner_clock.h"
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
 #include "time/time_source.h"
@@ -111,6 +112,7 @@ private:
     TrackerDeps d_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    QTimer minuteTimer_;   ///< the corner clock's next minute; armed by a paint only
     bool chromeVisible_ = true;
     QComboBox* imam_;
     bool imamEmpty_ = false;   ///< the roster has no names (the hint is shown instead of the list)

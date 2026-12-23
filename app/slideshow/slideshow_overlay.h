@@ -17,6 +17,7 @@
 #include <QTimer>
 
 #include "appstate/app_state.h"
+#include "shell/corner_clock.h"
 #include "shell/overlay.h"
 #include "slideshow/reading_settings.h"
 #include "slideshow/resumed_deck.h"
@@ -41,6 +42,8 @@ public:
 
     /// The deck that came back by itself after a restart (UX-B4): while it is pending, a line in the footer says so and what to press (null: never).
     void setResumedDeck(ResumedDeck* resumed);
+    /// The small time in the top corner (PLAN-106, question 2); hidden while the controls are shown (they take its place) and on a blank wall.
+    void setCornerClock(shell::CornerClock clock);
     bool resumedLineShown() const;
     /// The line's box in this widget's coordinates (empty while it is not shown).
     QRect resumedLineRect() const;
@@ -76,6 +79,8 @@ private:
     ReadingSettings* settings_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    shell::CornerClock cornerClock_;
+    QTimer minuteTimer_;
     QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;
