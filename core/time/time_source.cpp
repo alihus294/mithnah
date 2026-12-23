@@ -51,6 +51,7 @@ void TimeSource::setZone(Zone zone) {
     const std::int64_t before = zoneDiffMs(r);
     const UtcMs shownBefore = shownUtc(savedTime(), r);
     zone_ = std::move(zone);
+    entry_.reset();   // it was typed for the zone before
     // Item 69: the place was corrected and the wall moved back with it (a plain or old time; a tied one does not move). The stamp moves back as far,
     // never below the build and never forward, whatever is saved: else the right time would look earlier than a time already shown.
     const std::int64_t moved = common::diffMs(shownUtc(savedTime(), r), shownBefore);
@@ -138,6 +139,7 @@ ClockReading TimeSource::readClock() {
     }
     const bool wasPerRun = store_.saved().perRun;
     if (clockSet) store_.endPerRun();
+    if (clockSet && clock_.judgesJumps()) entry_.reset();   // a typed time belonged to the clock as it was, also when Windows is set back afterwards
     if (lastRead_) {
         const std::int64_t ticksAhead = (sinceBootMs - lastRead_->sinceBootMs) - (monotonicMs - lastRead_->monotonicMs);
         const bool endsSuspend = resumeSeen_;   // a Resume that came before this pair: this is the first pair judged after it
@@ -151,6 +153,7 @@ ClockReading TimeSource::readClock() {
 
 void TimeSource::powerEvent(PowerEvent event) {
     suspendSeen_ = true;
+    entry_.reset();   // the monotonic clock may stop in a sleep: a time typed before it would be late
     if (event == PowerEvent::Resume) resumeSeen_ = true;
 }
 
@@ -329,8 +332,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
         }
         const Status saved = saveShownTime(r);
         if (!saved.ok()) return saved;  // the proposal stays pending
-        pending_.reset();
-        declined_.reset();
+        timeConfirmed();
         return {};
     }
     // From Windows' time as it is now, not as it was when the phone asked: somebody may have set it in between.
@@ -338,8 +340,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     // future must not leave every correct time looking "too early" forever), in the same write as the correction.
     const Status saved = saveTied(phoneNow, r);
     if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
-    pending_.reset();
-    declined_.reset();
+    timeConfirmed();
     return {};
 }
 
@@ -380,8 +381,7 @@ Status TimeSource::acknowledgeClock() {
     if (trustOf(evaluate(r).warnings) == TimeTrust::Unset) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
     const Status saved = saveShownTime(r);
     if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
-    pending_.reset();
-    declined_.reset();  // ruling 7: the operator at the wall has just stated the time
+    timeConfirmed();  // ruling 7: the operator at the wall has just stated the time
     return {};
 }
 
@@ -390,14 +390,82 @@ Status TimeSource::useWindowsTime() {
     if (deriveFromOs(r).osDerivedUtc < buildTime_) return clockBeforeBuild();
     const Status saved = savePlain(r);
     if (!saved.ok()) return saved;
-    pending_.reset();
-    declined_.reset();
+    timeConfirmed();
     return {};
 }
 
-// Stub of the test commit: nothing can be typed at the wall yet.
-WallEntryAnswer TimeSource::beginWallEntry(const common::CivilDateTime&) { return WallEntryAnswer{WallRefusal::Invalid, WallEntry{}}; }
-std::optional<WallEntry> TimeSource::wallEntry() const { return std::nullopt; }
-Status TimeSource::setTimeAtWall(std::uint64_t) { return Error{"time.no_pending_proposal", "not built yet"}; }
+WallEntryAnswer TimeSource::beginWallEntry(const common::CivilDateTime& wall) {
+    entry_.reset();   // whatever comes of this one, the one before it is no longer what the man means
+    WallEntryAnswer out;
+    const auto refuse = [&out](WallRefusal why) {
+        out.refusal = why;
+        return out;
+    };
+    const common::Result<WallMapping> m = zone_.fromWall(wall);
+    if (!m.ok()) return refuse(WallRefusal::Invalid);
+    if (m.value().kind == WallKind::Gap) return refuse(WallRefusal::NoSuchTime);   // fromWall() would shift it: nobody typed that time
+    const ClockReading r = readClock();
+    HeldEntry e;
+    e.utc = m.value().utc;
+    e.twice = m.value().kind == WallKind::Overlap;
+    // Windows' offset says which of the two it is only when Windows knows the season: with a dead battery it is the offset of another year.
+    if (e.twice && deriveFromOs(r).osDerivedUtc >= buildTime_ && r.osOffsetSeconds == m.value().secondOffsetSeconds && r.osOffsetSeconds != m.value().offsetSeconds)
+        e.utc = m.value().secondUtc;
+    if (e.utc < buildTime_) return refuse(WallRefusal::BeforeBuild);
+    if (e.utc > validRangeHigh() || absurd(common::diffMs(e.utc, r.utc))) return refuse(WallRefusal::OutOfRange);
+    e.id = nextEntryId_++;
+    e.osUtc = r.utc;
+    e.monotonicMs = clock_.monotonicMs();
+    e.sinceBootMs = clock_.sinceBootMs();
+    entry_ = e;
+    out.entry = viewOf(e.utc, r);
+    return out;
+}
+
+std::optional<UtcMs> TimeSource::entryUtc(const ClockReading& r) const {
+    if (!entry_) return std::nullopt;
+    const std::int64_t age = clock_.monotonicMs() - entry_->monotonicMs;
+    const std::int64_t bootAge = clock_.sinceBootMs() - entry_->sinceBootMs;
+    if (age < 0 || age > kWallEntryLifetimeMs || bootAge - age >= kWallEntrySleepMs) return std::nullopt;
+    // Windows' clock against the monotonic one: a sleep neither tick shows, or somebody set Windows and looks at another time now
+    const std::int64_t moved = common::diffMs(r.utc, entry_->osUtc) - age;
+    if (clock_.judgesJumps() && (moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs)) return std::nullopt;
+    return common::plusMs(entry_->utc, age);
+}
+
+WallEntry TimeSource::viewOf(UtcMs now, const ClockReading& r) const {
+    WallEntry v;
+    v.id = entry_->id;
+    v.wall = zone_.wallAt(now);
+    const std::optional<UtcMs> seen = storedLastSeen();
+    v.olderThanLastSeen = seen && common::diffMs(*seen, now) > kLastSeenToleranceMs;
+    v.thisRunOnly = deriveFromOs(r).osDerivedUtc < buildTime_;
+    v.twice = entry_->twice;
+    return v;
+}
+
+std::optional<WallEntry> TimeSource::wallEntry() const {
+    const ClockReading r = clock_.read();
+    const std::optional<UtcMs> now = entryUtc(r);
+    if (!now) return std::nullopt;
+    return viewOf(*now, r);
+}
+
+Status TimeSource::setTimeAtWall(std::uint64_t id) {
+    const ClockReading r = readClock();   // first: a set clock seen by this reading voids the entry
+    const std::optional<UtcMs> now = entryUtc(r);
+    if (!now || entry_->id != id || *now < buildTime_ || absurd(common::diffMs(*now, r.utc)))
+        return Error{"time.no_pending_proposal", "no typed time waits for this answer"};
+    const Status saved = saveTied(*now, r);
+    if (!saved.ok()) return saved;   // nothing changed; the entry is still held
+    timeConfirmed();
+    return {};
+}
+
+void TimeSource::timeConfirmed() {
+    pending_.reset();
+    declined_.reset();
+    entry_.reset();
+}
 
 }  // namespace mithnah::time

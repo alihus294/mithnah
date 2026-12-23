@@ -465,6 +465,8 @@ private:
     /// The time of the held entry at `r`; none when it is void.
     std::optional<common::UtcMs> entryUtc(const common::ClockReading& r) const;
     WallEntry viewOf(common::UtcMs now, const common::ClockReading& r) const;
+    /// A time was confirmed, whichever way: every other question about the time that was open is over (a proposal, the quiet window, a typed time).
+    void timeConfirmed();
 
     struct Declined {
         std::int64_t atMs = 0;  // Clock::monotonicMs() at the decline (or at the timeout)
