@@ -1,0 +1,12 @@
+<RCC>
+  <qresource prefix="/mithnah/wall">
+    <file alias="day-y.png">plates/day-y.png</file>
+    <file alias="day-c.png">plates/day-c.png</file>
+    <file alias="maghrib-y.png">plates/maghrib-y.png</file>
+    <file alias="maghrib-c.png">plates/maghrib-c.png</file>
+    <file alias="night-y.png">plates/night-y.png</file>
+    <file alias="night-c.png">plates/night-c.png</file>
+    <file alias="mourning-y.png">plates/mourning-y.png</file>
+    <file alias="mourning-c.png">plates/mourning-c.png</file>
+  </qresource>
+</RCC>

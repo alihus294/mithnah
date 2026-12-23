@@ -1,6 +1,7 @@
 # Unit tests of app/wall (work order 4-2). They link the wall library, not the exe; the Qt platform is offscreen (mithnah_add_unit_test).
 # Every test takes its clock as input (FakeClock / explicit instants) and its zone from the bundled TZif data, so all of them are green under any TZ.
 mithnah_add_unit_test(test_wall_format LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_wall_looks LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_layout LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_model LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_controller LIBRARIES mithnah_app_wall TIMEOUT 300)

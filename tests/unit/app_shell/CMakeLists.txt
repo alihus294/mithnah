@@ -2,7 +2,7 @@
 # offscreen (mithnah_add_unit_test). tests/visual/text (the corpus test) is pulled in from here because tests/CMakeLists.txt, a shared file,
 # only discovers tests/unit/* (see CONVENTIONS 2b); tests/visual/<dir> may be added the same way by their owners.
 mithnah_add_unit_test(test_app_theme LIBRARIES mithnah_app_theme)
-mithnah_add_unit_test(test_app_fonts LIBRARIES mithnah_app_fonts)
+mithnah_add_unit_test(test_app_fonts LIBRARIES mithnah_app_fonts mithnah_app_text)
 mithnah_add_unit_test(test_app_text TIMEOUT 120 LIBRARIES mithnah_app_text)
 target_compile_definitions(test_app_text PRIVATE "MITHNAH_LINE_BOX_POLICY=\"${PROJECT_SOURCE_DIR}/spikes/arabic/line-box-policy.json\"")
 mithnah_add_unit_test(test_app_overlays TIMEOUT 120 LIBRARIES mithnah_app_shell)
