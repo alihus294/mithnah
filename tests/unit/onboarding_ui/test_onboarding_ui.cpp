@@ -63,6 +63,19 @@ struct OnboardingFixture : SettingsFixture {
     LocationOverlay* firstRun() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(shell::ids::kOnboarding))); }
     LocationOverlay* picker() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(ids::kLocationPicker))); }
     OnboardingHub* oh() { return win().findChild<OnboardingHub*>(); }
+    /// UX-A7: a screen is answered only after it has been painted; offscreen that happens on demand. The guard's clock always passes unless `guardRuns`.
+    void paintNow() {
+        if (LocationOverlay* o = firstRun()) o->repaint();
+        else if (LocationOverlay* p = picker()) p->repaint();
+    }
+    void key(int k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        paintNow();
+        SettingsFixture::key(k, m);
+    }
+    void hold(int k) {
+        paintNow();
+        SettingsFixture::hold(k);
+    }
 };
 
 QByteArray contentFile(const char* rel) {
@@ -93,6 +106,76 @@ private slots:
             const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
             QVERIFY2(t.stats().missing == 0, qPrintable(s));
             QVERIFY2(t.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(s));
+        }
+    }
+
+    // ---- UX-A7, UX-A6: one press answers one question ----------------------------------------------------------------------------------
+
+    /// Before the change: a double click on «لا» presses «تخطّي…» under the finger, a double click on that presses «نعم، تخطّي», and Enter twice
+    /// on a village saves it.
+    void onePressNeverAnswersTwoFirstRunQuestions() {
+        OnboardingFixture f;
+        f.guardRuns = true;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        const auto click = [o](int button) { o->repaint(); QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->buttonRect(button).center()); };
+        const auto secondPress = [o](int button) { o->repaint(); QTest::mouseDClick(o, Qt::LeftButton, Qt::NoModifier, o->buttonRect(button).center()); };
+
+        // the question has only just appeared: neither a click nor a key answers it
+        click(0);
+        f.key(Qt::Key_Return);
+        f.guardNowMs += settings::kClickGuardMs - 1;
+        click(0);
+        f.key(Qt::Key_Space);
+        QVERIFY(log.changes.isEmpty());
+        QCOMPARE(o->stage(), Stage::Region);
+        f.guardNowMs += 1;
+
+        click(1);                       // «لا»
+        secondPress(1);                 // lands on «تخطّي…»
+        QCOMPARE(o->stage(), Stage::Search);
+        f.guardNowMs += settings::kClickGuardMs;
+        click(1);                       // «تخطّي…», meant
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        secondPress(1);                 // lands on «نعم، تخطّي»
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        QVERIFY(log.changes.isEmpty());
+        f.key(Qt::Key_Escape);          // Esc is never delayed
+        QCOMPARE(o->stage(), Stage::Search);
+        f.guardNowMs += settings::kClickGuardMs;
+
+        f.key(Qt::Key_Return);          // the highlighted village
+        QCOMPARE(o->stage(), Stage::Confirm);
+        f.key(Qt::Key_Return);          // the same press again
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(log.changes.isEmpty());
+        f.guardNowMs += settings::kClickGuardMs;
+        f.key(Qt::Key_Return);
+        QCOMPARE(log.changes.size(), 1);
+        QVERIFY(f.cfg().config().onboardingCompleted);
+    }
+
+    void theFirstRunQuestionsSayHowToAnswerWithTheKeys() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        QCOMPARE(str(Str::ChooseHint), QStringLiteral("اختر بالأسهم ثم زر الإدخال (\u2066Enter\u2069)، أو انقر على جوابك"));
+        for (const QSize size : {QSize(1280, 720), QSize(1920, 1080)}) {
+            f.win().resize(size);
+            for (const Stage stage : {Stage::Region, Stage::SkipConfirm}) {
+                if (stage == Stage::SkipConfirm) o->askSkip();
+                QCOMPARE(o->stage(), stage);
+                QVERIFY(!o->hintRect().isEmpty());
+                QVERIFY(o->rect().contains(o->hintRect()));
+                QVERIFY(!o->hintRect().intersects(o->buttonRect(0)));
+                QVERIFY(!o->hintRect().intersects(o->buttonRect(1)));
+                if (stage == Stage::SkipConfirm) o->skipNo();
+            }
         }
     }
 
