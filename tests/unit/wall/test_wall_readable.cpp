@@ -11,6 +11,7 @@
 
 #include "fonts/font_set.h"
 #include "theme/theme_controller.h"
+#include "wall/ornaments.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_painter.h"
 #include "wall/wall_strings.h"
@@ -478,6 +479,55 @@ private slots:
                 QVERIFY2(L.clock.contains(hours.united(minutes).adjusted(1, 1, -1, -1)), qPrintable(why + QStringLiteral(": inside the clock's box")));
             }
         }
+    }
+
+    /// 1.0.6: the arch goes round the digits, whatever the time (the widest, «١» at the edges, a one-digit hour), the size, the text size and the day, at every
+    /// place of the drift; and the suffix is close to the hours and stands on their line.
+    void theArchClearsTheDigitsAndTheSuffixStandsWithThem() {
+        WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
+            for (double scale : {1.0, 1.25, 1.5})
+                for (int event : {0, 1, 2})
+                    for (const QString& time : {QStringLiteral("١٠:٠٠"), QStringLiteral("١١:١١"), QStringLiteral("٤:٣٥"), QStringLiteral("١٢:٥٨")})
+                        for (const QString& suffix : {QStringLiteral("ص"), QStringLiteral("م"), QString()}) {
+                            if (size.width() == 3840 && (scale != 1.25 || suffix != QStringLiteral("ص"))) continue;   // 4K: the default size only, for run time
+                            s.clockTime = time;
+                            s.clockSuffix = suffix;
+                            s.twelveHour = !suffix.isEmpty();
+                            s.hasEvent = event > 0;
+                            s.event.today = event == 2;
+                            s.event.title = QStringLiteral("مناسبة");
+                            const WallLayout L = computeLayout(layoutInputFor(s, size, scale, false, false));
+                            WallPainter painter;
+                            QImage img(size, QImage::Format_ARGB32_Premultiplied);
+                            img.fill(Qt::black);
+                            QPainter p(&img);
+                            p.setClipRect(L.clockZone);
+                            painter.paint(&p, s, L, theme::paletteFor(s.occasion), scale, BannerFrame());
+                            p.end();
+                            const QString why = QStringLiteral("%1x%2 scale %3 event %4 %5").arg(size.width()).arg(size.height()).arg(scale).arg(event).arg(time);
+                            const QRectF arch = painter.archBox();
+                            QVERIFY2(!arch.isEmpty() && L.clockZone.contains(arch), qPrintable(why + QStringLiteral(": the arch is there")));
+                            QVector<QRectF> inks = painter.clockRuns();
+                            QCOMPARE(inks.size(), 3);
+                            const QRectF hours = inks[0];
+                            if (!suffix.isEmpty()) {
+                                const double em = painter.drawnPx(TextRole::Clock).value(0, -1);
+                                const QRectF mark = painter.suffixInk();
+                                const double gap = (hours.left() - mark.right()) / em;
+                                QVERIFY2(gap > 0.05 && gap < 0.15, qPrintable(why + QStringLiteral(": the suffix %1 em from the hours").arg(gap)));
+                                QVERIFY2(std::abs(mark.bottom() - hours.bottom()) <= 0.03 * em + 1, qPrintable(why + QStringLiteral(": the suffix ends at %1, the hours at %2").arg(mark.bottom()).arg(hours.bottom())));
+                                inks << mark;
+                            }
+                            const double drift = kDriftAmplitude * L.unit, inset = ornament::kArchInsetDesignPx * L.unit, half = arch.width() / 2 - inset;
+                            for (const QRectF& ink : inks)
+                                for (double x : {ink.left(), ink.right()}) {
+                                    const double off = std::abs(x - arch.center().x()) + drift;
+                                    QVERIFY2(off < half - 4 * L.unit, qPrintable(why + QStringLiteral(": a side crosses the ink")));
+                                    QVERIFY2(ink.top() - drift > arch.top() + inset + ornament::archDepth(half, painter.archRise(), off) + 4 * L.unit,
+                                             qPrintable(why + QStringLiteral(": the head crosses the ink")));
+                                }
+                        }
     }
 
     /// M-G2 B13 (addendum section 2): text in the accent uses the text tokens. On a shahadah day they differ from the ornament tokens (#d98a8a / #e6a6a6 against

@@ -21,10 +21,10 @@ RoleSpec roleSpec(TextRole role) {
     // The soft floors (M-G2 section 3, stage 2): what secondary text keeps while the wall yields room; the roles already under 30 at scale 1.0
     // keep their scale-1.0 size. The five times have no soft floor: they yield only at stage 6, to 74 x (1 + 0.5 (S - 1)) (rule R2).
     switch (role) {
-        case TextRole::Masthead: return {56, kWordAbove, kWordBelow, 0, 36};
-        case TextRole::Location: return {24, kWordAbove, kWordBelow, kReadableFloor};
+        case TextRole::Masthead: return {52, kWordAbove, kWordBelow, 0, 36};
+        case TextRole::Location: return {33, kWordAbove, kWordBelow, kReadableFloor};
         case TextRole::Warning: return {24, kWordAbove, kWordBelow, kReadableFloor};
-        case TextRole::Dates: return {30, kWordAbove, kWordBelow, 0, 30};
+        case TextRole::Dates: return {36, kWordAbove, kWordBelow, 0, 30};
         case TextRole::Clock: return {280, kDigitsAbove, kDigitsBelow};
         case TextRole::NextLine: return {72, kWordAbove, kWordBelow, 0, 56};   // one line in place of the label, the countdown, the name and the time
         case TextRole::EventKind: return {26, kWordAbove, kWordBelow, 0, 26};
@@ -70,7 +70,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const double sideCorner = 170 * u;                    // rows that pass the corner ornaments keep clear of them
     const double sideLogo = (56 + 132 + 28) * u;          // and of the logo, symmetric so the centred rows stay centred
     const double headSide = in.hasLogo ? sideLogo : sideCorner;
-    const double gap = k.gap * u;                         // the row gap: 8 design px, 5 when compacted (stage 4)
+    const double gap = k.gap * u;                         // the row gap: kRowGapDesignPx, 5 when compacted (stage 4)
     double y = 56 * u;
 
     auto row = [&](double side, double h) {
@@ -88,7 +88,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         L.bannerText = QRectF(L.banner.left() + btn + 8 * u, L.banner.top(), L.banner.width() - btn - 8 * u, L.banner.height());
     }
     const double logoTop = y;
-    L.masthead = row(headSide, rowHeight(TextRole::Masthead, 12));
+    L.masthead = row(headSide, rowHeight(TextRole::Masthead, 0));
     const double starBox = std::min(L.masthead.height(), 56 * u);
     const double ruleW = std::min(220 * u, L.masthead.width() * 0.12);
     // the title takes the middle; two stars and two rules flank it
@@ -124,7 +124,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     yb = (k.pillRoom ? std::min(L.salawat.top(), L.menuPill.top()) : L.salawat.top()) - gap;   // the rows above end above both, or above the salawat
     if (in.prayersAvailable) {
         const RoleSpec time = roleSpec(TextRole::CellTime);
-        const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 40) * u;
+        const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 32) * u;
         L.prayerRow = QRectF(sideWide, yb - rowH, W - 2 * sideWide, rowH);
         yb = L.prayerRow.top() - gap;
         if (k.tile) {   // the decorative band yields first (stage 1)
@@ -133,7 +133,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         }
     }
     if (in.hasEvent && (k.event || in.eventToday)) {   // an upcoming event's strip may yield (stage 3); today's never does (D5)
-        const double h = rowHeight(TextRole::EventTitle, 16) * u;   // one line: the kind or the days left, then the title
+        const double h = rowHeight(TextRole::EventTitle, 12) * u;   // one line: the kind or the days left, then the title
         L.eventStrip = QRectF(sideWide, yb - h, W - 2 * sideWide, h);
         yb = L.eventStrip.top() - gap;
     }
@@ -141,9 +141,12 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
 
     // ---- the clock zone: everything left in between ----
     const double drift = kDriftAmplitude * u;
+    // above a strip or a tile band the zone ends lower: its own drift room and the pill's inset (2) already are most of the gap, so the pill stands as far
+    // from the strip as the strip from the cells
+    if (!L.eventStrip.isEmpty() || !L.tileBand.isEmpty()) yb += gap - std::max(2 * u, gap - (kDriftAmplitude + 2) * u);
     L.clockZone = QRectF(sideWide, topEnd, W - 2 * sideWide, std::max(0.0, yb - topEnd));
     const double usable = std::max(0.0, L.clockZone.height() - 2 * drift);
-    // the next line's padding (24 design px of the knob's 36) is compacted with the gaps (stage 4)
+    // the next line's padding (two thirds of the knob: 20 design px at the targets) is compacted with the gaps (stage 4)
     double nextH = 0.0;
     if (in.hasNext) nextH = rowHeight(TextRole::NextLine, k.nextPad * 24.0 / 36.0) * u;
     else if (!in.prayersAvailable) nextH = rowHeight(TextRole::Unavailable, 12) * u;
@@ -258,7 +261,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     }
     // 4: compaction, the row gaps 8 -> 5 and the next block's padding 36 -> 18, with the secondary text at its soft floors
     k.s = kLowestTextScale;
-    auto compacted = [&](double t) { LayoutKnobs b = k; b.gap = 8 - 3 * t; b.nextPad = 36 - 18 * t; return layoutAt(in, b); };
+    auto compacted = [&](double t) { LayoutKnobs b = k; b.gap = kRowGapDesignPx - (kRowGapDesignPx - 5) * t; b.nextPad = kNextPadDesignPx - (kNextPadDesignPx - 18) * t; return layoutAt(in, b); };
     if (fitsMin(compacted(1))) return atStage(bisect(0, 1, [&](double t) { return compacted(1 - t); }, fitsMin), 4);
     k.gap = 5;
     k.nextPad = 18;

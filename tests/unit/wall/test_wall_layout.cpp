@@ -511,6 +511,38 @@ private slots:
         }
     }
 
+    /// 1.0.6: the pill of the large line, an event's strip and the cells stand evenly, by the same gap as the tile band of an ordinary day, so nothing seems to
+    /// jump when the strip appears. The pill is drawn 2 design px inside its box, and its place at rest is what counts.
+    void thePillTheStripAndTheCellsStandEvenly() {
+        for (const QSize& sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
+            for (int event : {0, 1, 2}) {
+                LayoutInput in;
+                in.size = sz;
+                in.hasEvent = event > 0;
+                in.eventToday = event == 2;
+                const WallLayout L = computeLayout(in);
+                const QRectF between = event > 0 ? L.eventStrip : L.tileBand;
+                const QString why = QStringLiteral("%1x%2 event=%3").arg(sz.width()).arg(sz.height()).arg(event);
+                QVERIFY2(!between.isEmpty(), qPrintable(why));
+                const double above = (between.top() - L.nextBlock.bottom()) / L.unit + 2, below = (L.prayerRow.top() - between.bottom()) / L.unit;
+                QVERIFY2(std::abs(above - below) < 0.01 && std::abs(below - 12) < 0.01, qPrintable(why + QStringLiteral(" above %1 below %2").arg(above).arg(below)));
+            }
+    }
+
+    /// 1.0.6: the place and the date are read from the hall too: at the default size at least 40 design px each, beside the cell names' 55, on the ordinary wall
+    /// and on one with an event.
+    void thePlaceAndTheDateAreNearTheCellNames() {
+        for (int event : {0, 1, 2}) {
+            LayoutInput in;
+            in.size = QSize(1920, 1080);
+            in.hasEvent = event > 0;
+            in.eventToday = event == 2;
+            const WallLayout L = computeLayout(in);
+            for (TextRole role : {TextRole::Location, TextRole::Dates})
+                QVERIFY2(L.designPx(role) >= 0.72 * L.designPx(TextRole::CellName) && L.designPx(role) < L.designPx(TextRole::CellName), qPrintable(QStringLiteral("event=%1 %2").arg(event).arg(L.designPx(role))));
+        }
+    }
+
     /// The clock stays the biggest thing on the wall: its type is at least 1.4 x the five times' in every layout of the domain.
     void theClockStaysTheBiggest() {
         const double clockBand = roleSpec(TextRole::Clock).bandEm();

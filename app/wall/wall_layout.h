@@ -41,6 +41,10 @@ inline constexpr double kClockMinDesignPx = 150;
 /// The clock's late emergency step (rule R1, M-G2 stage 5): only after every other yield but the five times', in the crowded corners.
 inline constexpr double kClockEmergencyDesignPx = 132;
 inline constexpr double kLowestTextScale = 0.5;
+/// The gap between two rows at the wall's targets, and the nominal gap between the large line's pill and what is under it: one number, so that the pill, an
+/// event's strip and the five cells stand evenly on an ordinary day and on an occasion.
+inline constexpr double kRowGapDesignPx = 12;
+inline constexpr double kNextPadDesignPx = 30;
 
 struct LayoutInput {
     QSize size;
@@ -108,8 +112,8 @@ struct LayoutKnobs {
     bool tile = true;
     bool event = true;
     bool pillRoom = true;
-    double gap = 8;
-    double nextPad = 36;
+    double gap = kRowGapDesignPx;
+    double nextPad = kNextPadDesignPx;
     double softFloorScale = 1;
 };
 

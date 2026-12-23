@@ -75,6 +75,10 @@ public:
     QList<int> drawnPx(TextRole role) const { return pxDrawn_.value(static_cast<int>(role)); }
     /// The ink of the clock's three runs the last paint drew (hours, colon, minutes, left to right), or nothing if the clock was drawn as one run (no colon).
     const QVector<QRectF>& clockRuns() const { return clockRuns_; }
+    /// The ink of the clock's suffix the last paint drew (empty: none), and the arch of the plan it was painted with (empty: none) with its rise.
+    QRectF suffixInk() const { return suffixInk_; }
+    QRectF archBox() const { return clockPlan_.arch; }
+    double archRise() const { return clockPlan_.rise; }
     /// The warning lines the last paint drew, in the order it drew them (the time row first, then the masthead's shared notice row, then the default-location row;
     /// row 24, ruling 834), and the last of them. Recorded for the warnings only: a test proves the row says the sentence it should, not another one, and in its place.
     QStringList warningTexts() const { return warningTexts_; }
@@ -94,7 +98,15 @@ private:
     void useLayout(const WallLayout& layout);
     /// The width of the clock's group at `px` with every digit the widest one, so it does not change with the minute.
     double clockGroupWidth(int px, bool withSuffix) const;
-    int referenceClockPx(const WallLayout& layout, bool withSuffix, double textScale);
+    /// The clock and the arch around it, one plan for every minute: the arch goes round the widest time with room for the drift, and the digits are as large
+    /// as fits under it. No arch where the wall is so crowded that the digits would come near the five times' size: the digits take the room.
+    struct ClockPlan {
+        int px = 0;
+        double baseline = 0;
+        QRectF arch;       ///< empty: none
+        double rise = 0;
+    };
+    ClockPlan clockPlan(const WallLayout& layout, bool withSuffix, double textScale);
     /// The one size of the five times (M-G2 D3): the largest px at which «٠٠:٠٠» in the widest digit (and the wider of ص / م at 0.6 of it, with the 12 h
     /// clock) fits `box`, capped by the size the layout gave the times.
     int referenceCellPx(const QRectF& box, bool withSuffix);
@@ -103,7 +115,7 @@ private:
     /// The design size of a role in the layout being painted (the secondary scale s or the times' r, and the soft floors as the layout lowered them).
     double designOf(TextRole role) const;
 
-    void ensureBackground(const WallState& state, const WallLayout& layout, const theme::Palette& pal);
+    void ensureBackground(const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale);
     void paintBanner(QPainter* p, const WallLayout& L, const theme::Palette& pal, double textScale, const BannerFrame& banner);
     void paintMasthead(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
@@ -126,8 +138,11 @@ private:
     QPixmap background_;
     QString backgroundKey_;
     QHash<QString, int> fitCache_;
+    QString clockPlanKey_;
+    ClockPlan clockPlan_;
     QHash<int, QList<int>> pxDrawn_;
     QVector<QRectF> clockRuns_;
+    QRectF suffixInk_;
     QStringList warningTexts_;
     bool reportOverflow_ = false;
     QStringList overflows_;
