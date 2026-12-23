@@ -1243,7 +1243,7 @@
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
-      if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الجوال', false);
+      if (o === 'ignored') toast(C.timeIgnoredText(m.payload.offsetMs), false);
       else if (o === 'wall_confirm') toast('وصل اقتراح الوقت إلى الشاشة. اطلب من القائم على الشاشة أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;

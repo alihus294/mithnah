@@ -418,6 +418,10 @@
   var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
   /** Ruling 742: the connection banners name the commonest cause first. A lost connection: is the screen working and on the same Wi-Fi; a full screen (4503, «wait»): nothing is wrong with the Wi-Fi, so none is advised. */
   var CONN_LOST = 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.';
+  /** C-6: the wall ignores a proposal under 2 minutes from its own time (`ignored`); only under 1 minute is that a match. */
+  function timeIgnoredText(offsetMs) {
+    return Math.abs(offsetMs) < 60000 ? 'وقت الشاشة مطابق لهذا الجوال' : 'بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.';
+  }
   var CONN_BUSY = 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.';
   var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
@@ -949,6 +953,7 @@
     PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
     PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
     CONN_LOST: CONN_LOST,
+    timeIgnoredText: timeIgnoredText,
     CONN_BUSY: CONN_BUSY,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,
