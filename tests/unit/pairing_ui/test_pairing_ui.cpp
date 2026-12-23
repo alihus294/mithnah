@@ -663,6 +663,12 @@ private slots:
         QVERIFY(!hotspotCanWork(true, {}));
     }
 
+    /// P-6: the screen closes itself after ten quiet minutes, so the line after a pairing says how to leave.
+    void afterAPairingTheScreenSaysHowToLeave() {
+        QCOMPARE(str(Str::Paired), QStringLiteral("تم إقران «%1». يمكنك إقران جوال آخر بالرمز الجديد، أو اضغط «إغلاق» إن انتهيت"));
+        QVERIFY(str(Str::Paired).contains(str(Str::Close)));   // the word is the button's own
+    }
+
     void aStoppedServerShowsAMessageNotAnError() {
         PairingFixture f;
         f.startPairing();
