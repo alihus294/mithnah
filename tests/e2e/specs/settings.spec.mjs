@@ -908,6 +908,7 @@ for (const v of PHONE_VIEWS) {
       const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, n.data.length);
       const b = r.getBoundingClientRect(); return { l: b.left, r: b.right, y: b.top + b.height / 2 };
     });
+    await page.waitForTimeout(300);                                                                   // the message has come to rest: it slides in for 150 ms
     let b = await nameRect();
     await page.mouse.move(b.r - 4, b.y); await page.mouse.down(); await page.mouse.move(b.l + 40, b.y, { steps: 8 }); await page.mouse.up();
     expect(await page.evaluate(() => window.getSelection().toString().length)).toBeGreaterThan(0);   // a real drag selected part of the name

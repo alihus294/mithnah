@@ -81,6 +81,8 @@ test('C-6: a wall 100 s wrong is not said to match this phone; 30 s is', async (
   wall.mock.setWallClockOffset(100000);
   await page.click('#time-sync');
   await expect(page.locator('#toast')).toHaveText('بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.');
+  await page.waitForTimeout(3300);                       // thirteen words: longer than the three seconds of a short line
+  await expect(page.locator('#toast')).toHaveClass(/show/);
   wall.mock.setWallClockOffset(30000);
   await page.click('#time-sync');
   await expect(page.locator('#toast')).toHaveText('وقت الشاشة مطابق لهذا الجوال');
@@ -185,6 +187,7 @@ test('UX-C17: a dua opened from the library shows its controls, and a double tap
   await pauseClock(page);
   await item.click();
   await expect(page.locator('#panel-ctrl')).toBeVisible();
+  await expect(page.locator('#tab-ctrl')).toBeFocused();   // the pressed row is hidden now: the focus goes with him
   await expect(page.locator('#ss-title')).toHaveText(D.kumayl.title);
   await page.clock.fastForward(250);
   await page.click('#ss-next');
@@ -259,4 +262,49 @@ test('P-M4: a long error at 200 % text stays on the screen', async ({ page, wall
   const b = await page.locator('#toast').boundingBox();
   expect(b.y).toBeGreaterThanOrEqual(0);
   expect(b.y + b.height).toBeLessThanOrEqual(740);
+});
+
+// Review of lane P: the error toast under the header lay over the only button that brings the page back.
+for (const v of PHONE_VIEWS) {
+  test(`P-M4: an error toast leaves «إعادة الاتصال» free to press (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'ctrl');
+    wall.mock.authTimeout = {};
+    await page.reload();
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    await tab(page, 'ctrl');
+    await page.evaluate(() => { document.getElementById('tr-open').disabled = false; document.getElementById('tr-open').click(); window.scrollTo(0, 0); });
+    await expect(page.locator('#toast.err.show')).toBeVisible();
+    await page.waitForTimeout(250);
+    expect(await page.evaluate(() => {
+      const r = document.getElementById('btn-reconnect').getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id;
+    })).toBe('btn-reconnect');
+  });
+}
+
+// UX-C18: when the dua's buttons leave, the prayer card moves up under the finger.
+test('UX-C18: a press right after the dua closes does not move the prayer card', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  await page.click('#tr-open');
+  await expect(page.locator('#tr-next')).toBeEnabled();
+  await openDeckViaLibrary(page, D.kumayl);
+  await tab(page, 'ctrl');
+  await expect(page.locator('#ss-controls')).toBeVisible();
+  await page.waitForTimeout(750);
+  await wall.wallDo('close');
+  await page.waitForFunction(() => {                        // pressed in the same instant as the change
+    if (!document.getElementById('ss-controls').hidden) return false;
+    document.getElementById('tr-next').click();
+    return true;
+  }, null, { polling: 'raf' });
+  await page.waitForTimeout(300);
+  expect(sent(wall, 'tracker.next')).toBe(0);
+  await page.waitForTimeout(500);
+  await page.click('#tr-next');
+  await expect.poll(() => sent(wall, 'tracker.next')).toBe(1);
 });

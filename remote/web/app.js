@@ -94,7 +94,8 @@
       el.appendChild(d);
     }
   }
-  function toast(text, isErr) {
+  /** `ms`: how long a neutral line stays, when three seconds are too short for its words. */
+  function toast(text, isErr, ms) {
     var t = $('toast');
     toastHeld = false;
     fillLines(t, text, isErr);
@@ -107,11 +108,15 @@
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
+    // a tall header that scrolls with the page (head--flow) may still be in view, with «إعادة الاتصال» in it: the toast goes under what is left of it
+    var head = $('head');
+    var headBottom = head.classList.contains('head--flow') ? head.getBoundingClientRect().bottom : 0;
+    t.style.top = headBottom > 0 ? Math.ceil(headBottom) + 8 + 'px' : '';
     fitNumbers();
     var nav = document.querySelector('.nav');
     if (t.offsetTop + t.offsetHeight > window.innerHeight - (nav ? nav.offsetHeight : 0) - 8) t.className += ' toast--tall';
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
+    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : ms || 3000);
   }
   /** The reading time is over. An error whose text somebody is holding selected (to copy the support number) stays up, and is asked again in 5 s (ruling 596). */
   function endToast(isErr) {
@@ -324,11 +329,11 @@
     sock = null;
     authed = false;
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
-    var lostText = 'انقطع الاتصال قبل وصول الرد';
+    var cutText = 'انقطع الاتصال قبل وصول الرد';
     var betweenRetries = !!(cityRun && cityRun.active && cityRun.timer);   // no request is pending then, so failPending has nothing to say
     cancelCityRun();   // a retry waiting for the city list is not re-sent on the next connection
-    failPending(wasAuthed ? lostText : null);
-    if (betweenRetries && wasAuthed) toast(lostText, true);   // else the person thinks the city was set
+    failPending(wasAuthed ? cutText : null);
+    if (betweenRetries && wasAuthed) toast(cutText, true);   // else the person thinks the city was set
 
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
@@ -955,6 +960,7 @@
       // UX-C17: on success he goes to the dua's controls, unless he has already gone elsewhere; an error leaves him on the list
       if (m.type === 'error' || currentTab !== 'lib') return;
       switchTab('ctrl');
+      $('tab-ctrl').focus();   // the pressed row is hidden now: without this a keyboard or a screen reader starts from the top of the page
       movedGuard.mark();
     });
   });
@@ -1236,6 +1242,7 @@
       armedCityGuard.mark();
       announceArmed(ask, 'city');
       showArmed(b);
+      showArmed(b.querySelector('.item__ask') || b);   // at a very large text size the row is taller than the room left: then its question is what must be seen
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
@@ -1288,7 +1295,7 @@
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
-      if (o === 'ignored') toast(C.timeIgnoredText(m.payload.offsetMs), false);
+      if (o === 'ignored') toast(C.timeIgnoredText(m.payload.offsetMs), false, C.errorReadingMs(C.timeIgnoredText(m.payload.offsetMs)));
       else if (o === 'wall_confirm') toast('وصل اقتراح الوقت إلى الشاشة. اطلب من القائم على الشاشة أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
