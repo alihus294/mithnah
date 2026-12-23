@@ -9,6 +9,7 @@
 #include "shell/quit_dialog.h"
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
+#include "settings/time_set_dialog.h"
 #include "settings/time_port.h"
 #include "time/time_source.h"
 #include "time/zone.h"
@@ -32,6 +33,19 @@ public:
     time::TimeReading read() override { return reading; }
     common::Status acknowledgeClock() override { return common::Status(); }
     common::Status useWindowsTime() override { return common::Status(); }
+    // the date and time typed at the wall: held as typed, with the warning the scene asks for
+    time::WallEntryAnswer beginWallEntry(const common::CivilDateTime& wall) override {
+        time::WallEntryAnswer a;
+        a.entry.id = 1;
+        a.entry.wall = wall;
+        a.entry.olderThanLastSeen = older;
+        held.emplace(a.entry);
+        return a;
+    }
+    std::optional<time::WallEntry> wallEntry() override { return held; }
+    void cancelWallEntry() override { held.reset(); }
+    bool older = false;
+    std::optional<time::WallEntry> held;
     time::TimeReading reading;
 };
 
@@ -296,6 +310,61 @@ private slots:
             settle(f);
             const QString name = paired ? QStringLiteral("settings-time-unset") : QStringLiteral("settings-time-unset-nophone");
             const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name + sizeTag(size));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
+    // «ضبط التاريخ والوقت» (1.0.6, E-1b): the boxes empty (the clock is not set) and filled, the review, and the review of a time older than the last one seen.
+    void timeSetScreens_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QString>("textSize");
+        QTest::newRow("720p") << QSize(1280, 720) << QString();
+        QTest::newRow("1366x768") << QSize(1366, 768) << QString();
+        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("x-large");
+    }
+    void timeSetScreens() {
+        QFETCH(QSize, size);
+        QFETCH(QString, textSize);
+        struct Scene { const char* name; bool filled, review, older; };
+        const Scene scenes[] = {
+            {"settings-timeset-entry-empty", false, false, false},
+            {"settings-timeset-entry-filled", true, false, false},
+            {"settings-timeset-review", true, true, false},
+            {"settings-timeset-review-older", true, true, true},
+        };
+        const QString tag = sizeTag(size) + (textSize.isEmpty() ? QString() : QLatin1Char('-') + textSize);
+        for (const Scene& sc : scenes) {
+            common::CivilDateTime wall;
+            wall.date = common::CivilDate{2027, 3, 15};
+            wall.hour = 12;
+            ScenePort port(sc.filled ? reading(wall, kDoubt, time::TimeQuestion::Confirm) : reading(wall, time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild));
+            port.older = sc.older;
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            if (!textSize.isEmpty()) QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            TimeSetDialog* d = s->openTimeSet();
+            QVERIFY(d);
+            settle(f);
+            d->grab();   // the guard of the step counts from its first paint
+            if (sc.filled) {
+                for (int i = 0; i < 3; ++i) f.key(Qt::Key_Left);
+                f.key(Qt::Key_9);
+                f.key(Qt::Key_Left);
+                f.key(Qt::Key_0);
+                f.key(Qt::Key_5);
+                f.key(Qt::Key_Left);
+                f.key(Qt::Key_Up);
+                f.key(Qt::Key_Left);
+            }
+            if (sc.review) f.key(Qt::Key_Return);
+            settle(f);
+            QCOMPARE(int(d->flow().step()), int(sc.review ? TimeSetFlow::Step::Review : TimeSetFlow::Step::Entry));
+            const QString why = testutil::compareGolden(d->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
         }
     }
