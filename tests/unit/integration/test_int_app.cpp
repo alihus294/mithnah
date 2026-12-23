@@ -752,9 +752,10 @@ private slots:
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
             QCOMPARE(widget->banner().text(), text);
+            const int undoBefore = a.rt->config().undoList().size();
             QTRY_VERIFY_WITH_TIMEOUT(!widget->banner().visible(), 10000);
             QVERIFY(!a.rt->config().config().features.announcementBanner);
-            QVERIFY(!a.rt->config().canUndo());   // «تراجع» does not bring it back
+            QCOMPARE(a.rt->config().undoList().size(), undoBefore);   // «تراجع» does not bring it back
         }
         {
             App a(full_.path(), data.path());

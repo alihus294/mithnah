@@ -5653,8 +5653,8 @@ private slots:
                 SettingsFixture f;
                 f.startSettings();
                 CountingPort port;
-                port.reading = unset ? readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild)
-                                     : readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+                if (unset) port.reading = readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild);
+                else port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
                 int atLaunch = -1;
                 f.hub->services.openWindowsTime = [&port, &atLaunch, opens] {
                     atLaunch = port.expected;

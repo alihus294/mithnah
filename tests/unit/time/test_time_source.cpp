@@ -2162,7 +2162,8 @@ private slots:
                 clock.setUtc(at(2010, 1, 1, 0, 0));    // the flag was for one set: the next repair, by the time service, is silent again
                 ts.read();
                 QVERIFY(ts.lastJump()->number == std::uint64_t(2));
-                store.put(smallTie ? tied(tie) : SavedTime{});
+                if (smallTie) store.put(tied(tie));   // two statements, not a conditional: GCC 8's -Wmaybe-uninitialized (time_tab_support.h, wallIf)
+                else store.put(SavedTime{});
                 clock.setUtc(at(2027, 4, 1, 12, 30));
                 QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
                 QCOMPARE(ts.lastJump()->number, std::uint64_t(2));
