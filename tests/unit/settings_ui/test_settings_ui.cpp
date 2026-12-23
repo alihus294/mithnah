@@ -380,8 +380,8 @@ private slots:
             if (b.key == Qt::Key_Left) more = b.descriptionAr;
             if (b.key == Qt::Key_Right) less = b.descriptionAr;
         }
-        QCOMPARE(more, QStringLiteral("زيادة الدقائق، أو فتح القائمة"));
-        QCOMPARE(less, QStringLiteral("إنقاص الدقائق، أو فتح القائمة"));
+        QCOMPARE(more, QStringLiteral("زيادة الدقائق، أو فتح قائمة الصف"));
+        QCOMPARE(less, QStringLiteral("إنقاص الدقائق، أو فتح قائمة الصف"));
     }
 
     // Decision 3: the four toggles are gone from the screen and from the model; the reserved keys keep their values untouched.
