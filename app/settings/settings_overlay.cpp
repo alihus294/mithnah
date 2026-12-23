@@ -462,15 +462,18 @@ void SettingsOverlay::moveFocus(int delta) {
 
 bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::nowMs() - timeChangedAtMs_ < kClickGuardMs; }
 
-bool SettingsOverlay::scrolledToAnswer() {
+bool SettingsOverlay::scrolledToFocus() {
     if (!open_) return false;
     const kit::Look look(&host_.theme, window()->size());
     const View view = currentView(look);
     const QVector<Row>& rows = view.rows;
-    bool answers = false;
+    const Row* row = nullptr;
     for (const Row& r : rows)
-        if (r.id == focusId_ && (r.answersTime || r.seenBeforeEnter)) answers = true;
-    if (!answers) return false;
+        if (r.id == focusId_ && r.focusable()) row = &r;
+    if (!row || row->id == QLatin1String("update.action")) return false;   // «افحص الآن» checks at once: a check blanks nothing (ruling 855 Q7)
+    // A focus that has just moved and is not painted yet is brought into view by that paint: the key is about the row he moved to. An answer about the time and
+    // an install wait for the row to be in view even then.
+    if (focusSeen_ != focusId_ && !row->answersTime && !row->seenBeforeEnter) return false;
     const Layout& l = view.l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     const int before = scroll_;
@@ -537,10 +540,10 @@ bool SettingsOverlay::handleKey(QKeyEvent* e) {
 bool SettingsOverlay::onAction(const QString& a) {
     if (a == QLatin1String("up")) moveFocus(-1);
     else if (a == QLatin1String("down")) moveFocus(1);
-    else if (a == QLatin1String("more")) adjustRow(focusId_, +1);
-    else if (a == QLatin1String("less")) adjustRow(focusId_, -1);
+    else if (a == QLatin1String("more")) arrowOnFocus(+1);
+    else if (a == QLatin1String("less")) arrowOnFocus(-1);
     else if (a == QLatin1String("activate")) {
-        if (!scrolledToAnswer()) activateRow(focusId_);
+        if (!scrolledToFocus()) activateRow(focusId_);
     }
     else if (a == QLatin1String("nextTab")) setTab(static_cast<Tab>(std::min(kTabCount - 1, static_cast<int>(tab_) + 1)));
     else if (a == QLatin1String("prevTab")) setTab(static_cast<Tab>(std::max(0, static_cast<int>(tab_) - 1)));
@@ -633,6 +636,14 @@ void SettingsOverlay::flushPending() {
     report(model_.setStep(id, v));
 }
 
+void SettingsOverlay::arrowOnFocus(int delta) {
+    bool beside = false;   // buttons that share a line: the arrow only moves the focus between them, and the list follows the focus
+    for (const Row& r : currentRows())
+        if (r.id == focusId_ && (r.half || r.third)) beside = true;
+    if (!beside && scrolledToFocus()) return;
+    adjustRow(focusId_, delta);
+}
+
 void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
     if (!open_) return;
     const QVector<Row> rows = currentRows();
@@ -671,20 +682,11 @@ void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
             update();
             break;
         }
-        case RowKind::Toggle:
-            if (row->on != (delta > 0)) report(model_.setBool(rowId, delta > 0));
+        case RowKind::Choice:   // the list opens on the value in force, as with Enter: an arrow alone never changes the times or the wall (1.0.6, S-1)
+            flushPending();
+            chooseFor(rowId);
             break;
-        case RowKind::Choice: {
-            const QVector<Choice> ch = model_.choices(rowId);
-            const QString cur = model_.currentChoice(rowId);
-            int i = 0;
-            for (int k = 0; k < ch.size(); ++k)
-                if (ch[k].id == cur) i = k;
-            const int n = std::clamp(i + delta, 0, static_cast<int>(ch.size()) - 1);
-            if (n != i) report(model_.setChoice(rowId, ch[n].id));
-            break;
-        }
-        default: break;
+        default: break;   // a switch too: Enter and Space turn it over, an arrow does not
     }
 }
 

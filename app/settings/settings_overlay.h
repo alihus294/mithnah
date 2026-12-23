@@ -96,7 +96,7 @@ public:
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
-    /// +1: the left arrow (more / on / next option), -1: the right arrow.
+    /// +1: the left arrow (a minute more), -1: the right arrow. On a choice row either opens the list; on a switch neither does anything (1.0.6, S-1).
     void adjustRow(const QString& rowId, int delta);
     /// Writes a pending stepper value now.
     void flushPending();
@@ -174,9 +174,12 @@ private:
     /// day (a date line goes or comes). A change of any of them moves the buttons under the pointer.
     int timeScreenKey() const;
     bool moreLiesBelow(const Layout& l) const { return l.contentHeight > l.viewport.height(); }
-    /// Enter / Space on a button that confirms a time (answersTime) or installs the update (seenBeforeEnter) and that is not fully in view: scrolls to it and
-    /// does nothing else (true = handled). The update's «افحص الآن» is not one of them: a check blanks nothing (ruling 855 Q7).
-    bool scrolledToAnswer();
+    /// An acting key (an arrow, Enter, Space) while the focused row is not fully in view (the wheel moved the list, or the tab opened above it): scrolls to it
+    /// and does nothing else (true = handled), so no switch, minute or answer is changed unseen (1.0.6, M2).
+    /// «افحص الآن» alone acts at once: a check blanks nothing (ruling 855 Q7).
+    bool scrolledToFocus();
+    /// Left / Right on the row that has the focus.
+    void arrowOnFocus(int delta);
     /// The index of the row that has the focus; -1: none. While the update's button that had it is away (a check is running, the line about
     /// what the update waits for stands in its place, or the other button came) the update's line keeps the place: the list does not jump to its
     /// top, Enter does nothing there, and the arrow down reaches the button that is there now.

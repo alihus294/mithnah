@@ -10,6 +10,7 @@
 #include <QString>
 #include <QVector>
 
+#include <cstdint>
 #include <functional>
 
 #include "settings/pin_entry_panel.h"
@@ -86,6 +87,8 @@ private:
     int selected_ = 0;
     int first_ = 0;
     bool chosen_ = false;
+    bool painted_ = false;             ///< the list has been drawn at least once
+    std::int64_t paintedAtMs_ = 0;     ///< when it was first drawn (guard::nowMs)
     shell::KeyMap keys_;
 };
 

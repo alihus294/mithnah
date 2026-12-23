@@ -8,6 +8,7 @@
 
 #include <algorithm>
 
+#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "security/pin.h"
 #include "settings/strings_ar.h"
@@ -138,6 +139,10 @@ void ListDialog::ensureVisible() {
 void ListDialog::resizeEvent(QResizeEvent*) { ensureVisible(); }
 
 void ListDialog::paintEvent(QPaintEvent*) {
+    if (!painted_) {
+        painted_ = true;
+        paintedAtMs_ = guard::nowMs();
+    }
     const kit::Look look(theme_, window()->size());
     const Layout l = computeLayout();
     QPainter p(this);
@@ -175,6 +180,9 @@ void ListDialog::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (l.list.contains(pt)) {
+        // The second press of a double click that opened the list lands on whatever row is under the finger: a row is not pressed before the list has been
+        // seen for kClickGuardMs, counted from its first paint (a slow PC draws it late).
+        if (!painted_ || guard::nowMs() - paintedAtMs_ < kClickGuardMs) return;
         const int idx = first_ + (pt.y() - l.list.top()) / std::max(1, l.rowHeight);
         if (idx >= 0 && idx < items_.size()) choose(idx);
     }
