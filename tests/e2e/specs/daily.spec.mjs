@@ -53,3 +53,22 @@ test('P-1: a double tap in prayer follow-up counts one rakah, and previous keeps
   expect(sent(wall, 'tracker.next')).toBe(2);
   expect(sent(wall, 'tracker.prev')).toBe(1);
 });
+
+// Lane T switches an ended notice off, so typing a new text must tick the box again, or the new text is saved and never shown.
+test('tick: editing the announcement text ticks «show»; a box he set himself stays as he set it', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  wall.mock.setDashboard({ announcement: { text: 'إعلان انتهى وقته', enabled: false } });
+  await tab(page, 'set');
+  await expect(page.locator('#ann-text')).toHaveValue('إعلان انتهى وقته');
+  await expect(page.locator('#ann-enabled')).not.toBeChecked();
+  await page.fill('#ann-text', 'إعلان جديد');
+  await expect(page.locator('#ann-enabled')).toBeChecked();
+  await page.click('#ann-save');
+  await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: 'إعلان جديد', enabled: true });
+  await page.uncheck('#ann-enabled');                       // his own choice
+  await page.fill('#ann-text', 'إعلان جديد معدّل');
+  await expect(page.locator('#ann-enabled')).not.toBeChecked();
+  await page.click('#ann-save');
+  await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: 'إعلان جديد معدّل', enabled: false });
+});
