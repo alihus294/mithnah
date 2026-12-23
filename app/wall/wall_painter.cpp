@@ -537,7 +537,7 @@ void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayou
     }
     p->setRenderHint(QPainter::Antialiasing, true);
     p->setPen(QPen(pal.hairlineBright, std::max(1.5, unit_ * 2)));
-    p->setBrush(withAlpha(pal.bgSurface, 0.85));
+    p->setBrush(withAlpha(pal.bgSurface, 0.55));
     p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
     const double base = baselineFor(pill, TextRole::NextLine, px);
     const double left = pill.center().x() - total / 2;   // the name starts on the right, the rest follows to its left
