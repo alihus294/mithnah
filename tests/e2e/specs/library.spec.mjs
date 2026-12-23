@@ -57,6 +57,8 @@ test('opening the tasbih and a custom deck uses the right kind and id', async ({
   await page.locator('#lib-list .item').first().click();
   await expect(page.locator('#toast')).toContainText('فُتح على الشاشة');
   await expect.poll(async () => (await wall.state()).slideshow.deck.id).toBe('tasbih-zahra');
+  await expect(page.locator('#panel-ctrl')).toBeVisible();
+  await tab(page, 'lib');
   await page.click('[data-libtab="custom"]');
   await page.locator('#lib-list .item').first().click();
   await expect.poll(async () => (await wall.state()).slideshow.deck.id).toMatch(/^custom-[a-z0-9]+$/);

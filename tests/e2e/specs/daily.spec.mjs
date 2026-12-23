@@ -218,6 +218,7 @@ test('UX-C18: with no dua open the dead buttons are gone and prayer follow-up is
   const [next, nav] = [await page.locator('#tr-next').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(next.y + next.height).toBeLessThanOrEqual(nav.y);
   await openDeckViaLibrary(page, D.kumayl);
+  await tab(page, 'ctrl');
   const y = async (id) => (await page.locator(id).boundingBox()).y;
   expect(await y('#ss-first')).toBeGreaterThan(await y('#ss-goto'));
   expect(await y('#ss-blank')).toBeGreaterThan(await y('#ss-last'));
@@ -242,4 +243,20 @@ test('P-13: the dua list keeps its margin from the screen edges', async ({ page,
   const b = await page.locator('#lib-list .item').first().boundingBox();
   expect(b.x).toBeGreaterThanOrEqual(14);
   expect(b.x + b.width).toBeLessThanOrEqual(346);
+});
+
+test('P-M4: a long error at 200 % text stays on the screen', async ({ page, wall }) => {
+  requireMock(test);
+  await phoneView(page, PHONE_VIEWS[2]);
+  await pairedPage(page, wall);
+  wall.mock.setDashboard({ supportContact: 'أبو أحمد 055 123 4567 أو 050 111 2222' });
+  await tab(page, 'set');
+  wall.mock.internalNext = true;
+  await page.fill('#ann-text', 'إعلان');
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err.show')).toBeVisible();
+  await page.waitForTimeout(250);
+  const b = await page.locator('#toast').boundingBox();
+  expect(b.y).toBeGreaterThanOrEqual(0);
+  expect(b.y + b.height).toBeLessThanOrEqual(740);
 });

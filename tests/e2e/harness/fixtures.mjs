@@ -158,6 +158,9 @@ export async function openDeckViaLibrary(page, deck) {
   await expect(item).toHaveCount(1);
   await item.click();
   await expect(page.locator('#toast')).toContainText('فُتح على الشاشة');
+  await expect(page.locator('#panel-ctrl')).toBeVisible();   // UX-C17: a dua that opened shows its controls
+  await page.waitForTimeout(await page.evaluate(() => window.MithnahCore.TIME_CARD_TAP_GAP_MS) + 50);   // the double-tap length in which the controls ignore a press
+  await tab(page, 'lib');
   await page.fill('#lib-search', '');
 }
 

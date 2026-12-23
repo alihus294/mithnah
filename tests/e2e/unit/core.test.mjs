@@ -477,7 +477,8 @@ for (const [name, what] of [['a two-tap button', 'the second tap'], ['the city l
 test('app.js builds the three guards from the shared helper and keeps no raw clock subtraction', () => {
   const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
   assert.equal((app.match(/C\.tapGuard\(C\.TWO_TAP_MIN_GAP_MS, true\)/g) || []).length, 2, 'the two-tap handler and the city arm');
-  assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 1);
+  assert.equal((app.match(/C\.tapGuard\(C\.TIME_CARD_TAP_GAP_MS, false\)/g) || []).length, 2, 'the time card and the moved controls tab');
+  assert.equal((app.match(/C\.tapGuard\(C\.NAV_TAP_GAP_MS, false\)/g) || []).length, 1, 'one builder, called once per previous/next button');
   assert.equal(/Date\.now\(\) - \w+ </.test(app), false, 'no guard compares Date.now() - stamp by itself');
 });
 

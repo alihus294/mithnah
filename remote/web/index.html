@@ -31,11 +31,13 @@
 
 <!-- Main app -->
 <div id="screen-app" class="screen screen--app" hidden>
+  <div id="head" class="head">
   <header class="top">
     <div class="top__name" id="mosque-name">مئذنة</div>
     <button id="btn-refresh" class="btn btn--refresh" type="button"><span aria-hidden="true">⟳</span><span class="btn__word">تحديث</span></button>
   </header>
   <div id="conn" class="conn" role="status" aria-live="polite"></div>
+  </div>
   <button id="btn-reconnect" class="btn btn--primary btn--big conn__btn" type="button" hidden>إعادة الاتصال</button>
 
   <div class="panels">
@@ -75,21 +77,23 @@
         <div id="ss-title" class="big">لا يوجد عرض مفتوح</div>
         <div id="ss-page" class="muted"></div>
         <div id="ss-hint" class="muted small">افتح دعاءً من تبويب «المكتبة».</div>
+        <div id="ss-controls" hidden>
         <div class="row">
           <button id="ss-prev" class="btn" type="button">→ السابق</button>
           <button id="ss-next" class="btn btn--primary" type="button">التالي ←</button>
+        </div>
+        <div class="row row--fit">
+          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
+          <button id="ss-goto" class="btn" type="button">انتقال</button>
         </div>
         <div class="row">
           <button id="ss-first" class="btn" type="button">الأول</button>
           <button id="ss-last" class="btn" type="button">الأخير</button>
         </div>
         <div class="row row--fit">
-          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
-          <button id="ss-goto" class="btn" type="button">انتقال</button>
-        </div>
-        <div class="row row--fit">
           <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
           <button id="ss-close" class="btn btn--danger" type="button">إغلاق العرض</button>
+        </div>
         </div>
       </div>
 

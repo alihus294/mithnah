@@ -108,6 +108,8 @@
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
     fitNumbers();
+    var nav = document.querySelector('.nav');
+    if (t.offsetTop + t.offsetHeight > window.innerHeight - (nav ? nav.offsetHeight : 0) - 8) t.className += ' toast--tall';
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
   }
@@ -164,11 +166,12 @@
   }
 
   var applyNavHeight = function () {};   // set by keepRoomForTheTabBar
+  var applyHeadHeight = function () {};  // set by keepRoomForTheHeader
   function showScreen(name) {
     currentScreen = name;
     $('screen-pair').hidden = name !== 'pair';
     $('screen-app').hidden = name !== 'app';
-    if (name === 'app') applyNavHeight();   // the bar has a height only now (F10)
+    if (name === 'app') { applyNavHeight(); applyHeadHeight(); }   // the bars have a height only now (F10)
   }
 
   var noNetworkShown = false;   // the «no network» banner is up while the socket may still be alive (F5): the next answer from the wall takes it down
@@ -177,7 +180,9 @@
     var c = $('conn');
     c.textContent = text;
     c.className = 'conn' + (bad ? ' bad' : '');
+    $('screen-app').classList[bad ? 'add' : 'remove']('off');   // P-8: the controls look as they are
     $('btn-reconnect').hidden = !showBtn;
+    applyHeadHeight();
   }
 
   // Scroll a message into view only when it is not wholly visible with a little room (a status that touches the bottom edge, or by a fraction of a pixel under it, is not seen).
@@ -302,7 +307,7 @@
     // start() opens the pairing screen itself when there is no token: here this page was paired, and the token is gone: another tab cleared it (the tabs share the storage), or the browser never kept it. Say why, never a silent screen (UX-C21)
     if (!token) { showPair(C.PAIR_UNKNOWN_PHONE); return; }
     manualStop = false;
-    setConn(lostRuns > 3 ? C.CONN_LOST_LONG : 'جاري الاتصال…', true, false);   // P-2: the advice stays up while the page keeps trying
+    setConn(lostRuns > 3 ? C.CONN_LOST_LONG : 'جارٍ الاتصال…', true, false);   // P-2: the advice stays up while the page keeps trying
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
   }
 
@@ -611,7 +616,7 @@
       lsSet(LS_NAME, qrName);
       var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
       $('pair-submit').disabled = true;
-      pairStatus('جاري إقران الجوال…', false);
+      pairStatus('جارٍ إقران الجوال…', false);
       openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: qrName } });
       return;
     }
@@ -621,7 +626,7 @@
     if (!codeName) { refuseEmptyName(); return; }
     lsSet(LS_NAME, codeName);
     $('pair-submit').disabled = true;
-    pairStatus('جاري إقران الجوال…', false);
+    pairStatus('جارٍ إقران الجوال…', false);
     openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: codeName } });
   });
 
@@ -656,6 +661,26 @@
     applyNavHeight = apply;
     apply();
     if (window.ResizeObserver) new ResizeObserver(apply).observe(nav);
+    window.addEventListener('resize', apply);
+  })();
+  // P-8 and P-M4: the header with the connection line stays at the top, and the toast goes under it. A header taller than 2/5 of the screen (a long warning at a large text size) scrolls away
+  // with the page instead of covering it. --top-h is what stays at the top.
+  (function keepRoomForTheHeader() {
+    var head = $('head');
+    var sheet = null;
+    for (var si = 0; si < document.styleSheets.length && !sheet; si++) if (/app\.css/.test(document.styleSheets[si].href || '')) sheet = document.styleSheets[si];
+    if (!sheet) return;
+    var rule = sheet.cssRules[sheet.insertRule(':root { --top-h: 76px; }', sheet.cssRules.length)];
+    var apply = function () {
+      var h = Math.ceil(head.getBoundingClientRect().height);
+      if (h <= 0) return;
+      var flow = h > window.innerHeight * 0.4;
+      head.classList[flow ? 'add' : 'remove']('head--flow');
+      rule.style.setProperty('--top-h', (flow ? 0 : h) + 'px');
+    };
+    applyHeadHeight = apply;
+    apply();
+    if (window.ResizeObserver) new ResizeObserver(apply).observe(head);
     window.addEventListener('resize', apply);
   })();
   var navBtns = document.querySelectorAll('[data-tab]');
@@ -758,8 +783,8 @@
     timeCardGuard.mark();
     var card = $('time-card'), btn = $('time-sync');
     if (!card || !btn) return;
-    var top = document.querySelector('.top'), nav = document.querySelector('.nav');
-    var topH = top ? Math.ceil(top.getBoundingClientRect().height) : 0;
+    var top = $('head'), nav = document.querySelector('.nav');
+    var topH = top && !top.classList.contains('head--flow') ? Math.ceil(top.getBoundingClientRect().height) : 0;
     var navH = nav ? Math.ceil(nav.getBoundingClientRect().height) : 0;
     var base = window.pageYOffset || 0;
     var cardAtTop = base + card.getBoundingClientRect().top - topH - 8;                         // the card's top just under the bar
@@ -784,6 +809,10 @@
     $('ss-title').textContent = has ? s.deck.titleAr : 'لا يوجد عرض مفتوح';
     $('ss-page').textContent = has ? 'الصفحة ' + C.toArabicDigits(s.page + 1) + ' من ' + C.toArabicDigits(s.pageCount) + (s.blanked ? ' — الشاشة مخفية' : '') : '';
     $('ss-hint').hidden = has;
+    if ($('ss-controls').hidden === has) {                                  // UX-C18: no dead buttons over the prayer card
+      $('ss-controls').hidden = !has;
+      if (!$('panel-ctrl').hidden) movedGuard.mark();
+    }
     var ids = ['ss-prev', 'ss-next', 'ss-first', 'ss-last', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
@@ -808,6 +837,13 @@
   }
 
   function rev(topic) { return revs.last[topic]; }
+
+  // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the slideshow card's rows come and go (UX-C18). For the length of a double tap
+  // after that, a press on this tab does nothing (the same idea as ruling 801's time card).
+  var movedGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);
+  $('panel-ctrl').addEventListener('click', function (ev) {
+    if (movedGuard.tooSoon()) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
 
   // P-1: previous and next of the two cards. One guard per button, so «السابق» right after «التالي» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
   // by the taps it ignored. The button is dimmed for the gap (the sign that the tap was taken) and never disabled.
@@ -915,7 +951,12 @@
     if (inFlight('lib')) return;
     var title = b.querySelector('.item__t');
     var name = title ? title.firstChild.nodeValue : '';
-    busy.lib = cmd('library.open', { kind: b.getAttribute('data-deck-kind'), id: b.getAttribute('data-deck-id') }, 'فُتح على الشاشة: ' + name);
+    busy.lib = cmd('library.open', { kind: b.getAttribute('data-deck-kind'), id: b.getAttribute('data-deck-id') }, 'فُتح على الشاشة: ' + name, function (m) {
+      // UX-C17: on success he goes to the dua's controls, unless he has already gone elsewhere; an error leaves him on the list
+      if (m.type === 'error' || currentTab !== 'lib') return;
+      switchTab('ctrl');
+      movedGuard.mark();
+    });
   });
   onTap('lib-more', function () { return loadLib(false); });
   var tabBtns = document.querySelectorAll('[data-libtab]');
@@ -1305,7 +1346,7 @@
     updateAnnCount();
     renderControls();
     if (token) { startQrPairing(token); return; }
-    if (lsGet(LS_TOKEN)) { showScreen('app'); setConn('جاري الاتصال…', true, false); resumeNow(); return; }
+    if (lsGet(LS_TOKEN)) { showScreen('app'); setConn('جارٍ الاتصال…', true, false); resumeNow(); return; }
     showPair();
   }
   // the QR opened in a page that is already loaded (same document, new fragment)
