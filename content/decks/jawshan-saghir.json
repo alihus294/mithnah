@@ -2,7 +2,7 @@
   "id": "jawshan-saghir",
   "title": "دعاء الجَوْشَن الصَّغير",
   "subtitle": "للإمام الكاظم عليه السلام",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 145–152",
   "fiqh": "shia",
   "category": "dua",
   "review": {
@@ -10,7 +10,8 @@
     "source": "src/main/shia-content/data/jawshan-saghir.json",
     "notes": [
       "migrate.py: 247 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 601 occurrences, see content/review/yeh-review.tsv"
+      "U+06CC left untouched: 601 occurrences, see content/review/yeh-review.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1049,7 +1050,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَكُرَبِهَا وَذُلِّلُهَا وَحَدِیْدِهَا"
+      "ar": "وَكُرَبِهَا وَذُلِّهَا وَحَدِیْدِهَا"
     },
     {
       "kind": "text",
@@ -1345,7 +1346,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَٲَوْ لِیَائَكَ مِنْ خَلْقِكَ، وَصَالِحِیْ عِبَادِكَ"
+      "ar": "وَٲَوْلِیَائَكَ مِنْ خَلْقِكَ، وَصَالِحِیْ عِبَادِكَ"
     },
     {
       "kind": "text",

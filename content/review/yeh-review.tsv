@@ -378,7 +378,7 @@ abu-hamza	153	ar	14	no	نَّ لَنَا فِ	ْكَ رَجَاءً
 abu-hamza	153	ar	31	no	رَجَاءً عَظِ	ْمًا	
 abu-hamza	154	ar	4	no	عَصَ	ْنَاكَ وَنَح	
 abu-hamza	154	ar	48	no	َسْتُرَ عَلَ	ْنَا	
-abu-hamza	155	ar	36	no	َنْ تَسْتَجِ	ْبَ لَنَا	
+abu-hamza	155	ar	45	no	َنْ تَسْتَجِ	ْبَ لَنَا	
 abu-hamza	158	ar	20	no	 عِلْمُكَ فِ	ْنَا وَعِلْم	
 abu-hamza	159	ar	36	yes	َثَّنَا عَلَ	 الرَّغْبَۃِ	
 abu-hamza	159	ar	54	no	َغْبَۃِ اِلَ	ْكَ	
@@ -429,10 +429,10 @@ abu-hamza	186	ar	21	no	نَا حَجَّ بَ	ْتِكَ وَزِیَ
 abu-hamza	186	ar	32	no	َیْتِكَ وَزِ	َارَۃَ قَبْر	
 abu-hamza	186	ar	51	no	 قَبْرِ نَبِ	ِّكَ	
 abu-hamza	187	ar	58	no	وَانُكَ عَلَ	ْهِ	
-abu-hamza	188	ar	6	yes	وَعَلٰ	 ٲَهْلِبَیْت	
-abu-hamza	188	ar	16	no	لٰی ٲَهْلِبَ	ْتِهٖ، اِنَّ	
-abu-hamza	188	ar	36	no	اِنَّكَ قَرِ	ْبٌ مُجِیْبٌ	
-abu-hamza	188	ar	45	no	َرِیْبٌ مُجِ	ْبٌ	
+abu-hamza	188	ar	6	yes	وَعَلٰ	 ٲَهْلِ بَیْ	
+abu-hamza	188	ar	17	no	ٰی ٲَهْلِ بَ	ْتِهٖ، اِنَّ	
+abu-hamza	188	ar	37	no	اِنَّكَ قَرِ	ْبٌ مُجِیْبٌ	
+abu-hamza	188	ar	46	no	َرِیْبٌ مُجِ	ْبٌ	
 abu-hamza	190	ar	17	yes	َفَّنَا عَلٰ	 مِلَّتِكَ و	
 abu-hamza	190	ar	43	no	سُنَّۃِ نَبِ	ِّكَ صَلَّی 	
 abu-hamza	190	ar	54	yes	ِیِّكَ صَلَّ	 ﷲُ عَلَیْهِ	
@@ -472,7 +472,7 @@ abu-hamza	206	ar	16	yes	ا تَسْلُبْنِ	ْ صَالِحَ مَ
 abu-hamza	206	ar	51	yes	تَ بِهٖ عَلَ	َّ	
 abu-hamza	207	ar	11	yes	وَارْزُقْنِ	ْ مِنْ فَضْل	
 abu-hamza	207	ar	56	no	 حَلَالًا طَ	ِّبًا	
-abu-hamza	208	ar	21	yes	َّ احْرُسْنِ	ْ بِحَرَاسَت	
+abu-hamza	208	ar	21	yes	َّ احْرُسْنِ	ْ بِحِرَاسَت	
 abu-hamza	209	ar	11	yes	وَاحْفَظْنِ	ْ بِحِفْظِكَ	
 abu-hamza	209	ar	37	yes	 وَاكْلَاْنِ	ْ بِكَلَائَت	
 abu-hamza	210	ar	11	yes	وَارْزُقْنِ	ْ حَجَّ بَیْ	
@@ -1228,9 +1228,9 @@ abu-hamza	514	ar	10	yes	وَٲَجِرْنِ	ْ مِنَ النَّ
 abu-hamza	515	ar	12	yes	وَٲَدْخِلْنِ	 الْجَنَّۃَ 	
 abu-hamza	516	ar	11	yes	وَزَوِّجْنِ	ْ مِنَ الْحُ	
 abu-hamza	516	ar	34	no	حُوْرِ الْعِ	ْنِ بِفَضْلِ	
-abu-hamza	517	ar	12	yes	وَٲَلْحِقْنِ	ْ بِٲَوْ لِی	
-abu-hamza	517	ar	24	no	یْ بِٲَوْ لِ	َائِكَ الصَّ	
-abu-hamza	517	ar	42	no	َ الصَّالِحِ	ْنَ	
+abu-hamza	517	ar	12	yes	وَٲَلْحِقْنِ	ْ بِٲَوْلِیَ	
+abu-hamza	517	ar	23	no	ِیْ بِٲَوْلِ	َائِكَ الصَّ	
+abu-hamza	517	ar	41	no	َ الصَّالِحِ	ْنَ	
 abu-hamza	518	ar	37	no	ْرَارِ الطَّ	ِّبِیْنَ الط	
 abu-hamza	518	ar	42	no	ِ الطَّیِّبِ	ْنَ الطَّاهِ	
 abu-hamza	518	ar	57	no	َ الطَّاهِرِ	ْنَ الْاَخْی	
@@ -1240,8 +1240,8 @@ abu-hamza	519	ar	29	yes	ْهِمْ وَعَلٰ	 ٲَجْسَادِهِ
 abu-hamza	521	ar	6	yes	اِلٰهِ	ْ وَسَیِّدِی	
 abu-hamza	521	ar	13	no	ِلٰهِیْ وَسَ	ِّدِیْ وَعِز	
 abu-hamza	521	ar	18	yes	یْ وَسَیِّدِ	ْ وَعِزَّتِك	
-abu-hamza	522	ar	20	yes	 طَالَبْتَنِ	ْ بِذُنُوْبِ	
-abu-hamza	522	ar	33	yes	ْ بِذُنُوْبِ	ْ لَاُطَالِب	
+abu-hamza	522	ar	18	yes	 طَالَبْتَنِ	ْ بِذُنُوْبِ	
+abu-hamza	522	ar	31	yes	ْ بِذُنُوْبِ	ْ لَاُطَالِب	
 abu-hamza	523	ar	21	yes	 طَالَبْتَنِ	ْ بِلُؤْمِیْ	
 abu-hamza	523	ar	32	yes	ِیْ بِلُؤْمِ	ْ لَاُطَالِب	
 abu-hamza	524	ar	22	yes	ٲَدْخَلْتَنِ	 النَّارَ	
@@ -1760,7 +1760,7 @@ arafah	97	ar	23	no	 حَبْلِ وَتِ	ْنِیْ
 arafah	97	ar	27	yes	ْلِ وَتِیْنِ	ْ	
 arafah	98	ar	4	no	وَنِ	َاطِ حِجَابِ	
 arafah	98	ar	24	yes	جَابِ قَلْبِ	ْ	
-arafah	99	ar	19	yes	َاذِ حَوَاشِ	ْ كَبِدِ	
+arafah	99	ar	19	yes	َاذِ حَوَاشِ	ْ كَبِدِي	
 arafah	100	ar	22	no	تْهُ شَرَاسِ	ْفُ ٲَضْلَاع	
 arafah	100	ar	36	yes	فُ ٲَضْلَاعِ	ْ	
 arafah	101	ar	19	yes	قُ مَفَاصِلِ	ْ، وَقَبْضُ 	
@@ -2915,8 +2915,8 @@ arafah	572	ar	29	yes	ضْلِكَ حَتّٰ	 ٲَسْتَغْنِی
 arafah	572	ar	41	yes	ی ٲَسْتَغْنِ	َ بِكَ عَنْ 	
 arafah	572	ar	60	yes	 عَنْ طَلَبِ	ْ	
 arafah	573	ar	13	yes	َنْتَ الَّذِ	ْ ٲَشْرَقْتَ	
-arafah	573	ar	43	yes	َ نْوَارَ فِ	ْ قُلُوْبِ ٲ	
-arafah	573	ar	61	no	ُوْبِ ٲَوْلِ	َائِكَ	
+arafah	573	ar	42	yes	اَنْوَارَ فِ	ْ قُلُوْبِ ٲ	
+arafah	573	ar	60	no	ُوْبِ ٲَوْلِ	َائِكَ	
 arafah	574	ar	5	yes	حَتّٰ	 عَرَفُوْكَ 	
 arafah	575	ar	15	yes	َنْتَ الَّذِ	ْ ٲَزَلْتَ ا	
 arafah	575	ar	34	no	لْتَ الْاَغْ	َارَ عَنْ قُ	
@@ -3807,7 +3807,7 @@ jawshan-saghir	256	ar	14	no	وْلَایَ وَسَ	ِّدِیْ وَكَم
 jawshan-saghir	256	ar	19	yes	یَ وَسَیِّدِ	ْ وَكَمْ مِن	
 jawshan-saghir	256	ar	47	yes	َبْدٍ ٲَمْسٰ	 وَٲَصْبَحَ	
 jawshan-saghir	257	ar	2	yes	فِ	ْ مَضَائِقِ 	
-jawshan-saghir	258	ar	31	no	لُهَا وَحَدِ	ْدِهَا	
+jawshan-saghir	258	ar	29	no	ِّهَا وَحَدِ	ْدِهَا	
 jawshan-saghir	259	ar	0	no		َتَدَاوَلُهٗ	
 jawshan-saghir	259	ar	36	no	َا وَزَبَانِ	َتُهَا	
 jawshan-saghir	260	ar	6	no	فَلَا 	َدْرِیْ ٲَیّ	
@@ -3967,8 +3967,8 @@ jawshan-saghir	329	ar	36	yes	رَٲُ بِكَ فِ	ْ نَحْرِ فُل
 jawshan-saghir	331	ar	9	no	فَاكْفِنِ	ْهِ بِمَا كَ	
 jawshan-saghir	331	ar	24	no	ِ بِمَا كَفَ	ْتَ بِهٖ ٲَن	
 jawshan-saghir	331	ar	40	no	 بِهٖ ٲَنْبِ	َائَكَ	
-jawshan-saghir	332	ar	9	no	وَٲَوْ لِ	َائَكَ مِنْ 	
-jawshan-saghir	332	ar	41	yes	َ، وَصَالِحِ	ْ عِبَادِكَ	
+jawshan-saghir	332	ar	8	no	وَٲَوْلِ	َائَكَ مِنْ 	
+jawshan-saghir	332	ar	40	yes	َ، وَصَالِحِ	ْ عِبَادِكَ	
 jawshan-saghir	334	ar	12	no	وَشَرِّ جَمِ	ْعِ خَلْقِكَ	
 jawshan-saghir	334	ar	40	no	ِرَحْمَتِكَ 	َا ٲَرْحَمَ 	
 jawshan-saghir	334	ar	62	no	مَ الرّاحِمِ	ْنَ	
@@ -4087,8 +4087,8 @@ kumayl	57	ar	32	yes	 وَاِسَائَتِ	ْ
 kumayl	58	ar	16	no	وَامِ تَفْرِ	ْطِیْ وَجَهَ	
 kumayl	58	ar	20	yes	ِ تَفْرِیْطِ	ْ وَجَهَالَت	
 kumayl	58	ar	34	yes	 وَجَهَالَتِ	ْ	
-kumayl	59	ar	21	yes	ۃِ شَهَوَاتِ	ْ وَغَفْلَتِ	
-kumayl	59	ar	34	yes	ْ وَغَفْلَتِ	ْ	
+kumayl	59	ar	20	yes	ۃِ شَهَوَاتِ	ْ وَغَفْلَتِ	
+kumayl	59	ar	33	yes	ْ وَغَفْلَتِ	ْ	
 kumayl	60	ar	33	yes	عِزَّتِكَ لِ	ْ فِیْ كُلِّ	
 kumayl	60	ar	38	yes	تِكَ لِیْ فِ	ْ كُلِّ الْا	
 kumayl	61	ar	6	yes	وَعَلَ	َّ فِیْ جَمِ	
@@ -4605,8 +4605,8 @@ nudbah	61	ar	22	no	َكُمْ تَطْهِ	ْرًا
 nudbah	62	ar	48	no	وَاتُكَ عَلَ	ْهِ وَاٰلِهٖ	
 nudbah	63	ar	16	yes	دَّتَهُمْ فِ	ْ كِتَابِكَ	
 nudbah	64	ar	35	no	َلُكُمْ عَلَ	ْهِ ٲَجْرًا 	
-nudbah	64	ar	71	yes	َوَدَّ ۃَ فِ	 الْقُرْبٰی	
-nudbah	64	ar	82	yes	ِی الْقُرْبٰ		
+nudbah	64	ar	70	yes	مَوَدَّۃَ فِ	 الْقُرْبٰی	
+nudbah	64	ar	81	yes	ِی الْقُرْبٰ		
 nudbah	66	ar	30	no	َلُكُمْ عَلَ	ْهِ مِنْ ٲَج	
 nudbah	67	ar	23	no	 شَاءَ ٲَنْ 	َتَّخِذَ اِل	
 nudbah	67	ar	37	yes	تَّخِذَ اِلٰ	 رَبِّهٖ سَب	
@@ -5002,7 +5002,7 @@ nudbah	236	ar	33	no	َ الظَّالِمِ	ْنَ
 nudbah	237	ar	52	no	ِ الْعَالَمِ	ْنَ	
 nudbah	238	ar	49	yes	 وَالْبَلْوٰ		
 nudbah	239	ar	6	no	وَاِلَ	ْكَ ٲَسْتَعْ	
-nudbah	239	ar	21	yes	َ ٲَسْتَعْدٰ	 فَعِنْدَكَ 	
+nudbah	239	ar	21	yes	َ ٲَسْتَعْدِ	 فَعِنْدَكَ 	
 nudbah	239	ar	43	yes	كَ الْعَدْوٰ		
 nudbah	240	ar	36	no	ۃِ وَالدُّنْ	َا	
 nudbah	241	ar	9	no	فَٲَغِثْ 	َا غِیَاثَ ا	

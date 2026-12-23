@@ -2,13 +2,15 @@
   "id": "munajat-kufa",
   "title": "مناجات امير المؤمنينؑ",
   "subtitle": "الأدعية والمناجات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 471–473",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-kufa.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاَسْاَلُكَ الْاَمَانَ يَوْمَ لَا يَنْفَعُ الظَّالِمَيْنَ مَعْذِرَتُهُمْ"
+      "ar": "وَاَسْاَلُكَ الْاَمَانَ يَوْمَ لَا يَنْفَعُ الظَّالِمِيْنَ مَعْذِرَتُهُمْ"
     },
     {
       "kind": "text",
@@ -86,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَوْ يَفْتَدِيْ مِنْ عَذَابِ يَوْمَئِذٍ بِبَنِيْهِ وَصَاحِبَتِهٖ وَاَخِيْهِ"
+      "ar": "لَوْ يَفْتَدِيْ مِنْ عَذَابِ يَوْمِئِذٍ بِبَنِيْهِ وَصَاحِبَتِهٖ وَاَخِيْهِ"
     },
     {
       "kind": "text",

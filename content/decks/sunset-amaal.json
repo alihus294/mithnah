@@ -2,13 +2,15 @@
   "id": "sunset-amaal",
   "title": "وقتِ غروب آفتاب كے اعمال",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 691–692",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/sunset-amaal.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَمْسَتْ ذُنُوْبِيْ مُسْتَجِيْرًا بِمَغْفِرَتِكَ"
+      "ar": "وَأَمْسَتْ ذُنُوْبِيْ مُسْتَجيرةً بِمَغْفِرَتِكَ"
     },
     {
       "kind": "text",

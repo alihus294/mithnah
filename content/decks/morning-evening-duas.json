@@ -2,14 +2,15 @@
   "id": "morning-evening-duas",
   "title": "وقتِ صبح اور وقتِ شام كے اذكار اور دعائيں",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 703–706",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/morning-evening-duas.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -96,7 +97,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّ اللهَهُوَ السَّمِيْعُ الْعَلِيْمُ۔"
+      "ar": "اِنَّ اللهَ هُوَ السَّمِيْعُ الْعَلِيْمُ۔"
     },
     {
       "kind": "text",
@@ -184,7 +185,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَمْدُ اللهِ الَّذِيْ سَتَرَ عُيُوْبِيْ"
+      "ar": "الْحَمْدُ لِلَّهِ الَّذِيْ سَتَرَ عُيُوْبِيْ"
     },
     {
       "kind": "text",
@@ -212,7 +213,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعُوْذُ بِاللّٰهِ مِمَّا اسْتَعَاذَ مِنْهُ رَسُوْل اللهُ صَلَّي اللهُ عَلَيْهِ وَالِهٖ"
+      "ar": "وَأَعُوْذُ بِاللّٰهِ مِمَّا اسْتَعَاذَ مِنْهُ رَسُوْل اللهِ صَلَّي اللهُ عَلَيْهِ وَاٰلِهٖ"
     },
     {
       "kind": "text",
@@ -344,7 +345,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَصْبَحْتُ فِيْ ذَمَّتِكَ وَجِوَارِكَ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَصْبَحْتُ فِيْ ذِمَّتِكَ وَجِوَارِكَ"
     },
     {
       "kind": "text",

@@ -2,14 +2,15 @@
   "id": "tahajjud",
   "title": "نيند سے بيداري اور نماز تهجد",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 697–701",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/tahajjud.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -192,7 +193,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلَّهُمَّ اهْدِنِيْ فِيْمَنْ هَدَيْتَ"
+      "ar": "اَللَّهُمَّ اهْدِنِيْ فِيْمَنْ هَدَيْتَ"
     },
     {
       "kind": "text",
@@ -248,7 +249,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ أَنْتَ التَّوَّابُ الْغَفُوْرُ لرَّحِيْمُ"
+      "ar": "اِنَّكَ أَنْتَ التَّوَّابُ الْغَفُوْرُ الرَّحِيْمُ"
     },
     {
       "kind": "text",
@@ -308,7 +309,7 @@
     },
     {
       "kind": "text",
-      "ar": "ارْزُقْنِيْ مِنَ التِّجَارَةِ اَعْظَمُهَا فَضْلًا"
+      "ar": "ارْزُقْنِيْ مِنَ التِّجَارَةِ اَعْظَمَهَا فَضْلًا"
     },
     {
       "kind": "text",
@@ -340,7 +341,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَاَنَ رَبِّ الصَّبَاحِ فَاَلِق الْاِصْبَاحِ۔"
+      "ar": "سُبْحَانَ رَبِّ الصَّبَاحِ فالِقَ الْاِصْبَاحِ۔"
     },
     {
       "kind": "text",

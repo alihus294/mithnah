@@ -2,13 +2,15 @@
   "id": "sunday-ziarat-1",
   "title": "زيارت حضرت اميرالمومنين روز اتوار",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 88",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/sunday-ziarat-1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَوْلَايَ يَا أَمِيْرَ الْمُؤْمِنِيْنَ هٰذَاَ يَوْمُ الْاَحَدِ"
+      "ar": "يَا مَوْلَايَ يَا أَمِيْرَ الْمُؤْمِنِيْنَ هٰذَا يَوْمُ الْاَحَدِ"
     },
     {
       "kind": "text",

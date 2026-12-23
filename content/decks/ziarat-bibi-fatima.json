@@ -2,13 +2,15 @@
   "id": "ziarat-bibi-fatima",
   "title": "كيفيت زيارت حضرت فاطمة الزهرا",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 385–387",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-fatima.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -182,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "مَتَبَرِّئٌ مِمَّنْ تَبَرَّأْتِ مِنْهُ"
+      "ar": "مُتَبَرِّئٌ مِمَّنْ تَبَرَّأْتِ مِنْهُ"
     },
     {
       "kind": "text",

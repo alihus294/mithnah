@@ -2,13 +2,15 @@
   "id": "rajab-day1",
   "title": "رجب كا پهلا دن",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 192",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-day1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,11 +40,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا مُعْطِيْ لِمَا مُنِعَتْ"
+      "ar": "وَلَا مُعْطِيَ لِمَا مَنَعْتَ"
     },
     {
       "kind": "text",
-      "ar": "وَلَا يُنْفَعُ ذَا الْجَدِّ مِنْكَ الْجَدِّ"
+      "ar": "وَلَا يَنْفَعُ ذَا الْجَدِّ مِنْكَ الْجَدُّ"
     },
     {
       "kind": "text",
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَلَي اللهُ عَلٰي مُحمَّدٍ وَاٰلِهِ الطَاهِرِيْنَ"
+      "ar": "وَصَلَّىٰ اللهُ عَلٰي مُحمَّدٍ وَاٰلِهِ الطَّاهِرِينَ"
     },
     {
       "kind": "text",

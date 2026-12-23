@@ -2,13 +2,15 @@
   "id": "ziarat-imam-reza",
   "title": "كيفيتِ زيارتِ امام علي رضا",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 572–576",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-reza.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -78,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مَحُمَّدٍ"
+      "ar": "صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -130,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسُبْحَانَ اللهِ، وَالْحَمْدُ اللهِ"
+      "ar": "وَسُبْحَانَ اللهِ، وَالْحَمْدُ لِلَّهِ"
     },
     {
       "kind": "text",
@@ -498,7 +500,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَشْهَدُ أَنَّكَ قَدْ أَقَمْتَ الصَّلَاةُ وَاٰتَيْتَ الزَّكَاةَ"
+      "ar": "أَشْهَدُ أَنَّكَ قَدْ أَقَمْتَ الصَّلَاةَ وَاٰتَيْتَ الزَّكَاةَ"
     },
     {
       "kind": "text",

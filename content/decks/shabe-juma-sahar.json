@@ -2,13 +2,15 @@
   "id": "shabe-juma-sahar",
   "title": "وقتِ سحر اور آخرِ شب كي دعائيں",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 60–61",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shabe-juma-sahar.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -126,7 +128,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَجَعَلَ مَا امْتَنَّ بِهٖ عَلٰي عِبَادِهٖ فِيْ كِفَاءٍ لِتَأْدِيَةِ حَقَّهٖ"
+      "ar": "وَجَعَلَ مَا امْتَنَّ بِهٖ عَلٰي عِبَادِهٖ فِيْ كِفَاءٍ لِتَأْدِيَةِ حَقِّهٖ"
     },
     {
       "kind": "text",

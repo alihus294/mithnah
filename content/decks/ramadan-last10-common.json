@@ -2,13 +2,15 @@
   "id": "ramadan-last10-common",
   "title": "آخري دس راتوں كي مشتركه دعائيں",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 283–285",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-last10-common.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَنْ يَنْقَضِيْ عَنِّيْ شَهْرُ رَمَضَانَ"
+      "ar": "أَنْ يَنْقَضِيَ عَنِّيْ شَهْرُ رَمَضَانَ"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "namaz-difficulty",
   "title": "نماز حلِ مهمات",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 721",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-difficulty.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنْ تَرَنِ اَنَا أَقَلَّ مِنْكَ مَالًا وَوَلَدَا"
+      "ar": "اِنْ تَرَنِ اَنَا أَقَلَّ مِنْكَ مَالًا وَوَلَدًا"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "namaz-rizq",
   "title": "نماز اضافۂ رزق",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 722",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-rizq.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -54,11 +56,11 @@
     },
     {
       "kind": "text",
-      "ar": "غَدَوْ بِحَوْلِ اللهِ وَقُوَّتِهٖ"
+      "ar": "غَدَوْتُ بِحَوْلِ اللهِ وَقُوَّتِهٖ"
     },
     {
       "kind": "text",
-      "ar": "وَغَدَوْ بِلَا حَوْلٍ مِنِّيْ وَلَا قُوَّةٍ"
+      "ar": "وَغَدَوْتُ بِلَا حَوْلٍ مِنِّيْ وَلَا قُوَّةٍ"
     },
     {
       "kind": "text",

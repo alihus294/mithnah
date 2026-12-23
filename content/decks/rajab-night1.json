@@ -2,13 +2,15 @@
   "id": "rajab-night1",
   "title": "رجب كي پهلي رات",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 189–191",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-night1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,11 +32,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَبَلَّغْنَا شَهْرَ رَمَضَانَ"
+      "ar": "وَبَلِّغْنَا شَهْرَ رَمَضَانَ"
     },
     {
       "kind": "text",
-      "ar": "وَأَعِنَّا عَلَي الصَّيَامِ وَالْقِيَاِم"
+      "ar": "وَأَعِنَّا عَلَي الصِّيَامِ وَالْقِيَامِ"
     },
     {
       "kind": "text",
@@ -174,7 +176,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالتَّقْوٰي وَالصَّبْرَ وَالصِّدْقَ عَلَيْكَ وَعَلٰي أَوْ لِيَائِكَ"
+      "ar": "وَالتَّقْوٰي وَالصَّبْرَ وَالصِّدْقَ عَلَيْكَ وَعَلٰي أَوْلِيَائِكَ"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "aqeeqa",
   "title": "پچيسواں امر۔ عقيقه كا بيان",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 794–795",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/aqeeqa.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَحْمُهَا بِلَحْمِهٖ وَدَمُهَا بِدَمِهٖ وَعَظْمُهَا بِعَظْمِهِا"
+      "ar": "لَحْمُهَا بِلَحْمِهٖ وَدَمُهَا بِدَمِهٖ وَعَظْمُهَا بِعَظْمِهِ"
     },
     {
       "kind": "text",

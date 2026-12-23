@@ -2,13 +2,15 @@
   "id": "misc-purpose-duas",
   "title": "گيارهواں امر۔ مختلف مقاصد كي دعائيں",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 791",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/misc-purpose-duas.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَا قَدَرُوا اللهَ حَقَّ قَدَرِهٖ"
+      "ar": "وَمَا قَدَرُوا اللهَ حَقَّ قَدْرِهٖ"
     },
     {
       "kind": "text",
@@ -78,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "قُلِْ ادْعُوا الله أَوِ ادْعُوا الرَّحْمٰنَ .......... وَكَبِّرْهُ تَكْبِيْرًا"
+      "ar": "قُلِ ادْعُوا الله أَوِ ادْعُوا الرَّحْمٰنَ .......... وَكَبِّرْهُ تَكْبِيْرًا"
     }
   ]
 }

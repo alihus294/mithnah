@@ -2,13 +2,15 @@
   "id": "taweez-magic-removal",
   "title": "جادو كے توڑ كا تعويذ",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 745",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-magic-removal.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالشَّمْسَ وَالْقَمَرَ وَالنُّجُوْمَ مَسَخَّرَاتٍ بِأَمْرِهٖ"
+      "ar": "وَالشَّمْسَ وَالْقَمَرَ وَالنُّجُوْمَ مُسَخَّرَاتٍ بِأَمْرِهٖ"
     },
     {
       "kind": "text",

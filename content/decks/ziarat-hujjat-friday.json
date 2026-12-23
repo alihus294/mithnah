@@ -2,13 +2,15 @@
   "id": "ziarat-hujjat-friday",
   "title": "زيارت امام العصر روز جمعه",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 92–93",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hujjat-friday.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -134,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "نزيلك حيث ما اتحهت ركابي وضيفك حيث كنت من البلاد"
+      "ar": "نزيلك حيث ما اتَّجَهَتْ ركابي وضيفك حيث كنت من البلاد"
     }
   ]
 }

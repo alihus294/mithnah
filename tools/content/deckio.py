@@ -3,8 +3,8 @@
 Deck files are UTF-8 JSON, LF line endings, 2-space indent, non-ASCII kept
 literal, one trailing newline. dump_deck() is the only writer.
 
-No text transform exists in this pipeline (director ruling 1, phase 2): the only text change
-the migration makes is U+06BE/U+06C1 -> U+0647 (migrate.py).
+No text transform exists in this pipeline (director ruling 1, phase 2): the only text changes the migration makes are
+U+06BE/U+06C1 -> U+0647 (migrate.py) and the listed word corrections of content/review/text-corrections.tsv (corrections.py).
 """
 import json
 import unicodedata
@@ -37,7 +37,7 @@ KINDS = ("title", "text", "section", "context", "note", "opening", "step")
 # Deck categories = the old openShia kinds.
 CATEGORIES = ("dua", "ziyarah", "taqib")
 
-HEH_MAP = {0x06BE: 0x0647, 0x06C1: 0x0647}  # ھ ہ -> ه  (the ONLY text change)
+HEH_MAP = {0x06BE: 0x0647, 0x06C1: 0x0647}  # ھ ہ -> ه  (the only change made by rule; word corrections are listed one by one, corrections.py)
 YEH_FARSI = "ی"
 DIGITS = frozenset(
     [chr(c) for c in range(0x0660, 0x066A)]

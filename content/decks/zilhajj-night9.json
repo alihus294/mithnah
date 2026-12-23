@@ -2,13 +2,15 @@
   "id": "zilhajj-night9",
   "title": "شبِ عرفه",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 318–323",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-night9.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -514,7 +516,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا حَافِظَ كُلِّ غَرِيْبٍ، يَا مُؤْ نِسَ كُلِّ وَحِيْدٍ"
+      "ar": "يَا حَافِظَ كُلِّ غَرِيْبٍ، يَا مُؤْنِسَ كُلِّ وَحِيْدٍ"
     },
     {
       "kind": "text",

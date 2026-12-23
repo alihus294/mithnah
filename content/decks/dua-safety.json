@@ -2,13 +2,15 @@
   "id": "dua-safety",
   "title": "اكتيسواں امر۔ نقصان سے محفوظ رهنے كي دعا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 800",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-safety.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّ اللهّ أَحَاطَ بِكُلِّ شَيْءٍ عِلْمًا"
+      "ar": "وَأَنَّ اللهَ قَدْ أَحَاطَ بِكُلِّ شَيْءٍ عِلْمًا"
     },
     {
       "kind": "text",

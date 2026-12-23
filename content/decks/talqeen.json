@@ -2,13 +2,15 @@
   "id": "talqeen",
   "title": "تلقين ميت",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 809–811",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/talqeen.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -90,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "مِنْ شَهَادَةِ أَنْ لَا اِلٰهَ اِلَّا اللهّ وَحْدَهٗ لَا شَرِيْكَ لَهٗ"
+      "ar": "مِنْ شَهَادَةِ أَنْ لَا اِلٰهَ اِلَّا اللهُ وَحْدَهٗ لَا شَرِيْكَ لَهٗ"
     },
     {
       "kind": "text",
@@ -178,7 +180,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمُحَمَّدٌ بَاقِرُ عِلْمِ النَّبِيِيْنَ اِمَامِيْ"
+      "ar": "وَمُحَمَّدٌ بَاقِرُ عِلْمِ النَّبِيِّينَ اِمَامِيْ"
     },
     {
       "kind": "text",

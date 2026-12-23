@@ -2,13 +2,15 @@
   "id": "ziarat-warisa",
   "title": "زيارت وارثه",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 500–503",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-warisa.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -90,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا أَمِيْرَ الْمُوَمِنِيْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا أَمِيْرَ المُؤْمِنِينَ"
     },
     {
       "kind": "text",
@@ -110,7 +112,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا وَصِيَّ أَمِيْرِ الْمُوَْمِنِيْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا وَصِيَّ أَمِيْرِ المُؤْمِنِينَ"
     },
     {
       "kind": "text",
@@ -138,7 +140,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَابْنَ أَمِيْرِ الْمُوَْمِنِيْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَابْنَ أَمِيْرِ المُؤْمِنِينَ"
     },
     {
       "kind": "text",

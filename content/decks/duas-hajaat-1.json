@@ -2,13 +2,15 @@
   "id": "duas-hajaat-1",
   "title": "حصه اول",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 763–765",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -166,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُفَرِّجًا عَنِ الْمَغْمُوْمِْينَ"
+      "ar": "يَا مُفَرِّجًا عَنِ الْمَغْمُوْمِينَ"
     },
     {
       "kind": "text",

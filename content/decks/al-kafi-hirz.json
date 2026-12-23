@@ -2,13 +2,15 @@
   "id": "al-kafi-hirz",
   "title": "۹۔ چند حرز اور تعويذ",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 762–763",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/al-kafi-hirz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَزِيْمَةِ سُلَيَْمَانَ بْنِ دَاوُوْدَ"
+      "ar": "وَعَزِيْمَةِ سُلَيْمَانَ بْنِ دَاوُوْدَ"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "ziarat-eids",
   "title": "زيارت امام حسين در عيد الفطر و عيد قربان",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 519–523",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-eids.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "جَاءَ كَ مُسْتَجِيْرًا بِكَ، قَاصِدًا اِلٰي حَرَمِكَ"
+      "ar": "جَاءَكَ مُسْتَجِيْرًا بِكَ، قَاصِدًا اِلٰي حَرَمِكَ"
     },
     {
       "kind": "text",

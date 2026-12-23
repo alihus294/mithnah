@@ -2,13 +2,15 @@
   "id": "ziarat-imam-ali-6",
   "title": "چهٹي زيارت مطلقه",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 427–430",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-6.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -210,7 +212,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰي نُوْرِ الْاَ نْوَارِ"
+      "ar": "اَلسَّلَامُ عَلٰي نُوْرِ الْاَنْوَارِ"
     },
     {
       "kind": "text",
@@ -526,7 +528,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاسْتَرْعَاكَ أَمْرِ خَلْقِهٖ"
+      "ar": "وَاسْتَرْعَاكَ أَمْرَ خَلْقِهٖ"
     },
     {
       "kind": "text",
@@ -614,7 +616,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا فَرَّقَ اللهُ بَيْنِيْ وَبِيْنَكُمَا۔"
+      "ar": "وَلَا فَرَّقَ اللهُ بَيْنِيْ وَبَيْنَكُمَا۔"
     }
   ]
 }
