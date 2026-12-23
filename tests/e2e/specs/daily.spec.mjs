@@ -1,0 +1,55 @@
+// Lane P of 1.0.6 (PLAN-106 section 2): the phone page in daily use.
+import { test, expect, pairedPage, pauseClock, openDeckViaLibrary, requireMock, tab, phoneView, PHONE_VIEWS } from '../harness/fixtures.mjs';
+import { D, pageText } from '../harness/data.mjs';
+
+const sent = (wall, type) => wall.mock.commands.filter((c) => c.type === type).length;
+
+// P-1: a habitual double tap (250 ms) turned two pages on the wall, and skipped a rakah. The gap is 450 ms per button, counted from the last ACCEPTED tap.
+test('P-1: a double tap on next turns one page; previous at once still works; a steady pace is never swallowed', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await openDeckViaLibrary(page, D.kumayl);
+  await tab(page, 'ctrl');
+  await pauseClock(page);
+  const now = async (n) => expect(page.locator('#ss-page')).toContainText(pageText(n, D.kumayl.pages));
+  await page.click('#ss-next');
+  await expect(page.locator('#ss-next')).toHaveAttribute('aria-busy', 'true');   // the sign that the tap was taken
+  await page.clock.fastForward(250);
+  await page.click('#ss-next');                       // the second half of a double tap
+  await now(2);
+  await expect(page.locator('#ss-next')).toBeEnabled();
+  await page.click('#ss-prev');                       // the other button has its own gap: not swallowed
+  await now(1);
+  expect(sent(wall, 'slideshow.next')).toBe(1);
+  await page.clock.fastForward(250);                  // 500 ms after the accepted tap, 250 after the ignored one
+  await page.click('#ss-next');
+  await now(2);
+  await expect.poll(() => sent(wall, 'slideshow.next')).toBe(2);
+  await page.clock.fastForward(500);
+  await page.click('#ss-next');                       // steady paging, two taps a second
+  await now(3);
+  await page.clock.fastForward(500);
+  await expect(page.locator('#ss-next')).not.toHaveAttribute('aria-busy', 'true');
+});
+
+test('P-1: a double tap in prayer follow-up counts one rakah, and previous keeps its own gap', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  await page.click('[data-rakahs="4"]');
+  await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٤');
+  await pauseClock(page);
+  await page.click('#tr-next');
+  await page.clock.fastForward(250);
+  await page.click('#tr-next');
+  await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٤');
+  await page.click('#tr-prev');
+  await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٤');
+  await page.clock.fastForward(100);
+  await page.click('#tr-prev');
+  await page.clock.fastForward(500);
+  await page.click('#tr-next');
+  await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٤');
+  expect(sent(wall, 'tracker.next')).toBe(2);
+  expect(sent(wall, 'tracker.prev')).toBe(1);
+});
