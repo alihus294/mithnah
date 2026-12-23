@@ -509,7 +509,7 @@ private slots:
                             p.end();
                             const QString why = QStringLiteral("%1x%2 scale %3 event %4 %5").arg(size.width()).arg(size.height()).arg(scale).arg(event).arg(time);
                             const QRectF arch = painter.archBox();
-                            QVERIFY2(!arch.isEmpty() && L.clockZone.contains(arch), qPrintable(why + QStringLiteral(": the arch is there")));
+                            QVERIFY2(!arch.isEmpty() && arch.top() > L.dates.bottom() && arch.bottom() < L.clockZone.bottom(), qPrintable(why + QStringLiteral(": the arch is there")));
                             QVector<QRectF> inks = painter.clockRuns();
                             QCOMPARE(inks.size(), 3);
                             const QRectF hours = inks[0];

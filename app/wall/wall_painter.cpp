@@ -301,7 +301,7 @@ constexpr double kColonSpaceEm = 0.12;
 /// The clock's suffix: its size, and the clear space from its ink to the ink of the hours.
 constexpr double kClockSuffixEm = 0.30, kClockSuffixGapEm = 0.10;
 /// The arch: its rise in parts of half its width, and the room between its inner line and the digits at the worst place of the drift.
-constexpr double kArchRise = 0.22, kArchClearDesignPx = 12;
+constexpr double kArchRise = 0.17, kArchClearDesignPx = 6;
 /// The digits stay at least this many times the five times' size; where the arch would make them smaller there is no arch.
 constexpr double kClockOverTimes = 1.3;
 /// Between the next time's name and the rest of the large line.
@@ -349,7 +349,8 @@ WallPainter::ClockPlan WallPainter::clockPlan(const WallLayout& L, bool withSuff
     const int maxPx = std::max(8, static_cast<int>(std::floor(std::min(spec.designAt(textScale) * unit_, L.clock.height() / spec.bandEm()))));
     const int minPx = std::max(8, maxPx / 4);
     const double drift = kDriftAmplitude * unit_;
-    const double top = L.clockZone.top();
+    // the apex may use most of the gap under the date line, never its row
+    const double top = L.clockZone.top() - std::min(8 * unit_, std::max(0.0, L.clockZone.top() - L.dates.bottom() - 2 * unit_));
     const double lowest = L.clock.bottom();
     auto halfArch = [&](int px) { return clockGroupWidth(px, withSuffix) / 2 + drift + (ornament::kArchInsetDesignPx + kArchClearDesignPx) * unit_; };
     // the highest place the digits' ink may have at rest: under the inner line at the group's corner, drift and clearance kept
