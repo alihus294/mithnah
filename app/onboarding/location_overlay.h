@@ -1,7 +1,7 @@
 // The location screen, used twice:
 //   Mode::Onboarding  the first-run screen (overlay id "onboarding", shown while config.onboardingCompleted is false);
 //   Mode::Settings    the picker opened from the settings Location tab (overlay id "location-picker").
-// Stages: Region (first run only, ruling 174: one question «هل المسجد في {الاسم}؟» about the place the build was made for; focus on «نعم», which
+// Stages: Region (first run only, ruling 174: one question «هل المسجد في مدينة {الاسم}؟» about the city the build was made for; focus on «نعم», which
 // confirms the default and finishes; «لا» goes to Search; Esc asks to skip), Search (shortcut cities, or the results of the typed name,
 // offline) -> Confirm -> save; or Coords (typed latitude / longitude / name)
 // -> save; and, only in Onboarding, SkipConfirm ("تخطّي" asks once). Esc goes back one stage; at the first stage it asks to skip (first run) or
@@ -80,6 +80,7 @@ public:
     QLineEdit* lngEdit() { return lng_; }
     QLineEdit* nameEdit() { return name_; }
     int button() const { return button_; }
+    QString buttonText(int i) const { return buttonLabel(i); }
     /// The first screen shows the profile's villages as tiles (ruling 191) instead of the list of 16 cities. Only while a profile has places.
     bool tiles() const { return tiles_; }
     bool hasPlaces() const;

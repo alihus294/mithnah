@@ -276,7 +276,7 @@ QString LocationOverlay::buttonLabel(int i) const {
     switch (stage_) {
         case Stage::Search:
             return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(config::buildRegion().placeNameAr) : str(Str::Close));
-        case Stage::Region: return i == 0 ? str(Str::RegionYes) : str(Str::RegionNo);
+        case Stage::Region: return i == 0 ? str(Str::RegionYes).arg(config::buildRegion().placeNameAr) : str(Str::RegionNo);
         case Stage::Confirm: return i == 0 ? place_confirm::str(place_confirm::Str::Yes) : place_confirm::str(place_confirm::Str::No);
         case Stage::Coords: return i == 0 ? str(Str::Save) : str(Str::Back);
         case Stage::SkipConfirm: return i == 0 ? str(Str::SkipNo) : str(Str::SkipYes);
