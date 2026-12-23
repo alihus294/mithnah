@@ -992,10 +992,11 @@ TimeSetDialog* SettingsOverlay::openTimeSet() {
     model_.refreshClock();
     const std::optional<SettingsModel::ClockView>& v = model_.clockView();
     if (!v) return nullptr;
-    // The date boxes start from the date shown only when it is believed; the time boxes are always empty. Core refuses what is before the build to the
+    // The date boxes start from the date shown only when it is trusted: a doubted one, or one under a zone warning, may be the wrong day, and he would pass it
+    // on unread. The time boxes are always empty. Core refuses what is before the build to the
     // second; the years only keep the list short.
     std::optional<common::CivilDate> date;
-    if (v->trust != time::TimeTrust::Unset) date.emplace(v->wall.date);
+    if (v->trust == time::TimeTrust::Trusted) date.emplace(v->wall.date);
     const int firstYear = std::max(2026, common::utcFieldsFromUtcMs(host_.buildTime()).date.y);
     const bool h24 = host_.config.config().clockFormat == QLatin1String("24");
     const QPointer<SettingsOverlay> self(this);   // the dialog may outlive this screen by a moment: it asks a screen that is gone for nothing

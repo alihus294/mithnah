@@ -352,7 +352,8 @@ private slots:
             settle(f);
             d->grab();   // the guard of the step counts from its first paint
             if (sc.filled) {
-                for (int i = 0; i < 3; ++i) f.key(Qt::Key_Left);
+                // a doubted date is not filled in: 15/3/2027 is typed
+                for (const int key : {int(Qt::Key_1), int(Qt::Key_5), int(Qt::Key_Left), int(Qt::Key_3), int(Qt::Key_Left), int(Qt::Key_2), int(Qt::Key_0), int(Qt::Key_2), int(Qt::Key_7), int(Qt::Key_Left)}) f.key(key);
                 f.key(Qt::Key_9);
                 f.key(Qt::Key_Left);
                 f.key(Qt::Key_0);

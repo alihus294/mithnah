@@ -20,7 +20,7 @@ public:
     static constexpr int kPm = 1;
 
     /// `h24`: the hour runs 0-23 and there is no صباحاً/مساءً. The years offered are firstYear..lastYear. `date`: what the date boxes start from (only a
-    /// date the caller believes); the hour, the minute and صباحاً/مساءً always start empty.
+    /// date the caller trusts: not in Doubt, nor under a zone warning); the hour, the minute and صباحاً/مساءً always start empty.
     TimeSetForm(bool h24, int firstYear, int lastYear, const std::optional<common::CivilDate>& date);
 
     int firstYear() const { return firstYear_; }

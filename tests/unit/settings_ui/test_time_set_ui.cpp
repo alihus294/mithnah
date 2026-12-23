@@ -55,8 +55,10 @@ TimeSetDialog* openOn(SettingsFixture& f, FakePort* port) {
     return d;
 }
 
-/// 9:05 صباحاً by the keys alone, up to the focus on «التالي».
+/// 9:05 صباحاً by the keys alone, up to the focus on «التالي»; 15/3/2027 before it where the date boxes started empty (a time that is not trusted).
 void typeTime(SettingsFixture& f, TimeSetDialog* d) {
+    if (boxValue(d, Box::Day) == -1)
+        for (const int key : {int(Qt::Key_1), int(Qt::Key_5), int(Qt::Key_Left), int(Qt::Key_3), int(Qt::Key_Left), int(Qt::Key_2), int(Qt::Key_0), int(Qt::Key_2), int(Qt::Key_7)}) f.key(key);
     for (int i = 0; i < 6 && d->flow().focus() != Item::Hour; ++i) f.key(Qt::Key_Left);
     f.key(Qt::Key_9);
     f.key(Qt::Key_Return);   // on to the minute
@@ -143,23 +145,30 @@ private slots:
         }
     }
 
-    /// The time boxes always start empty; the date only from a time that is believed. «التالي» on an empty box says so and goes to it.
+    /// The time boxes always start empty; the date only from a time that is trusted. «التالي» on an empty box says so and goes to it.
     void emptyBoxesAreSaidAndTheFirstOneHasTheFocus() {
-        for (const bool unset : {true, false}) {
+        for (const time::TimeTrust trust : {time::TimeTrust::Unset, time::TimeTrust::Doubt, time::TimeTrust::Zone, time::TimeTrust::Trusted}) {
+            const bool filled = trust == time::TimeTrust::Trusted;
             FakePort port;
-            port.reading = unset ? readingOf(in2027(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild) : doubt();
+            // if and else, not a conditional between two readings: GCC 8 takes that for a use of an uninitialised value (time_tab_support.h, wallIf)
+            if (trust == time::TimeTrust::Unset) port.reading = readingOf(in2027(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild);
+            else if (trust == time::TimeTrust::Doubt) port.reading = doubt();
+            else if (trust == time::TimeTrust::Zone) port.reading = readingOf(in2027(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
+            else port.reading = trusted();
             SettingsFixture f;
             f.startSettings();
             TimeSetDialog* d = openOn(f, &port);
             QVERIFY(d);
             QCOMPARE(n(d->flow().focus()), n(Item::Day));
-            QCOMPARE(boxValue(d, Box::Day), unset ? -1 : 15);
+            QCOMPARE(boxValue(d, Box::Day), filled ? 15 : -1);
+            QCOMPARE(boxValue(d, Box::Month), filled ? 3 : -1);
+            QCOMPARE(boxValue(d, Box::Year), filled ? 2027 : -1);
             for (const Box b : {Box::Hour, Box::Minute, Box::Meridiem}) QCOMPARE(boxValue(d, b), -1);
             click(d, Item::Next);
             QCOMPARE(n(d->flow().step()), n(Step::Entry));
             QCOMPARE(n(d->flow().note()), n(Note::EmptyBox));
             QCOMPARE(d->texts().note, str(Str::TimeSetEmpty));
-            QCOMPARE(n(d->flow().focus()), n(unset ? Item::Day : Item::Hour));
+            QCOMPARE(n(d->flow().focus()), n(filled ? Item::Hour : Item::Day));
             QCOMPARE(port.begins, 0);
         }
     }
@@ -175,7 +184,12 @@ private slots:
             QVERIFY(d);
             if (zero != 0) {
                 const auto digit = [&f, zero](int v) { f.keyText(static_cast<Qt::Key>(Qt::Key_0 + v), QString(QChar(static_cast<ushort>(zero + v)))); };
-                for (int i = 0; i < 3; ++i) f.key(Qt::Key_Left);
+                for (const int v : {1, 5}) digit(v);
+                f.key(Qt::Key_Left);
+                digit(3);
+                f.key(Qt::Key_Left);
+                for (const int v : {2, 0, 2, 7}) digit(v);
+                f.key(Qt::Key_Left);
                 digit(9);
                 f.key(Qt::Key_Left);
                 digit(0);
@@ -276,6 +290,9 @@ private slots:
         f.startSettings();
         TimeSetDialog* d = openOn(f, &port);
         QVERIFY(d);
+        for (int i = 0; i < 31 && boxValue(d, Box::Day) != 15; ++i) click(d, d->plusRect(Box::Day));
+        for (int i = 0; i < 12 && boxValue(d, Box::Month) != 3; ++i) click(d, d->plusRect(Box::Month));
+        for (int i = 0; i < 20 && boxValue(d, Box::Year) != 2027; ++i) click(d, d->plusRect(Box::Year));
         for (int i = 0; i < 12 && boxValue(d, Box::Hour) != 9; ++i) click(d, d->plusRect(Box::Hour));
         for (int i = 0; i < 60 && boxValue(d, Box::Minute) != 58; ++i) click(d, d->minusRect(Box::Minute));
         click(d, d->minusRect(Box::Meridiem));   // مساءً
@@ -287,6 +304,9 @@ private slots:
         QCOMPARE(n(d->flow().step()), n(Step::Review));
         click(d, Item::Yes);
         QCOMPARE(port.saved.size(), 1);
+        QCOMPARE(port.saved.first().date.d, 15);
+        QCOMPARE(port.saved.first().date.m, 3);
+        QCOMPARE(port.saved.first().date.y, 2027);
         QCOMPARE(port.saved.first().hour, 21);
         QCOMPARE(port.saved.first().minute, 58);
         QVERIFY(!f.ov().isOpen(timeSetId()));
