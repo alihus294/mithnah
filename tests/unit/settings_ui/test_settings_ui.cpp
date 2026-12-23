@@ -5843,12 +5843,14 @@ private slots:
                     const QString mark = markProblem(s);
                     QVERIFY2(mark.isEmpty(), qPrintable(fitReport(s, where) + mark));
                     QTest::mouseDClick(s, Qt::LeftButton, Qt::NoModifier, at);   // the second press, wherever the list has gone
+                    QCOMPARE(s->focusedRowId(), control);   // it takes the focus nowhere, to «نعم» least of all
                     QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(control).center());
                     s->activateRow(control);
                     QCOMPARE(launched, 0);
                     QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)));
                     QCOMPARE(port.acks + port.windows, 0);
                     f.guardNowMs += kClickGuardMs;
+                    emit f.rt->host().toasts().dismissed(QString());   // the guard of the answers starts again; the steps are held from «لا» only
                     s->activateRow(control);
                     QCOMPARE(launched, zone ? 1 : 0);
                     QCOMPARE(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)), !zone);

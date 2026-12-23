@@ -168,6 +168,7 @@ private:
     void moveFocus(int delta);
     /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
     bool timeAnswerGuarded() const;
+    bool stepsHeld() const;
     void startTimeGuard();            ///< (re)starts the guard from now
     void goToFirstStep();             ///< after «لا»: the first step to mend the time in view, the focus on its control
     /// A proposal came, was answered or ended: the buttons beneath are held back, then the tab reads again.
@@ -214,7 +215,7 @@ private:
     QString focusId_;
     std::int64_t timeChangedAtMs_ = 0;   ///< when the time tab last found the time moved or its screen changed shape (click_guard.h)
     bool timeChanged_ = false;
-    bool stepsHeld_ = false;   ///< «لا» was pressed: the steps to mend the time wait for the guard too
+    qint64 stepsHeldAtMs_ = -1;   ///< when «لا» was pressed (guard clock), -1 = never: the steps to mend the time wait as long as the guard, from that press only
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
     QRect followedShape_;          ///< the update's lines the list last followed, by their height and their top from the status line (paintEvent): the list follows them again only when they, or the viewport, changed
