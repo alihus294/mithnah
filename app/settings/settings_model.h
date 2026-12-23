@@ -255,6 +255,12 @@ public:
     common::Status acknowledgeClock();
     /// "Windows' time is right": the port's useWindowsTime(). Same rules.
     common::Status useWindowsTime();
+    /// The date and time typed at the wall (the port's four calls; core holds the entry). Nothing is begun, shown or saved before unlock(): none = locked, or no clock.
+    std::optional<time::WallEntryAnswer> beginWallEntry(const common::CivilDateTime& wall);
+    std::optional<time::WallEntry> wallEntry() const;
+    void cancelWallEntry();
+    /// "What was read back is right". No kClockMoved here: the tab's reading is not what is saved, and core voids the entry itself when Windows is set.
+    common::Status setTimeAtWall(std::uint64_t id);
     /// The tab shows how to set Windows' clock, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
     /// asked about afterwards. In any other trust it does nothing.
     void expectManualSet();

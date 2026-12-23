@@ -6883,6 +6883,32 @@ private slots:
             QVERIFY(f.cfg().config().updateAuto);
         }
     }
+
+    // 1.0.6, E-1b: the time typed at the wall is behind the PIN: the model itself refuses while it is locked, whatever screen asks.
+    void aTypedTimeIsNeitherBegunNorSavedWhileTheModelIsLocked() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsModel m(f.env());
+        m.setTimePort(&port);
+        int confirmed = 0;
+        f.hub->services.timeConfirmed = [&] { ++confirmed; };
+        QVERIFY(!m.beginWallEntry(wallAt(9, 0)).has_value());
+        QCOMPARE(port.begins, 0);
+        QVERIFY(port.beginWallEntry(wallAt(9, 0)).ok());   // held by core, by whatever way
+        QVERIFY(!m.wallEntry().has_value());
+        const common::Status s = m.setTimeAtWall(port.lastId);
+        QVERIFY(!s.ok());
+        QCOMPARE(QString::fromStdString(s.error().code), QString::fromLatin1(codes::kLocked));
+        QCOMPARE(port.saved.size(), 0);
+        QCOMPARE(confirmed, 0);
+        m.unlock();
+        QVERIFY(m.wallEntry().has_value());
+        QVERIFY(m.setTimeAtWall(port.lastId).ok());
+        QCOMPARE(port.saved.size(), 1);
+        QCOMPARE(confirmed, 1);
+    }
 };
 
 QTEST_MAIN(TestSettingsUi)

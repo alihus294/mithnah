@@ -427,6 +427,32 @@ common::Status SettingsModel::useWindowsTime() {
     return s;
 }
 
+std::optional<time::WallEntryAnswer> SettingsModel::beginWallEntry(const common::CivilDateTime& wall) {
+    TimePort* p = port();
+    if (!locked().ok() || !p) return std::nullopt;
+    return p->beginWallEntry(wall);
+}
+
+std::optional<time::WallEntry> SettingsModel::wallEntry() const {
+    TimePort* p = port();
+    if (!locked().ok() || !p) return std::nullopt;
+    return p->wallEntry();
+}
+
+void SettingsModel::cancelWallEntry() {
+    if (TimePort* p = port()) p->cancelWallEntry();   // always allowed: it only drops
+}
+
+common::Status SettingsModel::setTimeAtWall(std::uint64_t id) {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    TimePort* p = port();
+    if (!p) return fail(codes::kClockUnavailable, "the application has no clock to set");
+    const common::Status s = p->setTimeAtWall(id);
+    refreshClock();
+    if (s.ok() && env_.hub && env_.hub->services.timeConfirmed) env_.hub->services.timeConfirmed();
+    return s;
+}
+
 void SettingsModel::expectManualSet() {
     if (!clock_ || clock_->trust != time::TimeTrust::Unset) return;
     if (TimePort* p = port()) p->expectManualSet();

@@ -48,6 +48,34 @@ public:
         if (result.ok() && afterAnswer) reading = *afterAnswer;
         return result;
     }
+    time::WallEntryAnswer beginWallEntry(const common::CivilDateTime& wall) override {
+        ++begins;
+        time::WallEntryAnswer a;
+        a.refusal = refusal;
+        held.reset();
+        if (!a.ok()) return a;
+        a.entry = entryLike;
+        a.entry.id = ++lastId;
+        a.entry.wall = wall;
+        held.emplace(a.entry);
+        return a;
+    }
+    std::optional<time::WallEntry> wallEntry() override { return held; }
+    common::Status setTimeAtWall(std::uint64_t id) override {
+        if (!held || held->id != id) return common::Status::failure("time.no_pending_proposal", "no such entry");
+        if (!result.ok()) return result;
+        saved.push_back(held->wall);
+        held.reset();
+        if (afterAnswer) reading = *afterAnswer;
+        return result;
+    }
+    void cancelWallEntry() override { held.reset(); }
+    time::WallRefusal refusal = time::WallRefusal::None;
+    time::WallEntry entryLike;                      ///< the warnings of the next entry
+    std::optional<time::WallEntry> held;
+    QVector<common::CivilDateTime> saved;
+    std::uint64_t lastId = 0;
+    int begins = 0;
     time::TimeReading reading;
     std::optional<time::TimeReading> afterAnswer;   ///< what the next reading says once an answer was accepted
     common::Status result;
