@@ -293,7 +293,7 @@ private slots:
         int ran = 0;
         QVERIFY(m.addImam(QStringLiteral("الشيخ أحمد")).ok());  // the imam choice needs a name besides "none"
         for (const SettingDef& d : SettingsModel::definitions()) {
-            // show the announcement rows
+            // the announcement is on (saving its text while it is off switches it on too: aTextSavedAfterAnAnnouncementEndedShowsItAgain)
             if (d.id == QLatin1String("announcementText") || d.id == QLatin1String("announcementAutoHideSeconds"))
                 QVERIFY(m.setBool(QStringLiteral("feature.announcementBanner"), true).ok());
             log.changes.clear();
@@ -1372,6 +1372,81 @@ private slots:
         a->submit();
         QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
         QVERIFY(f.cfg().config().announcementText.isEmpty());
+    }
+
+    // ---- 1.0.6, S-4: the announcement stands first, and saving its text shows it -----------------------------------------------------------
+
+    /// Before the change: the text row was hidden while the switch was off, and the three rows stood last.
+    void theAnnouncementsTextStandsFirstAndSaysWhenItIsNotShown() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString notShown = QStringLiteral("لا يظهر على الشاشة الآن");
+        const QString words = QStringLiteral("مجلس عزاء الليلة");
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto first = [&m] { return m.rows(Tab::Basics).first(); };
+        const auto has = [&m](const char* id) {
+            for (const Row& r : m.rows(Tab::Basics))
+                if (r.id == QLatin1String(id)) return true;
+            return false;
+        };
+        QCOMPARE(first().id, QStringLiteral("announcementText"));
+        QVERIFY(first().value.isEmpty());   // no text is stored: nothing is kept back, the row says «لا شيء»
+        QVERIFY(!has("announcementAutoHideSeconds"));
+        QVERIFY(f.cfg().update([&](config::Config& c) { c.announcementText = words; }).ok());
+        QCOMPARE(first().id, QStringLiteral("announcementText"));
+        QCOMPARE(first().value, notShown);
+        QCOMPARE(m.textSpec(QStringLiteral("announcementText")).initial, words);   // the words are kept, and the dialog opens on them
+        QVERIFY(m.toggle(QStringLiteral("feature.announcementBanner")).ok());
+        QCOMPARE(first().value, words);
+        QVERIFY(has("announcementAutoHideSeconds"));
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("announcementText"));   // the screen opens on a row an arrow does nothing to
+    }
+
+    /// The wall switches the announcement off when its time is over (ConfigStore::endAnnouncement). Before the change: a text saved after that, the same or
+    /// another, stayed off the wall. The text and the switch are one change, so one «تراجع» takes back both.
+    void aTextSavedAfterAnAnnouncementEndedShowsItAgain() {
+        const QString old = QStringLiteral("مجلس عزاء الليلة");
+        for (const QString& typed : {old, QStringLiteral("صلاة العيد بعد طلوع الشمس")}) {
+            SettingsFixture f;
+            f.startSettings();
+            QVERIFY(f.cfg().update([&](config::Config& c) { c.announcementText = old; }).ok());   // two changes, so that the save below is an undo entry of its own
+            QVERIFY(f.cfg().update([](config::Config& c) { c.features.announcementBanner = true; }).ok());
+            QVERIFY(f.cfg().endAnnouncement(old).ok());
+            QVERIFY(!f.cfg().config().features.announcementBanner);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            ChangeLog log(f.cfg());
+            s->activateRow(QStringLiteral("announcementText"));
+            auto* d = qobject_cast<TextDialog*>(f.ov().top());
+            QVERIFY2(d, "the text row is there while the announcement is off");
+            QCOMPARE(d->edit()->text(), old);
+            d->edit()->setText(typed);
+            d->submit();
+            QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+            QCOMPARE(f.cfg().config().announcementText, typed);
+            QVERIFY(f.cfg().config().features.announcementBanner);
+            QCOMPARE(log.changes.size(), 1);   // one save: never a moment with the new text and the old switch
+            QCOMPARE(log.lastKeys(), typed == old ? QStringList{QStringLiteral("features.announcementBanner")}
+                                                  : (QStringList{QStringLiteral("announcementText"), QStringLiteral("features.announcementBanner")}));
+            QVERIFY(f.cfg().undo().ok());
+            QCOMPARE(f.cfg().config().announcementText, old);
+            QVERIFY(!f.cfg().config().features.announcementBanner);
+        }
+    }
+
+    /// An empty text shows nothing, so saving it switches nothing on.
+    void anEmptyAnnouncementSwitchesNothingOn() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان قديم"); }).ok());
+        QVERIFY(m.setText(QStringLiteral("announcementText"), QString()).ok());
+        QVERIFY(f.cfg().config().announcementText.isEmpty());
+        QVERIFY(!f.cfg().config().features.announcementBanner);
     }
 
     /// T5 (ruling 662): a text a phone changed while this one was typed needs a second «حفظ». The first says so in the shortened sentence and changes nothing.

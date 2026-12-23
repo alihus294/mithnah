@@ -105,6 +105,11 @@ private slots:
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
+        // 1.0.6, S-4: a stored announcement that is switched off (its time is over): the row says that the wall does not show it
+        QVERIFY(f.cfg().update([](config::Config& c) { c.features.announcementBanner = false; }).ok());
+        s->setTab(Tab::Basics);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics-announcement-off");
     }
 
     // Rulings 629, 630: the rows that draw typed text, with a telephone number in it, in the typed order. One picture per ROW, cropped to the row:
