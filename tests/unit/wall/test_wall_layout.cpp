@@ -535,19 +535,23 @@ private slots:
             }
     }
 
-    /// 1.0.6: the place and the date are read from the hall too: at the default size at least 40 design px each, beside the cell names' 55, on the ordinary wall
     /// 1.0.6: the date belongs to the head, under the place: its row is lifted to the place's and cut by 6, and the clock zone (with its arch) stays where
     /// it was: the row gap, the lift and the cut under the date.
     void theDateStandsNearerThePlaceThanTheArch() {
-        for (const QSize& sz : {QSize(1280, 720), QSize(1920, 1080), QSize(3840, 2160)}) {
-            LayoutInput in;
-            in.size = sz;
-            const WallLayout L = computeLayout(in);
-            const double toPlace = (L.dates.top() - L.location.bottom()) / L.unit, toZone = (L.clockZone.top() - L.dates.bottom()) / L.unit;
-            QVERIFY2(std::abs(toPlace) < 0.01 && std::abs(toZone - 30) < 0.01, qPrintable(QStringLiteral("%1 above, %2 under").arg(toPlace).arg(toZone)));
-        }
+        for (const QSize& sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
+            for (double scale : {1.0, 1.25, 1.5}) {
+                LayoutInput in;
+                in.size = sz;
+                in.textScale = scale;
+                const WallLayout L = computeLayout(in);
+                const double toPlace = (L.dates.top() - L.location.bottom()) / L.unit, toZone = (L.clockZone.top() - L.dates.bottom()) / L.unit;
+                // the gaps between the rows may shrink at a large text: what holds everywhere is no gap above the date and more than one under it
+                const bool ok = scale > 1.25 ? toZone > 6 : std::abs(toZone - 30) < 0.01;
+                QVERIFY2(std::abs(toPlace) < 0.01 && ok, qPrintable(QStringLiteral("%1 px at %2: %3 above, %4 under").arg(sz.width()).arg(scale).arg(toPlace).arg(toZone)));
+            }
     }
 
+    /// 1.0.6: the place and the date are read from the hall too: at the default size at least 40 design px each, beside the cell names' 55, on the ordinary wall
     /// and on one with an event.
     void thePlaceAndTheDateAreNearTheCellNames() {
         for (int event : {0, 1, 2}) {

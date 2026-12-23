@@ -533,6 +533,33 @@ private slots:
                         }
     }
 
+    /// 1.0.6: the feet of the arch stand on the pill of the large line, on its straight top edge, however short the line is.
+    void theArchStandsOnThePillOfAShortLine() {
+        WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;
+        s.nextName = QStringLiteral("الفجر");
+        s.countdown = QStringLiteral("بعد ٧ دقائق");
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (double scale : {1.0, 1.25, 1.5})
+                for (bool event : {false, true}) {
+                    s.hasEvent = event;
+                    s.event.today = event;
+                    s.event.title = QStringLiteral("مناسبة");
+                    const WallLayout L = computeLayout(layoutInputFor(s, size, scale, false, false));
+                    WallPainter painter;
+                    QImage img(size, QImage::Format_ARGB32_Premultiplied);
+                    img.fill(Qt::black);
+                    QPainter p(&img);
+                    painter.paint(&p, s, L, theme::paletteFor(s.occasion), scale, BannerFrame());
+                    p.end();
+                    const QRectF arch = painter.archBox(), pill = painter.nextLineArea(s, L, scale);
+                    const QString why = QStringLiteral("%1x%2 scale %3 event %4: arch %5..%6 pill %7..%8").arg(size.width()).arg(size.height()).arg(scale).arg(event)
+                                            .arg(arch.left()).arg(arch.right()).arg(pill.left()).arg(pill.right());
+                    QVERIFY2(!arch.isEmpty(), qPrintable(why));
+                    QVERIFY2(pill.left() + pill.height() / 2 <= arch.left() + 0.5 && pill.right() - pill.height() / 2 >= arch.right() - 0.5, qPrintable(why));
+                    QVERIFY2(pill.left() >= L.nextBlock.left() - 0.5 && pill.right() <= L.nextBlock.right() + 0.5, qPrintable(why));
+                }
+    }
+
     /// 1.0.6: the corner clock of the dua and rakah screens is at least as tall as the wall's cell names, and its ink stays in its own box at the top (which the
     /// 1.0.6: the pill stands still. At the two ends of the drift its rows are the same pixels, the digits have moved, and at their lowest they end above it:
     /// on the ordinary wall, and on the most crowded one, where there is no arch.

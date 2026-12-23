@@ -86,7 +86,7 @@ QRectF WallWidget::clockOnScreen() {
 
 QRectF WallWidget::lineOnScreen() {
     const WallState& s = controller_->state();
-    return painter_.nextLineArea(s, layout_);
+    return painter_.nextLineArea(s, layout_, theme_->textScale());
 }
 
 BannerFrame WallWidget::bannerFrame() const {
@@ -152,6 +152,7 @@ void WallWidget::onState(unsigned groups) {
     if (relayoutNeeded) relayout();
     if (relayoutNeeded || bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
     if (relayoutNeeded || (groups & (kGroupLook | kGroupBanner))) {
+        zoneChanged_ = true;   // the clock and the line may have changed with it: where they are painted is noted anew
         update();
         return;
     }
