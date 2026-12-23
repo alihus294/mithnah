@@ -36,7 +36,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 12px 0 16px; }
 .brand__glyph { width: 56px; height: 56px; border-radius: 50%; background: var(--green); color: var(--green-ink); display: flex; align-items: center; justify-content: center; font-size: 2rem; }
-.brand__name { font-size: 1.8rem; font-weight: 700; color: var(--green); }
+.brand__name { font-size: 1.8rem; font-size: min(1.8rem, 10vw); font-weight: 700; color: var(--green); }   /* the name is decoration: at 200 % it must not push «إقران» off the screen */
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 0 14px 14px; }
 .screen:not(.screen--app) .card { margin: 0 0 14px; }
