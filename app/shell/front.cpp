@@ -38,25 +38,29 @@ Report takeFrontOnce(Calls& calls) {
     // shared queue already, so Windows hands it the keyboard and leaves it under the window that was open (Windows 10, Notepad).
     const bool raised = calls.setTopmost(true);
     // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
-    if (!calls.setTopmost(false)) calls.setTopmost(false);
+    const bool lowered = calls.setTopmost(false) || calls.setTopmost(false);
+    const Order order = !raised ? Order::NotRaised : lowered ? Order::Raised : Order::StillTopmost;
 
     Obstacle obstacle = Obstacle::None;
     // Twice at most, at once: the front may have gone to another window between the look and the request, which was then made beside the wrong thread.
     for (int tries = 0; tries < 2; ++tries) {
         const Holder before = calls.holder();
-        if (before == Holder::Wall) return {Way::Already, obstacle};
+        if (before == Holder::Wall) return {Way::Already, obstacle, order};
         obstacle = Obstacle::None;
         if (before == Holder::Nobody) calls.ask();
         else obstacle = askAttached(calls);
+        const bool replaced = obstacle == Obstacle::NoAnswer && !calls.sameHolder();   // asked before holder(), which looks anew
         // Read after the detach: what counts is what stays.
         if (calls.holder() == Holder::Wall) {
-            if (obstacle != Obstacle::None) return {Way::Already, obstacle};   // never asked: Windows gave it by itself meanwhile
-            return {before == Holder::Nobody ? Way::Direct : Way::Attached, Obstacle::None};
+            if (obstacle != Obstacle::None) return {Way::Already, obstacle, order};   // never asked: Windows gave it by itself meanwhile
+            return {before == Holder::Nobody ? Way::Direct : Way::Attached, Obstacle::None, order};
         }
-        if (obstacle != Obstacle::None) break;   // it hangs or has higher rights: asking again changes nothing
+        // It hangs or has higher rights: asking the same window again changes nothing. Another window may have taken its place while it did not answer.
+        if (replaced) continue;
+        if (obstacle != Obstacle::None) break;
         obstacle = Obstacle::NotGiven;
     }
-    return {raised ? Way::Raised : Way::Failed, obstacle};
+    return {raised ? Way::Raised : Way::Failed, obstacle, order};
 }
 
 std::string logLine(const Report& report) {
@@ -73,6 +77,11 @@ std::string logLine(const Report& report) {
     case Obstacle::NoAnswer: line += " obstacle=no_answer"; break;
     case Obstacle::AttachRefused: line += " obstacle=attach_refused"; break;
     case Obstacle::NotGiven: line += " obstacle=not_given"; break;
+    }
+    switch (report.order) {
+    case Order::Raised: break;
+    case Order::NotRaised: line += " order=not_raised"; break;
+    case Order::StillTopmost: line += " order=still_topmost"; break;
     }
     return line;
 }
@@ -98,6 +107,8 @@ public:
         DWORD_PTR ignored = 0;
         return SendMessageTimeoutW(front_, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, kAnswerMs, &ignored) != 0;
     }
+
+    bool sameHolder() override { return GetForegroundWindow() == front_; }
 
     bool attach() override {
         attachedTo_ = thread_;

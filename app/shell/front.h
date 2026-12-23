@@ -22,6 +22,8 @@ public:
     virtual Holder holder() = 0;
     /// The thread of the window that has the front answers a message: attached to one that hangs, the wall would hang with it.
     virtual bool holderAnswers() = 0;
+    /// The window holder() saw last still has the front.
+    virtual bool sameHolder() = 0;
     virtual bool attach() = 0;
     virtual void detach() = 0;
     /// Asks for the front and the keyboard. Whether Windows gave them, holder() says.
@@ -29,12 +31,20 @@ public:
     virtual bool setTopmost(bool on) = 0;
 };
 
-enum class Way { Already, Direct, Attached, Raised, Failed };
+enum class Way {
+    Already,   ///< the wall had the front, or got it from Windows without being given it by a request of ours
+    Direct,
+    Attached,
+    Raised,
+    Failed
+};
 enum class Obstacle { None, NoAnswer, AttachRefused, NotGiven };
+enum class Order { Raised, NotRaised, StillTopmost };
 
 struct Report {
     Way way = Way::Failed;
     Obstacle obstacle = Obstacle::None;   ///< why the front was not taken (Raised, Failed), or what stood in the way before it came by itself (Already)
+    Order order = Order::Raised;          ///< said in the log on every path when it is not the plain one: a wall in front can still lie under a window
 };
 
 /// The order of decisions. The wall is first raised above every window that is not itself topmost, once and on every path; then it

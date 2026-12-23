@@ -27,13 +27,21 @@ public:
     bool given = true;                 // Windows gives the front when it is asked
     int refusedFirst = 0;              // ... but not the first times
     bool comesByItself = false;        // the wall gets the front while the other window is asked for an answer
+    bool moves = false;                // ... or another window gets it, one that answers
     std::deque<bool> topmostResults;   // the results of setTopmost(), then true
     std::string order;
+    int window = 1, seen = 0;          // the window in front, and the one holder() saw last
 
-    Holder holder() override { return now; }
+    Holder holder() override {
+        seen = window;
+        return now;
+    }
+    bool sameHolder() override { return seen == window; }
     bool holderAnswers() override {
         order += "answers ";
         if (comesByItself) now = Holder::Wall;
+        if (window == 2) return true;
+        if (moves) window = 2;
         return answers;
     }
     bool attach() override {
@@ -64,6 +72,7 @@ const struct {
     const char* line;
     int refusedFirst = 0;
     bool comesByItself = false;
+    bool moves = false;
 } kCases[] = {
     {"in front already", Holder::Wall, true, true, true, {}, "top notop ", "way=already"},
     {"nobody in front", Holder::Nobody, true, true, true, {}, "top notop ask ", "way=direct"},
@@ -73,9 +82,12 @@ const struct {
     {"it hangs: never attached", Holder::OtherThread, false, true, true, {}, "top notop answers ", "way=raised obstacle=no_answer"},
     {"it has higher rights", Holder::OtherThread, true, false, true, {}, "top notop answers attach ", "way=raised obstacle=attach_refused"},
     {"topmost not taken back at once", Holder::Nobody, true, true, false, {true, false, true}, "top notop notop ask ask ", "way=raised obstacle=not_given"},
-    {"not even raised", Holder::Nobody, true, true, false, {false}, "top notop ask ask ", "way=failed obstacle=not_given"},
+    {"not even raised", Holder::Nobody, true, true, false, {false}, "top notop ask ask ", "way=failed obstacle=not_given order=not_raised"},
+    {"in front, but not raised", Holder::Wall, true, true, true, {false}, "top notop ", "way=already order=not_raised"},
+    {"it stayed topmost", Holder::Nobody, true, true, true, {true, false, false}, "top notop notop ask ", "way=direct order=still_topmost"},
     {"given at the second request", Holder::OtherThread, true, true, true, {}, "top notop answers attach ask detach answers attach ask detach ", "way=attached", 1},
     {"it hangs, and the front comes by itself", Holder::OtherThread, false, true, true, {}, "top notop answers ", "way=already obstacle=no_answer", 0, true},
+    {"it hangs, and another window takes its place", Holder::OtherThread, false, true, true, {}, "top notop answers answers attach ask detach ", "way=attached", 0, false, true},
 };
 
 }  // namespace
@@ -90,6 +102,7 @@ int main() {
         calls.topmostResults = c.topmostResults;
         calls.refusedFirst = c.refusedFirst;
         calls.comesByItself = c.comesByItself;
+        calls.moves = c.moves;
         const Report report = takeFrontOnce(calls);
         equal(calls.order, c.order, std::string(c.name) + ", the order");
         equal(logLine(report), std::string("event=wall.front ") + c.line, std::string(c.name) + ", the log line");
