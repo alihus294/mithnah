@@ -4284,6 +4284,7 @@ private slots:
     void timeTabShowsThePcClockAndOneYesButton() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         time::MemoryTimeStore store;
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
@@ -5583,6 +5584,7 @@ private slots:
     void theLevelsOfTheTimeTabChangeOnlyTheRowsTheyAreMeantFor() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         FakePort port;
         SettingsOverlay* s = f.openSettings();
         s->model()->setTimePort(&port);
@@ -5725,6 +5727,7 @@ private slots:
     void downArrowPastTheLastButtonScrollsToTheStepsAndUpComesBack() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         time::MemoryTimeStore store;
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
@@ -5762,6 +5765,7 @@ private slots:
     void timeTabHasTheWayToFixTheWindowsClockAsAButtonAndTheTypedStepsBeneathIt() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
         // no clock at all: the tab says so and shows nothing to confirm
@@ -5792,6 +5796,7 @@ private slots:
     void aDateBeforeTheBuildShowsTheBatteryHintThePhoneStepAndTheLauncherAndCallsTheSeamOnce() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         int launches = 0;
         f.hub->services.openWindowsTime = [&launches] {
             ++launches;
@@ -5812,6 +5817,141 @@ private slots:
         s->activateRow(QStringLiteral("time.open"));
         QCOMPARE(launches, 1);
         QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
+    }
+
+    // ---- 1.0.6: E-1a, E-5 and the battery line --------------------------------------------------------------------------------------------------
+
+    /// E-1a: while the clock is not set, F3 opens on «الوقت», the one tab that mends it, and Enter there confirms no time (Windows' own time is offered in this
+    /// state, and its button never has the focus). Before the change: it opened on «الأساسية».
+    void settingsOpensOnTheTimeTabWhileTheClockIsUnset() {
+        for (const bool windowsOffered : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            if (windowsOffered) {
+                time::SavedTime wrong;
+                wrong.tiedMs = -std::int64_t(400) * 24 * 3600 * 1000;   // a lost correction: the wall is before the build, Windows after it
+                store.put(wrong);
+            }
+            time::TimeSource ts(f.clock, baghdad(), windowsOffered ? utcAt(2025, 1, 1, 0, 0) : utcAt(2026, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            QCOMPARE(int(s->tab()), int(Tab::Time));
+            QVERIFY(s->model()->clockView());
+            QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);
+            const QVector<Row> rows = s->currentRows();
+            QCOMPARE(rowNamed(rows, "time.windows") != nullptr, windowsOffered);
+            QVERIFY(!s->focusedRowId().isEmpty());
+            const Row* focused = rowNamed(rows, s->focusedRowId().toLatin1().constData());
+            QVERIFY(focused);
+            QVERIFY2(!focused->answersTime && focused->id != QLatin1String("time.confirm"), qPrintable(focused->id));
+        }
+    }
+
+    /// ... behind the PIN as well: the tab is chosen when the gate opens.
+    void settingsOpensOnTheTimeTabAfterThePinToo() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->isLocked());
+        submitGate(s, QStringLiteral("2468"));
+        QVERIFY(!s->isLocked());
+        QCOMPARE(int(s->tab()), int(Tab::Time));
+    }
+
+    /// Only Unset: a time in doubt and a trusted one open on «الأساسية» as always. (A guard: green before the change too.)
+    void aDoubtOrATrustedTimeStillOpensOnTheFirstTab() {
+        for (const bool doubt : {true, false}) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            if (doubt) store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            QCOMPARE(time::trustOf(ts.read().warnings), doubt ? time::TimeTrust::Doubt : time::TimeTrust::Trusted);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            QCOMPARE(int(s->tab()), int(Tab::Basics));
+        }
+    }
+
+    /// E-5: with no paired phone the step «من جوال مقترن» cannot be followed; its place has the button that opens the pairing screen. Once a phone is paired
+    /// the step is back. A zone warning alone is not mended from a phone: no button there.
+    void withNoPairedPhoneTheTimeTabOffersPairingInsteadOfThePhoneStep() {
+        SettingsFixture f;
+        f.startSettings();
+        int opened = 0;
+        // (outside the panel group: the real screen takes the place of the settings, here the settings stay to be looked at)
+        f.ov().registerFactory(QString::fromLatin1(shell::ids::kPairing), [&opened](QWidget* parent) -> shell::Overlay* {
+            ++opened;
+            return new shell::Overlay(QString::fromLatin1(shell::ids::kPairing), shell::level::kSettings + 2, parent);
+        });
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        const auto phoneWords = [&s] {
+            const QVector<Row> rows = s->currentRows();
+            return std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.hint == str(Str::TimeStepPhone); });
+        };
+        const QVector<time::TimeReading> withPhoneStep = {
+            readingOf(wallAt(12, 0), 0, time::TimeQuestion::None), readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm),
+            readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm),
+            readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild)};
+        for (const time::TimeReading& r : withPhoneStep) {
+            port.reading = r;
+            s->refreshClock();
+            const QVector<Row> rows = s->currentRows();
+            const Row* pair = rowNamed(rows, "time.pair");
+            QVERIFY(pair);
+            QCOMPARE(pair->kind, RowKind::Action);
+            QCOMPARE(pair->label, shell::strings::menuPairing());   // the name the menu gives the screen
+            QVERIFY(!pair->answersTime);
+            QVERIFY(!phoneWords());
+        }
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.pair"));   // Unset: the first thing to do
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
+        s->refreshClock();
+        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
+        port.reading = withPhoneStep.last();
+        s->refreshClock();
+        QCOMPARE(opened, 0);
+        s->activateRow(QStringLiteral("time.pair"));
+        QCOMPARE(opened, 1);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
+        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
+        QVERIFY(phoneWords());
+    }
+
+    /// The battery line says what to do, and whom to call stands under it: the written contact, else the line that names whoever installed the device.
+    void theBatteryLineIsFollowedByWhomToCall() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->setTab(Tab::Time);
+        for (const QString& contact : {QString(), QStringLiteral("0770 123 4567")}) {
+            QVERIFY(f.cfg().update([&contact](config::Config& c) { c.supportContact = contact; }).ok());
+            const QVector<Row> rows = s->currentRows();
+            int battery = -1;
+            for (int i = 0; i < rows.size(); ++i)
+                if (rows[i].id == QLatin1String("time.battery")) battery = i;
+            QVERIFY(battery >= 0 && battery + 1 < rows.size());
+            QCOMPARE(rows[battery].hint, QStringLiteral("قد تكون بطارية ساعة الجهاز فارغة، ويلزم تغييرها."));
+            QCOMPARE(rows[battery + 1].kind, RowKind::Info);
+            QCOMPARE(rows[battery + 1].hint, shell::ErrorPresenter::contactLine(contact, false));
+        }
     }
 
     /// 1.0.6, E-2: whoever has seen «الوقت» while the wall is Unset, whether he goes by the button or by the typed steps, is asked once whether the time
@@ -5892,6 +6032,7 @@ private slots:
     void aDoubtShowsThePhoneStepTheLauncherTheNoteAndThenTheReturnToYesInThatOrder() {
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         time::MemoryTimeStore store;
         store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
@@ -5914,6 +6055,7 @@ private slots:
         for (const bool two : {false, true}) {
             SettingsFixture f;
             f.startSettings();
+            QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             FakePort port;
             port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm, wallIf(two, 12, 40));
             SettingsOverlay* s = f.openSettings();

@@ -80,6 +80,7 @@ private slots:
             const QString where = fitWhere(variant, false, size, textSize);
             SettingsFixture f;
             f.startSettings();
+            QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             f.win().resize(size);
             f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
             FakePort port;
@@ -114,6 +115,42 @@ private slots:
         }
     }
 
+    // The same doubt with no paired phone (1.0.6, E-5): the first step is the button «إقران الجوال», and rulings 691 and 706 hold for it as for the words.
+    void aDoubtWithNoPairedPhoneShowsThePairingButtonAsTheFirstStep_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* textSize : {"normal", "large", "x-large"})
+                QTest::addRow("%dx%d %s", size.width(), size.height(), textSize) << size << QByteArray(textSize);
+    }
+    void aDoubtWithNoPairedPhoneShowsThePairingButtonAsTheFirstStep() {
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+        FakePort port;
+        port.reading = fitReading(FitVariant::Plain, false, true);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        const QString report = fitReport(s, fitWhere(FitVariant::Plain, false, size, textSizeName.constData()));
+        QVERIFY2(s->scrollOffset() == 0 && s->focusedRowId() == QStringLiteral("time.no"), qPrintable(report));
+        const QRect view = s->rowsViewport();
+        for (const char* id : {"time.question", "time.clock", "time.no", "time.confirm"}) {
+            const QRect r = s->rowRect(QString::fromLatin1(id));
+            QVERIFY2(!r.isEmpty() && view.contains(r), qPrintable(report + QStringLiteral(" -- not fully in view: ") + QString::fromLatin1(id)));
+        }
+        const QRect pair = s->rowRect(QStringLiteral("time.pair"));
+        QVERIFY2(!pair.isEmpty(), qPrintable(report));
+        if (textSizeName != "x-large") QVERIFY2(view.contains(pair), qPrintable(report + QStringLiteral(" -- the pairing button is not fully in view")));
+        s->focusRow(QStringLiteral("time.pair"));
+        s->grab();
+        QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.pair"))), qPrintable(report));
+    }
+
     // The ordinary screen (the time trusted, one time): the date and time, the question and «نعم، صحيحان» whole in view when the tab opens, at every window and
     // text size. On 1366x768 at the largest text the button was cut at its bottom.
     void theTrustedTimeShowsItsButtonWholeAtEveryWindowAndTextSize_data() {
@@ -128,6 +165,7 @@ private slots:
         QFETCH(QByteArray, textSizeName);
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         f.win().resize(size);
         f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
         FakePort port;
@@ -159,6 +197,7 @@ private slots:
             const QString where = fitWhere(variant, true, size, textSize) + (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days"));
             SettingsFixture f;
             f.startSettings();
+            QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             f.win().resize(size);
             f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
             FakePort port;

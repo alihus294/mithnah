@@ -185,6 +185,7 @@ private slots:
         time::MemoryTimeStore store;
         time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
         f.rt->host().setTimeSource(&ts);
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
         settle(f);
@@ -213,6 +214,7 @@ private slots:
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
 
+            QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             // the time tab, with the warning: the clock, the question, the yes button and the way down to the steps
             common::CivilDateTime build;
             build.date = common::CivilDate{2025, 1, 1};
@@ -254,6 +256,7 @@ private slots:
                 f.startSettings();
                 f.win().resize(size);
                 ScenePort port(sc.reading);
+                QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
                 SettingsOverlay* s = f.openSettings();
                 QVERIFY(s);
                 s->model()->setTimePort(&port);
@@ -266,7 +269,9 @@ private slots:
     }
 
     // A date before the build is Unset: no yes, no no; the clock, the danger line, the battery hint, the phone step, the launcher and its note (real source).
+    // With no paired phone the step is the button «إقران الجوال» (1.0.6, E-5): settings-time-unset-nophone.
     void timeTabUnset() {
+        for (const bool paired : {true, false})
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             SettingsFixture f;
             f.startSettings();
@@ -278,11 +283,13 @@ private slots:
             time::MemoryTimeStore store;
             time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
             f.rt->host().setTimeSource(&ts);
+            if (paired) QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
             s->setTab(Tab::Time);
             settle(f);
-            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-unset") + sizeTag(size));
+            const QString name = paired ? QStringLiteral("settings-time-unset") : QStringLiteral("settings-time-unset-nophone");
+            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name + sizeTag(size));
             QVERIFY2(why.isEmpty(), qPrintable(why));
         }
     }

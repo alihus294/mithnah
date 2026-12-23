@@ -75,6 +75,7 @@ private slots:
         QFETCH(QByteArray, textSizeName);
         SettingsFixture f;
         f.startSettings();
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
         f.win().resize(size);
         f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
         FakePort port;
