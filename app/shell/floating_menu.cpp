@@ -116,19 +116,18 @@ void MenuPanel::mousePressEvent(QMouseEvent* e) {
 
 // ---- FloatingMenu ------------------------------------------------------------------------------------------------------------------
 
-FloatingMenu::FloatingMenu(OverlayManager* overlays, theme::ThemeController* theme, IdleMonitor* idle, QWidget* parent)
-    : QWidget(parent), overlays_(overlays), theme_(theme), watch_(idle->watch(12000)) {
+FloatingMenu::FloatingMenu(OverlayManager* overlays, theme::ThemeController* theme, QWidget* parent) : QWidget(parent), overlays_(overlays), theme_(theme) {
     setFocusPolicy(Qt::NoFocus);
     setAttribute(Qt::WA_NoSystemBackground);
-    connect(watch_, &IdleWatch::becameIdle, this, [this] {
-        faded_ = true;
-        update();
-    });
-    connect(watch_, &IdleWatch::becameActive, this, [this] {
-        faded_ = false;
-        update();
-    });
     connect(theme_, &theme::ThemeController::changed, this, [this] { relayout(); update(); });
+}
+
+QColor FloatingMenu::labelColor() const { return labelColor_.isValid() ? labelColor_ : theme_->palette().textSecondary; }
+
+void FloatingMenu::setLabelColor(const QColor& color) {
+    if (color == labelColor_) return;
+    labelColor_ = color;
+    update();
 }
 
 void FloatingMenu::attach() {
@@ -150,7 +149,6 @@ void FloatingMenu::toggleFromKeyboard() {
         return;
     }
     if (overlays_->count() == 0) {
-        watch_->touch();
         overlays_->open(menu);
     }
 }
@@ -161,13 +159,14 @@ QRect menuPillRect(QSize window) {
     return QRect(margin, window.height() - h - margin, w, h);   // the end side in RTL is the left
 }
 
-void paintMenuPill(QPainter* p, const QRectF& rect, const theme::Palette& pal, const theme::Metrics& m, bool faded) {
+void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double textScale) {
+    // the approved wall (1920x1080): 54 px at the text size "large" (1.25), on a baseline 71.3 above the window's edge, which is 47.3 above this rectangle's
+    const double unit = rect.height() / 96;
+    const int px = std::max(6, static_cast<int>(54 * unit * textScale / 1.25));
+    text::TextStyle style = text::uiStyle(px, color);
+    const text::LaidText laid = text::layoutText(strings::menuTrigger(), style, rect.width(), 1);
     p->setRenderHint(QPainter::Antialiasing);
-    p->setOpacity(faded ? kMenuPillFadedOpacity : 1.0);
-    p->setBrush(pal.bgSurface);
-    p->setPen(QPen(pal.hairlineBright, 2));
-    p->drawRoundedRect(QRectF(rect.left() + 1, rect.top() + 1, rect.width() - 2, rect.height() - 2), rect.height() / 2.0, rect.height() / 2.0);
-    drawCentered(p, strings::menuTrigger(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary), rect);
+    laid.paint(p, QPointF(rect.left(), rect.bottom() - 47.3 * unit - laid.geometry().baseline()));
 }
 
 void FloatingMenu::relayout() {
@@ -176,14 +175,11 @@ void FloatingMenu::relayout() {
 }
 
 void FloatingMenu::paintEvent(QPaintEvent*) {
-    const theme::Palette& pal = theme_->palette();
-    const theme::Metrics m = theme_->metrics(parentWidget() ? parentWidget()->size() : size());
     QPainter p(this);
-    paintMenuPill(&p, QRectF(rect()), pal, m, faded_);
+    paintMenuLabel(&p, QRectF(rect()), labelColor(), theme_->textScale());
 }
 
 void FloatingMenu::mousePressEvent(QMouseEvent*) {
-    watch_->touch();
     overlays_->toggle(QString::fromLatin1(ids::kMenu));
 }
 

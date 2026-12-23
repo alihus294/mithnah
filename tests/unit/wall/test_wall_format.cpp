@@ -151,21 +151,6 @@ private slots:
         QVERIFY(bottomLineFor(false, false, false, false, false) == BottomLine::Salawat);
         QVERIFY(bottomLineFor(false, false, true, true, false) == BottomLine::None);
         QVERIFY(!secondTurn(common::UtcMs{59999}) && secondTurn(common::UtcMs{60000}) && !secondTurn(common::UtcMs{120000}));
-        QCOMPARE(announcementPage(11999, 3), 0);
-        QCOMPARE(announcementPage(12000, 3), 1);
-        QCOMPARE(announcementPage(36000, 3), 0);
-        QCOMPARE(announcementPage(99999, 1), 0);
-    }
-
-    void marquee() {
-        QVERIFY(marqueeDirection(QStringLiteral("اجتماع بعد الصلاة")) == MarqueeDirection::Leftwards);
-        QVERIFY(marqueeDirection(QStringLiteral("Meeting after prayer")) == MarqueeDirection::Rightwards);
-        QVERIFY(marqueeDirection(QStringLiteral("12345")) == MarqueeDirection::Leftwards);   // no letters: the app's own direction
-        QCOMPARE(marqueeSeconds(0), 14);
-        QCOMPARE(marqueeSeconds(42), 14);
-        QCOMPARE(marqueeSeconds(60), 20);
-        QCOMPARE(marqueeSeconds(240), 60);   // 240 / 3 = 80, clamped at 60
-        QCOMPARE(marqueeSeconds(1000), 60);
     }
 
     void driftStaysInRangeAndMoves() {

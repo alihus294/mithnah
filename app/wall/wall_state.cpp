@@ -75,19 +75,16 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     LayoutInput in;
     in.size = size;
     in.textScale = textScale;
-    in.bannerVisible = bannerVisible;
+    in.announcement = bannerVisible;
     in.hasLogo = hasLogo;
-    in.hasLocation = !s.locationName.isEmpty();
-    in.defaultLocationWarning = s.defaultLocation;
     in.timeWarning = s.timeWarning != TimeWarning::None;
-    in.restoreWarning = s.restoreWarning || s.restoreIncomplete;   // one notice row for both
-    in.restoreIncomplete = s.restoreIncomplete;   // which text it carries
-    in.updateNotice = s.updateNote != UpdateNote::None;   // the same row: it only exists, and never adds a second one
-    in.securityFile = s.securityFile;                      // and so does this one (ruling 817)
-    in.hasEvent = s.hasEvent;
-    in.eventToday = s.hasEvent && s.event.today;           // the strip is never hidden on the event's own day (M-G2 D5)
+    in.notice = noticeRowFor(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
+    in.defaultLocationWarning = s.defaultLocation;
+    in.eventToday = s.hasEvent && s.event.today;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
-    in.hasNext = s.hasNext;
+    in.cells = s.cells.isEmpty() ? 5 : s.cells.size();
+    for (int i = 0; i < s.cells.size(); ++i)
+        if (s.cells[i].next) in.next = i;
     return in;
 }
 

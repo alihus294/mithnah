@@ -20,7 +20,7 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
       errors_(toasts_),
       router_(new KeyRouter(overlays_, this, this)),
       idle_(new IdleMonitor(this)),
-      menu_(new FloatingMenu(overlays_, theme, idle_, this)) {
+      menu_(new FloatingMenu(overlays_, theme, this)) {
     setWindowTitle(QStringLiteral("Mithnah"));
     setLayoutDirection(Qt::RightToLeft);
     setFocusPolicy(Qt::StrongFocus);

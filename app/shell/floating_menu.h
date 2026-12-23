@@ -1,16 +1,16 @@
-// The floating menu: a small "القائمة" pill in the bottom corner (the end side in RTL) that opens a list of everything the F-keys do, so a
+// The floating menu: the word "القائمة" in the bottom corner (the end side in RTL) that opens a list of everything the F-keys do, so a
 // caretaker who never learned a shortcut can still reach settings, the library, the tracker, pairing, help and quit with the mouse or a
-// finger. The pill fades after 12 s without input (IdleWatch) and wakes on any activity. Entries whose overlay has no factory are not
+// finger. It is plain text on the wall, with nothing behind it (ruling 887). Entries whose overlay has no factory are not
 // shown; "quit" always is. The open list is an ordinary overlay (level kMenu), so Esc and click-outside close it and any other overlay
 // opening closes it too.
 #pragma once
 
+#include <QColor>
 #include <QRect>
 #include <QRectF>
 #include <QSize>
 #include <QWidget>
 
-#include "shell/idle_monitor.h"
 #include "shell/overlay.h"
 #include "shell/overlay_manager.h"
 #include "theme/theme_controller.h"
@@ -26,13 +26,9 @@ namespace mithnah::shell {
 /// includes the wall; the wall includes this.
 QRect menuPillRect(QSize window);
 
-/// The pill's opacity after 12 s without input (D20: 0.45 gave the label 3.73-3.92:1 on its faded fill, 0.70 gives 6.69-7.04:1). The fade is per primitive in
-/// paintMenuPill: the opacity is set, then the fill and the text are drawn, so the label sits on the already faded fill.
-inline constexpr double kMenuPillFadedOpacity = 0.70;
-
-/// Paints the pill into `rect` (device pixels, the widget's own rectangle when painted by FloatingMenu): the fill, the 2 px hairline and the label, faded or not.
-/// FloatingMenu::paintEvent and the tests call this one function.
-void paintMenuPill(QPainter* p, const QRectF& rect, const theme::Palette& pal, const theme::Metrics& m, bool faded);
+/// Paints the label into `rect` (menuPillRect, or the widget's own rectangle): plain text on whatever is behind it, in the middle of the rectangle's width, on
+/// the baseline the wall's bottom line stands on. FloatingMenu::paintEvent and the tests call this one function.
+void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double textScale);
 
 struct MenuEntry {
     QString overlayId;     ///< the overlay to toggle; ids::kQuit opens the quit guard
@@ -78,11 +74,13 @@ private:
 class FloatingMenu : public QWidget {
     Q_OBJECT
 public:
-    FloatingMenu(OverlayManager* overlays, theme::ThemeController* theme, IdleMonitor* idle, QWidget* parent);
+    FloatingMenu(OverlayManager* overlays, theme::ThemeController* theme, QWidget* parent);
     /// Registers the "menu" overlay factory (entries filtered at open time) and closes the menu when another overlay opens.
     void attach();
     void relayout();
-    bool faded() const { return faded_; }
+    /// The label's colour: the wall sets the one that reads on its plate; until then the theme's secondary text.
+    void setLabelColor(const QColor& color);
+    QColor labelColor() const;
     /// F2: opens the menu when nothing else is open, closes it when it is the open one (a panel in front keeps the key to itself).
     void toggleFromKeyboard();
 
@@ -93,8 +91,7 @@ protected:
 private:
     OverlayManager* overlays_;
     theme::ThemeController* theme_;
-    IdleWatch* watch_;
-    bool faded_ = false;
+    QColor labelColor_;
 };
 
 }  // namespace mithnah::shell

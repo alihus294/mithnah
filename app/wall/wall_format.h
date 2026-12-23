@@ -46,12 +46,6 @@ QString hijriText(const hijri::HijriDate& date, bool night = false);
 /// "٣ رجب": the meta line of the upcoming event.
 QString hijriDayMonth(const hijri::HijriDate& date);
 
-/// Announcement scroll: Arabic text moves leftwards (right-to-left), Latin text rightwards (spec-renderer-1). Dominance by letter count.
-enum class MarqueeDirection { Leftwards, Rightwards };
-MarqueeDirection marqueeDirection(const QString& text);
-/// clamp(14, round(len / 3), 60) seconds for one pass.
-int marqueeSeconds(int length);
-
 /// Burn-in protection: the clock zone shifts by up to +-8 design px, a function of the minute (x: period 300 s, y: period 420 s), so the
 /// same pixels do not carry the same ink all day. Pure in the instant.
 inline constexpr int kDriftAmplitude = 8;

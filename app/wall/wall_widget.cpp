@@ -6,10 +6,12 @@
 #include <QMouseEvent>
 #include <QPainter>
 
-#include <cmath>
+#include <algorithm>
+#include <memory>
 
+#include "shell/floating_menu.h"
 #include "shell/main_window.h"
-#include "wall/wall_format.h"
+#include "wall/wall_turns.h"
 
 namespace mithnah::wall {
 
@@ -25,15 +27,6 @@ QImage loadLogo(const QString& path) {
     return img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
-namespace {
-bool sameInput(const LayoutInput& a, const LayoutInput& b) {
-    return a.size == b.size && a.textScale == b.textScale && a.bannerVisible == b.bannerVisible && a.hasLogo == b.hasLogo &&
-           a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.restoreIncomplete == b.restoreIncomplete && a.updateNotice == b.updateNotice && a.securityFile == b.securityFile && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
-           a.hasEvent == b.hasEvent && a.eventToday == b.eventToday && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext &&
-           a.clockMinDesignPx == b.clockMinDesignPx && a.clockEmergencyDesignPx == b.clockEmergencyDesignPx;   // eventToday: ruling 864 (6)
-}
-}  // namespace
-
 WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme, const QString& logoPath, QWidget* parent)
     : QWidget(parent), controller_(controller), theme_(theme), logoPath_(logoPath) {
     setFocusPolicy(Qt::NoFocus);
@@ -42,14 +35,15 @@ WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme
     auto timer = std::make_shared<QElapsedTimer>();
     timer->start();
     mono_ = [timer] { return timer->elapsed(); };
-    marqueeTimer_.setInterval(40);
-    marqueeTimer_.setTimerType(Qt::CoarseTimer);
-    connect(&marqueeTimer_, &QTimer::timeout, this, &WallWidget::onMarqueeTick);
+    pageTimer_.setInterval(static_cast<int>(kAnnouncementPageMs));
+    pageTimer_.setTimerType(Qt::CoarseTimer);
+    connect(&pageTimer_, &QTimer::timeout, this, &WallWidget::onPageDue);
     hideTimer_.setSingleShot(true);
     connect(&hideTimer_, &QTimer::timeout, this, &WallWidget::onHideDue);
     connect(theme_, &theme::ThemeController::changed, this, [this] {
         painter_.invalidate();
         relayout();
+        syncBannerTimers();   // another text size cuts an announcement into other pages
         update();
     });
     connect(controller_, &WallController::changed, this, &WallWidget::onState);
@@ -63,54 +57,72 @@ WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme
     }
     const WallState& s = controller_->state();
     banner_.configure(s.bannerEnabled, s.announcement, s.announcementHideSeconds, mono_());
-    layout_ = computeLayout(layoutInput());
-    input_ = layoutInput();
+    relayout();
     syncBannerTimers();
 }
 
 LayoutInput WallWidget::layoutInput() const {
-    return layoutInputFor(controller_->state(), size().isEmpty() ? QSize(1920, 1080) : size(), theme_->textScale(), banner_.visible(), !logo_.isNull());
+    LayoutInput in = layoutInputFor(controller_->state(), size().isEmpty() ? QSize(1920, 1080) : size(), theme_->textScale(), banner_.visible(), !logo_.isNull());
+    if (!logo_.isNull()) in.logoAspect = static_cast<double>(logo_.width()) / logo_.height();
+    return in;
 }
 
 void WallWidget::relayout() {
     input_ = layoutInput();
-    layout_ = computeLayout(input_);
+    layout_ = painter_.layoutFor(input_, banner_.text());
+    styleMenu();
+}
+
+void WallWidget::styleMenu() {
+    // the shell knows nothing of the wall's looks: it is told the colour that reads on this plate
+    if (auto* window = qobject_cast<shell::MainWindow*>(this->window())) window->menu()->setLabelColor(wallPalette(controller_->state().look).soft);
 }
 
 BannerFrame WallWidget::bannerFrame() const {
     BannerFrame f;
     f.visible = banner_.visible();
     f.text = banner_.text();
+    f.page = page_;
     f.closeHovered = hoverClose_;
-    if (f.visible) {
-        const double cycleMs = marqueeSeconds(f.text.size()) * 1000.0;
-        const qint64 elapsed = mono_() - marqueeStartMs_;
-        f.phase = std::fmod(static_cast<double>(elapsed), cycleMs) / cycleMs;
-    }
     return f;
+}
+
+bool WallWidget::announcementShown() const { return bottomLineOf(controller_->state(), banner_.visible()) == BottomLine::Announcement; }
+
+int WallWidget::announcementPages() {
+    if (!banner_.visible()) return 0;
+    LayoutInput in = input_;
+    in.announcementLines = 1;
+    const Slot line = computeLayout(in).bottomLine;
+    return painter_.announcement(banner_.text(), line.box.width(), line.px).pages();
 }
 
 void WallWidget::resizeEvent(QResizeEvent*) {
     painter_.invalidate();
     relayout();
+    syncBannerTimers();
 }
 
 void WallWidget::syncBannerTimers() {
-    if (banner_.visible() && !banner_.paused()) {
-        if (!marqueeTimer_.isActive()) {
-            marqueeStartMs_ = mono_();
-            marqueeTimer_.start();
+    if (!banner_.paused()) {   // the pointer on a page holds it
+        if (announcementPages() > 1) {
+            if (!pageTimer_.isActive()) pageTimer_.start();
+        } else {
+            pageTimer_.stop();
+            page_ = 0;
         }
     } else {
-        marqueeTimer_.stop();
+        pageTimer_.stop();
     }
     const auto due = banner_.hideInMs(mono_());
     if (due) hideTimer_.start(static_cast<int>(std::min<qint64>(*due + 1, 3600000 + 1000)));
     else hideTimer_.stop();
 }
 
-void WallWidget::onMarqueeTick() {
-    if (!layout_.bannerText.isEmpty()) update(layout_.bannerText.toAlignedRect());
+void WallWidget::onPageDue() {
+    const int pages = announcementPages();
+    page_ = pages > 1 ? (page_ + 1) % pages : 0;
+    if (!layout_.bottom.isEmpty()) update(layout_.bottom.toAlignedRect());
 }
 
 void WallWidget::onHideDue() {
@@ -128,37 +140,42 @@ void WallWidget::onHideDue() {
 void WallWidget::onState(unsigned groups) {
     const WallState& s = controller_->state();
     const bool bannerBefore = banner_.visible();
-    if (groups & kGroupBanner) banner_.configure(s.bannerEnabled, s.announcement, s.announcementHideSeconds, mono_());
-    const LayoutInput in = layoutInput();
-    const bool relayoutNeeded = !sameInput(in, input_);
+    if (groups & kGroupBanner) {
+        banner_.configure(s.bannerEnabled, s.announcement, s.announcementHideSeconds, mono_());
+        page_ = 0;
+    }
+    if (groups & kGroupLook) styleMenu();
+    const bool relayoutNeeded = (groups & kGroupBanner) || layoutInput() != input_;
     if (relayoutNeeded) relayout();
     if (bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
     if (relayoutNeeded || (groups & (kGroupLook | kGroupBanner))) {
         update();
         return;
     }
-    const QPointF drift(s.drift.x() * layout_.unit, s.drift.y() * layout_.unit);
     auto add = [this](const QRectF& r) {
         if (!r.isEmpty()) update(r.adjusted(-3, -3, 3, 3).toAlignedRect());
     };
-    if (groups & kGroupMasthead) add(layout_.masthead.united(layout_.location).united(layout_.restoreWarning).united(layout_.defaultWarning).united(layout_.timeWarning));
-    if (groups & kGroupDates) add(layout_.dates);
-    if (groups & kGroupClock) add(layout_.clock.translated(drift));
-    if (groups & kGroupNextBlock) add(layout_.nextBlock.united(layout_.unavailable).translated(drift));
-    if (groups & kGroupCountdown) add(layout_.countdown.translated(drift));
-    // the highlighted cell's glow reaches 8 design px outside its cell and the cell's border half its width more: repaint a margin
-    if (groups & kGroupRow) {
-        const double halo = kRowHaloDesignPx * layout_.unit;
-        add(layout_.prayerRow.adjusted(-halo, -halo, halo, halo));
+    // a notice that comes or goes changes the layout; here only its words can have changed
+    if (groups & kGroupMasthead) {
+        add(layout_.mosque.box);
+        add(layout_.timeWarning.box);
+        add(layout_.notice.box);
+        add(layout_.defaultWarning.box);
     }
-    if (groups & kGroupEvent) add(layout_.eventStrip);
-    if (groups & kGroupClock && (groups & kGroupNextBlock) && (groups & kGroupCountdown)) add(layout_.clockZone);   // the zone moved
+    if (groups & kGroupDates) add(layout_.date.box.united(layout_.gregorian.box));
+    if (groups & kGroupClock) add(layout_.clock.box);   // its box holds the drift
+    if (groups & (kGroupRow | kGroupNextBlock)) add(layout_.prayerRow);
+    else if (groups & kGroupCountdown) add(layout_.remaining.box);
+    if (groups & kGroupEvent) {
+        add(layout_.bottom);
+        if (hoverClose_ && !announcementShown()) hoverClose_ = false;
+    }
 }
 
 void WallWidget::paintEvent(QPaintEvent* event) {
     QPainter p(this);
     p.setClipRegion(event->region());
-    painter_.paint(&p, controller_->state(), layout_, theme_->palette(), theme_->textScale(), bannerFrame());
+    painter_.paint(&p, controller_->state(), layout_, bannerFrame());
 }
 
 void WallWidget::setHover(bool inside, bool onClose) {
@@ -169,14 +186,14 @@ void WallWidget::setHover(bool inside, bool onClose) {
     }
     if (onClose != hoverClose_) {
         hoverClose_ = onClose;
-        update(layout_.bannerClose.toAlignedRect());
+        update(layout_.bottomClose.toAlignedRect());
     }
 }
 
 void WallWidget::mouseMoveEvent(QMouseEvent* event) {
-    if (!banner_.visible()) return setHover(false, false);
+    if (!announcementShown()) return setHover(false, false);
     const QPointF pos = event->localPos();
-    setHover(layout_.banner.contains(pos), layout_.bannerClose.contains(pos));
+    setHover(layout_.bottom.contains(pos), layout_.bottomClose.contains(pos));
 }
 
 void WallWidget::leaveEvent(QEvent*) { setHover(false, false); }
@@ -187,12 +204,13 @@ void WallWidget::showEvent(QShowEvent*) {
     if (overlaysWatched_) return;
     if (auto* window = qobject_cast<shell::MainWindow*>(this->window())) {
         overlaysWatched_ = true;
+        styleMenu();   // the widget stands in its window only now
         connect(window->overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { reloadLogoIfChanged(); });
     }
 }
 
 void WallWidget::mousePressEvent(QMouseEvent* event) {
-    if (banner_.visible() && layout_.bannerClose.contains(event->localPos())) {
+    if (announcementShown() && layout_.bottomClose.contains(event->localPos())) {
         banner_.dismiss();
         hoverBanner_ = false;
         hoverClose_ = false;

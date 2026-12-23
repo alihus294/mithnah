@@ -32,9 +32,11 @@ public:
     const WallLayout& layout() const { return layout_; }
     WallPainter& painter() { return painter_; }
     AnnouncementBanner& banner() { return banner_; }
-    /// A monotonic millisecond source for the marquee and the auto-hide (default: QElapsedTimer since construction). Tests inject theirs.
+    /// A monotonic millisecond source for the auto-hide (default: QElapsedTimer since construction). Tests inject theirs.
     void setMonotonic(std::function<qint64()> now) { mono_ = std::move(now); }
-    bool marqueeRunning() const { return marqueeTimer_.isActive(); }
+    /// The timer that turns the pages of a long announcement; never running for one or two lines.
+    bool pagesTurning() const { return pageTimer_.isActive(); }
+    int page() const { return page_; }
     int autoHideDelayMs() const { return hideTimer_.isActive() ? hideTimer_.interval() : -1; }
     /// Re-reads logo.png when it changed on disk (size or time stamp). Called after every config change, and whenever a screen above the
     /// wall closes (saving or removing the logo in the settings changes no config key, so nothing else would tell the wall).
@@ -62,7 +64,12 @@ private:
     void relayout();
     void syncBannerTimers();
     void onHideDue();
-    void onMarqueeTick();
+    void onPageDue();
+    void styleMenu();
+    /// How many pages the announcement takes at this size (0: none on the wall).
+    int announcementPages();
+    /// The announcement is on the bottom line now (it takes turns with an event of the day).
+    bool announcementShown() const;
     void setHover(bool inside, bool onClose);
 
     WallController* controller_;
@@ -75,10 +82,10 @@ private:
     LayoutInput input_;
     WallPainter painter_;
     AnnouncementBanner banner_;
-    QTimer marqueeTimer_;
+    QTimer pageTimer_;
     QTimer hideTimer_;
     std::function<qint64()> mono_;
-    qint64 marqueeStartMs_ = 0;
+    int page_ = 0;
     bool hoverBanner_ = false;
     bool hoverClose_ = false;
     bool overlaysWatched_ = false;

@@ -101,21 +101,6 @@ QString hijriText(const hijri::HijriDate& date, bool night) {
     return (night ? strings::nightOf() + QStringLiteral(" ") : QString()) + hijriDayMonth(date) + QStringLiteral(" ") + text::arabicIndicNumber(date.y) + QStringLiteral(" ") + strings::hijriYearSuffix();
 }
 
-MarqueeDirection marqueeDirection(const QString& text) {
-    int arabic = 0, latin = 0;
-    for (const QChar c : text) {
-        const ushort u = c.unicode();
-        if ((u >= 0x0600 && u <= 0x06FF) || (u >= 0x0750 && u <= 0x077F) || (u >= 0xFB50 && u <= 0xFDFF) || (u >= 0xFE70 && u <= 0xFEFF)) ++arabic;
-        else if ((u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z')) ++latin;
-    }
-    return arabic >= latin ? MarqueeDirection::Leftwards : MarqueeDirection::Rightwards;
-}
-
-int marqueeSeconds(int length) {
-    const int s = static_cast<int>(std::lround(length / 3.0));
-    return std::max(14, std::min(60, s));
-}
-
 QPoint burnInDrift(common::UtcMs utc) {
     const std::int64_t minute = common::floorDiv(utc.ms, common::kMsPerMinute);
     const double t = static_cast<double>(minute) * 60.0;   // seconds, whole minutes

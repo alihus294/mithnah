@@ -44,8 +44,5 @@ inline BottomLine bottomLineFor(bool eventToday, bool announcement, bool eventCo
 
 /// A long announcement's pages change every 12 s, with no animation.
 inline constexpr std::int64_t kAnnouncementPageMs = 12000;
-inline int announcementPage(std::int64_t elapsedMs, int pages) {
-    return pages <= 1 ? 0 : static_cast<int>(common::floorMod(common::floorDiv(elapsedMs, kAnnouncementPageMs), static_cast<std::int64_t>(pages)));
-}
 
 }  // namespace mithnah::wall
