@@ -48,6 +48,29 @@ SavedTime tied(std::int64_t ms, bool perRun = false) {
     return s;
 }
 
+common::CivilDateTime typed(int y, int m, int d, int hh, int mi) {
+    common::CivilDateTime f;
+    f.date = common::CivilDate{y, m, d};
+    f.hour = hh;
+    f.minute = mi;
+    return f;
+}
+
+std::string codeOf(const common::Status& s) { return s.ok() ? std::string() : s.error().code; }
+
+/// A PC whose time is wrong by an hour, with a time confirmed before: what a refused entry must leave exactly as it was.
+struct EntryPc {
+    common::FakeClock clock;
+    MemoryTimeStore store;
+    TimeSource ts;
+    explicit EntryPc(common::UtcMs windows = at(2027, 3, 1, 12, 0), const char* zoneName = "Asia/Baghdad", int offset = 10800)
+        : clock(windows, offset), ts(clock, zone(zoneName), kBuild, store) {}
+    std::uint64_t hold(const common::CivilDateTime& t) {
+        const WallEntryAnswer r = ts.beginWallEntry(t);
+        return r.ok() ? r.entry.id : 0;
+    }
+};
+
 }  // namespace
 
 class TestTimeSource : public QObject {
@@ -2634,6 +2657,202 @@ private slots:
         QVERIFY(r.lostAtRestart);
         QVERIFY(!r.tied);
         QVERIFY(!countsDown(trustOf(r.warnings), r.tied));
+    }
+
+    // ---- the time typed at the wall (1.0.6, lane H) ----
+
+    void aTypedTimeIsHeldThenSavedAsAPhonesTime() {
+        EntryPc pc;   // Windows 15:00 in Baghdad
+        (void)pc.ts.read();
+        const int writes = pc.store.writes;
+        const WallEntryAnswer r = pc.ts.beginWallEntry(typed(2027, 3, 15, 16, 35));
+        QVERIFY(r.ok());
+        QVERIFY(!r.entry.olderThanLastSeen);
+        QVERIFY(!r.entry.thisRunOnly);
+        QVERIFY(!r.entry.twice);
+        QCOMPARE(pc.store.writes, writes);                       // read back first: nothing is saved
+        QCOMPARE(pc.ts.read().wall.date.d, 1);
+        pc.clock.advanceMs(90 * common::kMsPerSecond);           // it runs on while he reads
+        QVERIFY(pc.ts.wallEntry().has_value());
+        QCOMPARE(pc.ts.wallEntry()->wall.minute, 36);
+        QCOMPARE(pc.ts.wallEntry()->wall.second, 30);
+        QVERIFY(pc.ts.setTimeAtWall(r.entry.id).ok());
+        const TimeReading now = pc.ts.read();
+        QCOMPARE(now.utc.ms, at(2027, 3, 15, 13, 36, 30).ms);
+        QVERIFY(trustOf(now.warnings) == TimeTrust::Trusted);
+        QVERIFY(now.tied);
+        QCOMPARE(pc.store.lastSeen()->ms, now.utc.ms);
+        QVERIFY(!pc.ts.wallEntry().has_value());
+        QCOMPARE(codeOf(pc.ts.setTimeAtWall(r.entry.id)), std::string("time.no_pending_proposal"));   // once
+        pc.store.reload();
+        QCOMPARE(pc.ts.read().utc.ms, now.utc.ms);
+    }
+
+    void aTypedTimeThatCannotBeRightIsRefusedAndChangesNothing() {
+        struct Case { common::CivilDateTime t; WallRefusal why; };
+        const Case cases[] = {{typed(2027, 2, 31, 10, 0), WallRefusal::Invalid},  {typed(2027, 13, 1, 10, 0), WallRefusal::Invalid},
+                              {typed(2027, 3, 0, 10, 0), WallRefusal::Invalid},   {typed(2027, 3, 1, 24, 0), WallRefusal::Invalid},
+                              {typed(2027, 3, 1, 10, 60), WallRefusal::Invalid},  {typed(2027, 2, 29, 10, 0), WallRefusal::Invalid},
+                              {typed(2026, 12, 1, 2, 59), WallRefusal::BeforeBuild}, {typed(2010, 1, 1, 0, 0), WallRefusal::BeforeBuild},
+                              {typed(2800, 1, 1, 0, 0), WallRefusal::OutOfRange}};
+        for (const Case& c : cases) {
+            EntryPc pc;
+            (void)pc.ts.read();
+            const std::int64_t before = pc.ts.read().utc.ms;
+            const int writes = pc.store.writes;
+            const std::uint64_t old = pc.hold(typed(2027, 3, 2, 10, 0));
+            QVERIFY(old != 0);
+            QVERIFY(pc.ts.beginWallEntry(c.t).refusal == c.why);
+            QVERIFY(!pc.ts.wallEntry().has_value());                                       // and the one before it is not left behind to be saved
+            QCOMPARE(codeOf(pc.ts.setTimeAtWall(old)), std::string("time.no_pending_proposal"));
+            QCOMPARE(pc.store.writes, writes);
+            QCOMPARE(pc.ts.read().utc.ms, before);
+        }
+        EntryPc pc;
+        QVERIFY(pc.ts.beginWallEntry(typed(2026, 12, 1, 3, 0)).ok());   // the build itself, in Baghdad
+        QVERIFY(pc.ts.beginWallEntry(typed(2028, 2, 29, 0, 0)).ok());
+    }
+
+    void anHourTheClocksJumpOverIsRefused() {
+        EntryPc pc(at(2027, 3, 1, 12, 0), "America/New_York", -18000);   // 14 March 2027: 02:00 becomes 03:00
+        QVERIFY(pc.ts.beginWallEntry(typed(2027, 3, 14, 2, 30)).refusal == WallRefusal::NoSuchTime);
+        QVERIFY(!pc.ts.wallEntry().has_value());
+        QVERIFY(pc.ts.beginWallEntry(typed(2027, 3, 14, 1, 59)).ok());
+        QVERIFY(pc.ts.beginWallEntry(typed(2027, 3, 14, 3, 0)).ok());
+    }
+
+    void anHourTheClockShowsTwiceFollowsWindowsOnlyWhenWindowsIsBelievable() {
+        // 7 November 2027, New York: 01:30 is 05:30 UTC and again 06:30 UTC
+        struct Case { common::UtcMs windows; int offset; common::UtcMs taken; };
+        const Case cases[] = {{at(2027, 11, 7, 5, 0), -14400, at(2027, 11, 7, 5, 30)},
+                              {at(2027, 11, 7, 6, 50), -18000, at(2027, 11, 7, 6, 30)},
+                              {at(2010, 1, 1, 0, 0), -18000, at(2027, 11, 7, 5, 30)}};   // a dead battery's winter says nothing about tonight
+        for (const Case& c : cases) {
+            EntryPc pc(c.windows, "America/New_York", c.offset);
+            const WallEntryAnswer r = pc.ts.beginWallEntry(typed(2027, 11, 7, 1, 30));
+            QVERIFY(r.ok());
+            QVERIFY(r.entry.twice);
+            QVERIFY(pc.ts.setTimeAtWall(r.entry.id).ok());
+            QCOMPARE(pc.ts.read().utc.ms, c.taken.ms);
+        }
+    }
+
+    void aTypedTimeBeforeTheLastSeenIsSaidAndMayBeSaved() {
+        EntryPc pc;
+        (void)pc.ts.read();   // the stamp: 15:00
+        const WallEntryAnswer ten = pc.ts.beginWallEntry(typed(2027, 3, 1, 14, 50));
+        QVERIFY(ten.ok());
+        QVERIFY(!ten.entry.olderThanLastSeen);   // ten minutes: not yet
+        const WallEntryAnswer r = pc.ts.beginWallEntry(typed(2027, 3, 1, 14, 49));
+        QVERIFY(r.ok());
+        QVERIFY(r.entry.olderThanLastSeen);
+        QVERIFY(pc.ts.wallEntry()->olderThanLastSeen);
+        QVERIFY(pc.ts.setTimeAtWall(r.entry.id).ok());
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Trusted);   // the stamp went back with it
+        QCOMPARE(pc.ts.read().wall.minute, 49);
+    }
+
+    void aTypedTimeUnderADeadBatteryHoldsForThisRunOnly() {
+        EntryPc pc(at(2010, 1, 1, 0, 5));
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Unset);
+        const WallEntryAnswer r = pc.ts.beginWallEntry(typed(2027, 3, 15, 16, 35));
+        QVERIFY(r.ok());
+        QVERIFY(r.entry.thisRunOnly);
+        QVERIFY(pc.ts.setTimeAtWall(r.entry.id).ok());
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Trusted);
+        QVERIFY(pc.ts.read().lostAtRestart);
+        QVERIFY(pc.store.saved().perRun);
+        pc.store.reload();
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Unset);   // asked for again
+        pc.clock.setUtc(at(2027, 3, 16, 5, 0));
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Doubt);
+    }
+
+    void aFailedSaveOfATypedTimeChangesNothing() {
+        EntryPc pc;
+        (void)pc.ts.read();
+        const std::uint64_t phone = pc.ts.proposeFromPhone(at(2027, 3, 1, 14, 0)).id;
+        const std::uint64_t id = pc.hold(typed(2027, 3, 15, 16, 35));
+        pc.store.failWrites = true;
+        QCOMPARE(codeOf(pc.ts.setTimeAtWall(id)), std::string("store.write_failed"));
+        QCOMPARE(pc.ts.read().wall.date.d, 1);
+        QVERIFY(pc.ts.hasPendingProposal());
+        QVERIFY(phone != 0);
+        pc.store.failWrites = false;
+        QVERIFY(pc.ts.setTimeAtWall(id).ok());   // the entry was still held
+        QCOMPARE(pc.ts.read().wall.date.d, 15);
+    }
+
+    void anEntryIsVoidWhenSomethingMayHaveMadeItWrong() {
+        enum class What { TooOld, SleepByTicks, SleepByEvent, WindowsForward, WindowsBack, Zone, Phone, Acknowledged, WindowsTime, Cancelled, Another };
+        for (const What w : {What::TooOld, What::SleepByTicks, What::SleepByEvent, What::WindowsForward, What::WindowsBack, What::Zone, What::Phone,
+                             What::Acknowledged, What::WindowsTime, What::Cancelled, What::Another}) {
+            EntryPc pc;
+            (void)pc.ts.read();
+            const std::uint64_t id = pc.hold(typed(2027, 3, 15, 16, 35));
+            QVERIFY(id != 0);
+            pc.clock.advanceMs(TimeSource::kWallEntryLifetimeMs);
+            QVERIFY(pc.ts.wallEntry().has_value());   // the last moment it holds
+            switch (w) {
+                case What::TooOld: pc.clock.advanceMs(1); break;
+                case What::SleepByTicks: pc.clock.sleepMs(TimeSource::kWallEntrySleepMs, false, true); break;
+                case What::SleepByEvent: pc.ts.powerEvent(TimeSource::PowerEvent::Suspend); break;
+                case What::WindowsForward: pc.clock.setUtc(common::plusMs(pc.clock.nowUtc(), TimeSource::kIgnoreBelowMs)); break;
+                case What::WindowsBack: pc.clock.setUtc(common::plusMs(pc.clock.nowUtc(), -TimeSource::kIgnoreBelowMs)); break;
+                case What::Zone: pc.ts.setZone(zone("Asia/Tehran")); break;
+                case What::Phone: QVERIFY(pc.ts.confirmProposal(pc.ts.proposeFromPhone(at(2027, 3, 1, 14, 0)).id).ok()); break;
+                case What::Acknowledged: QVERIFY(pc.ts.acknowledgeClock().ok()); break;
+                case What::WindowsTime: QVERIFY(pc.ts.useWindowsTime().ok()); break;
+                case What::Cancelled: pc.ts.cancelWallEntry(); break;
+                case What::Another: QVERIFY(pc.hold(typed(2027, 3, 16, 9, 0)) != id); break;
+            }
+            const std::int64_t before = pc.ts.read().utc.ms;
+            const int writes = pc.store.writes;
+            QCOMPARE(pc.ts.wallEntry().has_value(), w == What::Another);
+            QCOMPARE(codeOf(pc.ts.setTimeAtWall(id)), std::string("time.no_pending_proposal"));
+            QCOMPARE(pc.ts.read().utc.ms, before);
+            QCOMPARE(pc.store.writes, writes);
+        }
+    }
+
+    void aWindowsClockSetAndSetBackStillVoidsTheEntry() {
+        EntryPc pc;
+        (void)pc.ts.read();
+        const std::uint64_t id = pc.hold(typed(2027, 3, 15, 16, 35));
+        pc.clock.setUtc(at(2027, 5, 1, 0, 0));
+        (void)pc.ts.read();   // seen by the wall's own reading
+        pc.clock.setUtc(at(2027, 3, 1, 12, 0));
+        (void)pc.ts.read();
+        QVERIFY(!pc.ts.wallEntry().has_value());
+        QCOMPARE(codeOf(pc.ts.setTimeAtWall(id)), std::string("time.no_pending_proposal"));
+    }
+
+    void onlyOneOfATypedTimeAndAPhonesProposalWins() {
+        EntryPc pc;
+        (void)pc.ts.read();
+        const std::uint64_t id = pc.hold(typed(2027, 3, 15, 16, 35));
+        const std::uint64_t phone = pc.ts.proposeFromPhone(at(2027, 3, 1, 14, 0)).id;
+        QVERIFY(phone != 0);
+        QVERIFY(pc.ts.wallEntry().has_value());        // a proposal alone changes nothing
+        QVERIFY(pc.ts.setTimeAtWall(id).ok());
+        QVERIFY(!pc.ts.hasPendingProposal());
+        QCOMPARE(codeOf(pc.ts.confirmProposal(phone)), std::string("time.no_pending_proposal"));
+        QCOMPARE(pc.ts.read().wall.date.d, 15);
+        // declined at the wall: the entry he was typing is still good
+        EntryPc other;
+        (void)other.ts.read();
+        const std::uint64_t kept = other.hold(typed(2027, 3, 15, 16, 35));
+        QVERIFY(other.ts.proposeFromPhone(at(2027, 3, 1, 14, 0)).id != 0);
+        other.ts.discardProposal();
+        QVERIFY(other.ts.setTimeAtWall(kept).ok());
+    }
+
+    void aTypedTimeIsKeptUnderAWrongWindowsZone() {
+        EntryPc pc(at(2027, 3, 1, 12, 0), "Asia/Baghdad", 0);   // Windows is on London's zone
+        const std::uint64_t id = pc.hold(typed(2027, 3, 1, 15, 0));
+        QVERIFY(pc.ts.setTimeAtWall(id).ok());
+        QCOMPARE(pc.ts.read().utc.ms, at(2027, 3, 1, 12, 0).ms);
+        QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Zone);
     }
 };
 

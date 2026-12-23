@@ -304,6 +304,30 @@ struct TimeProposal {
     common::CivilDateTime proposedWall;   ///< the phone's time in the mosque's zone (to show at the wall)
 };
 
+/// A date and time typed at the wall, as core holds it while the man reads it back (1.0.6, ruling 377's Phase 6). It changes nothing by itself.
+struct WallEntry {
+    std::uint64_t id = 0;            ///< pass to setTimeAtWall
+    common::CivilDateTime wall;      ///< what the wall would show NOW: the typed time plus the time that has passed since
+    bool olderThanLastSeen = false;  ///< more than 10 minutes before a time this PC has already shown: a warning, not a refusal
+    bool thisRunOnly = false;        ///< Windows' own time is before the build (a dead battery): the time would be asked for again after a restart
+    bool twice = false;              ///< the clock shows this time twice that night (summer time ends); see beginWallEntry() for the one that is taken
+};
+
+/// Why a typed date and time was not taken.
+enum class WallRefusal {
+    None,
+    Invalid,       ///< no such date or hour (31 February): never made into another one
+    NoSuchTime,    ///< the clocks of the mosque's zone jump over it that night
+    BeforeBuild,   ///< earlier than the build: it cannot be right
+    OutOfRange,    ///< after year 9999, or more than 400 years from Windows' time
+};
+
+struct WallEntryAnswer {
+    WallRefusal refusal = WallRefusal::None;
+    WallEntry entry;   ///< refusal None only
+    bool ok() const { return refusal == WallRefusal::None; }
+};
+
 class TimeSource {
 public:
     static constexpr std::int64_t kIgnoreBelowMs = 2 * common::kMsPerMinute;          // ruling 12
@@ -353,6 +377,21 @@ public:
     /// correction that held for this run only has ended all the same if Windows was set before the call, as with any reading.)
     common::Status useWindowsTime();
     bool hasPendingProposal() const { return pending_.has_value(); }
+
+    /// Wall-only: somebody typed the date and time of the mosque's clock on the wall. Checks them and holds them, for the screen that reads them back; it
+    /// replaces an entry held before, also when it refuses. Nothing is saved and no proposal is touched.
+    /// A time the clock shows twice: the first, unless Windows' own time is after the build and its offset is the second's.
+    WallEntryAnswer beginWallEntry(const common::CivilDateTime& wall);
+    /// The entry held now, its time run on. None when there is none or it is void: older than 5 minutes, or something may have made it wrong since (a
+    /// sleep, Windows' clock set, the mosque's zone changed, any other confirmation of a time).
+    std::optional<WallEntry> wallEntry() const;
+    /// The man said the entry `id` is right: the wall shows it from now on, as a phone's time that was confirmed (saveTied: for this run only while Windows
+    /// is before the build). Drops a pending proposal and ends the quiet window. Errors: "time.no_pending_proposal" (void or another entry: nothing waits for the answer), or the store's,
+    /// after which nothing has changed and the entry is still held.
+    common::Status setTimeAtWall(std::uint64_t id);
+    void cancelWallEntry() { entry_.reset(); }
+    static constexpr std::int64_t kWallEntryLifetimeMs = 5 * common::kMsPerMinute;
+    static constexpr std::int64_t kWallEntrySleepMs = 5 * common::kMsPerSecond;   // sinceBootMs() ahead of monotonicMs() by this: the PC slept
 
     /// The PC is going to sleep, or has woken (the app's WM_POWERBROADCAST filter). Either sets the suspend flag: no forward step is judged while it is
     /// up. It ends after the first pair of readings judged after a Resume; a Suspend alone never ends it.
@@ -415,6 +454,18 @@ private:
         bool ackOnly = false;
     };
 
+    struct HeldEntry {
+        std::uint64_t id = 0;
+        common::UtcMs utc;              // the typed time when it was taken
+        common::UtcMs osUtc;            // Windows' UTC then
+        std::int64_t monotonicMs = 0;
+        std::int64_t sinceBootMs = 0;
+        bool twice = false;
+    };
+    /// The time of the held entry at `r`; none when it is void.
+    std::optional<common::UtcMs> entryUtc(const common::ClockReading& r) const;
+    WallEntry viewOf(common::UtcMs now, const common::ClockReading& r) const;
+
     struct Declined {
         std::int64_t atMs = 0;  // Clock::monotonicMs() at the decline (or at the timeout)
         bool trusted = true;    // the reading when the decline (or the timeout) was noticed
@@ -450,6 +501,8 @@ private:
     bool beforeChangeKnown_ = false;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
+    std::optional<HeldEntry> entry_;
+    std::uint64_t nextEntryId_ = 1;
     bool suspendSeen_ = false;   ///< a power event came; see powerEvent()
     bool manualSetExpected_ = false;   ///< see expectManualSet()
     bool resumeSeen_ = false;    ///< a Resume came: the next pair ends suspendSeen_

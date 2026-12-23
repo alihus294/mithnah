@@ -395,4 +395,9 @@ Status TimeSource::useWindowsTime() {
     return {};
 }
 
+// Stub of the test commit: nothing can be typed at the wall yet.
+WallEntryAnswer TimeSource::beginWallEntry(const common::CivilDateTime&) { return WallEntryAnswer{WallRefusal::Invalid, WallEntry{}}; }
+std::optional<WallEntry> TimeSource::wallEntry() const { return std::nullopt; }
+Status TimeSource::setTimeAtWall(std::uint64_t) { return Error{"time.no_pending_proposal", "not built yet"}; }
+
 }  // namespace mithnah::time
