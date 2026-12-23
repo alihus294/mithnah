@@ -2,6 +2,15 @@
 
 namespace mithnah::pairing {
 
+bool hotspotCanWork(bool windows10OrLater, const QVector<Adapter>& adapters) {
+    bool wifi = false, connection = false;
+    for (const Adapter& a : adapters) {
+        wifi = wifi || a.wifi;
+        connection = connection || (a.up && a.routableIpv4);
+    }
+    return windows10OrLater && wifi && connection;
+}
+
 PairingHub::PairingHub(QObject* parent) : QObject(parent) { setObjectName(QStringLiteral("pairingHub")); }
 
 void PairingHub::setFirewallStatus(FirewallStatus status) {

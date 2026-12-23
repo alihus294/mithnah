@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 #include "common/result.h"
 
@@ -27,7 +28,19 @@ struct PairingState {
     int attemptsLeft = 0;
     qint64 codeBlockedForMs = 0;    ///< > 0: the code is locked after too many wrong tries; it rotates by itself
     QString lastPairedDevice;       ///< the name of the phone paired most recently since the screen opened (empty: none yet)
+    bool hotspotPossible = false;   ///< Offline only: Windows can really make a mobile hotspot here (hotspotCanWork)
 };
+
+/// One network adapter, as far as the mobile-hotspot question needs it.
+struct Adapter {
+    bool wifi = false;          ///< known to be a Wi-Fi adapter
+    bool up = false;            ///< up and connected
+    bool routableIpv4 = false;  ///< has an IPv4 address that is neither loopback nor link-local
+};
+
+/// Windows' mobile hotspot exists from Windows 10, needs a Wi-Fi adapter, and shares a connection the PC already has. Anything not known counts
+/// as no: the screen then speaks of the network only.
+bool hotspotCanWork(bool windows10OrLater, const QVector<Adapter>& adapters);
 
 class PairingBackend : public QObject {
     Q_OBJECT

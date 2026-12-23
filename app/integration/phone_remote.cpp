@@ -1,5 +1,7 @@
 #include "integration/phone_remote.h"
 
+#include <QNetworkInterface>
+#include <QOperatingSystemVersion>
 #include <QSet>
 
 #include "integration/strings_ar.h"
@@ -15,6 +17,28 @@
 #endif
 
 namespace mithnah::integration {
+
+namespace {
+
+/// What this PC has, for pairing::hotspotCanWork. A system on which Qt cannot tell Wi-Fi from a cable reports no Wi-Fi: no hotspot is offered.
+QVector<pairing::Adapter> localAdapters() {
+    QVector<pairing::Adapter> out;
+    const QList<QNetworkInterface> interfaces = QNetworkInterface::allInterfaces();
+    for (const QNetworkInterface& i : interfaces) {
+        const QNetworkInterface::InterfaceFlags flags = i.flags();
+        if (flags.testFlag(QNetworkInterface::IsLoopBack)) continue;
+        pairing::Adapter a;
+        a.wifi = i.type() == QNetworkInterface::Wifi;
+        a.up = flags.testFlag(QNetworkInterface::IsUp) && flags.testFlag(QNetworkInterface::IsRunning);
+        const QList<QNetworkAddressEntry> entries = i.addressEntries();
+        for (const QNetworkAddressEntry& e : entries)
+            a.routableIpv4 = a.routableIpv4 || (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.ip().isLoopback() && !e.ip().isLinkLocal());
+        out << a;
+    }
+    return out;
+}
+
+}  // namespace
 
 // --- pairing screen -----------------------------------------------------------------------------------------------------------------
 
@@ -40,6 +64,7 @@ pairing::PairingState PhonePairing::state() const {
     const QStringList urls = server_->urls();   // only this PC's own address when there is no network
     if (urls.isEmpty() || urls.first().startsWith(QLatin1String("http://127."))) {
         s.network = N::Offline;
+        s.hotspotPossible = pairing::hotspotCanWork(QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10, localAdapters());
         return s;
     }
     // Windows gives its mobile hotspot this range

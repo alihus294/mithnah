@@ -48,6 +48,10 @@ public:
     /// "٤٨٢ ٩٣٧": the code as shown.
     /// Hotspot button / Enter.
     void openHotspotSettings();
+    /// The paragraphs of the no-network screen, top to bottom; the hotspot's two only where it can work.
+    QStringList offlineParagraphs() const;
+    /// The no-network screen with its hotspot button.
+    bool hotspotOffered() const;
     /// The button of the "Windows does not allow the phones yet" screen / Enter: asks the integration for the firewall rule (PairingHub).
     void requestFirewallRule();
     /// True while the firewall status says the phone server cannot be running (Missing, or Asking = waiting for Windows' consent).
