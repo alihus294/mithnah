@@ -337,7 +337,11 @@ private slots:
             common::CivilDateTime wall;
             wall.date = common::CivilDate{2027, 3, 15};
             wall.hour = 12;
-            ScenePort port(sc.filled ? reading(wall, kDoubt, time::TimeQuestion::Confirm) : reading(wall, time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild));
+            // if and else, not a conditional between two readings: GCC 8 takes that for a use of an uninitialised value
+            time::TimeReading shown;
+            if (sc.filled) shown = reading(wall, kDoubt, time::TimeQuestion::Confirm);
+            else shown = reading(wall, time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild);
+            ScenePort port(shown);
             port.older = sc.older;
             SettingsFixture f;
             f.startSettings();
