@@ -132,13 +132,16 @@ void TimeSetFlow::next() {
     }
 }
 
-// The time that was chosen has run away from the boxes meanwhile: it is chosen again, never offered a second time. The date stays.
+// «رجوع» keeps every box: one wrong digit does not cost him the others, and what he then passes on with «التالي» is read back again before it counts.
+// A void entry has run away from the boxes: its time is chosen again, never offered a second time. The date stays.
 void TimeSetFlow::backToBoxes(Note note) {
     port_.cancel();
     entry_.reset();
-    form_.clear(TimeSetForm::Box::Hour);
-    form_.clear(TimeSetForm::Box::Minute);
-    form_.clear(TimeSetForm::Box::Meridiem);
+    if (note == Note::Void) {
+        form_.clear(TimeSetForm::Box::Hour);
+        form_.clear(TimeSetForm::Box::Minute);
+        form_.clear(TimeSetForm::Box::Meridiem);
+    }
     note_ = note;
     go(Step::Entry, Item::Day);
 }

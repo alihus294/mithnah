@@ -108,16 +108,22 @@ private slots:
         f.press(Item::Yes);
         QCOMPARE(static_cast<int>(r.saved.size()), 1);
     }
-    void enterOnAFreshReviewGoesBackAndTheTimeIsChosenAgain() {
+    void enterOnAFreshReviewGoesBackAndKeepsEveryBox() {
         Rig r;
         TimeSetFlow f = r.review();
         f.enter();
         QCOMPARE(n(f.step()), n(Step::Entry));
         QVERIFY(!r.held.has_value());
-        QVERIFY(!f.form().value(TimeSetForm::Box::Hour).has_value());
-        QVERIFY(!f.form().value(TimeSetForm::Box::Minute).has_value());
-        QVERIFY(!f.form().value(TimeSetForm::Box::Meridiem).has_value());
         QCOMPARE(f.form().value(TimeSetForm::Box::Day).value_or(-1), 15);
+        QCOMPARE(f.form().value(TimeSetForm::Box::Hour).value_or(-1), 9);
+        QCOMPARE(f.form().value(TimeSetForm::Box::Minute).value_or(-1), 5);
+        QCOMPARE(f.form().value(TimeSetForm::Box::Meridiem).value_or(-1), int(TimeSetForm::kAm));
+        QCOMPARE(static_cast<int>(r.saved.size()), 0);
+        r.settle(&f);
+        f.press(Item::Next);   // the same boxes again are a new entry, read back again
+        QCOMPARE(n(f.step()), n(Step::Review));
+        QCOMPARE(n(f.focus()), n(Item::Back));
+        QCOMPARE(static_cast<int>(r.lastId), 2);
         QCOMPARE(static_cast<int>(r.saved.size()), 0);
     }
     void anEmptyBoxIsSaidAndGetsTheFocus() {
@@ -199,6 +205,8 @@ private slots:
             QCOMPARE(n(f.step()), n(Step::Entry));
             QCOMPARE(n(f.note()), n(Note::Void));
             QVERIFY(!f.form().value(TimeSetForm::Box::Hour).has_value());
+            QVERIFY(!f.form().value(TimeSetForm::Box::Minute).has_value());
+            QVERIFY(!f.form().value(TimeSetForm::Box::Meridiem).has_value());
             QVERIFY(!f.takeError().has_value());
             QVERIFY(!f.saved());
         }

@@ -130,6 +130,7 @@ void TimeSetDialog::sync() {
     if (over_) return;
     if (const std::optional<common::Error> e = flow_.takeError()) {
         if (onError) onError(*e);
+        if (over_) return;   // the card of the error took the screens away
     }
     update();
     if (flow_.step() != Step::Closed) return;
