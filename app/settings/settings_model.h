@@ -266,7 +266,7 @@ public:
     void expectManualSet();
     /// Replaces the application's clock for what the tab asks of it (tests: a fake source of the question states the real one does not give yet).
     void setTimePort(TimePort* port) { timePortOverride_ = port; }
-    /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to fix the Windows clock show in place under the buttons.
+    /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to mend the time are under the buttons, and the view goes to the first.
     void showClockFix() { clockFixShown_ = true; }
     bool clockFixShown() const { return clockFixShown_; }
     /// True when the last reading carried a warning (the date is old or the zone disagrees).

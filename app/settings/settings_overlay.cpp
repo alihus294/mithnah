@@ -496,6 +496,43 @@ void SettingsOverlay::focusRow(const QString& rowId) {
     update();
 }
 
+// After «لا»: the first step under the answers comes into view and its control has the focus. Under a zone warning that is the zone's step, mended with Windows'
+// own dialog; «اضبط التاريخ والوقت هنا» stands above it there and is passed over (ruling 693).
+void SettingsOverlay::goToFirstStep() {
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+    const bool zone = v && (v->warnings & time::kTimeWarningOsOffsetDisagrees) != 0;
+    int step = -1;
+    int control = -1;
+    bool below = false;
+    for (int i = 0; i < view.rows.size() && control < 0; ++i) {
+        const Row& r = view.rows[i];
+        const bool sentence = r.id == QLatin1String("time.fix");
+        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.pair") || r.id == QLatin1String("time.open");
+        if (r.id == QLatin1String("time.no")) below = true;
+        if (!below) continue;
+        if (step < 0 && (sentence || (button && !zone))) step = i;
+        // a step in words is done with Windows' dialog, the button after it
+        if (step >= 0 && button && (step == i || r.id == QLatin1String("time.open"))) control = i;
+    }
+    update();
+    if (control < 0) return;
+    focusId_ = view.rows[control].id;
+    focusSeen_ = focusId_;   // the list goes to the step here, not to the control alone when it is painted
+    int top = -1;
+    int bottom = -1;
+    for (const RowGeom& g : view.l.rows) {
+        if (g.index == step) top = g.rect.top();
+        if (g.index == control) bottom = g.rect.bottom() + 1;
+    }
+    if (top < 0 || bottom < 0) return;
+    const int height = view.l.viewport.height();
+    if (bottom > scroll_ + height) scroll_ = bottom - height;
+    if (top < scroll_) scroll_ = top;   // last: when both do not fit, the step is what he reads first
+    scroll_ = std::clamp(scroll_, 0, std::max(0, view.l.contentHeight - height));
+}
+
 void SettingsOverlay::refreshClock() {
     clockTimer_.stop();
     if (!open_ || tab_ != Tab::Time) return;
@@ -862,6 +899,11 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     for (const Row& r : rows)
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
+    // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
+    if (stepsHeld_) {
+        stepsHeld_ = timeAnswerGuarded();
+        if (stepsHeld_ && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
+    }
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
@@ -919,9 +961,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             else present(r.error());
         });
     } else if (rowId == QLatin1String("time.no")) {
-        model_.showClockFix();                              // nothing is confirmed
-        scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
-        update();
+        model_.showClockFix();   // nothing is confirmed
+        startTimeGuard();        // the list moves under the pointer and the focus with it: the second press of this one answers nothing
+        stepsHeld_ = true;
+        goToFirstStep();
     } else if (rowId == QLatin1String("time.confirm")) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {

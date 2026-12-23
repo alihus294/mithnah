@@ -5799,8 +5799,52 @@ private slots:
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QString::fromLatin1(clicked)).center());
             QCOMPARE(port.acks, QByteArray(clicked) == "time.confirm" ? 1 : 0);
             QCOMPARE(port.windows, QByteArray(clicked) == "time.windows" ? 1 : 0);
-            if (QByteArray(clicked) == "time.no") QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));   // nothing is confirmed; the steps are shown
+            if (QByteArray(clicked) == "time.no") QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // nothing is confirmed; the first step has the focus
         }
+    }
+
+    /// «لا»: the first step of the state is in view with the focus on its control, at the smallest window and the largest text too, and the same press does not
+    /// press it. Under a zone warning the first step is the zone's, in words, and its control is Windows' own dialog, not the button above it.
+    void afterNoTheFirstStepIsInViewAndNotPressed() {
+        for (const FitVariant variant : {FitVariant::Plain, FitVariant::ZoneWarning})
+            for (const bool twoTimes : {false, true})
+                for (const char* text : {"normal", "x-large"}) {
+                    const bool zone = variant == FitVariant::ZoneWarning;
+                    const QString where = fitWhere(variant, twoTimes, QSize(1280, 720), text);
+                    SettingsFixture f;
+                    f.startSettings();   // no paired phone: «إقران الجوال» stands between the zone's step and its control
+                    f.win().resize(1280, 720);
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(text));
+                    int launched = 0;
+                    f.hub->services.openWindowsTime = [&launched] { ++launched; return true; };
+                    FakePort port;
+                    port.reading = fitReading(variant, twoTimes, true);
+                    SettingsOverlay* s = f.openSettings();
+                    s->model()->setTimePort(&port);
+                    s->setTab(Tab::Time);
+                    s->grab();
+                    f.guardRuns = true;
+                    f.guardNowMs += kClickGuardMs;
+                    const QPoint at = s->rowRect(QStringLiteral("time.no")).center();
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, at);
+                    s->grab();
+                    const QString control = zone ? QStringLiteral("time.open") : QStringLiteral("time.set");
+                    QVERIFY2(s->focusedRowId() == control, qPrintable(fitReport(s, where)));
+                    const QRect step = s->rowRect(zone ? QStringLiteral("time.fix") : control);
+                    QVERIFY2(!step.isEmpty() && s->rowsViewport().contains(step), qPrintable(fitReport(s, where)));
+                    const QString mark = markProblem(s);
+                    QVERIFY2(mark.isEmpty(), qPrintable(fitReport(s, where) + mark));
+                    QTest::mouseDClick(s, Qt::LeftButton, Qt::NoModifier, at);   // the second press, wherever the list has gone
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(control).center());
+                    s->activateRow(control);
+                    QCOMPARE(launched, 0);
+                    QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)));
+                    QCOMPARE(port.acks + port.windows, 0);
+                    f.guardNowMs += kClickGuardMs;
+                    s->activateRow(control);
+                    QCOMPARE(launched, zone ? 1 : 0);
+                    QCOMPARE(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)), !zone);
+                }
     }
 
     // ---- ruling 155: one name for the PIN, no PNG / GPS in what the operator reads ---------------------------------------------------------
