@@ -504,6 +504,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         QVERIFY(m.addImam(QStringLiteral("Ahmad")).ok());
+        f.clock.advanceMs(config::kUndoCoalesceMs + 1);   // two names within 2 s would be one undo entry (core/config/undo.h)
         ChangeLog log(f.cfg());
         QVERIFY(m.addImam(QStringLiteral("  الشيخ علي ")).ok());
         QCOMPARE(log.changes.size(), 1);
