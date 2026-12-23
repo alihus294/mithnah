@@ -730,6 +730,41 @@ private slots:
         }
     }
 
+    /// 1.0.6: a notice whose time is over does not come back after a power cut, and the settings and the phone say what the wall shows.
+    /// Before the change: every start showed the old notice again.
+    void anEndedAnnouncementStaysEndedAfterARestart() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        const QString text = QStringLiteral("مجلس الفاتحة بعد صلاة المغرب");
+        {
+            storage::DurableFiles files(storage::platformFileOps());
+            common::FakeClock clock{common::UtcMs{kNow}, 10800};
+            config::ConfigStore store(files, data.path(), clock);
+            store.load();
+            QVERIFY(store.update([&text](config::Config& c) {
+                c.announcementText = text;
+                c.features.announcementBanner = true;
+                c.announcementAutoHideSeconds = 2;
+            }).ok());
+        }
+        {
+            App a(full_.path(), data.path());
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QCOMPARE(widget->banner().text(), text);
+            QTRY_VERIFY_WITH_TIMEOUT(!widget->banner().visible(), 10000);
+            QVERIFY(!a.rt->config().config().features.announcementBanner);
+            QVERIFY(!a.rt->config().canUndo());   // «تراجع» does not bring it back
+        }
+        {
+            App a(full_.path(), data.path());
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QVERIFY(!widget->banner().visible());
+            QCOMPARE(a.rt->config().config().announcementText, text);
+        }
+    }
+
     /// Ruling 815: while something covers the wall (the settings here; any overlay, the slideshow and the questions are the same rule) the note's day stands
     /// still, so that a person who comes to pray the day after has not missed it. Once the wall is uncovered the whole day is still due.
     /// Before the change: gone after 24 hours of the app running, under the settings or not.

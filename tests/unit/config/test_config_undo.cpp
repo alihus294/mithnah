@@ -58,6 +58,91 @@ private slots:
         QCOMPARE(reread.store.config().mosqueName, QStringLiteral("الأصل"));
     }
 
+    // 1.0.6: a notice whose time is over is switched off in the saved settings, so that a restart does not bring it back; it is nobody's edit, so «تراجع»
+    // never brings it back either.
+    void anEndedAnnouncementIsSwitchedOffWithoutAnUndoEntry() {
+        Loaded t;
+        const QString text = QStringLiteral("مجلس الفاتحة بعد صلاة المغرب");
+        QVERIFY(t.set([&text](Config& c) {
+            c.announcementText = text;
+            c.features.announcementBanner = true;
+            c.announcementAutoHideSeconds = 3600;
+        }));
+        const int undoBefore = t.store().undoList().size();
+        QSignalSpy spy(&t.store(), &ConfigStore::changed);
+        const auto r = t.store().endAnnouncement(text);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().origin, Origin::Timer);
+        QCOMPARE(r.value().fields.size(), 1);
+        QVERIFY(r.value().touches(QStringLiteral("features.announcementBanner")));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(!t.store().config().features.announcementBanner);
+        QCOMPARE(t.store().config().announcementText, text);   // the words stay for the next time
+        QCOMPARE(t.store().config().announcementAutoHideSeconds, 3600);
+        QCOMPARE(t.store().undoList().size(), undoBefore);
+        Rig reread(t.fs, t.clk);
+        reread.store.load();
+        QVERIFY(!reread.store.config().features.announcementBanner);
+        // a second end changes nothing and writes nothing
+        const auto again = t.store().endAnnouncement(text);
+        QVERIFY(again.ok() && again.value().fields.isEmpty());
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void anEndedAnnouncementNeverTouchesAnotherText() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) {
+            c.announcementText = QStringLiteral("إعلان جديد");
+            c.features.announcementBanner = true;
+        }));
+        QSignalSpy spy(&t.store(), &ConfigStore::changed);
+        const auto r = t.store().endAnnouncement(QStringLiteral("إعلان قديم"));
+        QVERIFY(r.ok() && r.value().fields.isEmpty());
+        QVERIFY(t.store().config().features.announcementBanner);
+        QCOMPARE(spy.count(), 0);
+    }
+
+    void anEndedAnnouncementThatCannotBeSavedChangesNothing() {
+        Loaded t;
+        const QString text = QStringLiteral("إعلان");
+        QVERIFY(t.set([&text](Config& c) {
+            c.announcementText = text;
+            c.features.announcementBanner = true;
+        }));
+        t.fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrIo, 1);
+        QVERIFY(!t.store().endAnnouncement(text).ok());
+        QVERIFY(t.store().config().features.announcementBanner);
+    }
+
+    // A backup that is shown and could not be saved yet: a timer must not be what writes it over the damaged file.
+    void anEndedAnnouncementDoesNotSaveARestore() {
+        MemoryFileOps fs;
+        const common::FakeClock clk{common::UtcMs{kT0}, 3 * 3600};
+        const QString text = QStringLiteral("إعلان");
+        {
+            Rig rig(fs, clk);
+            rig.store.load();
+            QVERIFY(rig.store.update([&text](Config& c) {
+                c = namedConfig(QStringLiteral("الأصل"));
+                c.announcementText = text;
+                c.features.announcementBanner = true;
+            }).ok());   // the day's backup is taken with it
+        }
+        fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+        fs.putDurable(storage::DurableFiles::lastGoodPath(kConfig), QByteArrayLiteral("{torn too"));
+        fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrNoSpace, 1);
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+        QCOMPARE(rig.store.config().announcementText, text);
+        const QByteArray before = fs.readAll(kConfig).valueOr(QByteArray());
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        const auto r = rig.store.endAnnouncement(text);
+        QVERIFY(r.ok() && r.value().fields.isEmpty());
+        QCOMPARE(fs.readAll(kConfig).valueOr(QByteArray()), before);
+        QVERIFY(rig.store.config().features.announcementBanner);
+        QCOMPARE(spy.count(), 0);
+    }
+
     void noOpsAndFailedSavesLeaveNoPhantomEntry() {
         Loaded t;
         QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("الأصل"); }));  // same value
