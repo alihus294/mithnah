@@ -483,13 +483,13 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
     p->restore();
     // next prayer
     if (!L.nextBlock.isEmpty() && clip.intersects(L.nextBlock)) {
-        paintNextLine(p, s, L, pal);
+        paintNextLine(p, s, L, pal, textScale);
     } else if (!L.unavailable.isEmpty() && clip.intersects(L.unavailable)) {
         drawLine(p, prayersMissingText(s.prayers), TextRole::Unavailable, L.unavailable, pal.textMuted);
     }
 }
 
-QRectF WallPainter::nextLinePill(const WallState& s, const WallLayout& L, int* pxOut) {
+QRectF WallPainter::nextLinePill(const WallState& s, const WallLayout& L, double textScale, int* pxOut) {
     const QRectF box = L.nextBlock.adjusted(0, 2 * unit_, 0, -2 * unit_);
     const double pad = std::max(30 * unit_, box.height() * 0.34);   // the pill's round ends stay clear of the text
     // sized for the longest line too, so the size does not change with the minute or the name
@@ -501,7 +501,10 @@ QRectF WallPainter::nextLinePill(const WallState& s, const WallLayout& L, int* p
     double total = shape(s.countdown, TextRole::NextLine, px, Qt::white).w;
     if (!s.nextName.isEmpty()) total += kNextNameGapEm * px + shape(s.nextName, TextRole::NextLine, px, Qt::white).w;
     if (pxOut) *pxOut = px;
-    return QRectF(box.center().x() - total / 2 - pad, box.top(), total + 2 * pad, box.height());
+    // the feet of the arch come down on the straight part of the pill's top edge: beside a short line («الفجر بعد ٧ دقائق») they hung in the air
+    const QRectF arch = clockPlan(L, s.twelveHour, textScale).arch;
+    const double width = std::max(total + 2 * pad, arch.isEmpty() ? 0.0 : std::min(box.width(), arch.width() + box.height()));
+    return QRectF(box.center().x() - width / 2, box.top(), width, box.height());
 }
 
 QRectF WallPainter::clockArea(const WallState& s, const WallLayout& L, double textScale) {
@@ -512,19 +515,19 @@ QRectF WallPainter::clockArea(const WallState& s, const WallLayout& L, double te
     return QRectF(L.clock.center().x() - w / 2, L.clock.top(), w, L.clock.height());
 }
 
-QRectF WallPainter::nextLineArea(const WallState& s, const WallLayout& L) {
+QRectF WallPainter::nextLineArea(const WallState& s, const WallLayout& L, double textScale) {
     if (L.nextBlock.isEmpty()) return L.unavailable;
     if (s.countdown.isEmpty()) return QRectF();
     useLayout(L);
-    const QRectF pill = nextLinePill(s, L, nullptr);
+    const QRectF pill = nextLinePill(s, L, textScale, nullptr);
     layout_ = nullptr;
     return pill;
 }
 
-void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {
+void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale) {
     if (s.countdown.isEmpty()) return;
     int px = 0;
-    const QRectF pill = nextLinePill(s, L, &px);
+    const QRectF pill = nextLinePill(s, L, textScale, &px);
     recordPx(TextRole::NextLine, px);
     const Run rest = shape(s.countdown, TextRole::NextLine, px, pal.textPrimary);
     Run name;

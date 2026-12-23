@@ -108,16 +108,32 @@
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
-    // a tall header that scrolls with the page (head--flow) may still be in view, with «إعادة الاتصال» in it: the toast goes under what is left of it
-    var head = $('head');
-    var headBottom = head.classList.contains('head--flow') ? head.getBoundingClientRect().bottom : 0;
-    t.style.top = headBottom > 0 ? Math.ceil(headBottom) + 8 + 'px' : '';
     fitNumbers();
-    var nav = document.querySelector('.nav');
-    if (t.offsetTop + t.offsetHeight > window.innerHeight - (nav ? nav.offsetHeight : 0) - 8) t.className += ' toast--tall';
+    placeToast();
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : ms || 3000);
   }
+  /** Under the header, which holds «إعادة الاتصال»: the button may come, and the header grow or scroll, while the toast is up. */
+  function placeToast() {
+    var t = $('toast');
+    if (!t.classList.contains('show')) return;
+    t.classList.remove('toast--tall');
+    t.style.maxHeight = '';
+    // a tall header that scrolls with the page (head--flow) may still be in view: the toast goes under what is left of it
+    var head = $('head');
+    var headBottom = head.classList.contains('head--flow') ? head.getBoundingClientRect().bottom : 0;
+    t.style.top = headBottom > 0 ? Math.ceil(headBottom) + 8 + 'px' : '';
+    var nav = document.querySelector('.nav');
+    if (t.offsetTop + t.offsetHeight <= window.innerHeight - (nav ? nav.offsetHeight : 0) - 8) return;
+    t.classList.add('toast--tall');   // too long for its place: it covers the tabs and scrolls inside, still under the header
+    var room = window.innerHeight - t.offsetTop - 8;
+    if (room < window.innerHeight * 0.4) {   // the header leaves no room to read it: over the header, until it is tapped
+      t.style.top = '8px';
+      room = window.innerHeight - 16;
+    }
+    t.style.maxHeight = room + 'px';
+  }
+  window.addEventListener('scroll', function () { if ($('head').classList.contains('head--flow')) placeToast(); });
   /** The reading time is over. An error whose text somebody is holding selected (to copy the support number) stays up, and is asked again in 5 s (ruling 596). */
   function endToast(isErr) {
     var t = $('toast');
@@ -682,6 +698,7 @@
       var flow = h > window.innerHeight * 0.4;
       head.classList[flow ? 'add' : 'remove']('head--flow');
       rule.style.setProperty('--top-h', (flow ? 0 : h) + 'px');
+      placeToast();
     };
     applyHeadHeight = apply;
     apply();

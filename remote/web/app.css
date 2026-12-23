@@ -145,7 +145,7 @@ ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) *
 .toast { font-size: 1.25rem; font-size: min(1.25rem, 7vw); }   /* a long message at 200 % text filled the whole screen */
 .toast { position: fixed; left: 14px; right: 14px; top: calc(var(--top-h, 76px) + 8px); z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(-8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
-.toast--tall { top: 8px !important; max-height: calc(100% - 16px); overflow-y: auto; }
+.toast--tall { overflow-y: auto; }
 .toast.err { background: #fdecec; color: var(--red); border: 2px solid var(--red); }
 .toast.show.err { pointer-events: auto; cursor: pointer; }   /* UX-C12: tap anywhere on an error to dismiss it ... */
 .toast.show.err .support { cursor: text; user-select: text; -webkit-user-select: text; }   /* ... except the support lines (ruling 596): the number can be selected */

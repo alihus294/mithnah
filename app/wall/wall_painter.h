@@ -64,7 +64,7 @@ public:
     /// Where the clock's digits and suffix can be (at any minute), and the pill of the one large line as `state` has it, in the layout's coordinates before
     /// the drift: what the widget repaints for a minute, instead of the whole zone. Empty where the layout has none.
     QRectF clockArea(const WallState& state, const WallLayout& layout, double textScale);
-    QRectF nextLineArea(const WallState& state, const WallLayout& layout);
+    QRectF nextLineArea(const WallState& state, const WallLayout& layout, double textScale);
 
     /// Whether the announcement `text` fits its banner: it then stands still, centred, and nothing has to scroll (W-8).
     bool bannerFits(const QString& text, const WallLayout& layout);
@@ -128,9 +128,9 @@ private:
     void paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintClockZone(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     /// The one large line in its pill: the next time's name and how long, or that the time is not confirmed.
-    /// Its size and its pill, for the painting and for nextLineArea().
-    QRectF nextLinePill(const WallState& s, const WallLayout& L, int* px);
-    void paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
+    /// Its size and its pill, for the painting and for nextLineArea(). The pill is never narrower than the arch that stands on it.
+    QRectF nextLinePill(const WallState& s, const WallLayout& L, double textScale, int* px);
+    void paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintEventStrip(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintSalawat(QPainter* p, const WallLayout& L, const theme::Palette& pal);

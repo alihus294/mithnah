@@ -105,7 +105,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     if (in.defaultLocationWarning) L.defaultWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     // with nothing between them the date stands nearer the place than the arch (1.0.6): its row is lifted by the row gap and cut by 6, both given back
     // under it, so that the clock zone and its arch start where they would
-    const bool dateUnderPlace = !L.location.isEmpty() && y == L.location.bottom() + gap;
+    const bool dateUnderPlace = !L.location.isEmpty() && L.timeWarning.isEmpty() && L.restoreWarning.isEmpty() && L.defaultWarning.isEmpty();
     if (dateUnderPlace) y -= gap;
     L.dates = row(headSide, rowHeight(TextRole::Dates, dateUnderPlace ? 6 : 12));
     if (dateUnderPlace) y += gap + 6 * u;

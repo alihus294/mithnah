@@ -285,6 +285,34 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
+// ... also when the button comes after the toast, and when the message is too long for the room under the header.
+for (const v of PHONE_VIEWS) {
+  test(`P-M4: a long error that was up first leaves «إعادة الاتصال» free to press (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'ctrl');
+    wall.mock.authTimeout = {};
+    await page.reload();
+    await tab(page, 'ctrl');
+    const free = () => page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const b = document.getElementById('btn-reconnect'), was = b.hidden;
+      const t = document.getElementById('toast');
+      t.textContent = 'تعذّر تنفيذ الطلب. '.repeat(30);
+      t.className = 'toast show err';
+      b.hidden = true;
+      window.dispatchEvent(new Event('resize'));
+      b.hidden = was;
+      window.dispatchEvent(new Event('resize'));
+      const r = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
+      return { id: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id, bottom: tr.bottom <= window.innerHeight, height: tr.height > 80 };
+    });
+    await expect(page.locator('#btn-reconnect')).toBeVisible();
+    expect(await free()).toEqual({ id: 'btn-reconnect', bottom: true, height: true });
+  });
+}
+
 // UX-C18: when the dua's buttons leave, the prayer card moves up under the finger.
 test('UX-C18: a press right after the dua closes does not move the prayer card', async ({ page, wall }) => {
   requireMock(test);

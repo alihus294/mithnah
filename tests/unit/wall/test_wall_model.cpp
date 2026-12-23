@@ -130,6 +130,9 @@ private slots:
         WallState b = a;
         b.nextLabel = a.nextLabel + QStringLiteral("x");
         QCOMPARE(changedGroups(a, b), unsigned(kGroupNextBlock));
+        b = a;
+        b.twelveHour = !a.twelveHour;   // the arch is as wide as the widest time with its suffix: the whole wall is painted
+        QVERIFY(changedGroups(a, b) & kGroupLook);
     }
 
     /// The layout knows the event's own day (M-G2 D5, Phase 2B): layoutInputFor sets eventToday from the state, so the strip is never hidden on it.

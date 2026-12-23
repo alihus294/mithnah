@@ -51,7 +51,7 @@ unsigned changedGroups(const WallState& a, const WallState& b) {
     if (a.occasion != b.occasion) g |= kGroupLook;
     if (a.bannerEnabled != b.bannerEnabled || a.announcement != b.announcement || a.announcementHideSeconds != b.announcementHideSeconds)
         g |= kGroupBanner;
-    if (a.twelveHour != b.twelveHour) g |= kGroupClock | kGroupRow | kGroupNextBlock;
+    if (a.twelveHour != b.twelveHour) g |= kGroupLook | kGroupClock | kGroupRow | kGroupNextBlock;
     return g;
 }
 
