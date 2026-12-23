@@ -8,6 +8,9 @@ set_property(TEST test_settings_ui APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=sup
 # UX-D9 part one: what the text dialog decides from the text alone (no window). Its fit at the nine window and text sizes is in test_settings_fit.
 mithnah_add_unit_test(test_typing_hint LIBRARIES mithnah_app_settings)
 
+# The boxes of «ضبط التاريخ والوقت» without the screen (1.0.6, E-1b).
+mithnah_add_unit_test(test_time_set_form LIBRARIES mithnah_app_settings)
+
 # The heavy cells of the time tab (ruling 691/706 fit at every window and text size, ruling 749 ink of the clock rows with two times and with one, and the measured box) in their own executables:
 # one test with all of them passed its 180 s under the sanitizers (ci run 50575674723). Each has its own limit, and each prints TIMING lines per test function.
 # Same libraries, include directories and LSAN setting as test_settings_ui (the helpers they share are in time_tab_support.h).
