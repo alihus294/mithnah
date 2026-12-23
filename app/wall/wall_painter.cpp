@@ -721,6 +721,21 @@ void WallPainter::paintLogo(QPainter* p, const WallLayout& L) {
     p->drawImage(QPointF(L.logo.center().x() - logoScaled_.width() / 2.0, L.logo.center().y() - logoScaled_.height() / 2.0), logoScaled_);
 }
 
+QRectF WallPainter::bannerTextBox(const WallLayout& L) const { return L.bannerText.adjusted(0, 4 * unit_, -16 * unit_, -4 * unit_); }
+
+int WallPainter::bannerPx(const WallLayout& L) const {
+    return std::max(8, static_cast<int>(std::floor(std::min(designOf(TextRole::Banner) * unit_, bannerTextBox(L).height() / roleSpec(TextRole::Banner).bandEm()))));
+}
+
+bool WallPainter::bannerFits(const QString& text, const WallLayout& L) {
+    if (text.isEmpty() || L.bannerText.isEmpty()) return true;
+    useLayout(L);
+    const Run r = shape(text, TextRole::Banner, bannerPx(L), Qt::white);
+    const bool fits = r.w + 2 * r.inset <= bannerTextBox(L).width();
+    layout_ = nullptr;
+    return fits;
+}
+
 void WallPainter::paintBanner(QPainter* p, const WallLayout& L, const theme::Palette& pal, double, const BannerFrame& banner) {
     if (!banner.visible || L.banner.isEmpty() || !dirtyRect(p).intersects(L.banner)) return;
     p->setRenderHint(QPainter::Antialiasing, true);
@@ -728,15 +743,21 @@ void WallPainter::paintBanner(QPainter* p, const WallLayout& L, const theme::Pal
     p->setBrush(withAlpha(pal.bgSurface, 0.85));
     p->drawRoundedRect(L.banner, L.banner.height() / 3, L.banner.height() / 3);
     ornament::closeButton(p, L.bannerClose, pal.accent, pal.textPrimary, banner.closeHovered);
-    const RoleSpec spec = roleSpec(TextRole::Banner);
-    const QRectF textBox = L.bannerText.adjusted(0, 4 * unit_, -16 * unit_, -4 * unit_);
-    const int px = std::max(8, static_cast<int>(std::floor(std::min(designOf(TextRole::Banner) * unit_, textBox.height() / spec.bandEm()))));
+    const QRectF textBox = bannerTextBox(L);
+    const int px = bannerPx(L);
     const Run r = shape(banner.text, TextRole::Banner, px, pal.textPrimary);
     recordPx(TextRole::Banner, px);
     if (r.w <= 0) return;
+    const double base = baselineFor(textBox, TextRole::Banner, px);
+    if (r.w + 2 * r.inset <= textBox.width()) {   // a short one stands still, on the wall's axis where the close button leaves it the room (W-8)
+        const double left = std::max(textBox.left() + r.inset, std::min(L.banner.center().x() - r.w / 2, textBox.right() - r.inset - r.w));
+        const QPointF tl(left - r.inset, base - r.laid.geometry().baseline());
+        r.laid.paint(p, tl);
+        note(banner.text, r.laid.inkBounds(0).translated(tl), textBox);
+        return;
+    }
     const double cycle = r.w + px * 3.0;
     const MarqueeDirection dir = marqueeDirection(banner.text);
-    const double base = baselineFor(textBox, TextRole::Banner, px);
     p->save();
     p->setClipRect(textBox, Qt::IntersectClip);
     const double shift = (dir == MarqueeDirection::Leftwards ? -1.0 : 1.0) * banner.phase * cycle;

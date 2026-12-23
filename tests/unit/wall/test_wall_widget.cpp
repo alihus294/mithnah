@@ -138,6 +138,9 @@ config::Config bannerConfig(int autoHide, const QString& text = QStringLiteral("
     return c;
 }
 
+/// An announcement wider than any banner: it scrolls (a short one stands still, W-8).
+QString longAnnouncement() { return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء، والدعوة عامة للجميع. ").repeated(4).trimmed(); }
+
 struct Fixture {
     explicit Fixture(common::UtcMs t, const config::Config& cfg = najafConfig(), const QString& logo = QString(), QSize size = QSize(1280, 720))
         : rig(t, 10800, cfg) {
@@ -366,7 +369,7 @@ private slots:
     }
 
     void bannerMarqueeRunsOnlyWhileVisibleAndAutoHides() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1, longAnnouncement()));
         QVERIFY(f.widget->banner().visible());
         QVERIFY(f.widget->marqueeRunning());
         QVERIFY(f.widget->autoHideDelayMs() > 0 && f.widget->autoHideDelayMs() <= 1100);
@@ -438,6 +441,36 @@ private slots:
         }
     }
 
+    /// W-8: an announcement that fits its banner stands still, drawn once and centred, with no timer; only a longer one scrolls.
+    void onlyALongAnnouncementScrolls() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1920, 1080)}) {
+            Fixture still(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0), QString(), sz);
+            QVERIFY(still.widget->banner().visible());
+            QVERIFY(!still.widget->marqueeRunning());
+            const WallLayout& L = still.widget->layout();
+            WallPainter painter;
+            painter.setReportOverflow(true);
+            QImage a(sz, QImage::Format_RGB32), b(sz, QImage::Format_RGB32);
+            BannerFrame frame = still.widget->bannerFrame();
+            for (QImage* img : {&a, &b}) {   // two places of the cycle: the same picture
+                frame.phase = img == &a ? 0.1 : 0.6;
+                QPainter p(img);
+                painter.paint(&p, still.controller->state(), L, theme::paletteFor(theme::Occasion::Normal), 1.25, frame);
+            }
+            QCOMPARE(a, b);
+            QVERIFY2(painter.overflows().isEmpty(), qPrintable(painter.overflows().join(QLatin1Char('\n'))));
+            int drawn = 0;
+            for (const auto& ink : painter.inks())
+                if (ink.first == frame.text) {
+                    ++drawn;
+                    QVERIFY(std::abs(ink.second.center().x() - L.banner.center().x()) < 8 * L.unit);
+                }
+            QCOMPARE(drawn, 1);
+            Fixture runs(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, longAnnouncement()), QString(), sz);
+            QVERIFY(runs.widget->marqueeRunning());
+        }
+    }
+
     void theCloseButtonDismissesUntilTheTextChanges() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));
         QVERIFY(f.widget->banner().visible());
@@ -451,7 +484,7 @@ private slots:
         QVERIFY(f.rig.store.update([](config::Config& c) { c.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
         QVERIFY(!f.widget->banner().visible());
         // another text does
-        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان جديد"); }).ok());
+        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementText = longAnnouncement(); }).ok());
         QVERIFY(f.widget->banner().visible());
         QVERIFY(f.widget->marqueeRunning());
         // the feature switched off hides it and stops the timer
@@ -491,7 +524,7 @@ private slots:
     }
 
     void hoveringPausesTheMarqueeAndTheAutoHide() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30, longAnnouncement()));
         QVERIFY(f.widget->marqueeRunning());
         const int armed = f.widget->autoHideDelayMs();
         QVERIFY(armed > 29000 && armed <= 31000);

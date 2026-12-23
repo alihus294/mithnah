@@ -219,6 +219,35 @@ QVector<Scene> extraScenes() {
         s.goldenSize = size;
         out.push_back(s);
     }
+    // 1.0.6, for the owner: the polished wall at 4K too (the ordinary day, an occasion, two days before one, and the most crowded wall at the largest text), and
+    // the clock at a time of wide digits and at a one-digit hour, at every size.
+    const QSize uhd(3840, 2160);
+    const std::pair<const char*, common::UtcMs> days[] = {{"normal", baghdadUtc(2027, 3, 15, 10, 0)}, {"shahadah", baghdadUtc(2027, 1, 3, 10, 0)}, {"near-event", baghdadUtc(2027, 1, 1, 10, 0)}};
+    for (const auto& [name, at] : days) {
+        Scene s = scene(QString::fromLatin1(name), walltest::najafConfig(), at);
+        s.goldenSize = uhd;
+        out.push_back(s);
+    }
+    {
+        config::Config cfg = config::defaultConfig();   // the scene "menu-faded": event today, three warning rows, the banner, the logo, the biggest text
+        cfg.features.announcementBanner = true;
+        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
+        cfg.textSize = QStringLiteral("x-large");
+        cfg.clockFormat = QStringLiteral("12");
+        Scene s = scene(QStringLiteral("most-crowded"), cfg, baghdadUtc(2027, 1, 3, 10, 0), time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
+        s.textScale = 1.5;
+        s.banner = true;
+        s.logo = true;
+        s.goldenSize = uhd;
+        out.push_back(s);
+    }
+    const std::pair<const char*, common::UtcMs> times[] = {{"clock-1258", baghdadUtc(2027, 3, 15, 12, 58)}, {"clock-435", baghdadUtc(2027, 3, 15, 16, 35)}};
+    for (const auto& [name, at] : times)
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), uhd}) {
+            Scene s = scene(QString::fromLatin1(name), walltest::najafConfig(), at);
+            s.goldenSize = size;
+            out.push_back(s);
+        }
     {
         Scene s = scene(QStringLiteral("after-midnight-time"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 23, 50));
         s.goldenSize = QSize(1366, 768);

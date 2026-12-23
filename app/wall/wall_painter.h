@@ -54,6 +54,7 @@ public:
 
     /// Whether a phone is paired: without one the "clock is not set" row does not send anybody to a phone. True until told, the sentence of 1.0.5.
     void setPhonePaired(bool paired) { phonePaired_ = paired; }
+    bool phonePaired() const { return phonePaired_; }
 
     /// Paints what intersects the painter's clip. The static ornaments come from a cached pixmap that is rebuilt when the layout or the
     /// occasion changes.
@@ -64,6 +65,9 @@ public:
     /// the drift: what the widget repaints for a minute, instead of the whole zone. Empty where the layout has none.
     QRectF clockArea(const WallState& state, const WallLayout& layout, double textScale);
     QRectF nextLineArea(const WallState& state, const WallLayout& layout);
+
+    /// Whether the announcement `text` fits its banner: it then stands still, centred, and nothing has to scroll (W-8).
+    bool bannerFits(const QString& text, const WallLayout& layout);
 
     /// Drops every cache (the text size or the window size changed).
     void invalidate();
@@ -97,6 +101,9 @@ private:
     /// Takes the sizes from `layout` (unit, scales) for what follows; paint() and the two area functions start with it.
     void useLayout(const WallLayout& layout);
     /// The width of the clock's group at `px` with every digit the widest one, so it does not change with the minute.
+    /// The box the announcement's text stands or runs in, and its size.
+    QRectF bannerTextBox(const WallLayout& L) const;
+    int bannerPx(const WallLayout& L) const;
     double clockGroupWidth(int px, bool withSuffix) const;
     /// The clock and the arch around it, one plan for every minute: the arch goes round the widest time with room for the drift, and the digits are as large
     /// as fits under it. No arch where the wall is so crowded that the digits would come near the five times' size: the digits take the room.

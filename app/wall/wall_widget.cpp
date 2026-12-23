@@ -50,6 +50,7 @@ WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme
     connect(theme_, &theme::ThemeController::changed, this, [this] {
         painter_.invalidate();
         relayout();
+        syncBannerTimers();   // another text size: the announcement may fit now, or no longer
         update();
     });
     connect(controller_, &WallController::changed, this, &WallWidget::onState);
@@ -104,10 +105,16 @@ BannerFrame WallWidget::bannerFrame() const {
 void WallWidget::resizeEvent(QResizeEvent*) {
     painter_.invalidate();
     relayout();
+    syncBannerTimers();
+}
+
+void WallWidget::setPhonePaired(bool paired) {
+    painter_.setPhonePaired(paired);
+    if (!layout_.timeWarning.isEmpty()) update(layout_.timeWarning.toAlignedRect());
 }
 
 void WallWidget::syncBannerTimers() {
-    if (banner_.visible() && !banner_.paused()) {
+    if (banner_.visible() && !banner_.paused() && !painter_.bannerFits(banner_.text(), layout_)) {   // a text that fits stands still: no timer (W-8)
         if (!marqueeTimer_.isActive()) {
             marqueeStartMs_ = mono_();
             marqueeTimer_.start();
@@ -143,7 +150,7 @@ void WallWidget::onState(unsigned groups) {
     const LayoutInput in = layoutInput();
     const bool relayoutNeeded = !sameInput(in, input_);
     if (relayoutNeeded) relayout();
-    if (bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
+    if (relayoutNeeded || bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
     if (relayoutNeeded || (groups & (kGroupLook | kGroupBanner))) {
         update();
         return;

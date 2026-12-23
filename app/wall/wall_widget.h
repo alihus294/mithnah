@@ -34,6 +34,8 @@ public:
     AnnouncementBanner& banner() { return banner_; }
     /// A monotonic millisecond source for the marquee and the auto-hide (default: QElapsedTimer since construction). Tests inject theirs.
     void setMonotonic(std::function<qint64()> now) { mono_ = std::move(now); }
+    /// Whether a phone is paired: the row "the clock is not set" sends nobody to a phone when there is none (E Missed 3).
+    void setPhonePaired(bool paired);
     bool marqueeRunning() const { return marqueeTimer_.isActive(); }
     int autoHideDelayMs() const { return hideTimer_.isActive() ? hideTimer_.interval() : -1; }
     /// Re-reads logo.png when it changed on disk (size or time stamp). Called after every config change, and whenever a screen above the
