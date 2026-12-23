@@ -85,3 +85,32 @@ test('C-6: a wall 100 s wrong is not said to match this phone; 30 s is', async (
   await page.click('#time-sync');
   await expect(page.locator('#toast')).toHaveText('وقت الشاشة مطابق لهذا الجوال');
 });
+
+// P-2: the advice to scan again comes after 3 failed retries (about 7 s), stays while the page keeps trying, and a busy wall never gets it.
+const SCAN_AGAIN = 'امسح الصورة المربعة من جديد';
+
+test('P-2: after 3 failed retries the banner says to scan again, and it goes when the wall answers', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await wall.mock.stop();
+  const conn = page.locator('#conn');
+  await expect(conn).toContainText('انقطع الاتصال');
+  await expect(conn).not.toContainText(SCAN_AGAIN);
+  await expect(conn).toContainText(SCAN_AGAIN, { timeout: 20000 });
+  await expect(conn).toContainText('انقطع الاتصال بالشاشة');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));   // coming back to the page starts the delays over, not the advice
+  await page.waitForTimeout(300);
+  await expect(conn).toContainText(SCAN_AGAIN);
+  await wall.mock.start();
+  await expect(conn).toHaveText('متصل', { timeout: 30000 });
+});
+
+test('P-2: a busy wall is never told to scan again', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  wall.mock.failAuthWithFull = true;
+  await wall.restart();
+  await expect(page.locator('#conn')).toContainText('الشاشة مشغولة');
+  await page.waitForTimeout(12000);
+  await expect(page.locator('#conn')).not.toContainText(SCAN_AGAIN);
+});
