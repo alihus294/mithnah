@@ -60,6 +60,7 @@ private:
     static TimeSetForm::Box boxOf(Item i) { return static_cast<TimeSetForm::Box>(i); }
     void go(Step step, Item focus);
     void setFocus(Item item);
+    Note unreadNote(TimeSetForm::Box box) const;
     void next();
     void backToBoxes(Note note);
     void yes();

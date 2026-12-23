@@ -139,6 +139,66 @@ private slots:
         g.press(Item::Next);
         QCOMPARE(n(g.focus()), n(Item::Day));
     }
+    void aDayTheMonthDoesNotHaveIsRefusedByNextWithTheDayInFocus() {
+        Rig r;
+        TimeSetFlow f = r.flow(false, common::CivilDate{2027, 2, 28});
+        f.digit(3);
+        f.digit(1);
+        r.fill(&f);
+        f.enter();
+        QCOMPARE(n(f.step()), n(Step::Entry));
+        QCOMPARE(n(f.note()), n(Note::NoSuchDate));
+        QCOMPARE(n(f.focus()), n(Item::Day));
+        QCOMPARE(f.form().value(TimeSetForm::Box::Day).value_or(-1), 31);
+        QCOMPARE(static_cast<int>(r.begun.size()), 0);
+        f.move(1);
+        f.digit(3);   // March: the day he typed is still there
+        while (f.focus() != Item::Next) f.move(1);
+        f.enter();
+        QCOMPARE(n(f.step()), n(Step::Review));
+        QCOMPARE(r.begun[0].date.d, 31);
+        QCOMPARE(r.begun[0].date.m, 3);
+    }
+    void whatCannotBeReadIsSaidWhenTheFocusLeavesIt() {
+        struct Case { Item box; std::vector<int> digits; Note note; };
+        const std::vector<Case> cases{{Item::Day, {3, 2}, Note::NoSuchDate},     {Item::Month, {1, 3}, Note::EmptyBox},
+                                      {Item::Year, {2, 0, 2}, Note::EmptyBox},    {Item::Year, {1, 9, 9, 9}, Note::BeforeBuild},
+                                      {Item::Hour, {2, 5}, Note::EmptyBox},       {Item::Minute, {7, 5}, Note::EmptyBox},
+                                      {Item::Hour, {1, 5}, Note::None},           {Item::Year, {2, 7}, Note::None}};
+        for (const Case& c : cases)
+            for (const int how : {0, 1, 2, 3}) {
+                Rig r;
+                TimeSetFlow f = r.flow();
+                f.press(c.box);
+                for (const int d : c.digits) f.digit(d);
+                QCOMPARE(n(f.note()), n(Note::None));   // while he types nothing is said
+                if (how == 0) f.move(1);
+                else if (how == 1) f.enter();
+                else if (how == 2) f.press(c.box == Item::Day ? Item::Month : Item::Day);
+                else f.pressStep(c.box == Item::Day ? TimeSetForm::Box::Month : TimeSetForm::Box::Day, true);
+                QCOMPARE(n(f.note()), n(c.note));
+            }
+    }
+    void nextWithTheMouseReadsTheBoxStillBeingTyped() {
+        Rig r;
+        TimeSetFlow f = r.flow();
+        r.fill(&f);
+        f.press(Item::Minute);
+        f.digit(7);
+        f.digit(5);
+        f.press(Item::Next);
+        QCOMPARE(n(f.note()), n(Note::EmptyBox));
+        QCOMPARE(n(f.focus()), n(Item::Minute));
+        f.digit(5);
+        f.digit(5);
+        f.press(Item::Year);
+        f.digit(2);
+        f.digit(8);
+        f.press(Item::Next);
+        QCOMPARE(n(f.step()), n(Step::Review));
+        QCOMPARE(r.begun[0].date.y, 2028);
+        QCOMPARE(r.begun[0].minute, 55);
+    }
     void coresRefusalsStayOnTheBoxesWithTheirLine() {
         const struct { time::WallRefusal refusal; Note note; Item focus; } cases[] = {
             {time::WallRefusal::Invalid, Note::NoSuchDate, Item::Day},

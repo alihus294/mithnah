@@ -1653,6 +1653,80 @@ private slots:
             }
         }
     }
+
+    // ---- a time typed at the wall (typedAtWall) ----
+
+    static Zone zoneOf(const char* name) { return loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QLatin1String(name)).value(); }
+    static QByteArray typedJson(std::int64_t ms) {
+        const QByteArray json = timeJson(ms);
+        return json.left(json.size() - 1) + ",\"typedAtWall\":true}";
+    }
+
+    void aTypedHourAndACorrectedPlaceAreOnTheDiskAtOnce() {
+        Rig r;   // Windows on +3
+        common::CivilDateTime wall;
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, zoneOf("Asia/Riyadh"), kBuild, store);
+            wall = zoneOf("Asia/Riyadh").wallAt(common::UtcMs{kT0 + 7200000});
+            wall.second = wall.millisecond = 0;
+            const WallEntryAnswer a = source.beginWallEntry(wall);
+            QVERIFY(a.ok());
+            QVERIFY(source.setTimeAtWall(a.entry.id).ok());
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"typedAtWall\":true"));
+        }   // no flush
+        for (const char* place : {"Asia/Dubai", "Asia/Riyadh"}) {
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, zoneOf(qstrcmp(place, "Asia/Dubai") == 0 ? "Asia/Riyadh" : "Asia/Dubai"), kBuild, store);
+                source.setZone(zoneOf(place));
+            }   // no flush
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, zoneOf(place), kBuild, store);
+            const TimeReading now = source.read();
+            QCOMPARE(now.wall.hour * 60 + now.wall.minute, wall.hour * 60 + wall.minute);
+            QVERIFY(now.question == TimeQuestion::None);
+        }
+    }
+
+    void whoTiedTheTimeIsReadFromTheFile() {
+        const QByteArray phone = timeJson(600000);
+        const QByteArray open = phone.left(phone.size() - 1);
+        struct Case { QByteArray json; bool typed; bool asked; };
+        const QByteArray plain = timeJson(0);
+        for (const Case& c : {Case{phone, false, false}, Case{typedJson(600000), true, false}, Case{open + ",\"typedAtWall\":false}", false, false},
+                              Case{open + ",\"typedAtWall\":1}", false, true}, Case{plain.left(plain.size() - 1) + ",\"typedAtWall\":true}", false, true}}) {
+            Rig r;
+            r.fs.putDurable(kPath, c.json);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QCOMPARE(store.saved().tiedMs.value_or(0), store.saved().correctionMs);
+            QCOMPARE(store.correctionUnconfirmed(), c.asked);
+            TimeSource source(r.clock, zoneOf("Asia/Riyadh"), kBuild, store);
+            const int hour = source.read().wall.hour;
+            source.setZone(zoneOf("Asia/Dubai"));
+            if (store.saved().tiedMs) QCOMPARE(source.read().wall.hour, c.typed ? hour : (hour + 1) % 24);
+            QCOMPARE(r.fs.readAll(kPath).value().contains("typedAtWall"), c.typed);
+        }
+    }
+
+    void aPlaceCorrectedWhileTheFileIsLockedKeepsTheQuestion() {
+        Rig r;
+        r.fs.putDurable(kPath, typedJson(600000));
+        r.fs.putDurable(kLastGood, typedJson(600000));
+        r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(!store.load().ok());
+        TimeSource source(r.clock, zoneOf("Asia/Riyadh"), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::Confirm);
+        source.setZone(zoneOf("Asia/Dubai"));
+        r.fs.clearFailures();
+        QVERIFY(store.load().ok());   // intact, and the same time as last-good's: but of the place before
+        QVERIFY(source.read().question == TimeQuestion::Confirm);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestIntTimeStore)

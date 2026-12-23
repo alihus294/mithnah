@@ -102,13 +102,16 @@ private slots:
             QVERIFY2(mark.isEmpty(), qPrintable(report + QStringLiteral(" -- ") + mark));
             if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
                 QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.set"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
+            const QRect phone = s->rowRect(variant == FitVariant::ZoneWarning ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"));
+            QVERIFY2(!phone.isEmpty(), qPrintable(report));
+            if (!view.contains(phone)) QVERIFY2(s->moreLiesBelow(), qPrintable(report + QStringLiteral(" -- the phone's step lies below and nothing says so")));
             // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
             for (const char* id : {"time.no", "time.confirm", "time.set", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
                 QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
             }
-            s->activateRow(QStringLiteral("time.no"));   // «no» scrolls to the last line when it did not fit; the buttons stay reachable
+            s->activateRow(QStringLiteral("time.no"));   // «no» goes to the first step; the buttons stay reachable
             s->focusRow(QStringLiteral("time.no"));
             s->grab();
             QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), qPrintable(report));
@@ -148,6 +151,7 @@ private slots:
         const QRect set = s->rowRect(QStringLiteral("time.set"));
         QVERIFY2(!pair.isEmpty() && set.bottom() < pair.top(), qPrintable(report));
         if (textSizeName != "x-large") QVERIFY2(view.contains(set), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
+        if (!view.contains(pair)) QVERIFY2(s->moreLiesBelow(), qPrintable(report + QStringLiteral(" -- «إقران الجوال» lies below and nothing says so")));
         s->focusRow(QStringLiteral("time.pair"));
         s->grab();
         QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.pair"))), qPrintable(report));

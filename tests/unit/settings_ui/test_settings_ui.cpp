@@ -380,8 +380,8 @@ private slots:
             if (b.key == Qt::Key_Left) more = b.descriptionAr;
             if (b.key == Qt::Key_Right) less = b.descriptionAr;
         }
-        QCOMPARE(more, QStringLiteral("زيادة الدقائق، أو فتح القائمة"));
-        QCOMPARE(less, QStringLiteral("إنقاص الدقائق، أو فتح القائمة"));
+        QCOMPARE(more, QStringLiteral("زيادة الدقائق، أو فتح قائمة الصف"));
+        QCOMPARE(less, QStringLiteral("إنقاص الدقائق، أو فتح قائمة الصف"));
     }
 
     // Decision 3: the four toggles are gone from the screen and from the model; the reserved keys keep their values untouched.
@@ -4613,6 +4613,27 @@ private slots:
         QVERIFY(!rowNamed(s->currentRows(), "time.warn"));
     }
 
+    /// The screen that opens by itself on «الوقت» holds its answers back: the second press of a double click on «الإعدادات» accepts nothing.
+    void theSecondPressOnSettingsDoesNotAcceptWindowsTime() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::SavedTime wrong;
+        wrong.tiedMs = -std::int64_t(400) * 24 * 3600 * 1000;   // a lost correction: the wall is before the build, Windows after it
+        store.put(wrong);
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        f.guardRuns = true;
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->tab() == Tab::Time);
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);
+        QCOMPARE(store.saved().tiedMs.value_or(0), wrong.tiedMs.value_or(1));
+        f.guardNowMs += kClickGuardMs;
+        s->activateRow(QStringLiteral("time.windows"));
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+    }
+
     void aDateBeforeTheBuildOffersNoYesAndCoreRefusesIt() {
         SettingsFixture f;
         f.startSettings();
@@ -4695,8 +4716,10 @@ private slots:
         // the tab opens on «neither»; Enter and Space confirm nothing
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
         const std::int64_t correction = store.correctionMs();
+        f.guardRuns = true;   // the Space comes at once: it does not press the step that «neither» went to
         f.key(Qt::Key_Return);
         f.key(Qt::Key_Space);
+        f.guardRuns = false;
         QCOMPARE(store.correctionMs(), correction);
         QVERIFY(store.lastSeen()->ms > now.ms);
         // Windows' time is chosen with a deliberate move: the correction goes, the wall shows what Windows showed, and the question is gone
@@ -5601,7 +5624,8 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
-        f.key(Qt::Key_Return);   // the freshly opened tab: Enter is "no", which only shows the steps
+        f.guardRuns = true;
+        f.key(Qt::Key_Return);   // the freshly opened tab: Enter is "no", which goes to the first step, and the same press does not press that one
         f.key(Qt::Key_Enter);
         f.key(Qt::Key_Space);
         QCOMPARE(store.lastSeen()->ms, ahead.ms);   // acknowledgeClock() would have replaced it with now
@@ -5613,12 +5637,17 @@ private slots:
         QVERIFY2(warned, "the warning is still there");
         QVERIFY2(step2, "«no» shows the rest of the steps in place");
         QVERIFY(!f.win().toasts()->isShowing());
-        // «yes» needs a deliberate move: the arrow towards it, then Enter
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)));
+        f.guardNowMs += kClickGuardMs;
+        // «yes» needs a deliberate move: back to the answers, the arrow towards it, then Enter
+        s->focusRow(QStringLiteral("time.no"));
         f.key(Qt::Key_Left);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
         f.key(Qt::Key_Right);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
         f.key(Qt::Key_Left);
+        s->grab();   // the list goes to the button first
         f.key(Qt::Key_Return);
         QCOMPARE(store.lastSeen()->ms, f.clock.read().utc.ms);
     }
@@ -5778,8 +5807,52 @@ private slots:
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QString::fromLatin1(clicked)).center());
             QCOMPARE(port.acks, QByteArray(clicked) == "time.confirm" ? 1 : 0);
             QCOMPARE(port.windows, QByteArray(clicked) == "time.windows" ? 1 : 0);
-            if (QByteArray(clicked) == "time.no") QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));   // nothing is confirmed; the steps are shown
+            if (QByteArray(clicked) == "time.no") QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // nothing is confirmed; the first step has the focus
         }
+    }
+
+    /// «لا»: the first step of the state is in view with the focus on its control, at the smallest window and the largest text too, and the same press does not
+    /// press it. Under a zone warning the first step is the zone's, in words, and its control is Windows' own dialog, not the button above it.
+    void afterNoTheFirstStepIsInViewAndNotPressed() {
+        for (const FitVariant variant : {FitVariant::Plain, FitVariant::ZoneWarning})
+            for (const bool twoTimes : {false, true})
+                for (const char* text : {"normal", "x-large"}) {
+                    const bool zone = variant == FitVariant::ZoneWarning;
+                    const QString where = fitWhere(variant, twoTimes, QSize(1280, 720), text);
+                    SettingsFixture f;
+                    f.startSettings();   // no paired phone: «إقران الجوال» stands between the zone's step and its control
+                    f.win().resize(1280, 720);
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(text));
+                    int launched = 0;
+                    f.hub->services.openWindowsTime = [&launched] { ++launched; return true; };
+                    FakePort port;
+                    port.reading = fitReading(variant, twoTimes, true);
+                    SettingsOverlay* s = f.openSettings();
+                    s->model()->setTimePort(&port);
+                    s->setTab(Tab::Time);
+                    s->grab();
+                    f.guardRuns = true;
+                    f.guardNowMs += kClickGuardMs;
+                    const QPoint at = s->rowRect(QStringLiteral("time.no")).center();
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, at);
+                    s->grab();
+                    const QString control = zone ? QStringLiteral("time.open") : QStringLiteral("time.set");
+                    QVERIFY2(s->focusedRowId() == control, qPrintable(fitReport(s, where)));
+                    const QRect step = s->rowRect(zone ? QStringLiteral("time.fix") : control);
+                    QVERIFY2(!step.isEmpty() && s->rowsViewport().contains(step), qPrintable(fitReport(s, where)));
+                    const QString mark = markProblem(s);
+                    QVERIFY2(mark.isEmpty(), qPrintable(fitReport(s, where) + mark));
+                    QTest::mouseDClick(s, Qt::LeftButton, Qt::NoModifier, at);   // the second press, wherever the list has gone
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(control).center());
+                    s->activateRow(control);
+                    QCOMPARE(launched, 0);
+                    QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)));
+                    QCOMPARE(port.acks + port.windows, 0);
+                    f.guardNowMs += kClickGuardMs;
+                    s->activateRow(control);
+                    QCOMPARE(launched, zone ? 1 : 0);
+                    QCOMPARE(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeSet)), !zone);
+                }
     }
 
     // ---- ruling 155: one name for the PIN, no PNG / GPS in what the operator reads ---------------------------------------------------------

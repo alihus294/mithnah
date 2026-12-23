@@ -1,5 +1,6 @@
 #include "settings/time_set_flow.h"
 
+#include <string>
 #include <utility>
 
 namespace mithnah::settings {
@@ -32,8 +33,19 @@ void TimeSetFlow::go(Step step, Item focus) {
 }
 
 void TimeSetFlow::setFocus(Item item) {
-    if (item != focus_) form_.leave();
+    if (item != focus_) {
+        if (step_ == Step::Entry && isBox(focus_) && note_ == Note::None) note_ = unreadNote(boxOf(focus_));
+        form_.leave();
+    }
     focus_ = item;
+}
+
+// Typed, and no value of its box: said when the focus leaves it, in the line that fits best, never dropped without a word.
+TimeSetFlow::Note TimeSetFlow::unreadNote(TimeSetForm::Box box) const {
+    if (!form_.unread(box)) return Note::None;
+    if (box == TimeSetForm::Box::Day) return Note::NoSuchDate;
+    if (box == TimeSetForm::Box::Year && form_.typed(box).size() == 4 && form_.typed(box) < std::to_string(form_.firstYear())) return Note::BeforeBuild;
+    return Note::EmptyBox;
 }
 
 void TimeSetFlow::move(int delta) {

@@ -337,7 +337,11 @@ private slots:
             common::CivilDateTime wall;
             wall.date = common::CivilDate{2027, 3, 15};
             wall.hour = 12;
-            ScenePort port(sc.filled ? reading(wall, kDoubt, time::TimeQuestion::Confirm) : reading(wall, time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild));
+            // if and else, not a conditional between two readings: GCC 8 takes that for a use of an uninitialised value
+            time::TimeReading shown;
+            if (sc.filled) shown = reading(wall, kDoubt, time::TimeQuestion::Confirm);
+            else shown = reading(wall, time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild);
+            ScenePort port(shown);
             port.older = sc.older;
             SettingsFixture f;
             f.startSettings();
@@ -352,7 +356,8 @@ private slots:
             settle(f);
             d->grab();   // the guard of the step counts from its first paint
             if (sc.filled) {
-                for (int i = 0; i < 3; ++i) f.key(Qt::Key_Left);
+                // a doubted date is not filled in: 15/3/2027 is typed
+                for (const int key : {int(Qt::Key_1), int(Qt::Key_5), int(Qt::Key_Left), int(Qt::Key_3), int(Qt::Key_Left), int(Qt::Key_2), int(Qt::Key_0), int(Qt::Key_2), int(Qt::Key_7), int(Qt::Key_Left)}) f.key(key);
                 f.key(Qt::Key_9);
                 f.key(Qt::Key_Left);
                 f.key(Qt::Key_0);

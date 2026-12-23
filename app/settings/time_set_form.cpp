@@ -24,12 +24,7 @@ int TimeSetForm::low(Box box) const {
 
 int TimeSetForm::high(Box box) const {
     switch (box) {
-        case Box::Day: {
-            const std::optional<int>& m = values_[index(Box::Month)];
-            const std::optional<int>& y = values_[index(Box::Year)];
-            if (!m) return 31;
-            return common::daysInMonth(y ? *y : 2028, *m);   // no year yet: a leap one, so that 29 February can be typed first
-        }
+        case Box::Day: return 31;   // whatever the month: he may type the day first; result() knows the month
         case Box::Month: return 12;
         case Box::Year: return lastYear_;
         case Box::Hour: return h24_ ? 23 : 12;
@@ -40,9 +35,9 @@ int TimeSetForm::high(Box box) const {
 }
 
 void TimeSetForm::set(Box box, const std::optional<int>& v) {
+    if (box == Box::Hour && pmFromHour_) values_[index(Box::Meridiem)] = meridiemBefore_;   // the evening of «15» goes with the 15
+    if (box == Box::Hour || box == Box::Meridiem) pmFromHour_ = false;
     values_[index(box)] = v;
-    const std::optional<int>& day = values_[index(Box::Day)];
-    if (box != Box::Day && day && *day > high(Box::Day)) values_[index(Box::Day)].reset();
 }
 
 void TimeSetForm::digit(Box box, int d) {
@@ -51,8 +46,20 @@ void TimeSetForm::digit(Box box, int d) {
     if (box != typing_ || digits_.size() >= places) digits_.clear();
     typing_ = box;
     digits_.push_back(static_cast<char>('0' + d));
-    const int n = std::stoi(digits_);
+    int n = std::stoi(digits_);
     std::optional<int> v;
+    if (box == Box::Hour && !h24_ && n >= 13 && n <= 23) {   // 15 is 3 مساءً, and the box shows it so at once
+        set(box, n - 12);
+        meridiemBefore_ = values_[index(Box::Meridiem)];
+        pmFromHour_ = true;
+        values_[index(Box::Meridiem)] = kPm;
+        digits_.clear();
+        return;
+    }
+    if (box == Box::Year && digits_.size() == 2) {   // 27 is 2027; two more digits make it a year of four places
+        n += 2000;
+        if (n >= low(box) && n <= high(box)) v = n;
+    }
     if ((box != Box::Year || digits_.size() == places) && n >= low(box) && n <= high(box)) v = n;
     set(box, v);
 }
@@ -69,6 +76,7 @@ void TimeSetForm::step(Box box, bool up) {
     const int hi = high(box);
     if (!v) set(box, up || box == Box::Year ? lo : hi);
     else if (box == Box::Year) set(box, up ? (*v < hi ? *v + 1 : hi) : (*v > lo ? *v - 1 : lo));
+    else if (box == Box::Hour) values_[index(box)] = up ? (*v < hi ? *v + 1 : lo) : (*v > lo ? *v - 1 : hi);   // from 15 on: the evening stays
     else set(box, up ? (*v < hi ? *v + 1 : lo) : (*v > lo ? *v - 1 : hi));
 }
 

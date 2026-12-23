@@ -1,7 +1,10 @@
 // The time source's two values on disk (7-INT commit 1): `<data dir>/time.json`, through core/storage like every other store.
 //   {"schema":1,"lastSeenUtcMs":N|null,"correctionMs":N,"utcOffsetMs":N|null,"zoneDiffMs":N|null}
 //                                                              optional "unconfirmed":true, see "No silent shift",
-//                                                              and "perRun":true, see "After a restart"
+//                                                              and "perRun":true, see "After a restart",
+//                                                              and "typedAtWall":true: utcOffsetMs is an hour typed at the wall, not a phone's
+//                                                              time (SavedTime). Absent: not typed. 1.0.5 and older ignore it, and lose it when
+//                                                              they write: a place corrected afterwards moves that hour, as it did there
 // utcOffsetMs and zoneDiffMs are SavedTime's tiedMs (null: plain) and zoneDiffMs (null: not known). Schema 1 and correctionMs keep their meaning, so
 // 1.0.0-1.0.2 read this file and show what they always showed: Windows' wall fields + correctionMs. When such an app writes, both keys are gone and
 // the file is an old one again (ruling 597). With only one of the two keys, or when correctionMs is not utcOffsetMs - zoneDiffMs (0 for null), the

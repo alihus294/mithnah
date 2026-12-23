@@ -217,7 +217,10 @@ void SettingsOverlay::applyGate(const GateStatus& s) {
         ensureFocus(currentRows());
         // While the clock is not set the wall shows no prayer times, and «الوقت» is the one tab that mends it: settings opens there (1.0.6, E-1a). Only Unset:
         // a doubt is asked about on the wall and leaves the times up. The focus is never on a button that confirms a time (ensureFocus).
-        if (model_.clockIsUnset()) setTab(Tab::Time);
+        if (model_.clockIsUnset()) {
+            startTimeGuard();   // the second press of a double click on «الإعدادات» falls on this tab, where Windows' time may be offered
+            setTab(Tab::Time);
+        }
     } else {
         panel_->setMessage(s.message);
         panel_->setMode(s.kind == GateStatus::Kind::Unavailable ? PinEntryPanel::Mode::Unavailable : PinEntryPanel::Mode::Entry);
@@ -491,6 +494,43 @@ void SettingsOverlay::focusRow(const QString& rowId) {
     focusId_ = rowId;
     focusSeen_.clear();   // asked for by name: the list scrolls to it when painted
     update();
+}
+
+// After «لا»: the first step under the answers comes into view and its control has the focus. Under a zone warning that is the zone's step, mended with Windows'
+// own dialog; «اضبط التاريخ والوقت هنا» stands above it there and is passed over (ruling 693).
+void SettingsOverlay::goToFirstStep() {
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+    const bool zone = v && (v->warnings & time::kTimeWarningOsOffsetDisagrees) != 0;
+    int step = -1;
+    int control = -1;
+    bool below = false;
+    for (int i = 0; i < view.rows.size() && control < 0; ++i) {
+        const Row& r = view.rows[i];
+        const bool sentence = r.id == QLatin1String("time.fix");
+        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.pair") || r.id == QLatin1String("time.open");
+        if (r.id == QLatin1String("time.no")) below = true;
+        if (!below) continue;
+        if (step < 0 && (sentence || (button && !zone))) step = i;
+        // a step in words is done with Windows' dialog, the button after it
+        if (step >= 0 && button && (step == i || r.id == QLatin1String("time.open"))) control = i;
+    }
+    update();
+    if (control < 0) return;
+    focusId_ = view.rows[control].id;
+    focusSeen_ = focusId_;   // the list goes to the step here, not to the control alone when it is painted
+    int top = -1;
+    int bottom = -1;
+    for (const RowGeom& g : view.l.rows) {
+        if (g.index == step) top = g.rect.top();
+        if (g.index == control) bottom = g.rect.bottom() + 1;
+    }
+    if (top < 0 || bottom < 0) return;
+    const int height = view.l.viewport.height();
+    if (bottom > scroll_ + height) scroll_ = bottom - height;
+    if (top < scroll_) scroll_ = top;   // last: when both do not fit, the step is what he reads first
+    scroll_ = std::clamp(scroll_, 0, std::max(0, view.l.contentHeight - height));
 }
 
 void SettingsOverlay::refreshClock() {
@@ -859,6 +899,11 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     for (const Row& r : rows)
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
+    // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
+    if (stepsHeld_) {
+        stepsHeld_ = timeAnswerGuarded();
+        if (stepsHeld_ && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
+    }
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
@@ -916,9 +961,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             else present(r.error());
         });
     } else if (rowId == QLatin1String("time.no")) {
-        model_.showClockFix();                              // nothing is confirmed
-        scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
-        update();
+        model_.showClockFix();   // nothing is confirmed
+        startTimeGuard();        // the list moves under the pointer and the focus with it: the second press of this one answers nothing
+        stepsHeld_ = true;
+        goToFirstStep();
     } else if (rowId == QLatin1String("time.confirm")) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {
@@ -946,10 +992,11 @@ TimeSetDialog* SettingsOverlay::openTimeSet() {
     model_.refreshClock();
     const std::optional<SettingsModel::ClockView>& v = model_.clockView();
     if (!v) return nullptr;
-    // The date boxes start from the date shown only when it is believed; the time boxes are always empty. Core refuses what is before the build to the
+    // The date boxes start from the date shown only when it is trusted: a doubted one, or one under a zone warning, may be the wrong day, and he would pass it
+    // on unread. The time boxes are always empty. Core refuses what is before the build to the
     // second; the years only keep the list short.
     std::optional<common::CivilDate> date;
-    if (v->trust != time::TimeTrust::Unset) date.emplace(v->wall.date);
+    if (v->trust == time::TimeTrust::Trusted) date.emplace(v->wall.date);
     const int firstYear = std::max(2026, common::utcFieldsFromUtcMs(host_.buildTime()).date.y);
     const bool h24 = host_.config.config().clockFormat == QLatin1String("24");
     const QPointer<SettingsOverlay> self(this);   // the dialog may outlive this screen by a moment: it asks a screen that is gone for nothing

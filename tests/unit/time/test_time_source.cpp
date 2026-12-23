@@ -69,6 +69,19 @@ struct EntryPc {
         const WallEntryAnswer r = ts.beginWallEntry(t);
         return r.ok() ? r.entry.id : 0;
     }
+    /// The time is typed at the wall and confirmed. Windows' clock stands at `windows`; the wall is `t` afterwards.
+    void type(const common::CivilDateTime& t) {
+        (void)ts.read();
+        const std::uint64_t id = hold(t);
+        QVERIFY(id != 0);
+        QVERIFY(ts.setTimeAtWall(id).ok());
+        checkWall(t);
+    }
+    void checkWall(const common::CivilDateTime& t) {
+        const common::CivilDateTime w = ts.read().wall;
+        QVERIFY(w.date == t.date);
+        QCOMPARE(w.hour * 60 + w.minute, t.hour * 60 + t.minute);
+    }
 };
 
 }  // namespace
@@ -2853,6 +2866,217 @@ private slots:
         QVERIFY(pc.ts.setTimeAtWall(id).ok());
         QCOMPARE(pc.ts.read().utc.ms, at(2027, 3, 1, 12, 0).ms);
         QVERIFY(trustOf(pc.ts.read().warnings) == TimeTrust::Zone);
+    }
+
+    // ---- a time typed at the wall is a wall hour: the place corrected afterwards leaves it as he read it ----
+
+    void aTypedHourStaysWhenThePlaceIsCorrected() {
+        // Windows wrong by two hours, or right to the minute; on the zone of the mosque's real place, or on the wrong one's
+        for (const int windowsHour : {7, 9})
+            for (const int offset : {10800, 14400}) {
+                EntryPc pc(at(2027, 3, 1, windowsHour, 0), "Asia/Riyadh", offset);
+                pc.type(typed(2027, 3, 1, 13, 0));
+                for (int again = 0; again < 2; ++again) {
+                    pc.ts.setZone(zone("Asia/Dubai"));
+                    const TimeReading r = pc.ts.read();
+                    QCOMPARE(r.utc.ms, at(2027, 3, 1, 9, 0).ms);
+                    pc.checkWall(typed(2027, 3, 1, 13, 0));
+                    QVERIFY(r.question == TimeQuestion::None);
+                    QVERIFY(trustOf(r.warnings) == (offset == 14400 ? TimeTrust::Trusted : TimeTrust::Zone));
+                    const SavedTime kept = pc.store.saved();   // what an older app adds to Windows' wall fields
+                    QCOMPARE(kept.correctionMs, kept.tiedMs.value_or(0) - kept.zoneDiffMs.value_or(0));
+                    pc.ts.setZone(zone("Asia/Riyadh"));
+                    QCOMPARE(pc.ts.read().utc.ms, at(2027, 3, 1, 10, 0).ms);
+                    pc.checkWall(typed(2027, 3, 1, 13, 0));
+                    QVERIFY(pc.ts.read().question == TimeQuestion::None);
+                }
+            }
+    }
+
+    void aTypedHourStaysThroughTwoCorrectionsInARow() {
+        EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.ts.setZone(zone("Asia/Dubai"));   // no reading in between
+        pc.ts.setZone(zone("Asia/Karachi"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        QCOMPARE(pc.ts.read().utc.ms, at(2027, 3, 1, 8, 0).ms);
+        QVERIFY(pc.ts.read().question == TimeQuestion::None);
+    }
+
+    void aTypedHourStaysWhenThePlaceIsCorrectedAfterARestart() {
+        EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.store.reload();
+        TimeSource next(pc.clock, zone("Asia/Riyadh"), kBuild, pc.store);
+        QCOMPARE(next.read().wall.hour, 13);
+        next.setZone(zone("Asia/Dubai"));
+        QCOMPARE(next.read().wall.hour, 13);
+        pc.store.reload();
+        TimeSource third(pc.clock, zone("Asia/Dubai"), kBuild, pc.store);
+        QCOMPARE(third.read().wall.hour, 13);
+        QCOMPARE(third.read().utc.ms, at(2027, 3, 1, 9, 0).ms);
+        QVERIFY(third.read().question == TimeQuestion::None);
+    }
+
+    void aTypedHourStaysAcrossSummerTime() {
+        // Cairo is +3 in summer as Riyadh, +2 in winter; the hour of the day of the correction decides, whenever Windows' date is
+        for (const bool summer : {false, true}) {
+            EntryPc pc(at(2027, summer ? 7 : 1, 15, 7, 0), "Asia/Riyadh", 10800);
+            const common::CivilDateTime t = typed(2027, summer ? 7 : 1, 15, 13, 0);
+            pc.type(t);
+            pc.ts.setZone(zone("Africa/Cairo"));
+            pc.checkWall(t);
+            QCOMPARE(pc.ts.read().utc.ms, at(2027, summer ? 7 : 1, 15, summer ? 10 : 11, 0).ms);
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+            pc.ts.setZone(zone("Asia/Riyadh"));
+            pc.checkWall(t);
+        }
+    }
+
+    void theStampFollowsATypedHour() {
+        // to the east the instant goes back by hours, farther than the stamp's tolerance: the right time must not look earlier than one already shown
+        EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.ts.setZone(zone("Asia/Karachi"));
+        QVERIFY((pc.ts.read().warnings & kTimeWarningBeforeLastSeen) == 0);
+        QCOMPARE(pc.store.lastSeen()->ms, at(2027, 3, 1, 8, 0).ms);
+        pc.ts.setZone(zone("Asia/Riyadh"));   // to the west: the instant goes forward, the stamp only by an ordinary reading
+        QVERIFY((pc.ts.read().warnings & kTimeWarningBeforeLastSeen) == 0);
+        // never below the build
+        EntryPc young(at(2026, 12, 1, 1, 0), "Asia/Riyadh", 10800);
+        young.type(typed(2026, 12, 1, 3, 30));
+        young.ts.setZone(zone("Asia/Dubai"));
+        QCOMPARE(young.store.lastSeen()->ms, kBuild.ms);
+    }
+
+    void aTypedTimeOfThisRunStaysToo() {
+        EntryPc pc(at(2010, 1, 1, 0, 0), "Asia/Riyadh", 10800);   // a dead battery
+        pc.type(typed(2027, 3, 1, 13, 0));
+        QVERIFY(pc.ts.read().lostAtRestart);
+        pc.ts.setZone(zone("Asia/Dubai"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        QCOMPARE(pc.ts.read().utc.ms, at(2027, 3, 1, 9, 0).ms);
+        QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        QVERIFY(pc.ts.read().lostAtRestart);
+        const SavedTime s = pc.store.saved();
+        QVERIFY(s.perRun && !s.askNextStart);   // ruling 633: no mark
+        QCOMPARE(s.correctionMs, s.tiedMs.value_or(0) - s.zoneDiffMs.value_or(0));
+        pc.clock.advanceMs(3600000);
+        pc.checkWall(typed(2027, 3, 1, 14, 0));
+        pc.store.reload();   // dropped with the question, as before
+        QVERIFY(pc.store.saved().unconfirmed && !pc.store.saved().tiedMs);
+    }
+
+    void aTypedTimeInDoubtStaysInDoubtWithItsHour() {
+        EntryPc pc(at(2027, 2, 1, 12, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.store.reload();   // days off: asked at every start
+        QVERIFY(pc.ts.read().question == TimeQuestion::Confirm);
+        pc.ts.setZone(zone("Asia/Dubai"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        QVERIFY(pc.ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(pc.ts.acknowledgeClock().ok());   // «نعم» is a reading of the wall's face too: the hour is still a wall hour
+        QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        pc.ts.setZone(zone("Asia/Riyadh"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        QVERIFY(pc.ts.read().question == TimeQuestion::None);
+    }
+
+    void aTypedTimeBeforeTheBuildIsAskedAboutOnceWindowsIsRight() {
+        // Windows' battery died after the confirmation: the rules of that other year say nothing certain about the typed hour
+        EntryPc pc(at(2027, 7, 1, 7, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 7, 1, 13, 0));
+        pc.store.reload();
+        common::FakeClock clock(at(2010, 7, 1, 0, 0), 10800);
+        TimeSource next(clock, zone("Asia/Riyadh"), kBuild, pc.store);
+        QVERIFY(next.read().question == TimeQuestion::BeforeBuild);
+        next.setZone(zone("Asia/Tehran"));   // summer time in 2010, none in 2027
+        QVERIFY(next.read().question == TimeQuestion::BeforeBuild);
+        clock.setUtc(at(2027, 7, 1, 8, 0));
+        QVERIFY(next.read().question == TimeQuestion::Confirm);
+    }
+
+    void aTypedHourThatTheNewPlaceSkipsOrRepeatsIsAskedAbout() {
+        struct Case { common::CivilDateTime t; int wallHour; };
+        // Cairo 2027: 00:00 to 01:00 on 30 April does not exist, 23:00 to 24:00 on 28 October comes twice
+        for (const Case& c : {Case{typed(2027, 4, 30, 0, 30), 1}, Case{typed(2027, 10, 28, 23, 30), 23}}) {
+            EntryPc pc(at(2027, c.t.date.m, c.t.date.d, 12, 0), "Asia/Riyadh", 10800);
+            pc.type(c.t);
+            pc.ts.setZone(zone("Africa/Cairo"));
+            const TimeReading r = pc.ts.read();
+            QVERIFY(r.question == TimeQuestion::Confirm);
+            QCOMPARE(r.wall.hour, c.wallHour);
+            QCOMPARE(r.wall.minute, 30);
+            QVERIFY(pc.ts.acknowledgeClock().ok());
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        }
+    }
+
+    void aSetClockUnderATypedHourChangesNothingOfThis() {
+        EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.clock.setUtc(at(2027, 3, 1, 9, 0));   // somebody sets Windows: absorbed
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        pc.clock.setOsOffsetSeconds(14400);
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        pc.ts.setZone(zone("Asia/Dubai"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
+        QVERIFY(pc.ts.read().question == TimeQuestion::None);
+    }
+
+    void aPhonesOrWindowsTimeIsNoTypedHour() {
+        enum class By { Phone, PhoneAgrees, Windows, PhoneOnly };
+        for (const By by : {By::Phone, By::PhoneAgrees, By::Windows, By::PhoneOnly}) {
+            EntryPc pc(at(2027, 2, 1, 7, 0), "Asia/Riyadh", 10800);
+            if (by != By::PhoneOnly) pc.type(typed(2027, 3, 1, 13, 0));
+            common::UtcMs right = at(2027, 3, 1, 10, 0);
+            if (by == By::PhoneAgrees) pc.store.reload();   // in Doubt, where agreement is asked about
+            if (by == By::Phone) right = at(2027, 3, 1, 11, 0);
+            if (by == By::Windows) {
+                right = pc.clock.nowUtc();
+                QVERIFY(pc.ts.useWindowsTime().ok());
+            } else {
+                const TimeProposal p = pc.ts.proposeFromPhone(right);
+                QCOMPARE(p.ackOnly, by == By::PhoneAgrees);
+                QVERIFY(pc.ts.confirmProposal(p.id).ok());
+            }
+            QCOMPARE(pc.ts.read().utc.ms, right.ms);
+            pc.ts.setZone(zone("Asia/Dubai"));
+            // a phone's time is an instant: the wall's hour moves with the place. A plain wall shows Windows' own fields.
+            QCOMPARE(pc.ts.read().utc.ms, by == By::Windows ? right.ms - 3600000 : right.ms);
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        }
+    }
+
+    // The time tab was seen while the clock was not set (it sends a man to Windows' clock), the time was typed at the wall instead, and Windows is repaired
+    // later: one question, by either answer, and no other after it (B2).
+    void windowsRepairedAfterATypedTimeAsksOnce() {
+        for (const bool windowsTime : {false, true}) {
+            EntryPc pc(at(2010, 1, 1, 0, 0), "Asia/Riyadh", 10800);
+            (void)pc.ts.read();
+            pc.ts.expectManualSet();
+            pc.type(typed(2027, 3, 1, 13, 0));
+            pc.ts.expectManualSet();   // the tab is still open: it is not Unset any more
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+            pc.clock.setUtc(at(2027, 3, 1, 10, 2));
+            pc.checkWall(typed(2027, 3, 1, 13, 2));
+            QVERIFY(pc.ts.read().question == TimeQuestion::Confirm);
+            QVERIFY((windowsTime ? pc.ts.useWindowsTime() : pc.ts.acknowledgeClock()).ok());
+            for (int hour = 0; hour < 3; ++hour) {
+                QVERIFY(pc.ts.read().question == TimeQuestion::None);
+                pc.clock.advanceMs(3600000);
+            }
+            pc.store.reload();
+            QVERIFY(pc.ts.read().question == TimeQuestion::None);
+        }
+    }
+
+    void aTypedHourReplacesAPhonesTime() {
+        EntryPc pc(at(2027, 3, 1, 7, 0), "Asia/Riyadh", 10800);
+        QVERIFY(pc.ts.confirmProposal(pc.ts.proposeFromPhone(at(2027, 3, 1, 11, 0)).id).ok());
+        pc.type(typed(2027, 3, 1, 13, 0));
+        pc.ts.setZone(zone("Asia/Dubai"));
+        pc.checkWall(typed(2027, 3, 1, 13, 0));
     }
 };
 

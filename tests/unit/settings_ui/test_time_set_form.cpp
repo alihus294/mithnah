@@ -71,7 +71,7 @@ private slots:
         f.digit(Box::Minute, 3);   // after the last place a new number begins, and no digit goes to another box
         QCOMPARE(valueOf(f, Box::Minute), 3);
         QCOMPARE(valueOf(f, Box::Hour), 7);
-        for (const char* h : {"0", "13", "00"}) {
+        for (const char* h : {"0", "24", "00"}) {
             type(&f, Box::Hour, h);
             QVERIFY(!f.value(Box::Hour).has_value());
         }
@@ -82,20 +82,71 @@ private slots:
         type(&f, Box::Year, "2028");
         QCOMPARE(valueOf(f, Box::Year), 2028);
     }
-    void aDayTheMonthDoesNotHaveEmptiesTheDay() {
-        TimeSetForm f = form();
-        type(&f, Box::Day, "31");
+    void theDayStaysWhateverTheMonthAndTheYear() {
+        TimeSetForm f(false, 2026, 2046, common::CivilDate{2027, 2, 28});
+        type(&f, Box::Hour, "4");
+        type(&f, Box::Minute, "35");
+        f.step(Box::Meridiem, false);
+        type(&f, Box::Day, "31");   // the day first, as it is read: 31 March
         QCOMPARE(valueOf(f, Box::Day), 31);
+        QVERIFY(!f.result().has_value());   // 31 February is no date
+        type(&f, Box::Month, "3");
+        QCOMPARE(valueOf(f, Box::Day), 31);
+        QVERIFY(f.result().has_value());
+        QCOMPARE(f.result()->date.d, 31);
+        QCOMPARE(f.result()->date.m, 3);
         type(&f, Box::Month, "4");
-        QVERIFY(!f.value(Box::Day).has_value());   // never 30, never 1 May
+        QCOMPARE(valueOf(f, Box::Day), 31);   // never emptied, never 30, never 1 May
+        QVERIFY(!f.result().has_value());
+        type(&f, Box::Day, "29");
         type(&f, Box::Month, "2");
-        type(&f, Box::Day, "29");
-        QVERIFY(!f.value(Box::Day).has_value());   // 2027
-        type(&f, Box::Year, "2028");
-        type(&f, Box::Day, "29");
-        QCOMPARE(valueOf(f, Box::Day), 29);
+        QVERIFY(!f.result().has_value());   // 2027
         f.step(Box::Year, true);
-        QVERIFY(!f.value(Box::Day).has_value());
+        QVERIFY(f.result().has_value());   // 2028
+        f.step(Box::Year, true);
+        QCOMPARE(valueOf(f, Box::Day), 29);
+        QVERIFY(!f.result().has_value());
+        f.step(Box::Month, true);
+        QCOMPARE(valueOf(f, Box::Day), 29);
+        QVERIFY(f.result().has_value());
+    }
+    void anHourOfTheTwentyFourHourClockIsTakenAsItIsMeant() {
+        for (int h = 13; h <= 23; ++h) {
+            TimeSetForm f = form();
+            type(&f, Box::Minute, "5");
+            type(&f, Box::Hour, std::to_string(h));
+            QCOMPARE(valueOf(f, Box::Hour), h - 12);
+            QCOMPARE(valueOf(f, Box::Meridiem), TimeSetForm::kPm);
+            QCOMPARE(f.typed(Box::Hour), std::string());   // the box shows the hour that counts, at once
+            QCOMPARE(f.result()->hour, h);
+        }
+        // what 15 chose goes with it: another number does not inherit an evening he did not choose
+        for (const bool chosen : {false, true}) {
+            TimeSetForm f = form();
+            if (chosen) f.step(Box::Meridiem, true);
+            type(&f, Box::Hour, "15");
+            f.digit(Box::Hour, 3);
+            QCOMPARE(valueOf(f, Box::Hour), 3);
+            QCOMPARE(valueOf(f, Box::Meridiem), chosen ? TimeSetForm::kAm : -1);
+            type(&f, Box::Hour, "15");
+            f.clear(Box::Hour);
+            QCOMPARE(valueOf(f, Box::Meridiem), chosen ? TimeSetForm::kAm : -1);
+            type(&f, Box::Hour, "15");
+            f.step(Box::Meridiem, false);   // now he chose it himself
+            type(&f, Box::Hour, "4");
+            QCOMPARE(valueOf(f, Box::Meridiem), TimeSetForm::kPm);
+        }
+    }
+    void aYearOfTwoPlacesIsOfThisCentury() {
+        TimeSetForm f = form();
+        type(&f, Box::Year, "28");
+        QCOMPARE(valueOf(f, Box::Year), 2028);
+        f.leave();
+        QCOMPARE(valueOf(f, Box::Year), 2028);
+        type(&f, Box::Year, "2029");
+        QCOMPARE(valueOf(f, Box::Year), 2029);
+        type(&f, Box::Year, "47");   // not offered
+        QVERIFY(!f.value(Box::Year).has_value());
     }
     void aStepGoesRoundInItsOwnBoxOnly() {
         TimeSetForm f = form();
