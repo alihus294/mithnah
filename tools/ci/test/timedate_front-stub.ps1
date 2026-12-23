@@ -1,5 +1,5 @@
 # Test double for tools/ci/timedate_front-win.ps1 (same function names). A small desktop in memory: a full-screen wall window, the keys of the app's settings screen
-# (F3 opens it, PageDown moves to the next tab, End puts the focus on the last control, Enter on the time tab's last control starts Windows' dialog) and a dialog that opens
+# (F3 opens it, PageDown moves to the next tab, End puts the focus on the last control, Up on the one above it, Enter on the time tab's last control but one starts Windows' dialog; the last one sets the time in the app) and a dialog that opens
 # as the scenario says. The scenario comes from $env:TIMEDATE_STUB_SCENARIO: tokens separated by commas, tested with (Has 'name').
 #   (none)            the app route opens the dialog in front, in the foreground, inside the screen; the direct route does the same
 #   app-noopen / direct-noopen      that route opens nothing
@@ -30,6 +30,7 @@ $script:Route = ''
 $script:SettingsOpen = $false
 $script:Tab = 0
 $script:FocusLast = $false
+$script:FocusAbove = $false
 $script:WallAlive = $false
 $script:Keys = @()
 $script:Closed = @()
@@ -93,12 +94,13 @@ function Send-Key([int]$Vk) {
   switch ($Vk) {
     0x72 {
       $script:F3Seen++
-      if (-not ((Has 'dropfirst') -and $script:F3Seen -eq 1)) { $script:SettingsOpen = $true; $script:Tab = 0; $script:FocusLast = $false }
+      if (-not ((Has 'dropfirst') -and $script:F3Seen -eq 1)) { $script:SettingsOpen = $true; $script:Tab = 0; $script:FocusLast = $false; $script:FocusAbove = $false }
     }
     0x1B { $script:SettingsOpen = $false }
-    0x22 { if ($script:SettingsOpen) { $script:Tab = [Math]::Min(4, $script:Tab + 1); $script:FocusLast = $false } }
-    0x23 { if ($script:SettingsOpen) { $script:FocusLast = $true } }
-    0x0D { if ($script:SettingsOpen -and $script:Tab -eq $(if (Has 'tabshift') { 2 } else { 3 }) -and $script:FocusLast) { Open-Dialog 'app' } }
+    0x22 { if ($script:SettingsOpen) { $script:Tab = [Math]::Min(4, $script:Tab + 1); $script:FocusLast = $false; $script:FocusAbove = $false } }
+    0x23 { if ($script:SettingsOpen) { $script:FocusLast = $true; $script:FocusAbove = $false } }
+    0x26 { if ($script:SettingsOpen -and $script:FocusLast) { $script:FocusLast = $false; $script:FocusAbove = $true } }
+    0x0D { if ($script:SettingsOpen -and $script:Tab -eq $(if (Has 'tabshift') { 2 } else { 3 }) -and $script:FocusAbove) { Open-Dialog 'app' } }
   }
 }
 function Open-TimedateDirect { $script:Calls += 'Open-TimedateDirect'; Open-Dialog 'direct'; return $true }

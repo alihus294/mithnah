@@ -1048,7 +1048,7 @@ jobs:
           path: out-ci/coldstart/start-gates-verdict.json
           if-no-files-found: warn
 
-      - name: 'Date and time window in front of the wall (UX-D5, rulings 379, 533, 801) - the app full screen as the kiosk runs it, its settings button "افتح ضبط التاريخ والوقت في ويندوز" pressed by keys (F3, PageDown x3, End, Enter), then: the new window is the foreground window, above the wall in the z-order, inside the screen, not minimized, the wall still full screen, a picture of the screen, nothing left open; a control run of control.exe timedate.cpl from the step itself says what the runner can show if the app route fails (tools/ci/timedate_front.ps1; fails when the window does not open or is behind the wall; after the start gates, so it cannot disturb them)'
+      - name: 'Date and time window in front of the wall (UX-D5, rulings 379, 533, 801) - the app full screen as the kiosk runs it, its settings button "افتح ضبط التاريخ والوقت في ويندوز" pressed by keys (F3, PageDown x3, End, Up, Enter), then: the new window is the foreground window, above the wall in the z-order, inside the screen, not minimized, the wall still full screen, a picture of the screen, nothing left open; a control run of control.exe timedate.cpl from the step itself says what the runner can show if the app route fails (tools/ci/timedate_front.ps1; fails when the window does not open or is behind the wall; after the start gates, so it cannot disturb them)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 8
         shell: powershell

@@ -9,7 +9,8 @@
       app/main.cpp makes it). It is NOT started through launcher.exe and its splash as the kiosk does: the launcher and the splash have their own steps, and the window
       this step judges is the app's own.
    2. Route "app" (the gate): the wall gets the foreground, then the keys an operator presses: F3 (settings), PageDown x3 (the Time tab), End (the last control of the
-      tab: the button that opens Windows' date and time settings, row time.open, whose label is Arabic), Enter. The APP then starts control.exe timedate.cpl itself
+      tab: since 1.0.6 the button that sets the time in the app itself, row time.set), Up (the one above it: the button that opens Windows' date and time settings, row
+      time.open, whose label is Arabic), Enter. The APP then starts control.exe timedate.cpl itself
       (app/settings/feature.cpp: QProcess::startDetached with the full path in the system folder), with the foreground right the app's own window holds. If no window
       came, ONE retry: Escape twice, then the same keys again; the retry is said in the log and in the JSON (retried).
    3. It waits for a new window that is that dialog (its title is Windows' own, in English or Arabic, AND its class is #32770; a new window of rundll32 or control with any other
@@ -53,7 +54,7 @@ $TitleRe = '(?i)^\s*date\s*(and|&)\s*time|\u0627\u0644\u062a\u0627\u0631\u064a\u
 $DialogClass = '#32770'                                          # the class of a dialog box
 $LeftoverProcs = @('rundll32', 'control')                        # the programs whose windows the cleanup looks at (besides the wall's)
 $HostProcs = @('rundll32', 'control')                           # the programs that host timedate.cpl
-$VK = @{ F3 = 0x72; PageDown = 0x22; End = 0x23; Enter = 0x0D; Escape = 0x1B }
+$VK = @{ F3 = 0x72; PageDown = 0x22; End = 0x23; Up = 0x26; Enter = 0x0D; Escape = 0x1B }
 $lines = New-Object System.Collections.ArrayList
 function Nap([int]$ms) { Start-Sleep -Milliseconds ([int]($ms * $SleepScale)) }
 function Say([string]$t) { Write-Host $t; $null = $script:lines.Add($t) }
@@ -129,13 +130,15 @@ function Get-WallWindow([int]$wallPid, $screen) {
   return $null
 }
 
-# an operator's keys. Settings opens on its first tab; PageDown moves to the next (Basics, Prayer, Location, TIME); End puts the focus on the tab's last control, which is the
-# button that opens Windows' dialog (SettingsModel::addTimeSpecials: time.open is the last action in every case); Enter presses it.
+# an operator's keys. Settings opens on its first tab; PageDown moves to the next (Basics, Prayer, Location, TIME); End puts the focus on the tab's last control, the
+# button that sets the time in the app (time.set), and Up on the one above it, which opens Windows' dialog (SettingsModel::addTimeSpecials, a confirmed time: time.open, then
+# time.set); Enter presses it.
 function Send-AppKeys([string]$tag) {
   Send-Key $VK.F3; Nap 2500
   Save-Screen (Join-Path $OutDir "app-1-settings$tag.png") | Out-Null
   foreach ($i in 1..3) { Send-Key $VK.PageDown; Nap 600 }
   Send-Key $VK.End; Nap 800
+  Send-Key $VK.Up; Nap 600
   Save-Screen (Join-Path $OutDir "app-2-time-tab-before-enter$tag.png") | Out-Null
   Send-Key $VK.Enter
 }
@@ -151,7 +154,7 @@ function Invoke-Route([string]$name, $ctx) {
   $trigger = ''
   if ($name -eq 'app') {
     Send-AppKeys ''
-    $trigger = 'F3, PageDown x3, End, Enter (the app starts control.exe timedate.cpl)'
+    $trigger = 'F3, PageDown x3, End, Up, Enter (the app starts control.exe timedate.cpl)'
   } else {
     $started = Open-TimedateDirect
     $trigger = "control.exe timedate.cpl from this step's process (started: $started)"
@@ -162,7 +165,7 @@ function Invoke-Route([string]$name, $ctx) {
   if (-not $dlg -and $name -eq 'app' -and -not (Find-Stray $before $ctx.wall_pid)) {
     # a key press can be lost on a busy runner: once more, from a known state (Escape closes the settings screen, and whatever is on top of it)
     $retried = $true
-    Say 'no window came after the keys: ONE retry (Escape twice, then F3, PageDown x3, End, Enter again)'
+    Say 'no window came after the keys: ONE retry (Escape twice, then F3, PageDown x3, End, Up, Enter again)'
     Send-Key $VK.Escape; Nap 700
     Send-Key $VK.Escape; Nap 700
     $null = Show-Wall $wall.hwnd

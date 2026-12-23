@@ -11,6 +11,7 @@ mithnah_add_unit_test(test_typing_hint LIBRARIES mithnah_app_settings)
 # The boxes of «ضبط التاريخ والوقت» without the screen (1.0.6, E-1b).
 mithnah_add_unit_test(test_time_set_form LIBRARIES mithnah_app_settings)
 mithnah_add_unit_test(test_time_set_flow LIBRARIES mithnah_app_settings)
+set_property(TEST test_time_set_flow APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 
 # The heavy cells of the time tab (ruling 691/706 fit at every window and text size, ruling 749 ink of the clock rows with two times and with one, and the measured box) in their own executables:
 # one test with all of them passed its 180 s under the sanitizers (ci run 50575674723). Each has its own limit, and each prints TIMING lines per test function.

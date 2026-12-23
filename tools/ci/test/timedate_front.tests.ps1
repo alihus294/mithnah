@@ -42,7 +42,7 @@ Assert (@($r.json.routes[0].checks | Where-Object { $_.name -eq 'dialog_is_foreg
 foreach ($n in 'dialog_opened', 'dialog_is_foreground', 'dialog_above_wall_in_z_order', 'dialog_rect_inside_screen', 'dialog_not_minimized', 'wall_full_screen', 'wall_still_running', 'wall_rect_unchanged', 'screenshot_written') {
   Assert (@($r.json.routes[0].checks | Where-Object { $_.name -eq $n }).Count -eq 1) "the app route judges $n"
 }
-Assert ($r.json.routes[0].route -eq 'app' -and $r.json.routes[0].trigger -match 'F3, PageDown x3, End, Enter') 'the app route is the keys F3, PageDown x3, End, Enter'
+Assert ($r.json.routes[0].route -eq 'app' -and $r.json.routes[0].trigger -match 'F3, PageDown x3, End, Up, Enter') 'the app route is the keys F3, PageDown x3, End, Up, Enter'
 Assert ($r.json.routes[0].evidence.dialog.title -eq 'Date and Time' -and $r.json.routes[0].evidence.dialog.matched_by -match 'title and class #32770' -and -not $r.json.routes[0].retried) 'the dialog is found by its title and its class, without a retry'
 Assert ((Test-Path (Join-Path $r.out 'app-3-front.png')) -and (Test-Path (Join-Path $r.out 'app-2-time-tab-before-enter.png')) -and (Test-Path (Join-Path $r.out '0-wall.png'))) 'the pictures are written (the wall, the time tab before Enter, the dialog in front)'
 Assert (@($r.json.cleanup | Where-Object { -not $_.ok }).Count -eq 0) 'the wall is stopped and no window is left open'
