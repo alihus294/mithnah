@@ -460,6 +460,36 @@ private slots:
         QVERIFY(!f.widget->marqueeRunning());
     }
 
+    /// 1.0.6: the end of a notice's time is said once, with its text, after the wall has hidden it; whoever keeps the settings switches it off, and the
+    /// change that comes back at once brings nothing back. The close button says nothing: it hides for this run only, and anyone can press it.
+    void theEndOfAnAnnouncementIsSaidOnce() {
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1));
+        QStringList ended;
+        bool hiddenThen = false;
+        connect(f.widget.get(), &WallWidget::announcementEnded, f.widget.get(), [&](const QString& text) {
+            ended << text;
+            hiddenThen = !f.widget->banner().visible() && f.widget->layout().banner.isEmpty();
+            QVERIFY(f.rig.store.endAnnouncement(text).ok());
+        });
+        QVERIFY(f.widget->banner().visible());
+        QTRY_VERIFY_WITH_TIMEOUT(!ended.isEmpty(), 4000);
+        QCOMPARE(ended, QStringList{bannerConfig(1).announcementText});
+        QVERIFY(hiddenThen);
+        QVERIFY(!f.rig.store.config().features.announcementBanner);
+        QVERIFY(!f.widget->banner().visible());
+        QVERIFY(!f.widget->marqueeRunning());
+        QCOMPARE(f.widget->autoHideDelayMs(), -1);
+        // switched on again by a person: shown again, for another whole period
+        QVERIFY(f.rig.store.update([](config::Config& c) { c.features.announcementBanner = true; }).ok());
+        QVERIFY(f.widget->banner().visible());
+        QVERIFY(f.widget->autoHideDelayMs() > 0);
+        QTest::mouseClick(f.widget.get(), Qt::LeftButton, Qt::NoModifier, f.widget->layout().bannerClose.center().toPoint());
+        QVERIFY(!f.widget->banner().visible());
+        QTest::qWait(1200);
+        QCOMPARE(ended.size(), 1);
+        QVERIFY(f.rig.store.config().features.announcementBanner);
+    }
+
     void hoveringPausesTheMarqueeAndTheAutoHide() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30));
         QVERIFY(f.widget->marqueeRunning());

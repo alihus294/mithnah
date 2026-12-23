@@ -493,6 +493,7 @@ void SettingsOverlay::refreshClock() {
     const int shape = model_.clockShape();
     const int screenBefore = timeScreenKey();
     model_.refreshClock();
+    model_.expectManualSet();   // the typed steps are on the screen: a clock set by them is asked about as after the button
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
     if (timeScreenKey() != screenBefore || model_.clockMovedAtLastRefresh()) {
@@ -912,6 +913,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.useWindowsTime());
     } else if (rowId == QLatin1String("time.open")) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
+        model_.expectManualSet();   // before the dialog, whatever the launcher answers
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
         model_.noteCheckAsked();

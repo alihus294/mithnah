@@ -370,8 +370,9 @@ private slots:
     }
 
     // Ruling 732: the same for a change of Windows' zone before anything was saved. The question is up in that run, and in the file with the flush.
-    void aZoneChangeDuringAFirstRunWaitsForTheFlush() {
+    void aZoneChangeDuringAFirstRunIsWrittenWithItsQuestion() {
         Rig r;
+        r.fs.putDurable(QStringLiteral("/data/config.json"), "{}");   // the first saved setting made the folder
         r.clock.setOsOffsetSeconds(0);
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
@@ -380,11 +381,7 @@ private slots:
         source.read();
         r.clock.setOsOffsetSeconds(10800);
         for (int i = 0; i < 100; ++i) QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
-        QCOMPARE(r.fs.steps(), 0);
-        QVERIFY(!r.fs.exists(kPath));
-        QVERIFY(store.dirty());
-        r.fs.putDurable(QStringLiteral("/data/config.json"), "{}");   // the first saved setting makes the folder
-        QVERIFY(store.flush().ok());
+        // ruling 732 as amended for 1.0.6: an open question is the first save; no flush() here, as after a power cut
         QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"unconfirmed\":true"));
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
@@ -1490,17 +1487,36 @@ private slots:
 
     // ---- A set clock on the disk (M-J plan 2.4, D8; ruling 732) ---------------------------------------------------------------------------
 
-    void aJumpOnAPcWithNothingSavedWritesNothing() {
+    void aJumpOnAPcWithNothingSavedIsWrittenWithItsQuestion() {
         Rig r;
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         TimeSource source(r.clock, r.zone(), kBuild, store);
         source.read();
+        QVERIFY(!r.fs.exists(kPath));   // starting and reading leave a PC that has saved nothing untouched (ruling 732)
         r.clock.setUtc(common::UtcMs{kT0 + 3600000});
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
-        QVERIFY(!r.fs.exists(kPath));   // a PC that has saved nothing stays untouched until the hourly flush
-        QVERIFY(store.flush().ok());
-        QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+        QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"unconfirmed\":true"));
+    }
+
+    /// 1.0.6 (E-2): a wrong date set by hand on a PC that was Unset since its install is still asked about after a power cut within the first hour.
+    void aManualSetOnAPcWithNothingSavedSurvivesAPowerCut() {
+        Rig r;
+        r.clock.setUtc(common::UtcMs{kBuild.ms - 86400000LL * 365});
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Unset);
+            source.expectManualSet();
+            QVERIFY(!r.fs.exists(kPath));
+            r.clock.setUtc(common::UtcMs{kT0 + 86400000LL * 30});
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        }   // no flush()
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        TimeSource after(r.clock, r.zone(), kBuild, next);
+        QVERIFY(trustOf(after.read().warnings) == TimeTrust::Doubt);
     }
 
     void aJumpIsOnTheDiskAtOnceWhereATimeJsonExists() {

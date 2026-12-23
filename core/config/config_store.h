@@ -162,6 +162,11 @@ public:
     /// Replaces the whole config (legacy import on first run, config import from a backup file). Records no undo entry and clears
     /// the undo stack (older entries would mix the two configs). In FirstRun it always writes, even when equal to the defaults.
     common::Result<ConfigChange> replaceAll(const Config& config, Origin origin = Origin::Import);
+    /// The time of the announcement `expectedText` is over (its auto-hide): features.announcementBanner goes off and is saved, so that a restart does not
+    /// bring the notice back and every screen says what the wall shows; the text stays. Origin Timer. No undo entry: it is nobody's edit, and an undo
+    /// would bring the notice back. Nothing happens (success, empty `fields`) when the text is another one by now, when it is off already, or while
+    /// restored settings are shown that the disk does not hold yet: a timer must not be what saves those. Otherwise it fails as update() does.
+    common::Result<ConfigChange> endAnnouncement(const QString& expectedText);
     /// Restores the leaves of the newest undo entry (see undo.h). The entry is removed only when that save succeeded.
     common::Result<ConfigChange> undo();
     bool canUndo() const { return !undo_.isEmpty(); }

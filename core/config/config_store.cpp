@@ -412,6 +412,17 @@ common::Result<ConfigChange> ConfigStore::replaceAll(const Config& config, Origi
     return commit(config, origin, Mode::ForceWrite, [this](const ConfigChange&) { undo_.clear(); });
 }
 
+common::Result<ConfigChange> ConfigStore::endAnnouncement(const QString& expectedText) {
+    if (foreignUnsaved_ || config_.announcementText.trimmed() != expectedText.trimmed()) {
+        ConfigChange nothing;
+        nothing.origin = Origin::Timer;
+        return nothing;
+    }
+    Config next = config_;
+    next.features.announcementBanner = false;
+    return commit(next, Origin::Timer, Mode::Normal, nullptr);
+}
+
 common::Result<ConfigChange> ConfigStore::undo() {
     if (undo_.isEmpty()) return common::Error{kErrNothingToUndo, "undo stack is empty"};
     const std::optional<Config> next = withLeaves(config_, undo_.top().before);

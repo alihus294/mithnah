@@ -730,6 +730,49 @@ private slots:
         }
     }
 
+    /// 1.0.6: a notice whose time is over does not come back after a power cut, and the settings and the phone say what the wall shows.
+    /// Before the change: every start showed the old notice again.
+    void anEndedAnnouncementStaysEndedAfterARestart_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("words") << QStringLiteral("مجلس الفاتحة بعد صلاة المغرب");
+        // The wall draws a telephone number with direction marks around it: the text it reports is not the saved one, letter for letter.
+        QTest::newRow("a number in groups") << QStringLiteral("مجلس الفاتحة، للتواصل 055 123 4567");
+        QTest::newRow("a number with +") << QStringLiteral("مجلس الفاتحة، للتواصل +966551234567");
+    }
+    void anEndedAnnouncementStaysEndedAfterARestart() {
+        QFETCH(QString, text);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        {
+            storage::DurableFiles files(storage::platformFileOps());
+            common::FakeClock clock{common::UtcMs{kNow}, 10800};
+            config::ConfigStore store(files, data.path(), clock);
+            store.load();
+            QVERIFY(store.update([&text](config::Config& c) {
+                c.announcementText = text;
+                c.features.announcementBanner = true;
+                c.announcementAutoHideSeconds = 2;
+            }).ok());
+        }
+        {
+            App a(full_.path(), data.path());
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QCOMPARE(widget->banner().text(), mithnah::text::keepPhoneNumbers(text));
+            const int undoBefore = a.rt->config().undoList().size();
+            QTRY_VERIFY_WITH_TIMEOUT(!widget->banner().visible(), 10000);
+            QVERIFY(!a.rt->config().config().features.announcementBanner);
+            QCOMPARE(a.rt->config().undoList().size(), undoBefore);   // «تراجع» does not bring it back
+        }
+        {
+            App a(full_.path(), data.path());
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QVERIFY(!widget->banner().visible());
+            QCOMPARE(a.rt->config().config().announcementText, text);
+        }
+    }
+
     /// Ruling 815: while something covers the wall (the settings here; any overlay, the slideshow and the questions are the same rule) the note's day stands
     /// still, so that a person who comes to pray the day after has not missed it. Once the wall is uncovered the whole day is still due.
     /// Before the change: gone after 24 hours of the app running, under the settings or not.

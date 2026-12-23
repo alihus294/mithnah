@@ -17,6 +17,8 @@ public:
     virtual common::Status acknowledgeClock() = 0;
     /// «Windows' time is right» (TimeSource::useWindowsTime()).
     virtual common::Status useWindowsTime() = 0;
+    /// The operator is shown how to set Windows' clock (TimeSource::expectManualSet()). A port without a real clock has nothing to expect.
+    virtual void expectManualSet() {}
 };
 
 /// The production port: the wall's one TimeSource.
@@ -27,6 +29,7 @@ public:
     time::TimeReading read() override { return source_->read(); }
     common::Status acknowledgeClock() override { return source_->acknowledgeClock(); }
     common::Status useWindowsTime() override { return source_->useWindowsTime(); }
+    void expectManualSet() override { source_->expectManualSet(); }
 
 private:
     time::TimeSource* source_;

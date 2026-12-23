@@ -11,7 +11,8 @@
 //   - the last-seen stamp moves forward in memory only; the app calls flush() once an hour and on quit (app/integration TimeHub). A power
 //     cut loses at most the last hour, which only makes the dead-battery check that much weaker;
 //   - a change of Windows' zone against the mosque's goes out at once too (keep()), with the mark that asks at the next start, and so does the first
-//     difference that is learned after an update. At a first run both wait for flush(): a PC that has saved nothing yet stays untouched;
+//     difference that is learned after an update. At a first run a difference waits for flush(): a PC that has saved nothing yet stays untouched. An
+//     open question does not wait: it is the first save;
 //   - the stamp moved back because the mosque's place was corrected (moveLastSeenBack(), item 69) goes out at once, where a file exists;
 //   - a time confirmed at the wall goes out at once, with the stamp of that moment in the same write (confirmTime): losing it would bring a wrong
 //     time or a false warning back at the next start.

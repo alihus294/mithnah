@@ -115,9 +115,11 @@ void WallWidget::onMarqueeTick() {
 
 void WallWidget::onHideDue() {
     if (banner_.onTime(mono_())) {
+        const QString text = banner_.text();   // a copy: the change that follows comes back through onState() at once
         relayout();
         syncBannerTimers();
         update();
+        emit announcementEnded(text);   // last: the wall is as it stays, whether or not the settings can be saved
     } else {
         syncBannerTimers();
     }

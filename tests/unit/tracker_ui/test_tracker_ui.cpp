@@ -225,6 +225,29 @@ private slots:
         QCOMPARE(snap().rakahs, 4);
         QCOMPARE(*snap().prayer, Prayer::Isha);
     }
+    /// 1.0.6, A-M1: a click on the prayer that is chosen already changes nothing; before, it sent the count back to the first rakah in the middle of a prayer.
+    void clickingTheChosenPrayerKeepsTheCount() {
+        startWall();
+        openTracker();
+        wake();
+        click(ov()->presetRect(Prayer::Dhuhr));
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Left);
+        QCOMPARE(snap().rakah, 3);
+        wake();
+        click(ov()->presetRect(Prayer::Dhuhr));
+        QCOMPARE(*snap().prayer, Prayer::Dhuhr);
+        QCOMPARE(snap().rakah, 3);
+        f.key(Qt::Key_End);   // the tasbih after the prayer is kept too
+        wake();
+        click(ov()->presetRect(Prayer::Dhuhr));
+        QCOMPARE(snap().phase, Phase::Tasbih);
+        wake();
+        click(ov()->presetRect(Prayer::Asr));   // another prayer still starts from its first rakah
+        QCOMPARE(*snap().prayer, Prayer::Asr);
+        QCOMPARE(snap().phase, Phase::Rakah);
+        QCOMPARE(snap().rakah, 1);
+    }
     void fridayPrayerOnlyOnFridays() {
         startWall();
         openTracker();

@@ -246,6 +246,9 @@ public:
     common::Status acknowledgeClock();
     /// "Windows' time is right": the port's useWindowsTime(). Same rules.
     common::Status useWindowsTime();
+    /// The tab shows how to set Windows' clock, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
+    /// asked about afterwards. In any other trust it does nothing.
+    void expectManualSet();
     /// Replaces the application's clock for what the tab asks of it (tests: a fake source of the question states the real one does not give yet).
     void setTimePort(TimePort* port) { timePortOverride_ = port; }
     /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to fix the Windows clock show in place under the buttons.
