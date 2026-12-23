@@ -23,7 +23,7 @@ enum class Str {
     // basics
     MosqueName, Logo, LogoChoose, LogoRemove, LogoSet, LogoNotSet, Imam, ImamList, ImamAdd, ImamNone, ImamRemoveTitle, ImamRemoveText,
     ImamRemoveYes, ImamListEmpty, Clock, Clock12, Clock24, TextSize, TextNormal, TextLarge, TextXLarge, Occasion, OccAuto, OccNormal,
-    OccShahadah, OccWiladah, OccEid, Banner, BannerText, BannerHide, BannerHideNever, BannerHide30s, BannerHide1m, BannerHide2m,
+    OccShahadah, OccWiladah, OccEid, Banner, BannerText, BannerNotShown, BannerHide, BannerHideNever, BannerHide30s, BannerHide1m, BannerHide2m,
     BannerHide5m, BannerHide10m, BannerHide30m, BannerHide1h, TextNone,
     // prayer
     Method, Calendar, CalJafari, CalUmmAlQura, CalCivil, HijriCorrection, HijriNone, HijriEarlier, HijriLater, HijriHint, Adjust,

@@ -79,6 +79,7 @@ const Entry kTable[] = {
     {Str::OccEid, "عيد"},
     {Str::Banner, "شريط الإعلان"},
     {Str::BannerText, "نص الإعلان"},
+    {Str::BannerNotShown, "لا يظهر على الشاشة الآن"},   // in the row, in place of the text, while a stored text is switched off
     {Str::BannerHide, "إخفاء الإعلان تلقائياً"},
     {Str::BannerHideNever, "لا يُخفى"},
     {Str::BannerHide30s, "بعد ٣٠ ثانية"},

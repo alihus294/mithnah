@@ -164,12 +164,13 @@ std::vector<SettingDef> buildDefinitions() {
                           [](const ModelEnv&, const Config& c) { return c.occasionOverride; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.occasionOverride = id; }));
     v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Basics));
-    {
-        SettingDef d = textDef("announcementText", Tab::Basics, Str::BannerText, "announcementText", config::kMaxAnnouncement,
-                               [](const Config& c) { return c.announcementText; }, [](Config& c, const QString& s) { c.announcementText = s; });
-        d.visible = bannerOn;
-        v.push_back(d);
-    }
+    // Saving a text shows it (1.0.6, S-4): the wall switches the announcement off when its time is over, and a text written after that must not stay off the
+    // wall without a word. The text and the switch are one change, so one undo takes back both. An empty text has nothing to show and leaves the switch alone.
+    v.push_back(textDef("announcementText", Tab::Basics, Str::BannerText, "announcementText", config::kMaxAnnouncement,
+                        [](const Config& c) { return c.announcementText; }, [](Config& c, const QString& s) {
+                            c.announcementText = s;
+                            if (!s.trimmed().isEmpty()) c.features.announcementBanner = true;
+                        }));
     {
         SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Basics, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
                                  [](const ModelEnv&, const Config& c) { return QString::number(c.announcementAutoHideSeconds); },
@@ -494,6 +495,11 @@ QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
 
     switch (tab) {
         case Tab::Basics: {
+            // the announcement first: it is what changes from week to week. Its text row is there while the announcement is off, and says so
+            D("announcementText");
+            if (!c.features.announcementBanner && !c.announcementText.trimmed().isEmpty()) out.back().value = str(Str::BannerNotShown);
+            D("feature.announcementBanner");
+            D("announcementAutoHideSeconds");
             D("mosqueName");
             action(QStringLiteral("logo.choose"), str(Str::LogoChoose), true, false, hasLogo() ? str(Str::LogoSet) : str(Str::LogoNotSet));
             if (hasLogo()) action(QStringLiteral("logo.remove"), str(Str::LogoRemove), true, true);
@@ -502,9 +508,6 @@ QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
             D("clockFormat");
             D("textSize");
             D("occasionOverride");
-            D("feature.announcementBanner");
-            D("announcementText");
-            D("announcementAutoHideSeconds");
             break;
         }
         case Tab::Prayer: {

@@ -100,7 +100,8 @@ struct SettingDef {
     Tab tab = Tab::Basics;
     RowKind kind = RowKind::Toggle;
     Str label = Str::Title;
-    /// The config leaves one change of this setting writes (the test asserts the ConfigStore diff equals this set).
+    /// The config leaves one change of this setting writes (the test asserts the ConfigStore diff equals this set). The announcement's text also switches
+    /// `features.announcementBanner` on when it is off: that leaf belongs to the switch's own row.
     QStringList leafKeys;
     std::function<bool(const config::Config&)> visible;  ///< empty: always
 
