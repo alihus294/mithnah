@@ -1196,7 +1196,7 @@ Every row marked MOVED or RODE above is a 1.0.5 line, with the ruling in its row
 - Release run 51171654852 success; signed offline with key A (key B refuses, as expected).
 - The signed update on Windows 10 (a virtual machine, 1.0.4 with the launcher of 1.0.3, the signed delta on a virtual USB stick): the wall came back whole, no taskbar, F3 without a click; the same after one forced end; `event=wall.front way=attached` both times.
 - Published 2026-12-22 23:02 UTC, after the rehearsal of 1.0.4 had ended. Published-release check: all 7 files downloaded from the public URLs equal the signed ones, `releases/latest` is `v1.0.5`, the feed and both packages verify with key A, and both packages answer a range request with 206.
-- **Owed: both rehearsal walls of 1.0.5** (1.0.4 by the delta, 1.0.3 by the full package), in the next nightly run (00:30 Riyadh on 2026-12-24).
+- Both rehearsal walls PASS, in the nightly run 51443727870 of 2026-12-24 (started 00:36 Riyadh): 1.0.4 to 1.0.5 by the delta package, armed 02:00:48; 1.0.3 to 1.0.5 by the full package, armed 02:00:51. Both armed by the window rule, confirmed the trial, had no rollback, and left `config.json` unchanged. On GitHub's Windows runners, not on a mosque's PC.
 
 ### Reconciliation of 1.0.5 (rulings 873, 874, 876, 877)
 
