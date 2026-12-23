@@ -2,13 +2,15 @@
   "id": "yawm-thulatha",
   "title": "دُعاءُ يَوْمِ الثُّلاثاء",
   "subtitle": "من أدعية الأيام السبعة",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 52",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-thulatha.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "الحَمْدُ للهِ، وَالحَمْدُ حَقُّهُ كَما يَسْتِحِقُّهُ حَمْداً كَثِيراً"
+      "ar": "الحَمْدُ للهِ، وَالحَمْدُ حَقُّهُ كَما يَسْتَحِقُّهُ حَمْداً كَثِيراً"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "ramadan-night23",
   "title": "تئيسويں رمضان كي رات",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 287–288",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night23.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ فِيْمَا تِقْضِيْ وَتُقَدِّرُ"
+      "ar": "وَاجْعَلْ فِيْمَا تَقْضِيْ وَتُقَدِّرُ"
     },
     {
       "kind": "text",

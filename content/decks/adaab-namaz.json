@@ -2,13 +2,15 @@
   "id": "adaab-namaz",
   "title": "آداب نماز",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 668–670",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/adaab-namaz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -258,7 +260,7 @@
     },
     {
       "kind": "text",
-      "ar": "وعَاَفِنِيْ نَفْسِيْ وَفِيْ جَمِيْع اُمُوْرِيْ"
+      "ar": "وَعافِني في نَفْسِيْ وَفِيْ جَمِيْع اُمُوْرِيْ"
     },
     {
       "kind": "text",
@@ -266,7 +268,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ وَالْحَمْدُ اللهِ، وَخَيْرُ الْاَسْمَاءِ لِلّٰهِ"
+      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ وَالْحَمْدُ لِلَّهِ، وَخَيْرُ الْاَسْمَاءِ لِلّٰهِ"
     },
     {
       "kind": "text",

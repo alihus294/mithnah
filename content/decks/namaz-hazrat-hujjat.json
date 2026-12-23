@@ -2,13 +2,15 @@
   "id": "namaz-hazrat-hujjat",
   "title": "نماز حضرت حجت",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 728–729",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hazrat-hujjat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَمَنْ صَلَّهُمَا فَكَأَنَّمَا صَلِّيْ فِي الْبَيْتِ الْعَتِيْقِ"
+      "ar": "فَمَنْ صلاهما فَكَأَنَّمَا صَلَّي فِي الْبَيْتِ الْعَتِيْقِ"
     },
     {
       "kind": "text",

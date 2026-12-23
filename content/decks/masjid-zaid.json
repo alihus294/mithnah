@@ -2,13 +2,15 @@
   "id": "masjid-zaid",
   "title": "مسجد زيدؒ ميں نماز و دعا",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 481–482",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-zaid.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -98,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبَحَبْلِ مَنْ أَعْتَصِمُ اِنْ قَطَعْتَ حَبْلَكَ عَنِّيْ"
+      "ar": "وَبِحَبْلِ مَنْ أَعْتَصِمُ اِنْ قَطَعْتَ حَبْلَكَ عَنِّيْ"
     },
     {
       "kind": "text",
@@ -134,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "اللّٰهُمَ فَبِحَقِّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ اغْفِرْ لِيْ وَارْحَمْنِيْ"
+      "ar": "اللّهُمَّ فَبِحَقِّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ اغْفِرْ لِيْ وَارْحَمْنِيْ"
     },
     {
       "kind": "text",
@@ -154,7 +156,7 @@
     },
     {
       "kind": "text",
-      "ar": "ظُمَ الذَّنْبَ مِنْ عَبْدِكَ"
+      "ar": "عَظُمَ الذَّنْبُ مِنْ عَبْدِكَ"
     },
     {
       "kind": "text",

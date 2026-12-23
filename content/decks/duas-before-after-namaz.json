@@ -2,13 +2,15 @@
   "id": "duas-before-after-namaz",
   "title": "۴۔ نماز سے پهلے اور بعد",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 755–756",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-before-after-namaz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -166,11 +168,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَمُحمَّدٍ وَعَلِيٍّ وَالْحَسَنِ وَالْحَجَّةِ أَئِمَّةً"
+      "ar": "وَمُحمَّدٍ وَعَلِيٍّ وَالْحَسَنِ وَالْحُجَّةِ أَئِمَّةً"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ وَلِيُّكَ الْحُجَّةُ الْقَآئِمَ فَاحْفَظْهُ مِنْ بَيْنِ يَدَيْهِ"
+      "ar": "اَللّٰهُمَّ وَلِيُّكَ الْحُجَّةُ الْقَآئِمُ فَاحْفَظْهُ مِنْ بَيْنِ يَدَيْهِ"
     },
     {
       "kind": "text",

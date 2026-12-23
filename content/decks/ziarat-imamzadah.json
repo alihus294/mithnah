@@ -2,13 +2,15 @@
   "id": "ziarat-imamzadah",
   "title": "زيارت براء امام زادگان",
   "subtitle": "ملحقات مفاتيح الجنان",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 655–656",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imamzadah.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -58,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَنْتَ بَابُ اللهُ الْمُؤْتٰي مِنْهُ وَالْمَأْخُوْذُ عَنْهُ"
+      "ar": "أَنْتَ بَابُ اللهِ الْمُؤْتٰي مِنْهُ وَالْمَأْخُوْذُ عَنْهُ"
     },
     {
       "kind": "text",

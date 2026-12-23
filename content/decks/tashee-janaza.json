@@ -2,13 +2,15 @@
   "id": "tashee-janaza",
   "title": "تشيع جنازه",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 808",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/tashee-janaza.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -42,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَمْدُ لِلّٰهِ الَّذِيْ لَمْ يَجْعَلَنِيْ مِنَ السَّوَادِ الْمُخْتَرَمِ"
+      "ar": "الْحَمْدُ لِلّٰهِ الَّذِيْ لَمْ يَجْعَلْنِيْ مِنَ السَّوَادِ الْمُخْتَرَمِ"
     }
   ]
 }

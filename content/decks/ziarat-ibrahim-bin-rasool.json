@@ -2,13 +2,15 @@
   "id": "ziarat-ibrahim-bin-rasool",
   "title": "زيارت ابراهيم بن حضرت رسول الله",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 401–403",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ibrahim-bin-rasool.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -234,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَشْرِكْ لِيْ فِيْ صَالِحِ دُعَاِئي وَالِدَيَّ وَوُلْدِيْ"
+      "ar": "وَأَشْرِكْ لِيْ فِيْ صَالِحِ دُعائِي وَالِدَيَّ وَوُلْدِيْ"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "umm-daud",
   "title": "عمل ام داؤد",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 195–199",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/umm-daud.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -634,7 +636,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ وَهَبَ لِاٰدَمَ شَيْثًا"
+      "ar": "يَا مَنْ وَهَبَ لِاٰدَمَ شِيْثًا"
     },
     {
       "kind": "text",

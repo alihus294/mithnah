@@ -2,13 +2,15 @@
   "id": "munajat-shukr",
   "title": "مناجات شكرِ خدا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 786",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-shukr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَدَوَامِ اِفْضَالِكِ وَصَرْفِ اِمْحَالِكَ"
+      "ar": "وَدَوَامِ اِفْضَالِكَ وَصَرْفِ اِمْحَالِكَ"
     },
     {
       "kind": "text",

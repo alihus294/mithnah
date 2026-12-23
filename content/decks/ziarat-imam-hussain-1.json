@@ -2,13 +2,15 @@
   "id": "ziarat-imam-hussain-1",
   "title": "پهلي زيارت مطلقه",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 495–497",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكُمْ يَا مَلَآئِكَةَ اللهِ وَزُوَّارِ قَبْرِ ابْنِ نَبِيِّ اللهِ"
+      "ar": "اَلسَّلَامُ عَلَيْكُمْ يَا مَلَآئِكَةَ اللهِ وَزُوَّارَ قَبْرِ ابْنِ نَبِيِّ اللهِ"
     },
     {
       "kind": "text",

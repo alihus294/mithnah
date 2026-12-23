@@ -2,13 +2,15 @@
   "id": "shaban-end",
   "title": "آخرِ ماه شعبان كے اعمال",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 223",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-end.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَا غْفِرْ لَنَا فِيْمَا بَقِيَ مِنْهُ"
+      "ar": "فَاغْفِرْ لَنَا فِيْمَا بَقِيَ مِنْهُ"
     }
   ]
 }

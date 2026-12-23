@@ -2,13 +2,15 @@
   "id": "taweez-childbirth",
   "title": "وضع حمل ميں آساني كا تعويذ",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 740",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-childbirth.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَأَجَائَهَاالَمخَاضُ اِلٰي جِذْعِ النَّخْلَةِ"
+      "ar": "فَأَجَاءَهَا الْمَخَاضُ اِلٰي جِذْعِ النَّخْلَةِ"
     },
     {
       "kind": "text",
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "تَفْرُجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غمُّهَا"
+      "ar": "تَفْرُجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غمَّهَا"
     },
     {
       "kind": "text",

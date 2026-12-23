@@ -2,7 +2,7 @@
   "id": "arafah",
   "title": "دعاء يوم عَرَفَة",
   "subtitle": "للإمام الحسين عليه السلام يوم عرفة",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 328–341",
   "fiqh": "shia",
   "category": "dua",
   "review": {
@@ -10,7 +10,8 @@
     "source": "src/main/shia-content/data/arafah.json",
     "notes": [
       "migrate.py: 408 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 1470 occurrences, see content/review/yeh-review.tsv"
+      "U+06CC left untouched: 1470 occurrences, see content/review/yeh-review.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -413,7 +414,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَٲَفْلَاذِ حَوَاشِیْ كَبِدِ"
+      "ar": "وَٲَفْلَاذِ حَوَاشِیْ كَبِدِي"
     },
     {
       "kind": "text",
@@ -2309,7 +2310,7 @@
     },
     {
       "kind": "text",
-      "ar": "ٲَنْتَ الَّذِیْ ٲَشْرَقْتَ الْاَ نْوَارَ فِیْ قُلُوْبِ ٲَوْلِیَائِكَ"
+      "ar": "ٲَنْتَ الَّذِیْ ٲَشْرَقْتَ الْاَنْوَارَ فِیْ قُلُوْبِ ٲَوْلِیَائِكَ"
     },
     {
       "kind": "text",

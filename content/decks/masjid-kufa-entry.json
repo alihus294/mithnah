@@ -2,13 +2,15 @@
   "id": "masjid-kufa-entry",
   "title": "دخول مسجد كي دعائيں",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 459–460",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-entry.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْحَمْدُ اللهِ، وَسُبْحَانَ اللهِ"
+      "ar": "وَالْحَمْدُ لِلَّهِ، وَسُبْحَانَ اللهِ"
     },
     {
       "kind": "text",

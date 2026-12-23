@@ -2,13 +2,15 @@
   "id": "wasiyyat",
   "title": "تحريرِ وصيت",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 804–805",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/wasiyyat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -130,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّ السَّاعَةَ حَقٌّ اٰتِيَةٌ لَا رَيْبَ فِيْهَا"
+      "ar": "وَأَنَّ السَّاعَةَ اٰتِيَةٌ لَا رَيْبَ فِيْهَا"
     },
     {
       "kind": "text",
@@ -226,7 +228,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّ عَلِيًّا وَمُحَمَّدًا وَجَعْفَرًا وَمُوْسًي وَعَلِيًّا"
+      "ar": "وَأَنَّ عَلِيًّا وَمُحَمَّدًا وَجَعْفَرًا وَمُوْسَي وَعَلِيًّا"
     },
     {
       "kind": "text",

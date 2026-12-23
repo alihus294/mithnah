@@ -2,13 +2,15 @@
   "id": "namaz-imam-zaman",
   "title": "نمازِ حضرت صاحب الزّمان عجل الله تعالي فرجه",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 77",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-zaman.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَضَاقَتِ الْاَرْضُ بِمَا وَسَعَتِ السَّمَاءُ"
+      "ar": "وَضَاقَتِ الْاَرْضُ بِمَا وَسِعَتِ السَّمَاءُ"
     },
     {
       "kind": "text",

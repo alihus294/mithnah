@@ -161,7 +161,7 @@ iftitah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	87	ا	0		1:a
 iftitah	dua	visible	U+06D4	ARABIC FULL STOP	16	.	0		6:ar:72	َالْعَظَمَۃِ۔	
 iftitah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	318	ي	0	133	1:ar:17	ٰهُمَّ اِنِّیْ ٲَفْتَتِحُ	sites listed in yeh-review.tsv
 imam-ali-nafs-rasool	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		1:ar:81	ْوَةَ اللهِ ۔۔۔ الخ	
-importance-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:81	دُعَاء اُحَد۔	
+importance-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاءِ اُحَد۔	
 ism-azam	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		5:ar:23	الْفُرْقَانَ۔	
 istikhara	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:31	 اور تسبيح سے استخاره	
 istikhara	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:8	ستائيسواں امر۔ قرآن ا	
@@ -233,7 +233,7 @@ namaz-hazrat-hujjat	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		19:ar:25	يَا �
 namaz-hungry	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:40	أَطْعِمْنِيْ۔	
 namaz-imam-hasnain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:75	ْءٍ قَدِيْرٌ۔	
 namaz-istighasa	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:55	 الْجَلِيْلِ۔	
-namaz-istikhara-riqaa	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةُ اِفْعَلْ۔	
+namaz-istikhara-riqaa	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةَ اِفْعَلْ۔	
 namaz-janaza	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		6:ar:13	لله أَكْبَرُ۔ أَشْهَدُ أَ	
 namaz-maghrib-adaab	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		4:ar:62	 الرَّحِيْمُ۔	
 namaz-rizq	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		9:ar:35	ٰي عِيَالِيْ۔	
@@ -286,7 +286,7 @@ ramadan-day11-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:
 ramadan-day12-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	بارهويں دن كي دعا	
 ramadan-day12-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:40	ْخَائِفِيْنَ۔	
 ramadan-day13-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	تيرهويں دن كي دعا	
-ramadan-day13-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:45	ْمَسَاكِيْنِ۔	
+ramadan-day13-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:44	ْمَسَاكِيْنِ۔	
 ramadan-day14-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	چودهويں دن كي دعا	
 ramadan-day14-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:37	مُسْلِمِيْنَ۔	
 ramadan-day15-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:7	پندرهويں دن كي دعا	
@@ -561,7 +561,7 @@ ziarat-kazmain-common	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		7:ar:43	َا م
 ziarat-kazmain-wida	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		4:ar:42	شَّاهِدِيْنَ۔	
 ziarat-madina-wida	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		4:ar:58	ْتَ عَلَيْهِ۔	
 ziarat-merits	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:33	 كي روشني ميں	
-ziarat-merits	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:220	ْعَثُ حَيًّا۔ (صافات آية 	
+ziarat-merits	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
 ziarat-muslim-bin-aqeel	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		12:ar:86	َبَرَكَاتُهٗ۔	
 ziarat-najaf-wida	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		33:ar:39	لتَّسْلِيْمِ۔	
 ziarat-nawab-arba	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		11:ar:39	ْتَ اِلَيْهِ۔	

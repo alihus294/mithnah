@@ -12,8 +12,9 @@ Outputs:
   content/decks/<id>.json
   content/review/{yeh-review,incomplete,pending-quran-text-review,nonarabic-letters-review}.tsv
 
-The only text change is U+06BE and U+06C1 -> U+0647. Everything else (including
-U+06CC, which is listed for review) is copied untouched. Run with --check to
+Two text changes are made, and no other: U+06BE and U+06C1 -> U+0647 everywhere, and the word corrections of
+content/review/text-corrections.tsv (corrections.py: each one with the book and page it was taken from), with the citations of
+text-sources.tsv. Everything else (including U+06CC, which is listed for review) is copied untouched. Run with --check to
 verify without writing.
 
 Ruling 12 (phase 3): the display font has no fallback, so a character without a glyph can never be shown.
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import unicodedata
 
+import corrections
 import deckio as D
 import glyph_coverage as G
 import reviews
@@ -208,22 +210,32 @@ def incomplete_info(cat, deck):
 
 
 def new_log():
-    return {"dropped": [], "glyph": [], "removed": collections.Counter()}
+    return {"dropped": [], "glyph": [], "removed": collections.Counter(), "corrected": collections.Counter()}
 
 
-def build(items, log=None, have=None):
+def build(items, log=None, have=None, tables=None):
     """-> list of (category, output deck dict, stats).
 
-    log (new_log()) collects the ruling-12 review rows; have = code points of the display font (default: Scheherazade New 4.500)."""
+    log (new_log()) collects the ruling-12 review rows; have = code points of the display font (default: Scheherazade New 4.500);
+    tables = corrections.Tables (default: the committed ones; they touch only decks of the legacy corpus).
+    log["corrected"] gets the characters the corrections add (+) and take away (-)."""
     out = []
     if log is None:
         log = new_log()
     if have is None:
         have = G.default_codepoints()
+    if tables is None:
+        tables = corrections.load()
     for cat, did, origin, deck in items:
         cnt = [0]
         conv = convert_value(deck, cnt)
         conv = drop_decorative(conv, cat, log)
+        ncorr = 0
+        if corrections.LEGACY_CORPUS in origin:
+            fixed, ncorr = corrections.apply(conv, tables)
+            log["corrected"].update(histogram(t for _, _, t in D.iter_text(fixed)))
+            log["corrected"].subtract(histogram(t for _, _, t in D.iter_text(conv)))
+            conv = fixed
         yeh = sum(t.count(D.YEH_FARSI) for _, _, t in D.iter_text(conv))
         notes = []
         if cnt[0]:
@@ -236,6 +248,8 @@ def build(items, log=None, have=None):
         dropped = [r for r in log["dropped"] if r[0] == did]
         if dropped:
             notes.append("migrate.py: %d decorative-symbol line(s) dropped (ruling 12), see content/review/%s" % (len(dropped), DROPPED_FILE))
+        if ncorr:
+            notes.append("migrate.py: %d correction(s) against the printed books, see content/review/%s" % (ncorr, corrections.CORRECTIONS_FILE))
         gsites = glyph_sites(conv, have)
         if gsites:
             cps = collections.Counter(cp for _, _, _, cp, _, _ in gsites)
@@ -315,14 +329,20 @@ def original_texts(items):
             yield t
 
 
-def check_histogram(items, directory, removed=None):
+def check_histogram(items, directory, removed=None, corrected=None):
     """Codepoint histogram of all original string fields vs the written decks.
 
-    removed = the characters of the logged ruling-12 drops (log["removed"]): exactly these may be missing from the output."""
+    removed = the characters of the logged ruling-12 drops (log["removed"]): exactly these may be missing from the output.
+    corrected = the characters the tables of corrections.py add and take away (log["corrected"]; worked out here when not given)."""
+    if corrected is None:
+        log = new_log()
+        build(items, log)
+        corrected = log["corrected"]
     before = histogram(original_texts(items))
     if removed:
         before.subtract(removed)
-        before = collections.Counter({k: v for k, v in before.items() if v})
+    before.update(corrected)
+    before = collections.Counter({k: v for k, v in before.items() if v})
     after = collections.Counter()
     for p in D.deck_files(directory):
         d = D.load_deck(p)
@@ -335,7 +355,7 @@ def check_histogram(items, directory, removed=None):
         if before[cp] != after[cp]:
             diff[cp] = (before[cp], after[cp])
     allowed = {"ھ", "ہ", "ه"}
-    print("codepoint histogram, before (legacy) vs after (content/decks), differing codepoints only:")
+    print("codepoint histogram, before (legacy + corrections table) vs after (content/decks), differing codepoints only:")
     print("  %-8s %-34s %10s %10s %8s" % ("cp", "name", "before", "after", "delta"))
     for cp in sorted(diff):
         b, a = diff[cp]
@@ -395,7 +415,7 @@ def main(argv=None):
         len(decks), ", ".join("%s %d" % kv for kv in sorted(by_cat.items())), changed))
     print("review lists: yeh-review %d rows, incomplete %d rows, %s" % (
         ny, ni, ", ".join("%s %d rows" % (n[:-4], c) for n, c in sorted(derived.items()))))
-    ok = check_histogram(items, D.DECKS_DIR, log["removed"])
+    ok = check_histogram(items, D.DECKS_DIR, log["removed"], log["corrected"])
     return 0 if ok else 1
 
 

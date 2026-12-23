@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/nowroz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا ذَالْجَلَالِ وَالْاِكْرَمِ"
+      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ"
     },
     {
       "kind": "text",
@@ -90,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "حَوِّلْ حَاَلَنَا اِلٰي اَحْسَنِ الْحَالِ"
+      "ar": "حَوِّلْ حَالَنَا اِلٰي اَحْسَنِ الْحَالِ"
     },
     {
       "kind": "text",

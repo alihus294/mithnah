@@ -2,13 +2,15 @@
   "id": "masjid-kufa-pillar5",
   "title": "پانچويں ستون كے اعمال",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 466–467",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-pillar5.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -130,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلُامُ عَلٰي اَبِيْنَا اٰدَمَ وَاُمَّنَا حَوَّاءَ ۔۔۔۔۔ الخ"
+      "ar": "السَّلامُ عَلٰي اَبِيْنَا اٰدَمَ وَاُمِّنَا حَوَّاءَ ۔۔۔۔۔ الخ"
     }
   ]
 }

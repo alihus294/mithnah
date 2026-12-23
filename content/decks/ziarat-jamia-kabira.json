@@ -2,13 +2,15 @@
   "id": "ziarat-jamia-kabira",
   "title": "زيارت جامعه كبيره",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 620–626",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-kabira.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -214,7 +216,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْمُتَّقُوْنَ، الصَّادِقُوْنَ، الْمُصْطَفُوْنَ"
+      "ar": "الْمُتَّقُوْنَ، الصَّادِقُوْنَ، الْمُصْطَفَوْنَ"
     },
     {
       "kind": "text",

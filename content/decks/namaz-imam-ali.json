@@ -2,13 +2,15 @@
   "id": "namaz-imam-ali",
   "title": "نماز حضرت اميرالمؤمنين",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 67–68",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-ali.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -66,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُجْرِيَ الدَّمِ فِيْ عُرُوْقِ"
+      "ar": "يَا مُجْرِيَ الدَّمِ فِيْ عُرُوْقِ عَبْدِكَ"
     },
     {
       "kind": "text",
@@ -266,7 +268,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاقْضِ عَنَّا الدَّيْنَم وَجَمِيْعَ حَوَائِجِنَا"
+      "ar": "وَاقْضِ عَنَّا الدَّيْنَ وَجَمِيْعَ حَوَائِجِنَا"
     },
     {
       "kind": "text",
@@ -278,7 +280,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ صَلِّ عَلَي النَّبِيِ الْعَرَبِيِّ وَاٰلِهٖ"
+      "ar": "اَللّٰهُمَّ صَلِّ عَلَي النَّبِيِّ الْعَرَبِيِّ وَاٰلِهٖ"
     }
   ]
 }

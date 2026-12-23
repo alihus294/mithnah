@@ -2,13 +2,15 @@
   "id": "dua-towards-masjid",
   "title": "مسجد ميں جاتے وقت كي دعا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 668",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-towards-masjid.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -50,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ وَمِنَ اللهِ وَاِلَي اللهُ"
+      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ وَمِنَ اللهِ وَاِلَي اللهِ"
     },
     {
       "kind": "text",

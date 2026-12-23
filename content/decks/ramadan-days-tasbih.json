@@ -2,13 +2,15 @@
   "id": "ramadan-days-tasbih",
   "title": "روزانه كي تسبيحات",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 261–264",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-days-tasbih.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -298,7 +300,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ اللهِ الَّذِيْ يَعْلَمُ مَا تَحْمِلُ كُلُّ أُ نْثٰي"
+      "ar": "سُبْحَانَ اللهِ الَّذِيْ يَعْلَمُ مَا تَحْمِلُ كُلُّ أُنْثٰي"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/importance-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "قال رسول الله: اَلْدُّعَاءُ مُخ الْعِبَادَةِ وَلَاَ يُهْلِكَ مَعَ الّدُعَاء اُحَد۔"
+      "ar": "قال رسول الله: اَلْدُّعَاءُ مُخ الْعِبَادَةِ وَلَاَ يُهْلِكَ مَعَ الدُّعَاءِ اُحَد۔"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "rajab-night27",
   "title": "ستائيس رجب كي رات",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 200–203",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-night27.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -114,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَفِيْ سَاِئرِ اللَّيَالِيْ مَقْبُوْلَةً"
+      "ar": "وَفِيْ سَائِرِ اللَّيَالِيْ مَقْبُوْلَةً"
     },
     {
       "kind": "text",
@@ -362,7 +364,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَخَصَّنَا بِوِلَايَتِهٖ وَوَفَّقَنَا لِطَاعِتِهٖ"
+      "ar": "وَخَصَّنَا بِوِلَايَتِهٖ وَوَفَّقَنَا لِطَاعَتِهٖ"
     },
     {
       "kind": "text",

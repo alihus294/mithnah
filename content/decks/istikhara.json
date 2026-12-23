@@ -2,13 +2,15 @@
   "id": "istikhara",
   "title": "ستائيسواں امر۔ قرآن اور تسبيح سے استخاره",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، طبعة الأعلمي، ص 797",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/istikhara.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنْ كَانَ الْاَمْرُ الْفُلَانِيْ مِمَّا نِيْطَتْ بِالْبَرَكَةِ أَعْجَازُهٗ وَبَوَادِيْهِ"
+      "ar": "اَللّٰهُمَّ اِنْ كَانَ الْاَمْرُ الْفُلَانِيْ مِمَّا قَدْ نِيْطَتْ بِالْبَرَكَةِ أَعْجَازُهٗ وَبَوَادِيْهِ"
     },
     {
       "kind": "text",
