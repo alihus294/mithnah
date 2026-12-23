@@ -1,4 +1,4 @@
-# Rulings 316–875 (after 1.0.0's first release run; phase 8)
+# Rulings 316–886 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2083,6 +2083,17 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
     - The card's step 3 (875) is «وإن ظهر السؤال». A switched-off firewall rule counts as missing, for the installer and the app.
     - The soak may start beside the candidate's ci (same commit, run named by hand); the gate still needs both green.
     - Left out: Arabic buttons in the installer's boxes (RESIDUAL-RISKS).
+878. **1.0.6 is the UX release (2026-12-23).** The scope sentence of 874 is lifted for the rows of its plan, on the owner's words of that day («كمل بدون توقف»); the budget and caps of 874 stand. Narrowed the same day by the owner («ركز على السعودية و بالتحديد الاحساء في الوقت الحالي ولا توسع السكوب»): only what is built or what a mosque in Al-Ahsa needs; no new item; other countries get no more work and lose nothing that works.
+    - Refused by the owner, not "later": Arabic titles in the dua library. The library stays as it is.
+879. **The date and time can be set at the wall** (377, Phase 6), through `saveTied`: a form with empty boxes, then the whole date and hour read back, with the focus on «رجوع». It holds for the run only while Windows is before the build. Only a trusted date is filled in.
+880. **A time typed at the wall is a wall hour, as Windows' own fields are; only a phone's time is an instant.** `SavedTime` carries `typedAtWall`. When the mosque's zone changes, the hour he read stays; nothing is asked or said (598 holds). An hour the new zone skips or repeats goes to Doubt with its one question.
+    - A phone's time, an accepted Windows time or a new typed time replaces it; «نعم» at the wall keeps it. A file without the field reads as not typed; 1.0.5 ignores the field.
+881. **732 and 854 amended.** On a PC with no time.json only an open question is written at once. Leaving Unset is asked about when the «الوقت» tab was shown in Unset in this run; the start-up reason stands.
+882. **After «لا، غير صحيحين» the view goes to the first step of that state and the focus to its control**, in place of the scroll to the last line: «اضبط التاريخ والوقت هنا», or under a zone warning the zone's step (693). The press that answered «لا» presses nothing there. 691's "first step" is the step that stands first in the state; what lies below stays marked as below.
+883. **An acting key on a row out of view only scrolls to it** (875 K m3, 701). The arrows open the list of a choice row and do nothing on a switch; they still repeat on minutes.
+884. **The saved message names the setting** (818), and the first-run question names the city: «هل المسجد في مدينة الهفوف؟» (174, the owner's answer). «نعم» saves the place that was asked about, whatever was stored.
+885. **The wall (382, 385, 871 A, G11, G42), left to us by the owner's four criteria: even, tidy, easy to read, restful.** One large line («الظهر بعد ساعة و ٥١ دقيقة») in a pill that stands still under the arch and is never narrower than it; the hour without a leading zero; «منتصف الليل»; an occasion from three days before; no dotted band. Only the digits drift. A clock stands in the corner of the dua and rakah screens.
+886. **In doubt the wall names no next prayer («الوقت غير مؤكد»); the phone keeps the name and its time without a countdown** (696 stands for the phone).
 
 ---
 
