@@ -154,9 +154,30 @@ void TimeSource::powerEvent(PowerEvent event) {
     if (event == PowerEvent::Resume) resumeSeen_ = true;
 }
 
+void TimeSource::expectManualSet() {
+    if (trustOf(evaluate(clock_.read()).warnings) == TimeTrust::Unset) manualSetExpected_ = true;
+}
+
 void TimeSource::judgeJump(const ClockReading& r, std::int64_t stepMs, std::int64_t ticksAheadMs, bool earlierBeforeBuild, bool wasPerRun) {
     // A backward step with the ticks apart is a suspend too, whatever the flag says: it is judged all the same, and asked.
     const bool suspended = suspendSeen_ || ticksAheadMs >= kSuspendTicksMs;
+    // Somebody at the wall was sent to set Windows' clock: the set that ends Unset is asked about, even across a sleep. Not the tied branch below: a saved
+    // phone's time stays what it is.
+    if (stepMs > 0 && earlierBeforeBuild && manualSetExpected_ && deriveFromOs(r).osDerivedUtc >= buildTime_ && trustOf(evaluate(r).warnings) != TimeTrust::Unset) {
+        manualSetExpected_ = false;
+        SavedTime s = store_.saved();
+        if (wasPerRun || absurd(s)) return;   // the question is up already (ruling 613; an absurd value)
+        s.unconfirmed = true;
+        store_.keep(s, true);
+        store_.jumpJudged();
+        ClockJump jump;
+        jump.stepMs = stepMs;
+        jump.number = lastJump_ ? lastJump_->number + 1 : 1;
+        jump.outcome = ClockJump::Outcome::Asked;
+        lastJump_ = jump;
+        if (jumpObserver_) jumpObserver_(jump);
+        return;
+    }
     const bool asked = suspendSeen_ || ticksAheadMs >= kSuspendTicksMs || ticksAheadMs <= -kSuspendTicksMs;   // silent only after a plain set
     if (stepMs > 0 && (suspended || earlierBeforeBuild)) return;   // a gain across a sleep; leaving Unset
     if (wasPerRun) return;                                         // ended by ruling 613 above, as before

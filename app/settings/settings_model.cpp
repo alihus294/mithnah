@@ -421,6 +421,11 @@ common::Status SettingsModel::useWindowsTime() {
     return s;
 }
 
+void SettingsModel::expectManualSet() {
+    if (!clock_ || clock_->trust != time::TimeTrust::Unset) return;
+    if (TimePort* p = port()) p->expectManualSet();
+}
+
 QString SettingsModel::clockDateText(const common::CivilDateTime& t) const {
     return weekdayName(common::weekday(t.date)) + QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.d)) + QLatin1Char(' ') + monthName(t.date.m) +
            QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.y));

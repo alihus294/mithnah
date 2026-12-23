@@ -38,6 +38,8 @@ The table at the top of `time_source.h` says which sets are judged. What the scr
   between (a power event, or the time since boot ran ahead): then `Confirm`, with both times.
 - **A plain wall** follows Windows, as always; from 10 minutes it asks `Confirm`. Under 10 minutes nothing is asked (`TimeSource::lastJump()` has it
   for the log). A set below the build shows `BeforeBuild`; once Windows is put right, the set itself is still asked about with `Confirm`.
+- **A date before the build at the start** (a dead battery) that the time service repairs is not asked about. A screen that shows how to set Windows'
+  clock while the time is Unset calls `expectManualSet()`: the set that ends Unset then asks `Confirm`, once.
 - **The countdown** (item 70) is `countsDown(trustOf(warnings), tied)`: a confirmed time, or a phone's kept time under a zone warning. Never in Doubt
   or Unset.
 - **A corrected place** that moves a plain wall back moves the last-seen stamp back as far (item 69): it asks nothing.

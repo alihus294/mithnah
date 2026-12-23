@@ -34,7 +34,8 @@
 //   step >= +2 min                       judged unless suspended: a power event said so (powerEvent), or sinceBootMs() ran 2 min or more ahead of
 //                                        monotonicMs() (a gain across a sleep is the hardware clock's word, and nothing on the PC knows better)
 //   step >= +2 min, the earlier reading had Windows' own time before the build    not judged: leaving Unset (the time service or the operator
-//                                        repairs a dead battery's date), as 1.0.3 did
+//                                        repairs a dead battery's date), as 1.0.3 did. Except after expectManualSet(): asked (Doubt), asleep or not,
+//                                        whatever form the saved time has, which stays as it is
 //   |step| < 2 min                       not judged (ruling 12)
 // What a judged step does:
 //   tied, not perRun                     absorbed: the wall does not move (ruling 591). Silent after a plain set; asked (Doubt) when a power event
@@ -357,6 +358,10 @@ public:
     /// up. It ends after the first pair of readings judged after a Resume; a Suspend alone never ends it.
     enum class PowerEvent { Suspend, Resume };
     void powerEvent(PowerEvent event);
+    /// The person at the wall has been shown how to set Windows' clock («الوقت» while Unset). The next forward set that ends Unset is then asked about
+    /// (Doubt): nothing else could tell a wrong month from the right one. Does nothing unless the time is Unset now; stays up while the new date is
+    /// still before the build; for one set, and for this run only. If the time service repairs the clock meanwhile, that costs one needless question.
+    void expectManualSet();
     /// The last set clock that was judged in this run.
     const std::optional<ClockJump>& lastJump() const { return lastJump_; }
     /// Called once for each set clock judged, from the reading that judged it (the app writes it to its log: integration/time_hub.cpp). Empty: none.
@@ -446,6 +451,7 @@ private:
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
     bool suspendSeen_ = false;   ///< a power event came; see powerEvent()
+    bool manualSetExpected_ = false;   ///< see expectManualSet()
     bool resumeSeen_ = false;    ///< a Resume came: the next pair ends suspendSeen_
     std::optional<ClockJump> lastJump_;
     std::function<void(const ClockJump&)> jumpObserver_;
