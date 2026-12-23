@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <functional>
 
+#include "common/clock.h"
 #include "fonts/font_set.h"
+#include "shell/corner_clock.h"
 #include "theme/theme_controller.h"
 #include "wall/ornaments.h"
 #include "wall/wall_layout.h"
@@ -528,6 +530,38 @@ private slots:
                                              qPrintable(why + QStringLiteral(": the head crosses the ink")));
                                 }
                         }
+    }
+
+    /// 1.0.6: the corner clock of the dua and rakah screens is at least as tall as the wall's cell names, and its ink stays in its own box at the top (which the
+    /// screens keep free: the title's band is narrowed by it and the text starts below), at every size, text size and hour form.
+    void theCornerClockIsAsTallAsTheCellNames() {
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
+            for (double scale : {1.0, 1.25, 1.5})
+                for (bool twelve : {true, false})
+                    for (int minute : {4 * 60 + 35, 11 * 60 + 11, 12 * 60 + 58, 22 * 60}) {
+                        const common::FakeClock clock(common::UtcMs{minute * 60000LL}, 0);
+                        const shell::CornerClock corner{&clock, [twelve] { return twelve; }, {}};
+                        const theme::Metrics m(size, scale);
+                        LayoutInput in;
+                        in.size = size;
+                        in.textScale = scale;
+                        in.hasEvent = false;
+                        const WallLayout L = computeLayout(in);
+                        const int px = shell::cornerClockPx(shell::cornerClockText(corner), m);
+                        const QString why = QStringLiteral("%1x%2 scale %3 minute %4: %5 px").arg(size.width()).arg(size.height()).arg(scale).arg(minute).arg(px);
+                        QVERIFY2(px >= std::floor(L.designPx(TextRole::CellName) * L.unit), qPrintable(why));
+                        const QRect box = shell::cornerClockBox(m).toAlignedRect();
+                        QImage img(box.right() + 200, box.bottom() + 200, QImage::Format_ARGB32_Premultiplied);
+                        img.fill(Qt::transparent);
+                        QPainter p(&img);
+                        shell::paintCornerClock(&p, corner, m, Qt::white);
+                        p.end();
+                        int inside = 0, outside = 0;
+                        for (int y = 0; y < img.height(); ++y)
+                            for (int x = 0; x < img.width(); ++x)
+                                if (qAlpha(img.pixel(x, y)) > 8) ++(box.contains(x, y) ? inside : outside);
+                        QVERIFY2(inside > 100 && outside == 0, qPrintable(why + QStringLiteral(", %1 px of ink outside the box").arg(outside)));
+                    }
     }
 
     /// M-G2 B13 (addendum section 2): text in the accent uses the text tokens. On a shahadah day they differ from the ornament tokens (#d98a8a / #e6a6a6 against

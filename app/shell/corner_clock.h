@@ -1,9 +1,11 @@
 // The small time in the top corner (the left one, the end side in Arabic) of a screen that covers the wall: a dua, the rakah count. Header-only, shared by the
 // two painters. The time is the wall's own (FeatureHost::clock), in the wall's form: «٤:٣٥ ص», or «١٦:٣٥» with the 24 h clock. Nothing is drawn while the
-// clock is not set. The screen repaints itself at the next minute (msToNextMinute).
+// clock is not set. It is as tall as the wall's cell names, so that the hall reads it; its ink stays in cornerClockBox(). The screen repaints itself at the next minute (msToNextMinute).
 #pragma once
 
 #include <QPainter>
+#include <QRectF>
+#include <QSizeF>
 #include <QString>
 
 #include <algorithm>
@@ -24,7 +26,9 @@ struct CornerClock {
     std::function<bool()> unset;            ///< true while the clock is not set; empty: it is set
 };
 
-inline constexpr double kCornerClockLeftPx = 48, kCornerClockTopPx = 40, kCornerClockWidthPx = 250, kCornerClockHeightPx = 84;   // design px
+inline constexpr double kCornerClockLeftPx = 48, kCornerClockTopPx = 40, kCornerClockWidthPx = 290, kCornerClockHeightPx = 84;   // design px
+/// Its size at text scale 1: read from the hall like the wall's cell names, and a little taller than they are (44) at every setting.
+inline constexpr double kCornerClockTextPx = 46;
 
 inline QString cornerClockText(const CornerClock& c) {
     if (!c.clock || (c.unset && c.unset())) return QString();
@@ -42,15 +46,25 @@ inline int msToNextMinute(const CornerClock& c) {
     return std::max(50, 60000 - (t.second * 1000 + t.millisecond) + 20);
 }
 
+inline QRectF cornerClockBox(const theme::Metrics& m) {
+    return QRectF(m.px(kCornerClockLeftPx), m.px(kCornerClockTopPx), m.px(kCornerClockWidthPx), m.px(kCornerClockHeightPx));
+}
+
+/// The size `s` is drawn at: only the box's width can lower it. The box's height holds the ink, not the line box, whose room for vowel marks a time never uses.
+inline int cornerClockPx(const QString& s, const theme::Metrics& m) {
+    const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kCornerClockTextPx)), Qt::white);
+    const double w = cornerClockBox(m).width();
+    return text::fitToBox(s, st, QSizeF(w, 4 * w), 14, st.pixelSize, 1).pixelSize;
+}
+
 inline void paintCornerClock(QPainter* p, const CornerClock& c, const theme::Metrics& m, const QColor& color) {
     const QString s = cornerClockText(c);
     if (s.isEmpty()) return;
-    const QRectF box(m.px(kCornerClockLeftPx), m.px(kCornerClockTopPx), m.px(kCornerClockWidthPx), m.px(kCornerClockHeightPx));
-    text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(40)), color);
+    const QRectF box = cornerClockBox(m);
+    text::TextStyle st = text::uiStyle(cornerClockPx(s, m), color);
     st.align = Qt::AlignHCenter;
-    st.pixelSize = text::fitToBox(s, st, box.size(), 14, st.pixelSize, 1).pixelSize;
     const text::LaidText t = text::layoutText(s, st, box.width(), 1);
-    t.paint(p, QPointF(box.left(), box.top() + (box.height() - t.height()) / 2));
+    t.paint(p, QPointF(box.left(), box.center().y() - t.inkBounds(0).center().y()));
 }
 
 }  // namespace mithnah::shell
