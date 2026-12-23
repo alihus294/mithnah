@@ -221,7 +221,11 @@ private slots:
         QCOMPARE(o->button(), 0);   // «نعم»
         const QString name = config::buildRegion().placeNameAr;
         QVERIFY(!name.isEmpty());
-        QCOMPARE(str(Str::RegionTitle).arg(name), QStringLiteral("هل المسجد في %1؟").arg(name));
+        // F-1: the question names a city and both answers say what they mean; the default place is the profile's first place, which is that city
+        QCOMPARE(name, config::buildRegion().places.value(0).nameAr);
+        QCOMPARE(str(Str::RegionTitle).arg(name), QStringLiteral("هل المسجد في مدينة %1؟").arg(name));
+        QCOMPARE(o->buttonText(0), QStringLiteral("نعم، في %1").arg(name));
+        QCOMPARE(o->buttonText(1), QStringLiteral("لا، في مدينة أو قرية أخرى"));
         QVERIFY(str(Str::Skip).arg(name).contains(name));       // the skip label and its question name the same place
         QVERIFY(str(Str::SkipText).arg(name).contains(name));
         // the question is first only on a first run; the picker of the settings goes straight to the search
@@ -246,6 +250,7 @@ private slots:
         const config::Config& c = f.cfg().config();
         QVERIFY(c.onboardingCompleted);
         QCOMPARE(*c.locationSource, QStringLiteral("city"));
+        QCOMPARE(c.location.name, r.places.value(0).nameAr);   // F-1: the wall names the city that was asked about
         QCOMPARE(c.location.lat, r.lat);      // the place, its time and its method are the profile's, untouched
         QCOMPARE(c.location.lng, r.lng);
         QCOMPARE(c.zone, r.zone);
