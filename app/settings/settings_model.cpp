@@ -633,8 +633,8 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     };
 
     // The date and time set here, on the wall (1.0.6, E-1b): the one way that needs no phone and no Windows password. It confirms no time by itself.
-    // Where the state needs a time it is the first step, right under the answers; a trusted time has it last. Not under a zone warning alone: that time is
-    // tied and right, and nothing there corrects it (ruling 690).
+    // Where the state needs a time it is the first step, right under the answers; everywhere else it is last. A zone warning alone has it too: a wrong time
+    // typed here under a wrong Windows zone leaves that state, and must be mended where it was typed.
     auto setHere = [&](int essential = 0) { action(QStringLiteral("time.set"), str(Str::TimeSetOpen), false, false, essential); };
 
     auto beforeLine = [&] {
@@ -733,6 +733,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
     } else if (v.trust == time::TimeTrust::Zone) {
         fixBlock(true, false);
+        if (!needsTime) setHere();
     } else if (unset) {
         fixBlock(zoneBit, true);
     } else {

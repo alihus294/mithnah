@@ -6105,7 +6105,7 @@ private slots:
         }
     }
 
-    void aZoneWarningAloneShowsTheZoneStepAndTheLauncherAndNothingToCorrectTheTime() {
+    void aZoneWarningAloneShowsTheZoneStepAndTheLauncherAndNoPhoneStep() {
         SettingsFixture f;
         f.startSettings();
         int launches = 0;
@@ -6123,9 +6123,9 @@ private slots:
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepZone));
         QVERIFY(rowNamed(rows, "time.zone") && rowNamed(rows, "time.open"));
         QVERIFY(!rowNamed(rows, "time.battery") && !rowNamed(rows, "time.fix3") && !rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.windows"));
-        QVERIFY2(!rowNamed(rows, "time.set"), "a zone warning is not mended by a typed time");
+        QCOMPARE(rows.last().id, QStringLiteral("time.set"));   // for a wrong time typed here under the wrong zone; last, since it does not mend the zone
         for (const Row& r : rows) QVERIFY2(r.hint != str(Str::TimeStepPhone), "a zone warning is not mended from a phone");
-        f.key(Qt::Key_Return);   // the tab opens on the launcher: the one control, and the one thing there is to do
+        f.key(Qt::Key_Return);   // the tab opens on the launcher: the thing there is to do
         QCOMPARE(launches, 1);
     }
 
