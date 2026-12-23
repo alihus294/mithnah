@@ -86,7 +86,7 @@ QRectF WallWidget::clockOnScreen() {
 
 QRectF WallWidget::lineOnScreen() {
     const WallState& s = controller_->state();
-    return painter_.nextLineArea(s, layout_).translated(s.drift.x() * layout_.unit, s.drift.y() * layout_.unit);
+    return painter_.nextLineArea(s, layout_);
 }
 
 BannerFrame WallWidget::bannerFrame() const {
@@ -160,7 +160,7 @@ void WallWidget::onState(unsigned groups) {
     };
     if (groups & kGroupMasthead) add(layout_.masthead.united(layout_.location).united(layout_.restoreWarning).united(layout_.defaultWarning).united(layout_.timeWarning));
     if (groups & kGroupDates) add(layout_.dates);
-    // the clock and the line apart, each where it was and where it is now (the drift moves both almost every minute): never the zone's empty sides
+    // the clock and the line apart, each where it was (the drift moves the digits almost every minute) and where it is now: never the zone's empty sides
     if (groups & kGroupClock) {
         add(clockPainted_);
         add(clockOnScreen());

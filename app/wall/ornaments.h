@@ -20,8 +20,6 @@ inline constexpr double kArchInsetDesignPx = 12;
 void mihrab(QPainter* p, const QRectF& box, double rise, double unit, const QColor& line);
 /// How far below its apex the arch's line is at `x` from its axis (at the sides: the rise). What stands under the arch is sized with it.
 double archDepth(double halfWidth, double rise, double x);
-/// A row of small diamonds across `box` (the tile band above the prayer row).
-void tileBand(QPainter* p, const QRectF& box, const QColor& color);
 /// A horizontal rule that fades out toward `fadeTo` (true: toward the right edge).
 void fadingRule(QPainter* p, const QRectF& box, const QColor& color, bool fadeRight);
 /// A location pin (teardrop with a hole) in `box`.

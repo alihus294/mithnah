@@ -148,8 +148,8 @@ QRectF WallPainter::drawLine(QPainter* p, const QString& s, TextRole role, const
 
 void WallPainter::ensureBackground(const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale) {
     const ClockPlan plan = clockPlan(L, s.twelveHour, textScale);
-    const QString key = QStringLiteral("%1x%2|%3|%4|%5|%6|%7|%8")
-                            .arg(L.size.width()).arg(L.size.height()).arg(pal.bgBase.name(), rectKey(L.clockZone), rectKey(L.masthead), rectKey(L.tileBand))
+    const QString key = QStringLiteral("%1x%2|%3|%4|%5|%6|%7")
+                            .arg(L.size.width()).arg(L.size.height()).arg(pal.bgBase.name(), rectKey(L.clockZone), rectKey(L.masthead))
                             .arg(static_cast<int>(L.corners[1].isEmpty())).arg(static_cast<int>(L.unavailable.isEmpty()))
                             + QLatin1Char('|') + rectKey(plan.arch);
     if (!background_.isNull() && key == backgroundKey_) return;
@@ -196,7 +196,6 @@ void WallPainter::ensureBackground(const WallState& s, const WallLayout& L, cons
     ornament::fadingRule(&p, L.ruleEnd, withAlpha(pal.accent, 0.7), true);
     ornament::star(&p, L.starStart.adjusted(L.starStart.width() * 0.2, L.starStart.height() * 0.2, -L.starStart.width() * 0.2, -L.starStart.height() * 0.2), withAlpha(pal.accent, 0.7));
     ornament::star(&p, L.starEnd.adjusted(L.starEnd.width() * 0.2, L.starEnd.height() * 0.2, -L.starEnd.width() * 0.2, -L.starEnd.height() * 0.2), withAlpha(pal.accent, 0.7));
-    if (!L.tileBand.isEmpty()) ornament::tileBand(&p, L.tileBand, withAlpha(pal.accent, 0.35));
     p.end();
     backgroundKey_ = key;
 }
@@ -373,8 +372,8 @@ WallPainter::ClockPlan WallPainter::clockPlan(const WallLayout& L, bool withSuff
         }
         if (L.cellCount == 0 || lo >= kClockOverTimes * designOf(TextRole::CellTime) * unit_) {
             const double half = halfArch(lo), cx = L.clock.center().x();
-            // the feet stop above the highest place of the pill below: no line behind it, and none behind its text
-            const double feet = L.nextBlock.isEmpty() ? L.clockZone.bottom() - drift : L.nextBlock.top() - drift + 2 * unit_;
+            // the feet stop where the still pill below begins: no line behind it, and none behind its text
+            const double feet = L.nextBlock.isEmpty() ? L.clockZone.bottom() - drift : L.nextBlock.top() + 2 * unit_;
             plan.px = lo;
             plan.rise = kArchRise * half;
             plan.arch = QRectF(cx - half, top, 2 * half, feet - top);
@@ -417,14 +416,14 @@ int WallPainter::referenceCellPx(const QRectF& box, bool withSuffix) {
 
 void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale) {
     if (L.clockZone.isEmpty() || !dirtyRect(p).intersects(L.clockZone)) return;
+    const QRectF clip = dirtyRect(p);   // the screen's own frame: the large line and the sentence stand still
+    // clock: the digits and their suffix alone drift, inside the arch (burn-in)
     p->save();
     p->translate(s.drift.x() * unit_, s.drift.y() * unit_);
-    const QRectF clip = dirtyRect(p);
-    // clock
-    if (!L.clock.isEmpty() && clip.intersects(L.clock)) {
+    if (!L.clock.isEmpty() && dirtyRect(p).intersects(L.clock)) {
         const ClockPlan plan = clockPlan(L, s.twelveHour, textScale);
         const int px = plan.px;
-        const QColor digitColour = pal.textSecondary;   // the largest shapes of the wall are its softer cream: easy on the eye in a dark hall, 7.6:1 or more
+        const QColor digitColour = pal.textPrimary;
         recordPx(TextRole::Clock, px);
         // three runs placed left to right as the digits read (B14): hours, colon, minutes; no space characters inside the string (they would reorder the
         // digit runs at the paragraph's RTL level, and ١٠:٠٠ would show as 00:10)
@@ -481,13 +480,13 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
             x += r.w + space;
         }
     }
+    p->restore();
     // next prayer
     if (!L.nextBlock.isEmpty() && clip.intersects(L.nextBlock)) {
         paintNextLine(p, s, L, pal);
     } else if (!L.unavailable.isEmpty() && clip.intersects(L.unavailable)) {
         drawLine(p, prayersMissingText(s.prayers), TextRole::Unavailable, L.unavailable, pal.textMuted);
     }
-    p->restore();
 }
 
 QRectF WallPainter::nextLinePill(const WallState& s, const WallLayout& L, int* pxOut) {

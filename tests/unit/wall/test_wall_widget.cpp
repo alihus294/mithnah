@@ -139,7 +139,7 @@ config::Config bannerConfig(int autoHide, const QString& text = QStringLiteral("
 }
 
 /// An announcement wider than any banner: it scrolls (a short one stands still, W-8).
-QString longAnnouncement() { return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء، والدعوة عامة للجميع. ").repeated(4).trimmed(); }
+QString longAnnouncement() { return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء، والدعوة عامة للجميع. ").repeated(3).trimmed(); }
 
 struct Fixture {
     explicit Fixture(common::UtcMs t, const config::Config& cfg = najafConfig(), const QString& logo = QString(), QSize size = QSize(1280, 720))
@@ -414,13 +414,13 @@ private slots:
         QVERIFY(f.widget->layout().eventStrip == fresh.eventStrip && f.widget->layout().clock == fresh.clock);   // the widget's layout is not a stale one
     }
 
-    /// Once the tile band has yielded (stage 1 on), the upcoming strip sits one gap above the five times, and the next cell's glow (8 design
+    /// The upcoming strip sits one gap above the five times, and the next cell's glow (8 design
     /// px outside its cell) reaches into the strip's repaint margin. Repainting any one group's region alone must leave what a full paint shows:
     /// the row is painted wherever its glow is inside the clip, not only where its cells are (the stale glow at maghrib, step 106).
     void aGroupRepaintedAloneKeepsTheNextCellsGlow() {
         Fixture f(baghdadUtc(2027, 1, 1, 10, 0, 0), bannerConfig(0));   // banner, 1280x720, large, and an event in two days: the strip is shown (kEventStripDays)
         const WallLayout& L = f.widget->layout();
-        QVERIFY2(L.tileBand.isEmpty() && !L.eventStrip.isEmpty(), "the tile band has yielded and the strip is shown");
+        QVERIFY2(!L.eventStrip.isEmpty(), "the strip is shown");
         bool next = false;
         for (const PrayerCell& c : f.controller->state().cells) next = next || c.next;
         QVERIFY(next);
@@ -429,8 +429,8 @@ private slots:
         const QImage truth = shadow.full();
         const QPointF drift(f.controller->state().drift.x() * L.unit, f.controller->state().drift.y() * L.unit);
         const QVector<QPair<const char*, QRectF>> groups = {
-            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable).translated(drift)},
-            {"countdown", L.countdown.translated(drift)}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
+            {"dates", L.dates}, {"clock", L.clock.translated(drift)}, {"next block", L.nextBlock.united(L.unavailable)},
+            {"countdown", L.countdown}, {"event strip", L.eventStrip}, {"clock zone", L.clockZone}};
         for (const auto& g : groups) {
             QImage canvas = truth;
             shadow.paint(&canvas, QRegion(g.second.adjusted(-3, -3, 3, 3).toAlignedRect()));   // what WallWidget::onState asks for

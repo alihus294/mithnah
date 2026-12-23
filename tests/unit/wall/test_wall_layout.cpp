@@ -96,7 +96,6 @@ LayoutKnobs everyYieldButTheTimes(const LayoutInput& in, double setting) {
     LayoutKnobs k;
     k.s = kLowestTextScale;   // with the full soft floors this is every secondary role at its soft floor
     k.r = setting;
-    k.tile = false;
     k.event = in.eventToday;   // an upcoming strip has yielded; today's never does
     k.pillRoom = false;        // the pill's room went first of all (ruling 864)
     k.gap = 5;
@@ -431,7 +430,6 @@ private slots:
                 LayoutKnobs k;
                 k.s = kLowestTextScale;
                 k.r = c.scale;
-                k.tile = false;
                 k.pillRoom = false;   // given up before the tile band (ruling 864)
                 k.softFloorScale = 1;
                 QVERIFY2(layoutWith(in, k).clock.height() < kClockMinDesignPx * L.unit, qPrintable(why + QStringLiteral(" hidden while the secondary text could still yield")));
@@ -521,15 +519,35 @@ private slots:
                 in.hasEvent = event > 0;
                 in.eventToday = event == 2;
                 const WallLayout L = computeLayout(in);
-                const QRectF between = event > 0 ? L.eventStrip : L.tileBand;
                 const QString why = QStringLiteral("%1x%2 event=%3").arg(sz.width()).arg(sz.height()).arg(event);
-                QVERIFY2(!between.isEmpty(), qPrintable(why));
-                const double above = (between.top() - L.nextBlock.bottom()) / L.unit + 2, below = (L.prayerRow.top() - between.bottom()) / L.unit;
+                QCOMPARE(L.eventStrip.isEmpty(), event == 0);
+                // with no strip the pill stands straight above the cells, with one above the strip, and the strip above the cells: the same gap
+                const double above = ((event > 0 ? L.eventStrip.top() : L.prayerRow.top()) - L.nextBlock.bottom()) / L.unit + 2;
+                const double below = event > 0 ? (L.prayerRow.top() - L.eventStrip.bottom()) / L.unit : above;
                 QVERIFY2(std::abs(above - below) < 0.01 && std::abs(below - 12) < 0.01, qPrintable(why + QStringLiteral(" above %1 below %2").arg(above).arg(below)));
+                LayoutKnobs k;   // and compacted (stage 4): the pill follows the rows' gap
+                k.s = k.r = in.textScale;
+                k.softFloorScale = 1;
+                k.gap = 5;
+                const WallLayout C = layoutWith(in, k);
+                const double tight = ((event > 0 ? C.eventStrip.top() : C.prayerRow.top()) - C.nextBlock.bottom()) / C.unit + 2;
+                QVERIFY2(std::abs(tight - 5) < 0.01, qPrintable(why + QStringLiteral(" compacted: %1").arg(tight)));
             }
     }
 
     /// 1.0.6: the place and the date are read from the hall too: at the default size at least 40 design px each, beside the cell names' 55, on the ordinary wall
+    /// 1.0.6: the date belongs to the head, under the place: its row is lifted to the place's and cut by 6, and the clock zone (with its arch) stays where
+    /// it was: the row gap, the lift and the cut under the date.
+    void theDateStandsNearerThePlaceThanTheArch() {
+        for (const QSize& sz : {QSize(1280, 720), QSize(1920, 1080), QSize(3840, 2160)}) {
+            LayoutInput in;
+            in.size = sz;
+            const WallLayout L = computeLayout(in);
+            const double toPlace = (L.dates.top() - L.location.bottom()) / L.unit, toZone = (L.clockZone.top() - L.dates.bottom()) / L.unit;
+            QVERIFY2(std::abs(toPlace) < 0.01 && std::abs(toZone - 30) < 0.01, qPrintable(QStringLiteral("%1 above, %2 under").arg(toPlace).arg(toZone)));
+        }
+    }
+
     /// and on one with an event.
     void thePlaceAndTheDateAreNearTheCellNames() {
         for (int event : {0, 1, 2}) {
@@ -664,8 +682,9 @@ private slots:
             else ++without;
             if (!L.pillRoom && c.available) {   // nothing above the salawat is pushed up for the pill: one row gap, whatever the gap is now
                 const QRectF lowest = L.prayerRow;
-                const QRectF above = !L.tileBand.isEmpty() ? L.tileBand : !L.eventStrip.isEmpty() ? L.eventStrip : L.clockZone;
-                const double gapPx = lowest.top() - above.bottom();
+                // with no strip the zone runs 2 design px into the gap, for the pill's inset: the drawn pill is one gap above the cells
+                const double above = !L.eventStrip.isEmpty() ? L.eventStrip.bottom() : L.clockZone.bottom() - 2 * L.unit;
+                const double gapPx = lowest.top() - above;
                 QVERIFY2(std::abs((L.salawat.top() - lowest.bottom()) - gapPx) < 0.01, qPrintable(why));
             }
         }

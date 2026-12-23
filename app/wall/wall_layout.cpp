@@ -103,7 +103,12 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     if (in.timeWarning) L.timeWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.restoreWarning || in.updateNotice || in.securityFile) L.restoreWarning = row(headSide, rowHeight(TextRole::Warning, 8));
     if (in.defaultLocationWarning) L.defaultWarning = row(headSide, rowHeight(TextRole::Warning, 8));
-    L.dates = row(headSide, rowHeight(TextRole::Dates, 12));
+    // with nothing between them the date stands nearer the place than the arch (1.0.6): its row is lifted by the row gap and cut by 6, both given back
+    // under it, so that the clock zone and its arch start where they would
+    const bool dateUnderPlace = !L.location.isEmpty() && y == L.location.bottom() + gap;
+    if (dateUnderPlace) y -= gap;
+    L.dates = row(headSide, rowHeight(TextRole::Dates, dateUnderPlace ? 6 : 12));
+    if (dateUnderPlace) y += gap + 6 * u;
     const double topEnd = y;
 
     // ---- the logo takes the top-right corner: physical right, as the spec says (the old app's CSS used inset-inline-end, which under dir=rtl
@@ -114,7 +119,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     //      FloatingMenu::relayout places the widget with). The wall includes the shell; the shell never includes the wall. ----
     L.menuPill = QRectF(shell::menuPillRect(in.size));
 
-    // ---- bottom, upwards: salawat, prayer row + tile band, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
+    // ---- bottom, upwards: salawat, prayer row, event strip; the salawat keeps 16 design px clear of the pill on both sides (centred;
     //      width only, no cost in height); the rows above keep clear of the pill only while its room is kept (the first room given up, ruling 864) ----
     double yb = H - 56 * u;
     const double salawatH = rowHeight(TextRole::Salawat, 10) * u;
@@ -127,10 +132,6 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         const double rowH = (rowHeight(TextRole::CellName, 0) + time.designAt(k.r) * time.bandEm() + 32) * u;
         L.prayerRow = QRectF(sideWide, yb - rowH, W - 2 * sideWide, rowH);
         yb = L.prayerRow.top() - gap;
-        if (k.tile) {   // the decorative band yields first (stage 1)
-            L.tileBand = QRectF(sideWide, yb - 14 * u, W - 2 * sideWide, 14 * u);
-            yb = L.tileBand.top() - gap;
-        }
     }
     if (in.hasEvent && (k.event || in.eventToday)) {   // an upcoming event's strip may yield (stage 3); today's never does (D5)
         const double h = rowHeight(TextRole::EventTitle, 12) * u;   // one line: the kind or the days left, then the title
@@ -141,11 +142,12 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
 
     // ---- the clock zone: everything left in between ----
     const double drift = kDriftAmplitude * u;
-    // above a strip or a tile band the zone ends lower: its own drift room and the pill's inset (2) already are most of the gap, so the pill stands as far
-    // from the strip as the strip from the cells
-    if (!L.eventStrip.isEmpty() || !L.tileBand.isEmpty()) yb += gap - std::max(2 * u, gap - (kDriftAmplitude + 2) * u);
+    // the large line stands still (1.0.6): the zone ends the pill's inset (2) lower than the row gap, so that the pill itself stands one gap above the strip,
+    // or above the cells, as the strip does above the cells
+    yb += 2 * u;
     L.clockZone = QRectF(sideWide, topEnd, W - 2 * sideWide, std::max(0.0, yb - topEnd));
-    const double usable = std::max(0.0, L.clockZone.height() - 2 * drift);
+    // only the digits drift: they alone keep room for it, over them (the row gap and the arch hold it under them)
+    const double usable = std::max(0.0, L.clockZone.height() - drift);
     // the next line's padding (two thirds of the knob: 20 design px at the targets) is compacted with the gaps (stage 4)
     double nextH = 0.0;
     if (in.hasNext) nextH = rowHeight(TextRole::NextLine, k.nextPad * 24.0 / 36.0) * u;
@@ -236,8 +238,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     // the room kept for the menu pill is the first thing given up, before any stage that shrinks the clock, lets the five times yield or hides
     // the strip: B15 is a rider and does not move rules R1-R3 (ruling 864). From here the pill lies over the corner as in 1.0.3.
     k.pillRoom = false;
-    // 1: the tile band
-    k.tile = false;
+    // 1: the pill's room alone (the decorative band that yielded here is gone with 1.0.6)
     L = layoutAt(in, k);
     if (fitsMin(L)) return atStage(L, 1);
     // 2: the secondary text, from S down, each role to its soft floor (location and warnings at their hard 31)
@@ -251,10 +252,6 @@ WallLayout computeLayout(const LayoutInput& in) {
     // 3: an upcoming event's strip (never today's); stages 1-2 restart from the targets without it: the give-back
     if (in.hasEvent && !in.eventToday) {
         k.event = false;
-        k.tile = true;
-        L = layoutAt(in, k);
-        if (fitsMin(L)) return atStage(L, 3);
-        k.tile = false;
         L = layoutAt(in, k);
         if (fitsMin(L)) return atStage(L, 3);
         if (secondary(k, 3, &L)) return L;

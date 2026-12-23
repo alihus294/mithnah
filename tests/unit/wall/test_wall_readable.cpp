@@ -526,6 +526,7 @@ private slots:
                                 for (double x : {ink.left(), ink.right()}) {
                                     const double off = std::abs(x - arch.center().x()) + drift;
                                     QVERIFY2(off < half - 4 * L.unit, qPrintable(why + QStringLiteral(": a side crosses the ink")));
+                                    QVERIFY2(ink.bottom() + drift < L.nextBlock.top() + 2 * L.unit, qPrintable(why + QStringLiteral(": the ink reaches the pill")));
                                     QVERIFY2(ink.top() - drift > arch.top() + inset + ornament::archDepth(half, painter.archRise(), off) + 4 * L.unit,
                                              qPrintable(why + QStringLiteral(": the head crosses the ink")));
                                 }
@@ -533,6 +534,46 @@ private slots:
     }
 
     /// 1.0.6: the corner clock of the dua and rakah screens is at least as tall as the wall's cell names, and its ink stays in its own box at the top (which the
+    /// 1.0.6: the pill stands still. At the two ends of the drift its rows are the same pixels, the digits have moved, and at their lowest they end above it:
+    /// on the ordinary wall, and on the most crowded one, where there is no arch.
+    void theLargeLineStandsStillWhileTheDigitsDrift() {
+        WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;
+        for (bool crowded : {false, true})
+            for (const QSize& size : {QSize(1280, 720), QSize(1920, 1080)}) {
+                const double scale = crowded ? 1.5 : 1.25;
+                if (crowded) {
+                    s.hasEvent = true;
+                    s.event.today = true;
+                    s.event.title = QStringLiteral("مناسبة");
+                    s.defaultLocation = s.securityFile = true;
+                    s.timeWarning = TimeWarning::ClockDoubt;
+                } else {
+                    s.hasEvent = false;
+                    s.defaultLocation = s.securityFile = false;
+                    s.timeWarning = TimeWarning::None;
+                }
+                const WallLayout L = computeLayout(layoutInputFor(s, size, scale, crowded, crowded));
+                const QString why = QStringLiteral("%1x%2 crowded %3").arg(size.width()).arg(size.height()).arg(crowded);
+                QImage images[2];
+                for (int end = 0; end < 2; ++end) {
+                    const int d = end == 0 ? -kDriftAmplitude : kDriftAmplitude;
+                    s.drift = QPoint(d, d);
+                    WallPainter painter;
+                    images[end] = QImage(size, QImage::Format_ARGB32_Premultiplied);
+                    images[end].fill(Qt::black);
+                    QPainter p(&images[end]);
+                    painter.paint(&p, s, L, theme::paletteFor(s.occasion), scale, BannerFrame());
+                    p.end();
+                    QCOMPARE(painter.clockRuns().size(), 3);
+                    for (const QRectF& ink : painter.clockRuns())
+                        QVERIFY2(ink.bottom() + kDriftAmplitude * L.unit < L.nextBlock.top() + 2 * L.unit, qPrintable(why + QStringLiteral(": the digits reach the pill")));
+                }
+                const QRect line = L.nextBlock.adjusted(0, 2 * L.unit, 0, 0).toAlignedRect();
+                QVERIFY2(images[0].copy(line) == images[1].copy(line), qPrintable(why + QStringLiteral(": the large line moved")));
+                QVERIFY2(images[0].copy(L.clock.toAlignedRect()) != images[1].copy(L.clock.toAlignedRect()), qPrintable(why + QStringLiteral(": the digits did not move")));
+            }
+    }
+
     /// screens keep free: the title's band is narrowed by it and the text starts below), at every size, text size and hour form.
     void theCornerClockIsAsTallAsTheCellNames() {
         for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(3840, 2160)})
@@ -550,6 +591,8 @@ private slots:
                         const int px = shell::cornerClockPx(shell::cornerClockText(corner), m);
                         const QString why = QStringLiteral("%1x%2 scale %3 minute %4: %5 px").arg(size.width()).arg(size.height()).arg(scale).arg(minute).arg(px);
                         QVERIFY2(px >= std::floor(L.designPx(TextRole::CellName) * L.unit), qPrintable(why));
+                        QCOMPARE(px, static_cast<int>(m.textPx(74)));
+                        QVERIFY2(shell::cornerClockBox(m).bottom() < m.px(150), qPrintable(why));   // the dua page's text starts there
                         const QRect box = shell::cornerClockBox(m).toAlignedRect();
                         QImage img(box.right() + 200, box.bottom() + 200, QImage::Format_ARGB32_Premultiplied);
                         img.fill(Qt::transparent);
@@ -579,8 +622,7 @@ private slots:
         QPainter p(&img);
         painter.paint(&p, s, L, pal, 1.25, BannerFrame());
         p.end();
-        const QPoint drift(qRound(s.drift.x() * L.unit), qRound(s.drift.y() * L.unit));
-        const QRect line = L.nextBlock.toAlignedRect().translated(drift);
+        const QRect line = L.nextBlock.toAlignedRect();   // the large line stands still (1.0.6): only the digits drift
         const QRect hijri = QRectF(L.dates.center().x(), L.dates.top(), L.dates.width() / 2, L.dates.height()).toAlignedRect();
         QVERIFY2(pixelsOfColour(img, hijri, pal.accentBrightText) >= 20, "the Hijri date in accentBrightText");
         QCOMPARE(pixelsOfColour(img, hijri, pal.accentBright), 0);

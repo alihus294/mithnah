@@ -104,23 +104,6 @@ void mihrab(QPainter* p, const QRectF& box, double rise, double unit, const QCol
     p->restore();
 }
 
-void tileBand(QPainter* p, const QRectF& box, const QColor& color) {
-    p->save();
-    p->setRenderHint(QPainter::Antialiasing, true);
-    p->setPen(Qt::NoPen);
-    p->setBrush(color);
-    const double d = box.height();
-    const int n = std::max(1, static_cast<int>(box.width() / (d * 1.6)));
-    const double step = box.width() / n;
-    for (int i = 0; i < n; ++i) {
-        const QPointF c(box.left() + step * (i + 0.5), box.center().y());
-        QPolygonF dia;
-        dia << QPointF(c.x(), c.y() - d / 2) << QPointF(c.x() + d / 2, c.y()) << QPointF(c.x(), c.y() + d / 2) << QPointF(c.x() - d / 2, c.y());
-        p->drawPolygon(dia);
-    }
-    p->restore();
-}
-
 void fadingRule(QPainter* p, const QRectF& box, const QColor& color, bool fadeRight) {
     QColor clear = color;
     clear.setAlpha(0);

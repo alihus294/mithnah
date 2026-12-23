@@ -85,7 +85,7 @@ struct WallState {
     // clock zone
     QString clockTime;
     QString clockSuffix;
-    QPoint drift;                 ///< design px, burn-in protection (applies to the whole clock zone)
+    QPoint drift;                 ///< design px, burn-in protection: the clock's digits and suffix only
     bool hasNext = false;
     QString nextLabel;            ///< the line above the next block (B16: it names a time, not a prayer, for sunrise and midnight); set and cleared with nextName
     QString nextName;
