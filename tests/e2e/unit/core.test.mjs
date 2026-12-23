@@ -508,3 +508,14 @@ test('prayer names: the page\'s two tables equal remote/protocol/vectors.json pr
   assert.deepEqual(pageTable('PRAYER_AR'), but('jumuah'));
   assert.deepEqual(pageTable('TRACKER_PRAYER_AR'), but('sunrise', 'midnight'));
 });
+
+// C-6: the wall ignores a proposal under 2 minutes, so from 60 s on «matches» would not be true.
+test('time proposal ignored: «matches» only under a minute', () => {
+  for (const ms of [0, 59999, -59999]) assert.equal(C.timeIgnoredText(ms), 'وقت الشاشة مطابق لهذا الجوال');
+  for (const ms of [60000, -60000, 100000, 119999]) assert.equal(C.timeIgnoredText(ms), 'بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.');
+});
+
+// P-2: a PC with a new address leaves the old page retrying for ever; after 3 failed retries it says to scan again.
+test('the lost-connection banner gains its second sentence, the first one unchanged', () => {
+  assert.equal(C.CONN_LOST_LONG, C.CONN_LOST + ' وإن طال الانقطاع فافتح «إقران الجوال» على الشاشة وامسح الصورة المربعة من جديد.');
+});

@@ -72,3 +72,16 @@ test('tick: editing the announcement text ticks «show»; a box he set himself s
   await page.click('#ann-save');
   await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: 'إعلان جديد معدّل', enabled: false });
 });
+
+// C-6: the wall 100 s wrong is not «matches».
+test('C-6: a wall 100 s wrong is not said to match this phone; 30 s is', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  wall.mock.setWallClockOffset(100000);
+  await page.click('#time-sync');
+  await expect(page.locator('#toast')).toHaveText('بين الشاشة وهذا الجوال فرق أقل من دقيقتين، ولا حاجة إلى ضبط الوقت.');
+  wall.mock.setWallClockOffset(30000);
+  await page.click('#time-sync');
+  await expect(page.locator('#toast')).toHaveText('وقت الشاشة مطابق لهذا الجوال');
+});
