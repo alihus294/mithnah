@@ -181,7 +181,7 @@ private slots:
         g.press(Item::Next);                                   // the second half of a double click
         g.pressStep(TimeSetForm::Box::Hour, true);
         QCOMPARE(n(g.note()), n(Note::None));
-        QVERIFY(!g.form().value(TimeSetForm::Box::Hour).has_value());
+        QCOMPARE(g.form().value(TimeSetForm::Box::Hour).value_or(-1), 9);
     }
     void aCardThatClosedAboveHoldsTheAnswersAndGoesBackToBack() {
         Rig r;
