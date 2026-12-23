@@ -43,6 +43,11 @@ public:
     /// What a paint of the whole widget would draw, for tests (the widget's own paintEvent does the same into the screen).
     BannerFrame bannerFrame() const;
 
+signals:
+    /// The announcement `text` has been on the wall for the time it was given and is hidden now. Not for the close button: that hides it for this run only,
+    /// and anyone can press it, so it changes no setting. app/integration switches the announcement off (ConfigStore::endAnnouncement).
+    void announcementEnded(const QString& text);
+
 protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;

@@ -37,6 +37,7 @@
 #include "update/crypto.h"
 #include "wall/prayer_instants.h"
 #include "wall/wall_data.h"
+#include "wall/wall_widget.h"
 #ifdef Q_OS_WIN
 #include "update/wininet_http_client.h"
 #endif
@@ -212,6 +213,12 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
 
 QWidget* Integration::buildWall(QWidget* parent) {
     QWidget* wall = wallFactory_(parent);
+    // A notice whose time is over is switched off in the settings, so that the next start does not show it again. When it cannot be saved (the store logs
+    // why) it stays hidden in this run.
+    if (auto* widget = qobject_cast<wall::WallWidget*>(wall))
+        connect(widget, &wall::WallWidget::announcementEnded, this, [this](const QString& text) {
+            if (host_) (void)host_->config.endAnnouncement(text);
+        });
     controller_ = parent->findChild<wall::WallController*>();
     if (controller_) {
         wallProblems_ = controller_->data().problems;

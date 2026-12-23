@@ -18,8 +18,9 @@
 
 namespace mithnah::config {
 
-/// Who asked for a change (carried in the changed signal; the store treats every origin the same except Undo and Import).
-enum class Origin { Wall, Phone, Import, Undo };
+/// Who asked for a change (carried in the changed signal; the store treats every origin the same except Undo and Import). Timer: nobody, a time that
+/// was set is over (ConfigStore::endAnnouncement).
+enum class Origin { Wall, Phone, Import, Undo, Timer };
 
 struct FieldChange {
     QString key;  ///< leaf key, e.g. "mosqueName", "adjustmentsMinutes.fajr"
