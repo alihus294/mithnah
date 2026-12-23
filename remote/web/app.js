@@ -805,8 +805,24 @@
 
   function rev(topic) { return revs.last[topic]; }
 
-  onTap('ss-prev', function () { return cmd('slideshow.prev', {}); });
-  onTap('ss-next', function () { return cmd('slideshow.next', {}); });
+  // P-1: previous and next of the two cards. One guard per button, so «السابق» right after «التالي» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
+  // by the taps it ignored. The button is dimmed for the gap (the sign that the tap was taken) and never disabled.
+  function onStepTap(id, type) {
+    var guard = C.tapGuard(C.NAV_TAP_GAP_MS, false);
+    var dim = null;
+    onTap(id, function (el) {
+      if (guard.tooSoon()) return;
+      var rid = cmd(type, {});
+      if (!rid) return;
+      guard.mark();
+      el.setAttribute('aria-busy', 'true');
+      if (dim) clearTimeout(dim);
+      dim = setTimeout(function () { el.removeAttribute('aria-busy'); }, C.NAV_TAP_GAP_MS);
+      return rid;
+    });
+  }
+  onStepTap('ss-prev', 'slideshow.prev');
+  onStepTap('ss-next', 'slideshow.next');
   onTap('ss-first', function () { return cmd('slideshow.first', {}); });
   onTap('ss-last', function () { return cmd('slideshow.last', {}); });
   onTap('ss-blank', function () {
@@ -825,8 +841,8 @@
   });
 
   onTap('tr-open', function () { return cmd('tracker.open', {}); });
-  onTap('tr-prev', function () { return cmd('tracker.prev', {}); });
-  onTap('tr-next', function () { return cmd('tracker.next', {}); });
+  onStepTap('tr-prev', 'tracker.prev');
+  onStepTap('tr-next', 'tracker.next');
   onTwoTap('tr-close', 'اضغط مرة أخرى للإغلاق', function () { cmd('tracker.close', { ifRev: rev('tracker') }); });
   onTwoTap('tr-reset', 'اضغط مرة أخرى للإعادة', function () { cmd('tracker.reset', { ifRev: rev('tracker') }); });
   var rakahBtns = document.querySelectorAll('[data-rakahs]');

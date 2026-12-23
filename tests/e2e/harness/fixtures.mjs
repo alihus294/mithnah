@@ -174,6 +174,12 @@ export async function waitOutTwoTapGap(page) {
   await page.waitForTimeout(gap + 150);
 }
 
+/** P-1: the next press of the same previous/next button, after the page's gap (read from the page). */
+export async function stepAgain(page, selector) {
+  await page.waitForTimeout(await page.evaluate(() => window.MithnahCore.NAV_TAP_GAP_MS) + 50);
+  await page.click(selector);
+}
+
 /** The page's clock, paused: from here time moves only by page.clock.fastForward, so the specs about the one-second guard and the ten-second window cannot be moved by a slow runner (N5).
  *  Taps that must pass the one-second guard then fast-forward past it instead of waiting (a real wait would not move this clock). */
 export async function pauseClock(page) {
