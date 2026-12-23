@@ -22,11 +22,15 @@ private slots:
         QCOMPARE(clockText(11, 59, true).suffix, QStringLiteral("ص"));
         QCOMPARE(clockText(12, 0, true).time, QStringLiteral("١٢:٠٠"));
         QCOMPARE(clockText(12, 0, true).suffix, QStringLiteral("م"));
-        QCOMPARE(clockText(13, 7, true).time, QStringLiteral("٠١:٠٧"));
+        QCOMPARE(clockText(13, 7, true).time, QStringLiteral("١:٠٧"));   // no leading zero in 12 h; 24 h keeps it
+        QCOMPARE(clockText(4, 7, false).time, QStringLiteral("٠٤:٠٧"));
+        QCOMPARE(clockText(0, 0, true).time, QStringLiteral("١٢:٠٠"));
+        QCOMPARE(clockText(0, 0, true).suffix, QStringLiteral("ص"));
+        QCOMPARE(clockText(12, 0, true).suffix, QStringLiteral("م"));
         QCOMPARE(clockText(23, 30, true).time, QStringLiteral("١١:٣٠"));
         QCOMPARE(clockText(13, 7, false).time, QStringLiteral("١٣:٠٧"));
         QVERIFY(clockText(13, 7, false).suffix.isEmpty());
-        QCOMPARE(timeOfDayText(4, 30, true), QStringLiteral("٠٤:٣٠ ص"));
+        QCOMPARE(timeOfDayText(4, 30, true), QStringLiteral("٤:٣٠ ص"));
         QCOMPARE(timeOfDayText(16, 30, false), QStringLiteral("١٦:٣٠"));
         // no Latin digit survives in anything shown
         for (int h = 0; h < 24; ++h)
