@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-nazar-bad.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ رَبَّ مَطَرٍ حَابِسٍ وَحَجَرَ يَابِسِ"
+      "ar": "اَللّٰهُمَّ رَبَّ مَطَرٍ حَابِسٍ وَحَجَرٍ يَابِسِ"
     },
     {
       "kind": "text",
@@ -78,11 +80,11 @@
     },
     {
       "kind": "text",
-      "ar": "أَخْذَ عَيْنَاهُ قَابِضٌ بِكِلَاهُ وَعَلٰي جَارِهٖ وأَقَارِبِهٖ"
+      "ar": "أَخَذَ عَيْنَاهُ قَابِضٌ بِكِلَاهُ وَعَلٰي جَارِهٖ وأَقَارِبِهٖ"
     },
     {
       "kind": "text",
-      "ar": "جَلْدُهٗ دَقِيْْقٌ، وَدَمُهٗ رَقِيِقٌ"
+      "ar": "جَلْدُهٗ دَقِيْْقٌ، وَدَمُهٗ رَقِيقٌ"
     },
     {
       "kind": "text",

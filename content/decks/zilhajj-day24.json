@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-day24.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -52,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بَجَمَالِكَ كُلِّهٖ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِجَمَالِكَ كُلِّهٖ"
     },
     {
       "kind": "text",
@@ -208,7 +208,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ مِنْ قَوْ لِكَ بِأَرْضَاُه"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ مِنْ قَوْلِكَ بِأَرْضاهُ"
     },
     {
       "kind": "text",

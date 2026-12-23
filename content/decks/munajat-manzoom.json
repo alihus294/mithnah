@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-manzoom.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ الرَحْمنِ الرَحيمْ"
+      "ar": "بِسْمِ اللهِ الرَّحْمَٰنِ الرَّحِيمِ"
     },
     {
       "kind": "text",
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ فَاٰنِسْنِيْ بِتَلْقِيْنِ حُجَّتِيْ، اِذَا كَانَ لِيْ فِي الْقَبْرِ مَثْوًَى وَمَضْجَعُ"
+      "ar": "اِلٰهِيْ فَاٰنِسْنِيْ بِتَلْقِيْنِ حُجَّتِيْ، اِذَا كَانَ لِيْ فِي الْقَبْرِ مَثْوًى وَمَضْجَعُ"
     },
     {
       "kind": "text",

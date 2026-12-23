@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/tahajjud.json",
     "notes": [
       "incomplete: last slide ends in a run of dots (review; NOT hidden)",
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -309,7 +309,7 @@
     },
     {
       "kind": "text",
-      "ar": "ارْزُقْنِيْ مِنَ التِّجَارَةِ اَعْظَمُهَا فَضْلًا"
+      "ar": "ارْزُقْنِيْ مِنَ التِّجَارَةِ اَعْظَمَهَا فَضْلًا"
     },
     {
       "kind": "text",
@@ -341,7 +341,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَاَنَ رَبِّ الصَّبَاحِ فَاَلِق الْاِصْبَاحِ۔"
+      "ar": "سُبْحَانَ رَبِّ الصَّبَاحِ فَاَلِق الْاِصْبَاحِ۔"
     },
     {
       "kind": "text",

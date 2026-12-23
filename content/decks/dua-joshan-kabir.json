@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-joshan-kabir.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -520,7 +520,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ لَيْسَ أَحَدٌ مِثْلُهٗ"
+      "ar": "يَا مَنْ لَيْسَ أَحَدٌ مِثْلَهٗ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-sunset-sunrise.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -44,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعُوْذُ بِاللهِ أَنْ يَحْضُرُوْنَ"
+      "ar": "وَأَعُوْذُ بِاللهِ أَنْ يَحْضُرُوْنِ"
     },
     {
       "kind": "text",

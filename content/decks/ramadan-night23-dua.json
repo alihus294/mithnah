@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night23-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -106,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلَّلهُمَّ كُنْ لِّوَلِيِّكَ فلان بن فلان"
+      "ar": "اللَّهُمَّ كُنْ لِّوَلِيِّكَ فلان بن فلان"
     },
     {
       "kind": "text",
@@ -146,11 +148,11 @@
     },
     {
       "kind": "text",
-      "ar": "صَلِّ عَلٰي مُحَمَّدٍ وَاٰلَ مُحَمَّدٍ وَافْعَلَ بِيْ كَذَا وَكَذَا"
+      "ar": "صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ وَافْعَلْ بِيْ كَذَا وَكَذَا"
     },
     {
       "kind": "text",
-      "ar": "اَللَّيْلَةُ اَللَّيْلَةُ"
+      "ar": "اَللَّيْلَةَ اَللَّيْلَةَ"
     },
     {
       "kind": "text",

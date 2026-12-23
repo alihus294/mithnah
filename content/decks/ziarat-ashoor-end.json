@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoor-end.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -226,7 +228,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَحْسَنَ اللهُ لَكَ الْعَزَاءَ فَي وَلَدِكَ الْحُسَيْنِ"
+      "ar": "أَحْسَنَ اللهُ لَكَ الْعَزَاءَ فِي وَلَدِكَ الْحُسَيْنِ"
     },
     {
       "kind": "text",
@@ -234,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَحْسَنَ اللهُ لَكِ الْعَزَاءَ فَي وَلَدِكِ الْحُسَيْنِ"
+      "ar": "أَحْسَنَ اللهُ لَكِ الْعَزَاءَ فِي وَلَدِكِ الْحُسَيْنِ"
     },
     {
       "kind": "text",
@@ -250,7 +252,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَحْسَنَ اللهُ لَكَ الْعَزَاءَ فَي أَخِيْكَ الْحُسَيْنِ"
+      "ar": "أَحْسَنَ اللهُ لَكَ الْعَزَاءَ فِي أَخِيْكَ الْحُسَيْنِ"
     },
     {
       "kind": "text",

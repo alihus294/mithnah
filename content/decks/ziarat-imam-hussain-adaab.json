@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -118,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "السَلَّامُ عَلَيْكَ يَا حُجَّةَ اللهِ فِيْ اَرْضِهٖ وَسَمَآئِهٖ۔"
+      "ar": "السَّلامُ عَلَيْكَ يَا حُجَّةَ اللهِ فِيْ اَرْضِهٖ وَسَمَآئِهٖ۔"
     },
     {
       "kind": "text",

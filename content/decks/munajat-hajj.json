@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-hajj.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -62,11 +64,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَقِفْنِيْ مَوْقِفَ الْمَشْعِرَ الْحَرَامِ وَمَقَامَ وُقُوْفِ الْاِحْرَامِ"
+      "ar": "وَقِفْنِيْ مَوْقِفَ الْمَشْعَرِ الْحَرَامِ وَمَقَامَ وُقُوْفِ الْاِحْرَامِ"
     },
     {
       "kind": "text",
-      "ar": "وَأَهِلَّنِيْ لِتَأْدِيَةِ الْمَنَاسِكَ وَنَحْرِ الْهَدْيِ التَّوَامِكِ"
+      "ar": "وَأَهِلَّنِيْ لِتَأْدِيَةِ الْمَنَاسِكِ وَنَحْرِ الْهَدْيِ التَّوَامِكِ"
     },
     {
       "kind": "text",

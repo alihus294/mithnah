@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-wida.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَرَحْمَةُ اللهُ وَبَرَكَاتُهٗ عَلَيْكُمْ أَهْلَ الْبَيْتِ، اِنَّهٗ حَمِيْدٌ مَجِيْدٌ"
+      "ar": "وَرَحْمَةُ اللهِ وَبَرَكَاتُهٗ عَلَيْكُمْ أَهْلَ الْبَيْتِ، اِنَّهٗ حَمِيْدٌ مَجِيْدٌ"
     },
     {
       "kind": "text",
@@ -146,7 +148,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهُ وَبَرَكَاتُهٗ۔"
+      "ar": "وَاَلسَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهٗ۔"
     }
   ]
 }

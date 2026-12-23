@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/ziarat-imam-ali-7.json",
     "notes": [
       "incomplete: last slide ends in a run of dots (review; NOT hidden)",
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -433,7 +433,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْحَسَنَ وَالْحُسَيْنِ الْاِمَامَيْنِ الشَّهِيْدَيْنِ"
+      "ar": "وَالْحَسَنِ وَالْحُسَيْنِ الْاِمَامَيْنِ الشَّهِيْدَيْنِ"
     },
     {
       "kind": "text",
@@ -489,11 +489,11 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ اِنْ كُنْتَ قَدْ عَصَيْتُكَ فَاِنِّيْ قَدْ اَطَعْتُكَ فِيْ أَحَبِّ الْأَشْيَاءِ اِلَيْكَ"
+      "ar": "اِلٰهِيْ اِنْ كَانَ قَدْ عَصَيْتُكَ فَاِنِّيْ قَدْ اَطَعْتُكَ فِيْ أَحَبِّ الْأَشْيَاءِ اِلَيْكَ"
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰي اِسْمِ اللهِ الرَّضِيَّ وَنُوْرِ وَجْهِهِ الْمُضِيٓءِ....."
+      "ar": "اَلسَّلَامُ عَلٰي اِسْمِ اللهِ الرَّضِيِّ وَنُوْرِ وَجْهِهِ الْمُضِيٓءِ....."
     }
   ]
 }

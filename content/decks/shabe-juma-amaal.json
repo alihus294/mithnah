@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shabe-juma-amaal.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ اللهِ وَاللهُ أَكْبَرُ وَلَا اِلٰهَ اِلَّا للهُ"
+      "ar": "سُبْحَانَ اللهِ وَاللهُ أَكْبَرُ وَلَا اِلٰهَ اِلَّا اللهُ"
     },
     {
       "kind": "text",

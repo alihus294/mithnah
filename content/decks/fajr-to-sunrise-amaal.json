@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/fajr-to-sunrise-amaal.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -96,7 +96,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَهُوَ عَلٰي كُلِّ شَيْءٍ قَدِْيْرٌ۔"
+      "ar": "وَهُوَ عَلٰي كُلِّ شَيْءٍ قَدِيْرٌ۔"
     },
     {
       "kind": "text",

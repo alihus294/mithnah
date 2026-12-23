@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/morning-evening-duas.json",
     "notes": [
       "incomplete: last slide ends in a run of dots (review; NOT hidden)",
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -213,7 +213,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعُوْذُ بِاللّٰهِ مِمَّا اسْتَعَاذَ مِنْهُ رَسُوْل اللهُ صَلَّي اللهُ عَلَيْهِ وَالِهٖ"
+      "ar": "وَأَعُوْذُ بِاللّٰهِ مِمَّا اسْتَعَاذَ مِنْهُ رَسُوْل اللهِ صَلَّي اللهُ عَلَيْهِ وَالِهٖ"
     },
     {
       "kind": "text",
@@ -345,7 +345,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَصْبَحْتُ فِيْ ذَمَّتِكَ وَجِوَارِكَ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَصْبَحْتُ فِيْ ذِمَّتِكَ وَجِوَارِكَ"
     },
     {
       "kind": "text",

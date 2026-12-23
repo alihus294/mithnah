@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-day1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -270,7 +272,7 @@
     },
     {
       "kind": "text",
-      "ar": "يُقَرِّبُنِيْ مِنْكَ فِيْ هٰذِهِ السَّنَةَ"
+      "ar": "يُقَرِّبُنِيْ مِنْكَ فِيْ هٰذِهِ السَّنَةِ"
     },
     {
       "kind": "text",

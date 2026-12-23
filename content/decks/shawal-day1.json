@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shawal-day1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,11 +36,11 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْهُ كَفَّارَةً لِذُنُوْبِيْ وَطَهِّرِ دِيْنِيْ"
+      "ar": "اَللّٰهُمَّ اجْعَلْهُ كَفَّارَةً لِذُنُوْبِيْ وَطَهِّرْ دِيْنِيْ"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِذْهَبْ عَنِّي الدَّنَسَ"
+      "ar": "اَللّٰهُمَّ أَذْهِبْ عَنِّي الدَّنَسَ"
     },
     {
       "kind": "text",

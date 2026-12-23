@@ -8,9 +8,7 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ruqa-al-habib.json",
-    "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
-    ]
+    "notes": []
   },
   "slides": [
     {
@@ -76,7 +74,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهٗ أَنَاتَكَ أَنْ تَسْتَفِزَّني وَتَسْتَخِفَّني"
+      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهٗ أَنَاتَكَ أَنْي وَيَسْتَخِفَّنِيْ"
     },
     {
       "kind": "text",

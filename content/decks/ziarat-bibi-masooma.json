@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-masooma.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسَيِّدَيْ شَبَابِ أَهْلِ الْجَّنَةِ"
+      "ar": "وَسَيِّدَيْ شَبَابِ أَهْلِ الجَنَّةِ"
     },
     {
       "kind": "text",
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مُوْسَي بْنَ جَعْفَرٍ الطَّاهِرَ الطُّهْرِ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مُوْسَي بْنَ جَعْفَرٍ الطَّاهِرَ الطُّهْرَ"
     },
     {
       "kind": "text",

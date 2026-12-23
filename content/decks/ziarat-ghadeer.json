@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَ اِنِّيْ وَقَفْتُ عَلٰي بَابِ ...."
+      "ar": "اللّهُمَّ اِنِّيْ وَقَفْتُ عَلٰي بَابِ ...."
     },
     {
       "kind": "text",
@@ -740,7 +740,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَالَ اللهُ تَعَالٰي: أَجَعَلْتُمْ سِقَايَهَ الْحَاجِّ وَعِمَارَةَ الْمَسْجِدِ الْحَرَامِ"
+      "ar": "وَقَالَ اللهُ تَعَالٰي: أَجَعَلْتُمْ سِقَايَةَ الْحَاجِّ وَعِمَارَةَ الْمَسْجِدِ الْحَرَامِ"
     },
     {
       "kind": "text",
@@ -1104,7 +1104,7 @@
     },
     {
       "kind": "text",
-      "ar": "عَنِ النَّبِيِّ ذَاتَ الْيَمِيْنِ وَذَاتِ الشِّمَالِ"
+      "ar": "عَنِ النَّبِيِّ ذَاتَ الْيَمِيْنِ وَذَاتَ الشِّمَالِ"
     },
     {
       "kind": "text",
@@ -1904,7 +1904,7 @@
     },
     {
       "kind": "text",
-      "ar": "سَيِّدِ الْمُسْلِمِيْنَ، وَأَمِيْرِ الْمُوَْمِنِيْنَ"
+      "ar": "سَيِّدِ الْمُسْلِمِيْنَ، وَأَمِيْرِ المُؤْمِنِينَ"
     },
     {
       "kind": "text",

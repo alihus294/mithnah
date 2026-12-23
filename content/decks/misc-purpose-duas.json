@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/misc-purpose-duas.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "قُلِْ ادْعُوا الله أَوِ ادْعُوا الرَّحْمٰنَ .......... وَكَبِّرْهُ تَكْبِيْرًا"
+      "ar": "قُلِ ادْعُوا الله أَوِ ادْعُوا الرَّحْمٰنَ .......... وَكَبِّرْهُ تَكْبِيْرًا"
     }
   ]
 }

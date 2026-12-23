@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "أُعِيْذُ نَفْسِيْ وَمَا رَزَقَنِيْ رَبِّيْ بِالِلّٰهِ"
+      "ar": "أُعِيْذُ نَفْسِيْ وَمَا رَزَقَنِيْ رَبِّيْ بِاللَّهِ"
     },
     {
       "kind": "text",
@@ -248,7 +248,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنَّ مَغْفِرَتِكَ أَرْجٰي مِنْ عَمَلِيْ"
+      "ar": "اَللّٰهُمَّ اِنَّ مَغْفِرَتَكَ أَرْجٰي مِنْ عَمَلِيْ"
     },
     {
       "kind": "text",
@@ -296,7 +296,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ انْفَعْنَا بَالْعِلْمِ وَزَيِّنَا بِالْحِلْمِ"
+      "ar": "اَللّٰهُمَّ انْفَعْنَا بِالْعِلْمِ وَزَيِّنَا بِالْحِلْمِ"
     },
     {
       "kind": "text",
@@ -352,7 +352,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْ تَجْعَلَ دُعَائِيْ أَوَّلَهٗ فلَاحًا وَاَوْسَطُهٗ نَجَاحَا وَاٰخِرَهٗ صَلَاحًا"
+      "ar": "وَأَنْ تَجْعَلَ دُعَائِيْ أَوَّلَهٗ فلَاحًا وَاَوْسَطَهٗ نَجَاحَا وَاٰخِرَهٗ صَلَاحًا"
     },
     {
       "kind": "text",

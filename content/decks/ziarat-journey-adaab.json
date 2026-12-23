@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-journey-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -190,7 +192,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلْيُحْسِنِ الْاِنْسَانُ فِيْ حَالِ السَّفَرِ، أَخْلَاقَةُ زِيَادَةً عَلَي الْحَضَرِ"
+      "ar": "وَلْيُحْسِنِ الْاِنْسَانُ فِيْ حَالِ السَّفَرِ، أخْلاقَهُ زِيَادَةً عَلَي الْحَضَرِ"
     },
     {
       "kind": "text",

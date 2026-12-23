@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/eidfitr-khutba2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -86,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْزِلْ عَلَيْهِمْ رِجْزَكَ وَنَقِْمَتَكَ وَبَأْسَكَ"
+      "ar": "وَأَنْزِلْ عَلَيْهِمْ رِجْزَكَ وَنَقِمَتَكَ وَبَأْسَكَ"
     },
     {
       "kind": "text",
@@ -130,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اغْفِرْ لِمَنْ تُوَفِّيَ"
+      "ar": "اَللّٰهُمَّ اغْفِرْ لِمَنْ تُوُفِّيَ"
     },
     {
       "kind": "text",

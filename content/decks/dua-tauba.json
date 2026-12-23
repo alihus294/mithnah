@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-tauba.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -132,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاسْتَغَاثَ بِكَ مِنْ عَظِيْمِْ مَا وَقَعَ بِهٖ فِيْ عِلْمِكَ"
+      "ar": "وَاسْتَغَاثَ بِكَ مِنْ عَظِيْمِ مَا وَقَعَ بِهٖ فِيْ عِلْمِكَ"
     },
     {
       "kind": "text",

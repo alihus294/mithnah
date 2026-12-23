@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hazrat-hujjat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَمَنْ صَلَّهُمَا فَكَأَنَّمَا صَلِّيْ فِي الْبَيْتِ الْعَتِيْقِ"
+      "ar": "فَمَنْ صَلَّهُمَا فَكَأَنَّمَا صلّىٰ فِي الْبَيْتِ الْعَتِيْقِ"
     },
     {
       "kind": "text",

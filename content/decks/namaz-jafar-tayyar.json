@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-jafar-tayyar.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -98,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا اَرْحَمُ الرَّاحِمِيْنِ"
+      "ar": "يَا اَرْحَمَ الرَّاحِمِيْنَ"
     },
     {
       "kind": "text",

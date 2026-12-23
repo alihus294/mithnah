@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/marsiya-ummul-baneen.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَا تَدْعُوِْنِّيْ وَيْكِ أُمَّ الْبَنِيْن، تُذَكِّرِيْنِيْ بِلُيُوْثِ الْعَرِيْن"
+      "ar": "لَا تَدْعُوْنِّيْ وَيْكِ أُمَّ الْبَنِيْن، تُذَكِّرِيْنِيْ بِلُيُوْثِ الْعَرِيْن"
     },
     {
       "kind": "text",

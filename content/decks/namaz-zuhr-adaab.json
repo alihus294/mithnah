@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-zuhr-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبَارِكْ لِيْ فِيَمَا قَسَمْتَ لِيْ"
+      "ar": "وَبَارِكْ لِيْ فِيما قَسَمْتَ لِيْ"
     },
     {
       "kind": "text",

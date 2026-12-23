@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-day1.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,11 +40,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا مُعْطِيْ لِمَا مَنَعْتَ"
+      "ar": "وَلَا مُعْطِيَ لِمَا مَنَعْتَ"
     },
     {
       "kind": "text",
-      "ar": "وَلَا يُنْفَعُ ذَا الْجَدِّ مِنْكَ الْجَدِّ"
+      "ar": "وَلَا يَنْفَعُ ذَا الْجَدِّ مِنْكَ الْجَدُّ"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَلَي اللهُ عَلٰي مُحمَّدٍ وَاٰلِهِ الطَاهِرِيْنَ"
+      "ar": "وَصَلَّىٰ اللهُ عَلٰي مُحمَّدٍ وَاٰلِهِ الطَّاهِرِينَ"
     },
     {
       "kind": "text",

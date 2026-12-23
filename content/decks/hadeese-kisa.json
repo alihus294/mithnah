@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/hadeese-kisa.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -52,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَقَالَ يَا فَاطِمَةُ اِيْتِيْنِيْ بِالْكِسَاءِ الْيَمَانِيْ فَغَطَّينِيْ بِهٖ"
+      "ar": "فَقَالَ يَا فَاطِمَةُ اِيْتِيْنِيْ بِالْكِسَاءِ الْيَمَانِيْ فَغَطِّينِيْ بِهٖ"
     },
     {
       "kind": "text",
@@ -132,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "كَأَنَّهَا رَائِـحَةُ جَدِّيْ رَسُوْلِ اللهُ"
+      "ar": "كَأَنَّهَا رَائِـحَةُ جَدِّيْ رَسُوْلِ اللهِ"
     },
     {
       "kind": "text",
@@ -332,7 +332,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْعَلِيُّ الْاَعْلٰي يُقْرِئُكَ السَّلَامُ"
+      "ar": "الْعَلِيُّ الْاَعْلٰي يُقْرِئُكَ السَّلَامَ"
     },
     {
       "kind": "text",

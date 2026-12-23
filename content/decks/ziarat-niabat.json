@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-niabat.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,11 +72,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَيَتَوَسَّلُ اِلَيْكَ بِهِمْ عِنْدَ مَشْهَدِ اِمَامِهٖ صَلَوَاتُ اللهُ عَلَيْهِمْ"
+      "ar": "وَيَتَوَسَّلُ اِلَيْكَ بِهِمْ عِنْدَ مَشْهَدِ اِمَامِهٖ صَلَوَاتُ اللهِ عَلَيْهِمْ"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ فَتَقَبَّلْ مِنْهُ وَاقْبَلْ شَفَاعَةَ أَوْلِيَائِهٖ صَلَوَاتُ اللهُ عَلَيْهِمْ فِيْهِ۔"
+      "ar": "اَللّٰهُمَّ فَتَقَبَّلْ مِنْهُ وَاقْبَلْ شَفَاعَةَ أَوْلِيَائِهٖ صَلَوَاتُ اللهِ عَلَيْهِمْ فِيْهِ۔"
     },
     {
       "kind": "text",
