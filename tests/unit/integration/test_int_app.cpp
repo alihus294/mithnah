@@ -732,10 +732,17 @@ private slots:
 
     /// 1.0.6: a notice whose time is over does not come back after a power cut, and the settings and the phone say what the wall shows.
     /// Before the change: every start showed the old notice again.
+    void anEndedAnnouncementStaysEndedAfterARestart_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("words") << QStringLiteral("مجلس الفاتحة بعد صلاة المغرب");
+        // The wall draws a telephone number with direction marks around it: the text it reports is not the saved one, letter for letter.
+        QTest::newRow("a number in groups") << QStringLiteral("مجلس الفاتحة، للتواصل 055 123 4567");
+        QTest::newRow("a number with +") << QStringLiteral("مجلس الفاتحة، للتواصل +966551234567");
+    }
     void anEndedAnnouncementStaysEndedAfterARestart() {
+        QFETCH(QString, text);
         QTemporaryDir data;
         seedConfig(data.path());
-        const QString text = QStringLiteral("مجلس الفاتحة بعد صلاة المغرب");
         {
             storage::DurableFiles files(storage::platformFileOps());
             common::FakeClock clock{common::UtcMs{kNow}, 10800};
@@ -751,7 +758,7 @@ private slots:
             App a(full_.path(), data.path());
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
-            QCOMPARE(widget->banner().text(), text);
+            QCOMPARE(widget->banner().text(), mithnah::text::keepPhoneNumbers(text));
             const int undoBefore = a.rt->config().undoList().size();
             QTRY_VERIFY_WITH_TIMEOUT(!widget->banner().visible(), 10000);
             QVERIFY(!a.rt->config().config().features.announcementBanner);
