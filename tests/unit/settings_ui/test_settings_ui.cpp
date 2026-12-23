@@ -5723,7 +5723,8 @@ private slots:
         QVERIFY(!rowNamed(rows, "time.no")->third && rowNamed(rows, "time.no")->half);
         // what lies in view by ruling 691 is marked, and the first step only counts at normal and large text
         QCOMPARE(rowNamed(rows, "time.question")->essential, 1);
-        QCOMPARE(rowNamed(rows, "time.fix")->essential, 2);
+        QCOMPARE(rowNamed(rows, "time.set")->essential, 2);   // the first step (1.0.6, E-1b)
+        QCOMPARE(rowNamed(rows, "time.fix")->essential, 0);
     }
 
     // 706 b: the one-row form keeps the default focus on «كلاهما خاطئ» and the arrow keys follow the row, right to left; the labels are the long ones where
