@@ -115,6 +115,17 @@ ListDialog::Layout ListDialog::computeLayout() const {
     return l;
 }
 
+QRect ListDialog::rowRect(int index) const {
+    const Layout l = computeLayout();
+    if (index < first_ || index >= first_ + l.visibleRows || index >= items_.size()) return QRect();
+    return QRect(l.list.left(), l.list.top() + (index - first_) * l.rowHeight, l.list.width(), l.rowHeight).translated(l.card.topLeft());
+}
+
+QRect ListDialog::cancelRect() const {
+    const Layout l = computeLayout();
+    return l.cancel.translated(l.card.topLeft());
+}
+
 void ListDialog::ensureVisible() {
     if (items_.isEmpty() || width() <= 0) return;
     const Layout l = computeLayout();

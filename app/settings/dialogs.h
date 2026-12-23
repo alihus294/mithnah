@@ -56,6 +56,10 @@ public:
     /// What Enter / a click does for item `index`.
     void choose(int index);
 
+    /// Where the row of item `index` is drawn now, in the dialog's own coordinates; empty when it is not in view.
+    QRect rowRect(int index) const;
+    QRect cancelRect() const;
+
     bool isModal() const override { return true; }
     const shell::KeyMap* keyMap() const override { return &keys_; }
     bool onAction(const QString& action) override;

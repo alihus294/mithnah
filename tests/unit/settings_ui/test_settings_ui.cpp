@@ -214,6 +214,15 @@ struct BackupRig {
 
 }  // namespace
 
+/// The place of the value in force in the list of a choice row.
+static int choiceIndex(const SettingsModel& m, const QString& rowId) {
+    const QVector<Choice> all = m.choices(rowId);
+    const QString current = m.currentChoice(rowId);
+    for (int i = 0; i < all.size(); ++i)
+        if (all[i].id == current) return i;
+    return 0;
+}
+
 class TestSettingsUi : public QObject {
     Q_OBJECT
 private slots:
@@ -1092,17 +1101,128 @@ private slots:
         QCOMPARE(s->tab(), Tab::Prayer);
         f.key(Qt::Key_PageUp);
         QCOMPARE(s->tab(), Tab::Basics);
+        const auto minutes = [&f] { return f.cfg().config().adjustmentsMinutes[0]; };
+        s->setTab(Tab::Prayer);
+        s->focusRow(QStringLiteral("adjust.fajr"));
+        f.key(Qt::Key_Left);   // left = more: the minutes keep their arrows
+        s->setTab(Tab::Basics);   // writes the pending minute
+        QCOMPARE(minutes(), 1);
         s->focusRow(QStringLiteral("feature.announcementBanner"));
-        f.key(Qt::Key_Left);  // left = more / on
-        QVERIFY(f.cfg().config().features.announcementBanner);
-        f.key(Qt::Key_Right);
-        QVERIFY(!f.cfg().config().features.announcementBanner);
         f.key(Qt::Key_Return);
         QVERIFY(f.cfg().config().features.announcementBanner);
-        s->setTab(Tab::Basics);
-        s->focusRow(QStringLiteral("clockFormat"));
-        f.key(Qt::Key_Left);
-        QCOMPARE(f.cfg().config().clockFormat, QStringLiteral("24"));
+        f.key(Qt::Key_Space);
+        QVERIFY(!f.cfg().config().features.announcementBanner);
+    }
+
+    // ---- 1.0.6, S-1, M1, M2, M3: looking changes nothing ---------------------------------------------------------------------------------
+
+    /// Before the change: one arrow on «طريقة الحساب» saved the next method, and a held one walked to the end of the list.
+    void anArrowOnAChoiceRowOpensItsListAndChangesNothing() {
+        const std::vector<std::pair<Tab, const char*>> choiceRows = {
+            {Tab::Basics, "clockFormat"}, {Tab::Basics, "textSize"},  {Tab::Basics, "occasionOverride"},
+            {Tab::Prayer, "method"},      {Tab::Prayer, "calendar"},  {Tab::Prayer, "hijriCorrection"},
+        };
+        for (const auto& c : choiceRows) {
+            for (const int key : {int(Qt::Key_Left), int(Qt::Key_Right)}) {
+                SettingsFixture f;
+                f.startSettings();
+                ChangeLog log(f.cfg());
+                SettingsOverlay* s = f.openSettings();
+                s->setTab(c.first);
+                const QString id = QString::fromLatin1(c.second);
+                s->focusRow(id);
+                f.hold(key);
+                QVERIFY2(log.changes.isEmpty(), c.second);
+                auto* list = qobject_cast<ListDialog*>(f.ov().top());
+                QVERIFY2(list, c.second);
+                QCOMPARE(list->selected(), choiceIndex(*s->model(), id));   // on the value in force: Enter there changes nothing either
+                f.key(Qt::Key_Return);
+                QVERIFY2(log.changes.isEmpty(), c.second);
+                QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+            }
+        }
+    }
+
+    /// Before the change: left turned a switch on and right turned it off.
+    void anArrowOnASwitchDoesNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Prayer);
+        s->focusRow(QStringLiteral("feature.maghribPivot"));
+        ChangeLog log(f.cfg());
+        f.hold(Qt::Key_Left);
+        f.hold(Qt::Key_Right);
+        QVERIFY(log.changes.isEmpty());
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        const bool before = f.cfg().config().features.maghribPivot;
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().features.maghribPivot, !before);
+    }
+
+    /// Before the change: the second press of a double click landed on whatever method the list had put under the finger. The time counts from the first
+    /// paint: a slow PC that draws the list late does not use the guard up. «إلغاء» is never delayed.
+    void aSecondClickOnAChoiceRowPicksNothingFromTheList() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Prayer);
+        ChangeLog log(f.cfg());
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("method")).center());
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        int other = -1;   // a method in view that is not the one in force
+        for (int i = 0; i < list->items().size() && other < 0; ++i)
+            if (i != list->selected() && !list->rowRect(i).isEmpty()) other = i;
+        QVERIFY(other >= 0);
+        const QPoint at = list->rowRect(other).center();
+        list->repaint();   // the first paint
+        QTest::mouseClick(list, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseDClick(list, Qt::LeftButton, Qt::NoModifier, at);
+        f.guardNowMs += kClickGuardMs - 1;
+        list->repaint();   // a later paint does not start the time again
+        QTest::mouseClick(list, Qt::LeftButton, Qt::NoModifier, at);
+        QVERIFY(log.changes.isEmpty());
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(list));
+        f.guardNowMs += 1;
+        QTest::mouseClick(list, Qt::LeftButton, Qt::NoModifier, at);   // a deliberate press
+        QCOMPARE(log.lastKeys(), QStringList{QStringLiteral("method")});
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+
+        s->activateRow(QStringLiteral("method"));
+        auto* again = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(again);
+        QTest::mouseClick(again, Qt::LeftButton, Qt::NoModifier, again->cancelRect().center());
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        QCOMPARE(log.changes.size(), 1);
+    }
+
+    /// Before the change: the wheel left the focus on a row out of view, and the next key changed that row unseen.
+    void aKeyOnARowOutOfViewOnlyScrollsToIt() {
+        for (const int key : {int(Qt::Key_Left), int(Qt::Key_Right), int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            for (const char* id : {"method", "feature.maghribPivot", "adjust.fajr"}) {
+                SettingsFixture f;
+                f.startSettings();
+                SettingsOverlay* s = f.openSettings();
+                s->setTab(Tab::Prayer);
+                const QString row = QString::fromLatin1(id);
+                s->focusRow(row);
+                s->repaint();   // the list has followed the focus
+                ChangeLog log(f.cfg());
+                const int notches = QByteArray(id) == "feature.maghribPivot" ? 40 : -40;
+                QWheelEvent wheel(QPointF(s->rect().center()), QPointF(s->mapToGlobal(s->rect().center())), QPoint(), QPoint(0, notches * 120), Qt::NoButton,
+                                  Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(s, &wheel);
+                s->repaint();
+                QVERIFY2(!s->rowsViewport().contains(s->rowRect(row)), id);
+                f.key(key);
+                QVERIFY2(log.changes.isEmpty() && !s->hasPendingStep(), id);
+                QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+                QCOMPARE(s->focusedRowId(), row);
+                QVERIFY2(s->rowsViewport().contains(s->rowRect(row)), id);
+            }
+        }
     }
 
     void escClosesAnInnerDialogBeforeTheScreen() {
