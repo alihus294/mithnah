@@ -114,3 +114,132 @@ test('P-2: a busy wall is never told to scan again', async ({ page, wall }) => {
   await page.waitForTimeout(12000);
   await expect(page.locator('#conn')).not.toContainText(SCAN_AGAIN);
 });
+
+// P-8: while the wall is away the controls looked alive and the warning scrolled off.
+for (const v of [PHONE_VIEWS[0], PHONE_VIEWS[2]]) {
+  test(`P-8: a lost connection dims the controls without disabling them and the warning stays readable (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await openDeckViaLibrary(page, D.kumayl);
+    await tab(page, 'ctrl');
+    const opacity = () => page.locator('#ss-next').evaluate((el) => Number(getComputedStyle(el).opacity));
+    await expect.poll(opacity).toBe(1);
+    await wall.mock.stop();
+    await expect(page.locator('#conn')).toHaveClass(/bad/);
+    await expect.poll(opacity).toBeLessThan(0.6);
+    await expect(page.locator('#ss-next')).toBeEnabled();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const g = await page.evaluate(() => {
+      const c = document.getElementById('conn').getBoundingClientRect(), h = document.getElementById('head').getBoundingClientRect();
+      return { top: c.top, bottom: c.bottom, headBottom: h.bottom, sticky: getComputedStyle(document.getElementById('head')).position === 'sticky', vh: window.innerHeight };
+    });
+    if (g.sticky) {                                            // a warning that stays takes at most 2/5 of the screen
+      expect(g.top).toBeGreaterThanOrEqual(0);
+      expect(g.bottom).toBeLessThanOrEqual(g.vh * 0.4 + 1);
+    }
+    if (v.font === 100) expect(g.sticky, 'at the normal text size the warning stays').toBe(true);
+    await wall.mock.start();
+    await expect(page.locator('#conn')).toHaveText('متصل', { timeout: 30000 });
+    await expect.poll(opacity).toBe(1);
+  });
+}
+
+// P-M4: a toast lay over the prayer follow-up buttons (an error one also took the tap).
+const overlaps = (page) => page.evaluate(() => {
+  const t = document.getElementById('toast').getBoundingClientRect();
+  return [...document.querySelectorAll('#tr-open, #tr-close, #tr-prev, #tr-next, #tr-reset, [data-rakahs]')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.bottom > t.top && r.top < t.bottom;
+  }).map((b) => b.id || b.getAttribute('data-rakahs'));
+});
+test('P-M4: a toast, neutral or error, leaves the prayer follow-up buttons clear', async ({ page, wall }) => {
+  requireMock(test);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  for (const end of [false, true]) {
+    await page.click('#btn-refresh');
+    await expect(page.locator('#toast')).toHaveClass(/show/);
+    await page.evaluate((e) => window.scrollTo(0, e ? document.documentElement.scrollHeight : 0), end);
+    await page.waitForTimeout(250);                             // the toast's own slide
+    expect(await overlaps(page)).toEqual([]);
+  }
+  await wall.mock.stop();
+  await expect(page.locator('#conn')).toHaveClass(/bad/);
+  await page.click('#btn-refresh');
+  await expect(page.locator('#toast')).toHaveClass(/err/);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(250);
+  expect(await overlaps(page)).toEqual([]);
+});
+
+// UX-C17: after opening a dua he is on its controls. The second half of a double tap on the list does nothing there.
+test('UX-C17: a dua opened from the library shows its controls, and a double tap does not act on them', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'lib');
+  await page.fill('#lib-search', D.kumayl.query);
+  const item = page.locator('#lib-list .item', { hasText: D.kumayl.title });
+  await expect(item).toHaveCount(1);
+  await pauseClock(page);
+  await item.click();
+  await expect(page.locator('#panel-ctrl')).toBeVisible();
+  await expect(page.locator('#ss-title')).toHaveText(D.kumayl.title);
+  await page.clock.fastForward(250);
+  await page.click('#ss-next');
+  await page.click('[data-rakahs="4"]');
+  await expect(page.locator('#ss-page')).toContainText(pageText(1, D.kumayl.pages));
+  expect(sent(wall, 'slideshow.next') + sent(wall, 'tracker.open')).toBe(0);
+  await page.clock.fastForward(500);
+  await page.click('#ss-next');
+  await expect(page.locator('#ss-page')).toContainText(pageText(2, D.kumayl.pages));
+});
+
+test('UX-C17: a dua that did not open leaves him on the list', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await tab(page, 'lib');
+  await page.fill('#lib-search', D.kumayl.query);
+  const item = page.locator('#lib-list .item', { hasText: D.kumayl.title });
+  await expect(item).toHaveCount(1);
+  await item.evaluate((el) => el.setAttribute('data-deck-id', 'no-such-deck'));
+  await item.click();
+  await expect(page.locator('#toast')).toHaveClass(/err/);
+  await expect(page.locator('#panel-lib')).toBeVisible();
+});
+
+// UX-C18: with nothing open the slideshow card held seven dead buttons over the prayer card.
+test('UX-C18: with no dua open the dead buttons are gone and prayer follow-up is in reach; first and last sit by go-to-page', async ({ page, wall }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  for (const id of ['#ss-prev', '#ss-next', '#ss-first', '#ss-last', '#ss-goto', '#ss-goto-input', '#ss-blank', '#ss-close']) await expect(page.locator(id)).toBeHidden();
+  await expect(page.locator('#ss-hint')).toBeVisible();
+  const [next, nav] = [await page.locator('#tr-next').boundingBox(), await page.locator('.nav').boundingBox()];
+  expect(next.y + next.height).toBeLessThanOrEqual(nav.y);
+  await openDeckViaLibrary(page, D.kumayl);
+  const y = async (id) => (await page.locator(id).boundingBox()).y;
+  expect(await y('#ss-first')).toBeGreaterThan(await y('#ss-goto'));
+  expect(await y('#ss-blank')).toBeGreaterThan(await y('#ss-last'));
+});
+
+// UX-C19: help lines, status and tab labels were 13.6 px, and the body was fixed at 20 px whatever the phone's text size.
+test('UX-C19: nothing is under 16 px, and larger text grows the buttons too', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  const size = (sel) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  for (const sel of ['#conn', '.nav__btn', '.btn__word', '#hj-help', '#ann-count']) expect(await size(sel), sel).toBeGreaterThanOrEqual(16);
+  expect(await size('#ss-next')).toBe(20);
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
+  expect(await size('#ss-next')).toBe(40);
+});
+
+// P-13: the dua list touched both screen edges.
+test('P-13: the dua list keeps its margin from the screen edges', async ({ page, wall }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await pairedPage(page, wall);
+  await tab(page, 'lib');
+  await expect(page.locator('#lib-list .item').first()).toBeVisible();
+  const b = await page.locator('#lib-list .item').first().boundingBox();
+  expect(b.x).toBeGreaterThanOrEqual(14);
+  expect(b.x + b.width).toBeLessThanOrEqual(346);
+});
