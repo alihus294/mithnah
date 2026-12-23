@@ -9,6 +9,7 @@
 #include "shell/floating_menu.h"
 #include "time/time_source.h"
 #include "time/zone.h"
+#include "wall/wall_format.h"
 #include "wall/wall_model.h"
 #include "../../unit/wall/wall_test_support.h"
 
@@ -196,10 +197,37 @@ QVector<Scene> extraScenes() {
         s.goldenSize = size;
         out.push_back(s);
     }
-    // M-G2 B14 and ruling 383.1 (addendum section 5.2): times made of zeros, where the colon and the zeros have the same shape: the cells at ٠٥:٠٠ ص, ٠٦:٠٠ ص,
-    // ١٢:٠٠ م, ٠٦:٠٠ م, ١٠:٠٠ م and the clock at ١٠:٠٠ (the normal scene's instant), at the three sizes, the smallest too.
+    // option (c) of the question: the strip on the ordinary wall too, whatever the days left (kEventStripDays leaves it out). A picture for the owner only.
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("option-c-strip-always"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0));
+        const auto up = events::upcomingEvents(*walltest::data().events, walltest::jafari(), common::CivilDate{2027, 3, 15});
+        if (up.ok() && !up.value().empty()) {
+            const events::UpcomingEvent& u = up.value().front();
+            s.state.hasEvent = true;
+            s.state.event.today = false;
+            s.state.event.title = u.event.titleAr;
+            s.state.event.honorific = wall::isHonorific(u.event.titleAr);
+            s.state.event.daysLabel = wall::daysLabel(u.daysAway);
+        }
+        s.goldenSize = size;
+        out.push_back(s);
+    }
+    // the clock is not set and no phone is paired (E Missed 3), and the last minutes of the day (W-4: the fajr cell shows tomorrow's)
+    for (const QSize& size : goldenSizes()) {
+        Scene s = scene(QStringLiteral("clock-unset-no-phone"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild);
+        s.phonePaired = false;
+        s.goldenSize = size;
+        out.push_back(s);
+    }
     {
-        const QString digits[] = {QStringLiteral("٠٥:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٢:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٠:٠٠")};
+        Scene s = scene(QStringLiteral("after-midnight-time"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 23, 50));
+        s.goldenSize = QSize(1366, 768);
+        out.push_back(s);
+    }
+    // M-G2 B14 and ruling 383.1 (addendum section 5.2): times made of zeros, where the colon and the zeros have the same shape: the cells at ٥:٠٠ ص, ٦:٠٠ ص,
+    // ١٢:٠٠ م, ٦:٠٠ م, ١٠:٠٠ م and the clock at ١٠:٠٠ (the normal scene's instant), at the three sizes, the smallest too.
+    {
+        const QString digits[] = {QStringLiteral("٥:٠٠"), QStringLiteral("٦:٠٠"), QStringLiteral("١٢:٠٠"), QStringLiteral("٦:٠٠"), QStringLiteral("١٠:٠٠")};
         const QString suffix[] = {QStringLiteral("ص"), QStringLiteral("ص"), QStringLiteral("م"), QStringLiteral("م"), QStringLiteral("م")};
         for (const QSize& size : goldenSizes()) {
             Scene s = scene(QStringLiteral("zeros"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0));
@@ -239,6 +267,7 @@ QImage render(const Scene& scene, const QSize& size, QStringList* overflows, Dra
     if (scene.clockMinDesignPx > 0) in.clockMinDesignPx = scene.clockMinDesignPx;
     if (scene.clockEmergencyDesignPx > 0) in.clockEmergencyDesignPx = scene.clockEmergencyDesignPx;
     painter.setClockColonStyle(scene.colon);
+    painter.setPhonePaired(scene.phonePaired);
     const wall::WallLayout layout = wall::computeLayout(in);
     wall::BannerFrame banner;
     banner.visible = scene.banner;

@@ -19,8 +19,8 @@ namespace mithnah::wall {
 /// A text role: its nominal size and the band of ink around the baseline, in em (above, below). Digits have no marks and no descenders;
 /// words reach the alef/lam height and the descender of ي and ق; vocalised text (the salawat, an announcement) needs the tashkeel room.
 enum class TextRole {
-    Masthead, Location, Warning, Dates, Clock, NextLabel, Countdown, NextName, NextTime,
-    EventKind, EventTitle, EventDays, EventMeta, CellName, CellTime, Salawat, Banner, Unavailable,
+    Masthead, Location, Warning, Dates, Clock, NextLine,
+    EventKind, EventTitle, EventDays, CellName, CellTime, Salawat, Banner, Unavailable,
 };
 struct RoleSpec {
     double designPx;   ///< nominal size at text scale 1.0 on a 1920x1080 wall
@@ -87,7 +87,7 @@ struct WallLayout {
     QRectF menuPill;           ///< the shell's menu pill («القائمة»), always there; a zone the rows keep clear of only while `pillRoom` (B15)
     bool pillRoom = true;      ///< the rows keep clear of the pill; the first room the ladder gives up (ruling 864), after which it lies over the corner as in 1.0.3
     QRectF clockZone, clock;
-    QRectF nextBlock, nextLabel, countdown, nextPair, unavailable;
+    QRectF nextBlock, countdown, unavailable;   ///< the next line: one box, `countdown` is all of it (the widget repaints either)
     QRectF eventStrip;
     QRectF tileBand, prayerRow;
     QVector<QRectF> cells;

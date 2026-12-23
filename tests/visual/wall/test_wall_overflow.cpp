@@ -31,7 +31,7 @@ private slots:
             scenes << s;
         }
         const QSize sizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768), QSize(1440, 900), QSize(1439, 810), QSize(2560, 1440),
-                               QSize(1280, 1024), QSize(1600, 900)};
+                               QSize(1280, 1024), QSize(1600, 900), QSize(3840, 2160)};
         int renders = 0, nightUnderPill = 0;
         QStringList bad, underPill;
         QStringList seen;
@@ -41,6 +41,7 @@ private slots:
             for (const QSize& sz : sizes)
                 for (double scale : {1.0, 1.25, 1.5})
                     for (int variant = 0; variant < 4; ++variant) {
+                        if (sz.width() == 3840 && (scale < 1.4 || (variant != 0 && variant != 3))) continue;   // 4K at the biggest text, bare and full: each render is slow
                         Scene s = base;
                         s.textScale = scale;
                         s.banner = (variant & 1) || base.banner;
@@ -63,7 +64,7 @@ private slots:
         }
         QVERIFY(renders > 500);
         QVERIFY2(bad.isEmpty(), qPrintable(QStringLiteral("%1 of %2 renders overflow; first:\n%3").arg(bad.size()).arg(renders).arg(bad.mid(0, 12).join(QLatin1Char('\n')))));
-        QVERIFY2(nightUnderPill > 0, "the matrix reaches the walls whose night cell is under the pill (menu-faded, stage 7)");
+        // nightUnderPill may be 0 since 1.0.6: the one-line wall needs less room, so even menu-faded keeps its night cell at the pill's top edge
         QVERIFY2(underPill.isEmpty(), qPrintable(QStringLiteral("%1 texts under the pill; first:\n%2").arg(underPill.size()).arg(underPill.mid(0, 12).join(QLatin1Char('\n')))));
         qInfo("%d renders, %d with the night cell reaching under the pill", renders, nightUnderPill);
     }

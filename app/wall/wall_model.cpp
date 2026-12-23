@@ -103,7 +103,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         auto cell = [&](const char* key, std::optional<UtcMs> t) {
             PrayerCell c;
             c.key = QLatin1String(key);
-            c.name = strings::prayerName(c.key);
+            c.name = strings::prayerFullName(c.key);   // the painter takes the short name where this one does not fit (G11)
             if (t) {
                 const common::CivilDateTime f = local(*t);
                 const ClockText split = clockText(f.hour, f.minute, s.twelveHour);   // the one split timeOfDayText joins (M-G2 D3)
@@ -124,15 +124,27 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         std::optional<prayer::NextPrayer> next = prayer::nextPrayerWithinDay(d, now.utc);
         if (!next) {
             const auto t = prayerDayFor(cfg, data, common::addDays(now.wall.date, 1)).day;
-            if (t) next = prayer::NextPrayer{prayer::NextPrayerName::Fajr, t->fajr, true};
+            if (t) {
+                next = prayer::NextPrayer{prayer::NextPrayerName::Fajr, t->fajr, true};
+                // from the last time of the day until civil midnight the next fajr is tomorrow's, and its cell is the one place that shows when: that
+                // instant, not this morning's (W-4)
+                s.cells.clear();
+                cell("fajr", t->fajr);
+                cell("sunrise", d.sunrise);
+                cell("dhuhr", d.dhuhr);
+                cell("maghrib", d.maghrib);
+                cell("midnight", d.midnight);
+            }
         }
         if (next) {
             s.hasNext = true;
             s.nextAtMs = next->at.ms;
             const QString key = QLatin1String(nextKey(next->name));
-            s.nextLabel = strings::nextPrayerLabel();   // B16 gives sunrise and midnight their own words in 1.0.5, with Q4 (ruling 871 A)
-            s.nextName = strings::prayerName(key);
-            s.nextTime = timeText(next->at);
+            if (!unsure) {   // while the time is in doubt nothing is named as next (E Missed 2)
+                s.nextLabel = strings::nextPrayerLabel();
+                s.nextName = strings::prayerFullName(key);
+                s.nextTime = timeText(next->at);
+            }
             s.countdown = unsure ? strings::timeUnconfirmed() : strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);
             for (PrayerCell& c : s.cells) c.next = !unsure && c.key == key;   // tomorrow's fajr highlights the fajr cell, as the old row did
         }
@@ -162,7 +174,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
                 s.event.honorific = isHonorific(e.titleAr);
             } else {
                 auto up = events::upcomingEvents(*data.events, *ctx.calendar, pivot.civil);
-                if (up.ok() && !up.value().empty()) {
+                if (up.ok() && !up.value().empty() && up.value().front().daysAway <= kEventStripDays) {
                     const events::UpcomingEvent& u = up.value().front();
                     s.hasEvent = true;
                     s.event.today = false;

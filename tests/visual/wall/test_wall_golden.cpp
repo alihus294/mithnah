@@ -12,6 +12,7 @@
 #include <QFile>
 
 #include "fonts/font_set.h"
+#include "wall/wall_format.h"
 #include "wall/wall_layout.h"
 #include "wall_scenes.h"
 
@@ -61,7 +62,20 @@ private slots:
             QVERIFY2(scenes[i].state.hasEvent && scenes[i].state.event.today, qPrintable(scenes[i].name));
             QCOMPARE(scenes[i].state.autoOccasion, scenes[i].state.occasion);
         }
-        QVERIFY2(scenes[0].state.hasEvent && !scenes[0].state.event.today, "the normal day shows an upcoming event");
+        QVERIFY2(!scenes[0].state.hasEvent, "the normal day is more than 3 days before its next event");
+        int nearScenes = 0, stripScenes = 0;
+        for (const Scene& sc : extraScenes()) {
+            if (sc.name == QLatin1String("near-event")) {
+                ++nearScenes;
+                QVERIFY(sc.state.hasEvent && !sc.state.event.today);
+                QCOMPARE(sc.state.event.daysLabel, wall::daysLabel(2));
+            } else if (sc.name == QLatin1String("option-c-strip-always")) {
+                ++stripScenes;
+                QVERIFY(sc.state.hasEvent && !sc.state.event.title.isEmpty());
+            }
+        }
+        QCOMPARE(nearScenes, 3);
+        QCOMPARE(stripScenes, 3);
     }
 
     /// B11: the 1366x768 scene really lays out and paints five cells, with the maghrib one highlighted.
@@ -144,7 +158,7 @@ private slots:
             if (menu) {
                 QVERIFY(sc.state.timeWarning != wall::TimeWarning::None && sc.banner && sc.logo && sc.textScale == 1.5);
                 QVERIFY2(L.crowded && L.stage == 7, qPrintable(QStringLiteral("%1 stage %2").arg(sc.name).arg(L.stage)));
-                QVERIFY2(!L.cells.isEmpty() && L.cells.last().intersects(L.menuPill), "the night cell reaches under the pill");
+                QVERIFY2(!L.cells.isEmpty() && L.cells.last().bottom() - L.menuPill.top() < 2, "the night cell is at the pill's top edge at most (1.0.6: the lower rows of the one-line wall end above it)");
             }
         }
         QCOMPARE(sizes.value(QStringLiteral("notice-shahadah")), 3);

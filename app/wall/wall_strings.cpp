@@ -14,6 +14,10 @@ QString prayerName(const QString& key) {
     return QString();
 }
 
+QString prayerFullName(const QString& key) {
+    return key == QLatin1String(prayer::names::kMidnight.key) ? QString::fromUtf8(prayer::names::kMidnight.ar) : prayerName(key);
+}
+
 QString nextPrayerLabel() { return QStringLiteral("الصلاة القادمة"); }
 QString countdownPrefix() { return QStringLiteral("بعد"); }
 QString andWord() { return QStringLiteral("و"); }
@@ -48,6 +52,9 @@ QString clockDoubtWarning() {
 QString clockUnsetWarning() {
     return QStringLiteral("وقت الجهاز غير مضبوط — اضبطه من الجوال أو من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
+QString clockUnsetWarningNoPhone() {
+    return QStringLiteral("وقت الجهاز غير مضبوط — اضبطه من F3 ثم «") + timeTabName() + QStringLiteral("»");
+}
 QString clockUnsetSentence() { return QStringLiteral("أوقات الصلاة تظهر بعد ضبط وقت الجهاز"); }
 QString timeUnconfirmed() { return QStringLiteral("الوقت غير مؤكد"); }
 QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت التطبيق أو اتصل بالدعم"); }
@@ -72,6 +79,7 @@ QString gregorianMonthName(int m) {
 QStringList all() {
     QStringList out;
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
+    out << prayerFullName(QStringLiteral("midnight")) << clockUnsetWarningNoPhone();
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + andWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
         << eventKindOther() << upcomingEventLabel() << common::dayCountText(0) << common::dayCountText(1) << common::dayCountText(2) << common::dayCountText(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile() << updateDone() << updateRolledBack()

@@ -11,7 +11,6 @@ namespace mithnah::wall {
 RoleSpec roleSpec(TextRole role) {
     constexpr double kDigitsAbove = 0.72, kDigitsBelow = 0.10;
     constexpr double kWordAbove = 0.92, kWordBelow = 0.45;
-    constexpr double kTimeBelow = 0.42;   // digits followed by the letter ص / م, which hangs below the baseline
     // The five times' suffix is drawn at 0.6 of the digits' size (M-G2 D3, rule R7), so it hangs less far below the baseline (an assumption of the
     // plan; the overflow test proves it once the painter draws the suffix as its own run, Phase 3).
     constexpr double kCellTimeBelow = 0.25;
@@ -27,15 +26,11 @@ RoleSpec roleSpec(TextRole role) {
         case TextRole::Warning: return {24, kWordAbove, kWordBelow, kReadableFloor};
         case TextRole::Dates: return {30, kWordAbove, kWordBelow, 0, 30};
         case TextRole::Clock: return {280, kDigitsAbove, kDigitsBelow};
-        case TextRole::NextLabel: return {26, kWordAbove, kWordBelow, 0, 26};
-        case TextRole::Countdown: return {38, kWordAbove, kWordBelow, 0, 30};
-        case TextRole::NextName: return {42, kWordAbove, kWordBelow, 0, 34};
-        case TextRole::NextTime: return {42, kDigitsAbove, kTimeBelow, 0, 34};   // drawn at the name's size (wall_painter paintClockZone)
+        case TextRole::NextLine: return {72, kWordAbove, kWordBelow, 0, 56};   // one line in place of the label, the countdown, the name and the time
         case TextRole::EventKind: return {26, kWordAbove, kWordBelow, 0, 26};
         case TextRole::EventTitle: return {36, kWordAbove, kWordBelow, 0, 30};
         case TextRole::EventDays: return {26, kWordAbove, kWordBelow, 0, 26};
-        case TextRole::EventMeta: return {22, kWordAbove, kWordBelow, 0, 22};
-        case TextRole::CellName: return {34, kWordAbove, kWordBelow, 0, 30};   // D2: 30 -> 34
+        case TextRole::CellName: return {44, kWordAbove, kWordBelow, 0, 36};
         case TextRole::CellTime: return {74, kDigitsAbove, kCellTimeBelow};    // D2: 52 -> 74
         case TextRole::Salawat: return {36, kMarkAbove, kMarkBelow, 0, 30};
         case TextRole::Banner: return {36, kMarkAbove, kMarkBelow, 0, 30};
@@ -138,7 +133,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
         }
     }
     if (in.hasEvent && (k.event || in.eventToday)) {   // an upcoming event's strip may yield (stage 3); today's never does (D5)
-        const double h = (2 * design(TextRole::EventDays) * roleSpec(TextRole::EventTitle).bandEm() + 30) * u;
+        const double h = rowHeight(TextRole::EventTitle, 16) * u;   // one line: the kind or the days left, then the title
         L.eventStrip = QRectF(sideWide, yb - h, W - 2 * sideWide, h);
         yb = L.eventStrip.top() - gap;
     }
@@ -148,10 +143,9 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const double drift = kDriftAmplitude * u;
     L.clockZone = QRectF(sideWide, topEnd, W - 2 * sideWide, std::max(0.0, yb - topEnd));
     const double usable = std::max(0.0, L.clockZone.height() - 2 * drift);
-    // the next block's padding (36 design px: 24 around the countdown, 12 under the pair) is compacted with the gaps (stage 4)
-    const double countdownPad = k.nextPad * 24.0 / 36.0, pairPad = k.nextPad * 12.0 / 36.0;
+    // the next line's padding (24 design px of the knob's 36) is compacted with the gaps (stage 4)
     double nextH = 0.0;
-    if (in.hasNext) nextH = ((design(TextRole::NextLabel) + design(TextRole::Countdown) + design(TextRole::NextName)) * 1.3 + k.nextPad) * u;
+    if (in.hasNext) nextH = rowHeight(TextRole::NextLine, k.nextPad * 24.0 / 36.0) * u;
     else if (!in.prayersAvailable) nextH = rowHeight(TextRole::Unavailable, 12) * u;
     const double clockH = std::max(0.0, usable - nextH - gap);
     const double zx = L.clockZone.left(), zw = L.clockZone.width(), zy = L.clockZone.top() + drift;
@@ -159,15 +153,7 @@ WallLayout layoutAt(const LayoutInput& in, const LayoutKnobs& k) {
     const double ny = zy + clockH + gap;
     if (in.hasNext) {
         L.nextBlock = QRectF(zx + drift, ny, std::max(0.0, zw - 2 * drift), nextH);
-        const double lh = rowHeight(TextRole::NextLabel, 0) * u;
-        const double ch = rowHeight(TextRole::Countdown, countdownPad) * u;
-        const double ph = rowHeight(TextRole::NextName, pairPad) * u;
-        double yy = L.nextBlock.top();
-        L.nextLabel = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), lh);
-        yy += lh;
-        L.countdown = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), std::min(ch, std::max(0.0, L.nextBlock.bottom() - yy - ph)));
-        yy = L.countdown.bottom();
-        L.nextPair = QRectF(L.nextBlock.left(), yy, L.nextBlock.width(), std::max(0.0, L.nextBlock.bottom() - yy));
+        L.countdown = L.nextBlock;
     } else if (!in.prayersAvailable) {
         L.unavailable = QRectF(zx + drift, ny, std::max(0.0, zw - 2 * drift), nextH);
     }

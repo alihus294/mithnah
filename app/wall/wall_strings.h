@@ -9,6 +9,7 @@
 namespace mithnah::wall::strings {
 
 QString prayerName(const QString& key);   // fajr sunrise dhuhr asr maghrib isha midnight (midnight is shown as الليل, as the old app)
+QString prayerFullName(const QString& key);   // the same with the night's full name, منتصف الليل: the next line, and its cell where it fits (G11)
 QString nextPrayerLabel();                // الصلاة القادمة
 QString countdownPrefix();                // بعد
 QString andWord();                        // و
@@ -35,6 +36,7 @@ QString timeZoneWarning();                // Windows' zone is not the mosque's: 
 QString noTimeSourceWarning();            // the zone data did not load: reinstall or call support (nothing in the settings can fix it; ruling 105)
 QString clockDoubtWarning();              // nobody confirmed the time, and it may be wrong: says F3, then the time tab. Never "the date is old" (UX-D26)
 QString clockUnsetWarning();              // the PC's date is older than this program: set it from the phone, or F3, then the time tab
+QString clockUnsetWarningNoPhone();       // the same with no phone paired: F3 only
 QString clockUnsetSentence();             // in the place of the prayer times while the clock is not set
 QString timeUnconfirmed();                // in the place of the countdown while the time is not confirmed
 QString prayersUnavailable();             // no prayer times at this latitude

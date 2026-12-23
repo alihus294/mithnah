@@ -25,6 +25,7 @@ struct Scene {
     bool logo = false;
     double bannerPhase = 0.3;
     QSize goldenSize;   ///< extra scenes only: the size of its golden (default: by position, 1280x720, 1366x768, 1920x1080 in turn)
+    bool phonePaired = true;   ///< false: no phone is paired (the clock-unset row then names F3 only)
     /// The owner's variants, drawn only by the compare sheets (M-G2 section 5; Q1 and Q5); no golden ever sets them.
     wall::WallPainter::ClockColon colon = wall::WallPainter::ClockColon::Plain;
     double clockMinDesignPx = 0;         ///< 0: the layout's constant (kClockMinDesignPx)

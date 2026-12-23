@@ -392,7 +392,9 @@ private slots:
     /// Ruling 864 (6), M-G2 D5: an upcoming strip that yielded its room yesterday (the banner and a notice row at 720p hide it, stage 3) is back on the event's
     /// own day. The day changes no row, so only eventToday tells the widget to lay the wall out again (sameInput).
     void aStripHiddenYesterdayIsBackOnItsDay() {
-        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), bannerConfig(0));   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
+        config::Config cfg = bannerConfig(0);
+        cfg.locationSource.reset();   // the default-location row: with the one-line strip of 1.0.6 the banner and one row no longer hide it
+        Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0), cfg);   // the day before the golden scene "shahadah" (2027-01-03); a banner that stays
         f.controller->setRestoreWarning(true);
         settle();
         const WallState& before = f.controller->state();

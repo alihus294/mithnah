@@ -481,7 +481,7 @@ private slots:
     }
 
     /// M-G2 B13 (addendum section 2): text in the accent uses the text tokens. On a shahadah day they differ from the ornament tokens (#d98a8a / #e6a6a6 against
-    /// #b25656 / #c77474), so the pixels say which one drew: the label «الصلاة القادمة» (accentBrightText, ruling 859 B1), the Hijri date and the next prayer's name
+    /// #b25656 / #c77474), so the pixels say which one drew: the Hijri date and the next prayer's name
     /// (accentBrightText); none of their solid pixels is the ornament colour.
     void theShahadahTextUsesTheTextTokens() {
         const WallState s = computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 1, 3, 10, 0))).state;
@@ -496,14 +496,12 @@ private slots:
         painter.paint(&p, s, L, pal, 1.25, BannerFrame());
         p.end();
         const QPoint drift(qRound(s.drift.x() * L.unit), qRound(s.drift.y() * L.unit));
-        const QRect label = L.nextLabel.toAlignedRect().translated(drift), pair = L.nextPair.toAlignedRect().translated(drift);
+        const QRect line = L.nextBlock.toAlignedRect().translated(drift);
         const QRect hijri = QRectF(L.dates.center().x(), L.dates.top(), L.dates.width() / 2, L.dates.height()).toAlignedRect();
-        QVERIFY2(pixelsOfColour(img, label, pal.accentBrightText) >= 20, "the label in accentBrightText");
-        QCOMPARE(pixelsOfColour(img, label, pal.accent), 0);
         QVERIFY2(pixelsOfColour(img, hijri, pal.accentBrightText) >= 20, "the Hijri date in accentBrightText");
         QCOMPARE(pixelsOfColour(img, hijri, pal.accentBright), 0);
-        QVERIFY2(pixelsOfColour(img, pair, pal.accentBrightText) >= 20, "the next prayer's name in accentBrightText");
-        QCOMPARE(pixelsOfColour(img, pair, pal.accentBright), 0);
+        QVERIFY2(pixelsOfColour(img, line, pal.accentBrightText) >= 20, "the next prayer's name in accentBrightText");
+        QCOMPARE(pixelsOfColour(img, line, pal.accentBright), 0);
     }
 
     /// M-G2 row 22 (addendum section 4.2, ruling 772): text does not stand on a drawn line. When the prayers are not available, the sentence that says so sits in the

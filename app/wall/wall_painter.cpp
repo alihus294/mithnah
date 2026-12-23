@@ -145,7 +145,8 @@ QRectF WallPainter::drawLine(QPainter* p, const QString& s, TextRole role, const
 void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const theme::Palette& pal) {
     const QString key = QStringLiteral("%1x%2|%3|%4|%5|%6|%7|%8")
                             .arg(L.size.width()).arg(L.size.height()).arg(pal.bgBase.name(), rectKey(L.clockZone), rectKey(L.masthead), rectKey(L.tileBand))
-                            .arg(static_cast<int>(L.corners[1].isEmpty())).arg(static_cast<int>(L.unavailable.isEmpty()));
+                            .arg(static_cast<int>(L.corners[1].isEmpty())).arg(static_cast<int>(L.unavailable.isEmpty()))
+                            + QLatin1Char('|') + rectKey(L.nextBlock);   // the arch ends there
     if (!background_.isNull() && key == backgroundKey_) return;
     background_ = QPixmap(L.size);
     QPainter p(&background_);
@@ -186,7 +187,17 @@ void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const 
         if (L.unavailable.isEmpty()) {
             const double mh = L.clockZone.height();
             const double mw = std::min(L.clockZone.width() * 0.5, mh * 0.78);
+            p.save();
+            if (!L.nextBlock.isEmpty()) {
+                // the same arch, ending at the next line's pill: no line behind text. The line drifts over this still picture, so the arch ends above the
+                // highest place its text can have.
+                const double band = L.designPx(TextRole::NextLine) * L.unit * roleSpec(TextRole::NextLine).bandEm();
+                const double textTop = L.nextBlock.center().y() - band / 2 - kDriftAmplitude * L.unit;
+                const double end = std::min(L.nextBlock.top() + 2 * L.unit, textTop);
+                p.setClipRect(QRectF(L.clockZone.left(), L.clockZone.top() - 2, L.clockZone.width(), std::max(0.0, end - L.clockZone.top() + 2)));
+            }
             ornament::mihrab(&p, QRectF(c.x() - mw / 2, L.clockZone.top(), mw, mh), withAlpha(pal.accent, 0.40));
+            p.restore();
         }
     }
     // the masthead's rules and stars
@@ -235,7 +246,8 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
     if (!L.location.isEmpty() && clip.intersects(L.location)) drawLine(p, s.locationName, TextRole::Location, L.location, pal.textMuted);
     // the rows in the layout's order (row 24, ruling 834): the time's row first, since it is the room's, then the shared notice row, then the default location
     if (!L.timeWarning.isEmpty() && clip.intersects(L.timeWarning))
-        warningLine(p, L.timeWarning, timeWarningText(s.timeWarning), pal.dangerText, LineMark::Triangle, pal);
+        warningLine(p, L.timeWarning, s.timeWarning == TimeWarning::ClockUnset && !phonePaired_ ? strings::clockUnsetWarningNoPhone() : timeWarningText(s.timeWarning),
+                    pal.dangerText, LineMark::Triangle, pal);
     if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) {   // the one shared notice row: the first of what is due (noticeRowFor)
         switch (noticeRowFor(s)) {
             case NoticeRow::RestoreIncomplete: warningLine(p, L.restoreWarning, strings::restoreIncomplete(), pal.dangerText, LineMark::Triangle, pal); break;
@@ -420,55 +432,47 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
     }
     // next prayer
     if (!L.nextBlock.isEmpty() && clip.intersects(L.nextBlock)) {
-        // label with a star at each side
-        if (clip.intersects(L.nextLabel)) {
-            // the label names a time, not always a prayer (B16, WallState::nextLabel); text in the bright accent's text token (B13, ruling 859 B1)
-            const QString label = s.nextLabel.isEmpty() ? strings::nextPrayerLabel() : s.nextLabel;
-            const QRectF ink = drawLine(p, label, TextRole::NextLabel, L.nextLabel, pal.accentBrightText);
-            const double sd = ink.height() * 0.5, g = 14 * unit_;
-            ornament::star(p, QRectF(ink.right() + g, L.nextLabel.center().y() - sd / 2, sd, sd), withAlpha(pal.accent, 0.8));
-            ornament::star(p, QRectF(ink.left() - g - sd, L.nextLabel.center().y() - sd / 2, sd, sd), withAlpha(pal.accent, 0.8));
-        }
-        if (clip.intersects(L.countdown)) {
-            const double pad = 26 * unit_;
-            const QRectF inner = L.countdown.adjusted(pad, 4 * unit_, -pad, -4 * unit_);
-            // sized for the longest countdown too: «بعد ساعة» must not grow for a minute between two longer texts
-            static const QString longest = strings::countdownPrefix() + QLatin1Char(' ') + countdownText((10 * 60 + 59) * 60000LL);
-            const int px = std::min(fitPx(s.countdown, TextRole::Countdown, inner.width(), inner.height(), 1.0),
-                                    fitPx(longest, TextRole::Countdown, inner.width(), inner.height(), 1.0));
-            const Run r = shape(s.countdown, TextRole::Countdown, px, pal.textPrimary);
-            recordPx(TextRole::Countdown, px);
-            const QRectF pill(L.countdown.center().x() - (r.w + 2 * pad) / 2, L.countdown.top() + 2 * unit_, r.w + 2 * pad, L.countdown.height() - 4 * unit_);
-            p->setRenderHint(QPainter::Antialiasing, true);
-            p->setPen(QPen(pal.hairlineBright, std::max(1.5, unit_ * 2)));
-            p->setBrush(withAlpha(pal.bgSurface, 0.7));
-            p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
-            const double base = baselineFor(pill, TextRole::Countdown, px);
-            const QPointF tl(pill.center().x() - r.w / 2 - r.inset, base - r.laid.geometry().baseline());
-            r.laid.paint(p, tl);
-            note(s.countdown, r.laid.inkBounds(0).translated(tl), pill);
-        }
-        if (clip.intersects(L.nextPair)) {
-            const double gap = 24 * unit_;
-            const int pxName = std::min(fitPx(s.nextName, TextRole::NextName, L.nextPair.width() / 2 - gap, L.nextPair.height(), 1.0),
-                                        fitPx(s.nextTime, TextRole::NextTime, L.nextPair.width() / 2 - gap, L.nextPair.height(), 1.0));
-            const Run name = shape(s.nextName, TextRole::NextName, pxName, pal.accentBrightText);
-            const Run time = shape(s.nextTime, TextRole::NextTime, pxName, pal.textPrimary);
-            recordPx(TextRole::NextName, pxName);
-            recordPx(TextRole::NextTime, pxName);
-            const double total = name.w + gap + time.w;
-            const double rightEdge = L.nextPair.center().x() + total / 2;   // the name starts on the right, the time follows to its left
-            const QPointF nTl(rightEdge - name.w - name.inset, baselineFor(L.nextPair, TextRole::NextName, pxName) - name.laid.geometry().baseline());
-            name.laid.paint(p, nTl);
-            note(s.nextName, name.laid.inkBounds(0).translated(nTl), L.nextPair);
-            const QPointF tTl(rightEdge - total - time.inset, baselineFor(L.nextPair, TextRole::NextTime, pxName) - time.laid.geometry().baseline());
-            time.laid.paint(p, tTl);
-            note(s.nextTime, time.laid.inkBounds(0).translated(tTl), L.nextPair);
-        }
+        paintNextLine(p, s, L, pal);
     } else if (!L.unavailable.isEmpty() && clip.intersects(L.unavailable)) {
         drawLine(p, prayersMissingText(s.prayers), TextRole::Unavailable, L.unavailable, pal.textMuted);
     }
     p->restore();
+}
+
+void WallPainter::paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {
+    if (s.countdown.isEmpty()) return;
+    const QRectF box = L.nextBlock.adjusted(0, 2 * unit_, 0, -2 * unit_);
+    const double pad = std::max(30 * unit_, box.height() * 0.34);   // the pill's round ends stay clear of the text
+    // sized for the longest line too, so the size does not change with the minute or the name
+    static const QString longest = strings::prayerFullName(QStringLiteral("midnight")) + QLatin1Char(' ') + strings::countdownPrefix() + QLatin1Char(' ') +
+                                   countdownText((10 * 60 + 59) * 60000LL);
+    const QString whole = s.nextName.isEmpty() ? s.countdown : s.nextName + QLatin1Char(' ') + s.countdown;
+    const double avail = box.width() - 2 * pad;
+    const int px = std::min(fitPx(whole, TextRole::NextLine, avail, box.height(), 1.0), fitPx(longest, TextRole::NextLine, avail, box.height(), 1.0));
+    recordPx(TextRole::NextLine, px);
+    const Run rest = shape(s.countdown, TextRole::NextLine, px, pal.textPrimary);
+    Run name;
+    double total = rest.w;
+    const double gap = px * 0.28;
+    if (!s.nextName.isEmpty()) {
+        name = shape(s.nextName, TextRole::NextLine, px, pal.accentBrightText);
+        total += gap + name.w;
+    }
+    const QRectF pill(box.center().x() - total / 2 - pad, box.top(), total + 2 * pad, box.height());
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setPen(QPen(pal.hairlineBright, std::max(1.5, unit_ * 2)));
+    p->setBrush(withAlpha(pal.bgSurface, 0.7));
+    p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
+    const double base = baselineFor(box, TextRole::NextLine, px);
+    const double left = box.center().x() - total / 2;   // the name starts on the right, the rest follows to its left
+    const QPointF restTl(left - rest.inset, base - rest.laid.geometry().baseline());
+    rest.laid.paint(p, restTl);
+    note(s.countdown, rest.laid.inkBounds(0).translated(restTl), pill);
+    if (!s.nextName.isEmpty()) {
+        const QPointF nameTl(left + rest.w + gap - name.inset, base - name.laid.geometry().baseline());
+        name.laid.paint(p, nameTl);
+        note(s.nextName, name.laid.inkBounds(0).translated(nameTl), pill);
+    }
 }
 
 void WallPainter::paintEventStrip(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double) {
@@ -507,10 +511,12 @@ void WallPainter::paintEventStrip(QPainter* p, const WallState& s, const WallLay
         }
     };
 
-    if (s.event.today) {
-        const int kpx = std::min(fitPx(s.event.kind, TextRole::EventKind, inner.width() * 0.2, inner.height(), 1.0), 1000);
-        const Run kind = shape(s.event.kind, TextRole::EventKind, kpx, pal.accentText);
-        recordPx(TextRole::EventKind, kpx);
+    {   // one line: the kind of today's event, or the days left to an upcoming one, then the title
+        const QString& leadText = s.event.today ? s.event.kind : s.event.daysLabel;
+        const TextRole leadRole = s.event.today ? TextRole::EventKind : TextRole::EventDays;
+        const int kpx = fitPx(leadText, leadRole, inner.width() * 0.2, inner.height(), 1.0);
+        const Run kind = shape(leadText, leadRole, kpx, s.event.today ? pal.accentText : pal.accentBrightText);
+        recordPx(leadRole, kpx);
         const double dotD = 12 * unit_, sepW = 2 * unit_;
         const double lead = dotD + gap + kind.w + gap + sepW + gap;
         const QRectF titleBox(inner.left(), inner.top(), std::max(10.0, inner.width() - lead), inner.height());
@@ -525,39 +531,14 @@ void WallPainter::paintEventStrip(QPainter* p, const WallState& s, const WallLay
         p->setBrush(pal.accentBright);
         p->drawEllipse(QPointF(x - dotD / 2, inner.center().y()), dotD / 2, dotD / 2);
         x -= dotD + gap;
-        const double kbase = baselineFor(inner, TextRole::EventKind, kpx);
+        const double kbase = baselineFor(inner, leadRole, kpx);
         const QPointF ktl(x - kind.w - kind.inset, kbase - kind.laid.geometry().baseline());
         kind.laid.paint(p, ktl);
-        note(s.event.kind, kind.laid.inkBounds(0).translated(ktl), inner);
+        note(leadText, kind.laid.inkBounds(0).translated(ktl), inner);
         x -= kind.w + gap;
         p->fillRect(QRectF(x - sepW, inner.top() + inner.height() * 0.2, sepW, inner.height() * 0.6), withAlpha(pal.accent, 0.6));
         x -= sepW + gap;
         paintTitle(s.event.title, s.event.honorific, QRectF(inner.left(), inner.top(), x - inner.left(), inner.height()), pal.textPrimary, true);
-    } else {
-        // the badge (label over days) on the start side, the title over its meta line beside it
-        const double badgeW = inner.width() * 0.3;
-        const QRectF badge(inner.right() - badgeW, inner.top(), badgeW, inner.height());
-        const double half = inner.height() / 2;
-        const int bpx = std::min(fitPx(strings::upcomingEventLabel(), TextRole::EventKind, badge.width(), half, 1.0),
-                                 fitPx(s.event.daysLabel, TextRole::EventDays, badge.width(), half, 1.0));
-        auto badgeLine = [&](const QString& str, TextRole role, const QRectF& box, const QColor& col) {
-            const Run r = shape(str, role, bpx, col);
-            recordPx(role, bpx);
-            const double base = baselineFor(box, role, bpx);
-            const QPointF tl(box.center().x() - r.w / 2 - r.inset, base - r.laid.geometry().baseline());
-            r.laid.paint(p, tl);
-            note(str, r.laid.inkBounds(0).translated(tl), box);
-        };
-        badgeLine(strings::upcomingEventLabel(), TextRole::EventKind, QRectF(badge.left(), badge.top(), badge.width(), half), pal.accentText);
-        badgeLine(s.event.daysLabel, TextRole::EventDays, QRectF(badge.left(), badge.top() + half, badge.width(), half), pal.accentBrightText);
-        const double divX = badge.left() - gap;
-        p->fillRect(QRectF(divX, inner.top() + inner.height() * 0.1, 2 * unit_, inner.height() * 0.8), withAlpha(pal.accent, 0.6));
-        const QRectF content(inner.left(), inner.top(), divX - gap - inner.left(), inner.height());
-        const double tw = roleSpec(TextRole::EventTitle).designPx, mw = roleSpec(TextRole::EventMeta).designPx;
-        const double titleH = content.height() * tw / (tw + mw);
-        paintTitle(s.event.title, s.event.honorific, QRectF(content.left(), content.top(), content.width(), titleH), pal.textPrimary, true);
-        drawLine(p, s.event.meta, TextRole::EventMeta, QRectF(content.left(), content.top() + titleH, content.width(), content.height() - titleH),
-                 pal.textMuted, Qt::AlignRight);
     }
 }
 
@@ -580,10 +561,17 @@ void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L,
     const double nameH = spare >= 0 ? nameBand + spare / 2 : std::max(0.0, first.height() - timeBand);
     const bool names = nameH >= 4;   // drawLine's own limit for a box: below it the names are left out rather than drawn out of their box
     int namePx = 1000;
+    QStringList labels;
     bool suffixed = false;
     for (int i = 0; i < n; ++i) {
-        if (names && !s.cells[i].name.isEmpty()) namePx = std::min(namePx, fitPx(s.cells[i].name, TextRole::CellName, first.width(), nameH, 1.0));
+        labels << s.cells[i].name;
+        if (names && !labels[i].isEmpty() && s.cells[i].key != QLatin1String("midnight")) namePx = std::min(namePx, fitPx(labels[i], TextRole::CellName, first.width(), nameH, 1.0));
         suffixed = suffixed || !s.cells[i].suffix.isEmpty();
+    }
+    for (int i = 0; i < n && names; ++i) {   // the night takes its full name only where that makes no name smaller (G11)
+        if (labels[i].isEmpty() || s.cells[i].key != QLatin1String("midnight")) continue;
+        if (fitPx(labels[i], TextRole::CellName, first.width(), nameH, 1.0) < namePx) labels[i] = strings::prayerName(s.cells[i].key);
+        namePx = std::min(namePx, fitPx(labels[i], TextRole::CellName, first.width(), nameH, 1.0));
     }
     const int timePx = referenceCellPx(QRectF(first.left(), first.top() + nameH, first.width(), first.height() - nameH), suffixed);
     const int suffixPx = std::max(6, static_cast<int>(std::lround(timePx * 0.6)));   // rule R7: the suffix at 0.6 of the digits
@@ -606,13 +594,13 @@ void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L,
         const QRectF inner = cell.adjusted(10 * unit_, 14 * unit_, -10 * unit_, -14 * unit_);
         const QRectF nameBox(inner.left(), inner.top(), inner.width(), nameH);
         const QRectF timeBox(inner.left(), inner.top() + nameH, inner.width(), inner.height() - nameH);
-        if (names && !c.name.isEmpty()) {
-            const Run r = shape(c.name, TextRole::CellName, namePx, c.next ? pal.accentBrightText : pal.textSecondary);
+        if (names && !labels[i].isEmpty()) {
+            const Run r = shape(labels[i], TextRole::CellName, namePx, c.next ? pal.accentBrightText : pal.textSecondary);
             recordPx(TextRole::CellName, namePx);
             const double left = nameBox.center().x() - r.w / 2.0;
             const QPointF tl(left - r.inset, baselineFor(nameBox, TextRole::CellName, namePx) - r.laid.geometry().baseline());
             r.laid.paint(p, tl);
-            note(c.name, r.laid.inkBounds(0).translated(tl), nameBox);
+            note(labels[i], r.laid.inkBounds(0).translated(tl), nameBox);
         }
         // the time: its digits and, with the 12 h clock, the suffix as its own run on the same baseline, to their left (it follows them in reading order)
         const QString digits = c.digits.isEmpty() ? c.time : c.digits;

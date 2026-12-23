@@ -52,6 +52,9 @@ public:
     enum class ClockColon { Plain, SpacedDim };
     void setClockColonStyle(ClockColon style) { colon_ = style; }
 
+    /// Whether a phone is paired: without one the "clock is not set" row does not send anybody to a phone. True until told, the sentence of 1.0.5.
+    void setPhonePaired(bool paired) { phonePaired_ = paired; }
+
     /// Paints what intersects the painter's clip. The static ornaments come from a cached pixmap that is rebuilt when the layout or the
     /// occasion changes.
     /// `textScale` is the operator's setting; the layout may have used less (WallLayout::textScale) and that is what draws.
@@ -96,6 +99,8 @@ private:
     void paintMasthead(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintClockZone(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
+    /// The one large line in its pill: the next time's name and how long, or that the time is not confirmed.
+    void paintNextLine(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal);
     void paintEventStrip(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double textScale);
     void paintSalawat(QPainter* p, const WallLayout& L, const theme::Palette& pal);
@@ -121,6 +126,7 @@ private:
     double scale_ = 1;                     ///< the layout's secondary scale s
     const WallLayout* layout_ = nullptr;   ///< the layout being painted (only during paint())
     ClockColon colon_ = ClockColon::Plain;
+    bool phonePaired_ = true;
 };
 
 }  // namespace mithnah::wall

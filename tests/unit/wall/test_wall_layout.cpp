@@ -443,6 +443,7 @@ private slots:
             LayoutInput in;
             in.size = QSize(1280, 720);
             in.textScale = setting;
+            in.bannerVisible = true;   // the one-line strip (1.0.6) is so low that three rows alone hide it no more at 1.25
             in.restoreWarning = in.defaultLocationWarning = in.timeWarning = true;
             const WallLayout L = computeLayout(in);
             QVERIFY2(L.eventHidden && L.eventStrip.isEmpty(), qPrintable(QStringLiteral("three rows at 720p, setting %1").arg(setting)));
@@ -480,6 +481,18 @@ private slots:
 
     /// No layout of the domain is degraded (the plan's invariant over every combination): the end of the ladder always leaves the clock 132. The
     /// tight case is named: the banner with one shared row and today's strip at 1080p (addendum section 1.3: 156 against 150 in the model).
+    /// The next line is one box, all of it, and its size is never under its soft floor (56) before stage 7 (PLAN-106, draft-2 section 2 lane B).
+    void theNextLineKeepsItsFloor() {
+        for (const Case& c : cases()) {
+            const WallLayout L = computeLayout(inputOf(c));
+            if (!c.next) continue;
+            const QString why = describe(c) + QStringLiteral(" stage %1").arg(L.stage);
+            QCOMPARE(L.countdown, L.nextBlock);
+            if (L.stage < 7) QVERIFY2(L.designPx(TextRole::NextLine) >= 56 - kEps, qPrintable(why));
+            QVERIFY2(L.nextBlock.height() >= wordRowDesign(L.designPx(TextRole::NextLine), 12) * L.unit - kEps, qPrintable(why));
+        }
+    }
+
     void neverDegradedInDomain() {
         for (const Case& c : cases()) {
             const WallLayout L = computeLayout(inputOf(c));
@@ -597,9 +610,9 @@ private slots:
         int labels = 0;
         for (const Case& c : cases()) {
             const WallLayout L = computeLayout(inputOf(c));
-            if (L.nextLabel.isEmpty()) continue;
+            if (L.nextBlock.isEmpty()) continue;
             ++labels;
-            const double at = L.nextLabel.center().y() / c.size.height();
+            const double at = L.nextBlock.center().y() / c.size.height();
             QVERIFY2(at >= 0.35, qPrintable(describe(c) + QStringLiteral(": the label's centre is at %1 H").arg(at)));
         }
         QVERIFY2(labels > 0, "no wall has a next-prayer label: the test would prove nothing");
