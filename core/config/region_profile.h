@@ -2,7 +2,7 @@
 // in by tools/content/gen_region_profile.py. Nothing is read at run time, so a first run cannot fail on a missing profile.
 //
 // It decides ONLY the fresh-install defaults (defaultConfig()). A legacy import and an existing config keep their own place, zone and
-// method (ruling 173/185); events and marjas stay global. UI text that names the region (onboarding «هل المسجد في {الاسم}؟») takes
+// method (ruling 173/185); events and marjas stay global. UI text that names the region (onboarding «هل المسجد في مدينة {الاسم}؟») takes
 // buildRegion().placeNameAr and never a literal (ruling 184): the name differs from build to build.
 #pragma once
 

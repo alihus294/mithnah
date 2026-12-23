@@ -7,6 +7,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 #include "config/region_profile.h"
 #include "geo/coordinate_text.h"
@@ -24,6 +25,14 @@ namespace mithnah::onboarding {
 namespace kit = mithnah::settings::kit;
 
 namespace {
+
+/// The place that stays when the first run is skipped: the stored one, which an import may have made another than the build's.
+QString skipPlace(const config::Config& c) {
+    const config::RegionProfile& r = config::buildRegion();
+    const bool other = std::abs(c.location.lat - r.lat) > 1e-9 || std::abs(c.location.lng - r.lng) > 1e-9;
+    return other && !c.location.name.isEmpty() ? c.location.name : r.placeNameAr;
+}
+
 constexpr int kMaxResults = 40;
 constexpr int kCoordsRowId = -1;
 constexpr int kSecondRowId = -2;  // skip (first run) or close (settings)
@@ -132,16 +141,17 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
 }
 
 void LocationOverlay::prepareRegionCard() {
-    const config::Config& c = host_.config.config();
+    config::Config c = host_.config.config();
+    applyRegionDefault(c);   // the card shows what «نعم» saves, not a place an import or an unfinished run left
     place_confirm::PointInput in;
-    in.name = config::buildRegion().placeNameAr;
+    in.name = c.location.name;
     in.lat = c.location.lat;
     in.lng = c.location.lng;
     in.zone = c.zone;
     place_confirm::Sources src;
     src.regions = hub_ ? hub_->regions() : nullptr;
     regionTrust_ = host_.timeTrust();
-    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), regionTrust_);   // the config's own method: «نعم» keeps it
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), regionTrust_);   // with the method «نعم» saves
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
@@ -279,7 +289,7 @@ void LocationOverlay::rebuildKeys() {
 QString LocationOverlay::buttonLabel(int i) const {
     switch (stage_) {
         case Stage::Search:
-            return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(config::buildRegion().placeNameAr) : str(Str::Close));
+            return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(skipPlace(host_.config.config())) : str(Str::Close));
         case Stage::Region: return i == 0 ? str(Str::RegionYes).arg(config::buildRegion().placeNameAr) : str(Str::RegionNo);
         case Stage::Confirm: return i == 0 ? place_confirm::str(place_confirm::Str::Yes) : place_confirm::str(place_confirm::Str::No);
         case Stage::Coords: return i == 0 ? str(Str::Save) : str(Str::Back);
@@ -784,7 +794,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
         }
         case Stage::SkipConfirm:
             kit::drawCard(&p, look, l.card);
-            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(config::buildRegion().placeNameAr), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(skipPlace(host_.config.config())), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;
         case Stage::Coords: {
             if (!l.card.isEmpty()) kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));

@@ -779,6 +779,63 @@ private slots:
 
     // ---- VIS-2 polish (rulings 203-209) ------------------------------------------------------------------------------------------
 
+    /// «نعم، في الهفوف» over a config that holds another place (an import from the old app, an unfinished run) saves the place that was asked about, and
+    /// the card showed its times. Before: the name asked about stood over the stored place's times, and the stored place stayed.
+    void yesSavesThePlaceThatWasAskedAboutWhateverWasStored_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<double>("lat");
+        QTest::addColumn<double>("lng");
+        QTest::addColumn<QString>("zone");
+        const config::RegionProfile& r = config::buildRegion();
+        QTest::newRow("another country") << QStringLiteral("Medina") << 24.4672 << 39.6111 << QStringLiteral("Africa/Cairo");
+        QTest::newRow("the old name of the same point") << QStringLiteral("الأحساء") << r.lat << r.lng << r.zone;
+    }
+    void yesSavesThePlaceThatWasAskedAboutWhateverWasStored() {
+        QFETCH(QString, name);
+        QFETCH(double, lat);
+        QFETCH(double, lng);
+        QFETCH(QString, zone);
+        const config::RegionProfile& r = config::buildRegion();
+        QStringList right;   // the times a fresh install shows
+        {
+            OnboardingFixture fresh;
+            fresh.keepRegionQuestion = true;
+            fresh.startAll();
+            for (const place_confirm::TimeCell& cell : fresh.firstRun()->regionCard().times) right << cell.time;
+        }
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll([&](const QString& dir) {
+            config::Config c = config::defaultConfig();
+            c.location.name = name;
+            c.location.lat = lat;
+            c.location.lng = lng;
+            c.zone = zone;
+            if (lat != r.lat) c.method = QStringLiteral("Egyptian");
+            c.locationAccuracyMeters = 25;
+            QFile file(dir + QStringLiteral("/config.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(config::configToJson(c)).toJson());
+        });
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        QCOMPARE(o->stage(), Stage::Region);
+        QCOMPARE(f.cfg().config().location.name, name);   // the stored place was read, so the case is real
+        QCOMPARE(o->regionCard().name, r.placeNameAr);
+        QStringList shown;
+        for (const place_confirm::TimeCell& cell : o->regionCard().times) shown << cell.time;
+        QCOMPARE(shown, right);
+        f.key(Qt::Key_Return);   // «نعم»
+        const config::Config& c = f.cfg().config();
+        QVERIFY(c.onboardingCompleted);
+        QCOMPARE(c.location.name, r.placeNameAr);
+        QCOMPARE(c.location.lat, r.lat);
+        QCOMPARE(c.location.lng, r.lng);
+        QCOMPARE(c.zone, r.zone);
+        QCOMPARE(c.method, r.method);
+        QVERIFY(!c.locationAccuracyMeters.has_value());
+    }
+
     void theRegionCardHasThePlaceAndTodaysTimesAndNoRawValues() {
         OnboardingFixture f;
         f.keepRegionQuestion = true;
