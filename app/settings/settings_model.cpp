@@ -985,9 +985,22 @@ QStringList SettingsModel::imams() const { return env_.config->config().imamList
 common::Status SettingsModel::addImam(const QString& name) {
     const QString n = name.trimmed();
     if (n.isEmpty()) return common::Status();
+    if (const common::Status l = locked(); !l.ok()) return l;
+    // the list as the config keeps it: names that differ in letter case only are one name (normalize), so the one that is selected is the list's own
+    QString listed;
+    for (const QString& have : imams())
+        if (have.toCaseFolded() == n.toCaseFolded()) listed = have;
+    if (listed.isEmpty())
+        if (const common::Status room = imamListRoom(); !room.ok()) return room;
     return apply([&](Config& c) {
-        if (c.imamList.size() < config::kMaxImamList) c.imamList.push_back(n);  // normalize drops a duplicate; the 41st is refused here
+        if (listed.isEmpty()) c.imamList.push_back(n);
+        c.imamName = listed.isEmpty() ? n : listed;
     });
+}
+
+common::Status SettingsModel::imamListRoom() const {
+    if (imams().size() < config::kMaxImamList) return common::Status();
+    return fail(codes::kImamListFull, "the imam list is full");
 }
 
 common::Status SettingsModel::removeImam(const QString& name) {

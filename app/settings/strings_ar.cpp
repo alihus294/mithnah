@@ -64,6 +64,8 @@ const Entry kTable[] = {
     {Str::ImamRemoveText, "هل تريد حذف «%1» من القائمة؟"},
     {Str::ImamRemoveYes, "نعم، حذف"},
     {Str::ImamListEmpty, "القائمة فارغة"},
+    {Str::ImamListFooter, "اضغط على اسم لحذفه من القائمة"},
+    {Str::ImamListFull, "القائمة ممتلئة. احذف اسماً ثم أضف الاسم الجديد."},
     {Str::Clock, "نظام عرض الساعة"},
     {Str::Clock12, "١٢ ساعة (ص / م)"},
     {Str::Clock24, "٢٤ ساعة"},

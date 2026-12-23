@@ -596,6 +596,7 @@ shell::ToastSpec SettingsOverlay::errorToast(const common::Error& e, const QStri
         {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
         {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},
         {codes::kLogoTooBig, Str::LogoTooBig, Str::kCount, false},   // «اختر صورة أصغر»: the title is the instruction (ruling 535)
+        {codes::kImamListFull, Str::ImamListFull, Str::kCount, false},   // the title says what to do
         {codes::kUnknownRow, Str::ErrSave, Str::ErrSaveHint, true},
         {codes::kClockUnavailable, Str::ErrClock, Str::ErrClockHint, true},
         {codes::kImportNoTables, Str::ImportNoTables, Str::ImportNoTablesHint, true},
@@ -775,12 +776,18 @@ void SettingsOverlay::openImamList() {
             it.danger = false;
             items.push_back(it);
         }
+        d->setFooter(items.size() > 1 ? str(Str::ImamListFooter) : QString());   // only where there is a name to press
         d->setItems(items, 0);
     };
     auto* d = new ListDialog(QString::fromLatin1(dialog_ids::kImams), &host_.theme, str(Str::ImamList), nullptr);
+    d->setCancelLabel(str(Str::Close));   // every change here is saved already
     build(d);
     d->onChoose = [this, d, build](int i) {
         if (i == 0) {
+            if (const common::Status room = model_.imamListRoom(); !room.ok()) {   // said before a name is typed; the list stays, to delete one from
+                report(room);
+                return false;
+            }
             const TextSpec spec = model_.imamAddSpec();
             auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
             t->setHintLatin(spec.hintLatin);

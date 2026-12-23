@@ -43,6 +43,8 @@ public:
 
     void setTitle(const QString& title);
     void setFooter(const QString& footer);
+    /// The words on the button under the list; «إلغاء» unless set. A list that saves each change at once has nothing to cancel: «إغلاق».
+    void setCancelLabel(const QString& label);
     void setItems(const QVector<ListItem>& items, int selected = 0);
     const QVector<ListItem>& items() const { return items_; }
     const QString& footer() const { return footer_; }   ///< the text under the list (the confirmation question); for tests
@@ -84,6 +86,7 @@ private:
 
     theme::ThemeController* theme_;
     QString title_, footer_;
+    QString cancelLabel_;   ///< empty: «إلغاء»
     QVector<ListItem> items_;
     int selected_ = 0;
     int first_ = 0;

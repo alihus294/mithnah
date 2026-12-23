@@ -3983,7 +3983,7 @@ private slots:
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
                       {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
                       {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
-                      {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
+                      {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {codes::kImamListFull, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {
             common::Error e;
             e.code = t.code;

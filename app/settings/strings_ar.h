@@ -22,7 +22,7 @@ enum class Str {
     PinHelpNoStick, PinHelpNoName, PinHelpFound,
     // basics
     MosqueName, Logo, LogoChoose, LogoRemove, LogoSet, LogoNotSet, Imam, ImamList, ImamAdd, ImamNone, ImamRemoveTitle, ImamRemoveText,
-    ImamRemoveYes, ImamListEmpty, Clock, Clock12, Clock24, TextSize, TextNormal, TextLarge, TextXLarge, Occasion, OccAuto, OccNormal,
+    ImamRemoveYes, ImamListEmpty, ImamListFooter, ImamListFull, Clock, Clock12, Clock24, TextSize, TextNormal, TextLarge, TextXLarge, Occasion, OccAuto, OccNormal,
     OccShahadah, OccWiladah, OccEid, Banner, BannerText, BannerNotShown, BannerHide, BannerHideNever, BannerHide30s, BannerHide1m, BannerHide2m,
     BannerHide5m, BannerHide10m, BannerHide30m, BannerHide1h, TextNone,
     // prayer

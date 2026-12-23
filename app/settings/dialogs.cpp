@@ -40,7 +40,11 @@ void ListDialog::setFooter(const QString& footer) {
     update();
 }
 
-QString ListDialog::cancelLabel() const { return str(Str::Cancel); }
+void ListDialog::setCancelLabel(const QString& label) {
+    cancelLabel_ = label;
+    update();
+}
+QString ListDialog::cancelLabel() const { return cancelLabel_.isEmpty() ? str(Str::Cancel) : cancelLabel_; }
 
 void ListDialog::setItems(const QVector<ListItem>& items, int selected) {
     items_ = items;

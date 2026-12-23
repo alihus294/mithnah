@@ -133,6 +133,7 @@ inline constexpr char kImportOld[] = "settings.import_old";
 inline constexpr char kImportTooBig[] = "settings.import_too_big";
 inline constexpr char kLogoNotPng[] = "settings.logo_not_png";
 inline constexpr char kLogoTooBig[] = "settings.logo_too_big";
+inline constexpr char kImamListFull[] = "settings.imam_list_full";   ///< config::kMaxImamList names are there: one is deleted before another is added
 inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
 inline constexpr char kImportNoTables[] = "settings.import_no_tables";
 inline constexpr char kImportMarker[] = "settings.import_marker";   ///< the restore marker could not be written: nothing was changed (ruling 110)
@@ -200,7 +201,11 @@ public:
 
     // the imam roster
     QStringList imams() const;
+    /// Adds the name and selects it, in one change (1.0.6, S-3). A name that is there already (letter case aside) is only selected. A full list refuses a new
+    /// name with codes::kImamListFull (row 37).
     common::Status addImam(const QString& name);
+    /// No room for another name; the refusal addImam() gives, for the screen to say it before a name is typed. Ok while there is room.
+    common::Status imamListRoom() const;
     common::Status removeImam(const QString& name);
 
     // undo (settings undo list; the store never undoes security or onboarding fields)
