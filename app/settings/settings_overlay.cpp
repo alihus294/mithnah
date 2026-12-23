@@ -925,6 +925,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.useWindowsTime());
     } else if (rowId == QLatin1String("time.pair")) {
         host_.overlays().open(QString::fromLatin1(shell::ids::kPairing));   // one panel at a time: the pairing screen takes the place of this one
+    } else if (rowId == QLatin1String("time.set")) {
+        openTimeSet();   // confirms nothing: only «نعم، صحيحان» on its review saves
     } else if (rowId == QLatin1String("time.open")) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
         model_.expectManualSet();   // before the dialog, whatever the launcher answers

@@ -623,16 +623,19 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
     // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
     // A zone warning gets its step FIRST, whatever else is wrong with the time (ruling 693: a Doubt with a zone warning shows both, one launcher for both).
-    // Doubt with one time: «the first step is in view at normal and large text» (ruling 691), so the first step is marked as essential unless the zone step
-    // comes first (ruling 706 c: with a zone warning its step is below the view).
-    auto fixBlock = [&](bool zoneStep, bool phoneStep, int phoneEssential = 0) {
+    auto fixBlock = [&](bool zoneStep, bool phoneStep) {
         if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
         // no phone is paired: the words cannot be followed, so the button that pairs one stands in their place (1.0.6, E-5)
-        if (phoneStep && env_.secrets->devices().isEmpty()) action(QStringLiteral("time.pair"), str(Str::TimePair), false, false, zoneStep ? 0 : phoneEssential);
-        else if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone), false, zoneStep ? 0 : phoneEssential);
+        if (phoneStep && env_.secrets->devices().isEmpty()) action(QStringLiteral("time.pair"), str(Str::TimePair));
+        else if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
         info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
     };
+
+    // The date and time set here, on the wall (1.0.6, E-1b): the one way that needs no phone and no Windows password. It confirms no time by itself.
+    // Where the state needs a time it is the first step, right under the answers; a trusted time has it last. Not under a zone warning alone: that time is
+    // tied and right, and nothing there corrects it (ruling 690).
+    auto setHere = [&](int essential = 0) { action(QStringLiteral("time.set"), str(Str::TimeSetOpen), false, false, essential); };
 
     auto beforeLine = [&] {
         info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*clock_->wallBeforeChange), formatWall(clock_->wall)));
@@ -662,6 +665,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         action(QStringLiteral("time.confirm"), str(Str::TimeYes), false, false, 1);
         header(Str::TimeFixHeader);
         fixBlock(false, true);
+        setHere();
         return;
     }
 
@@ -715,13 +719,17 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
             action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true, 1);
         }
     }
+    // Doubt with one time: «the first step is in view at normal and large text» (ruling 691), so it is marked as essential, but not with a zone warning
+    // (ruling 706 c).
+    const bool needsTime = asks || unset || v.trust == time::TimeTrust::Doubt;
+    if (needsTime) setHere(asks && !pair && !zoneBit ? 2 : 0);
     if (v.question == time::TimeQuestion::ZoneChanged && v.wallBeforeChange && timeFit >= 4) beforeLine();   // below the answers (ruling 736): it stays on the tab
     if (unset) {
         info(QStringLiteral("time.battery"), str(Str::TimeBattery));
         info(QStringLiteral("time.contact"), shell::ErrorPresenter::contactLine(env_.config->config().supportContact, false));   // whom to call for it; never empty
     }
     if (asks) {
-        fixBlock(zoneBit, true, pair ? 0 : 2);   // (the first step of a doubt with one time is in view at normal and large text, ruling 691)
+        fixBlock(zoneBit, true);
         info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
     } else if (v.trust == time::TimeTrust::Zone) {
         fixBlock(true, false);
@@ -730,6 +738,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     } else {
         header(Str::TimeFixHeader);
         fixBlock(zoneBit, true);
+        if (!needsTime) setHere();
     }
 }
 
