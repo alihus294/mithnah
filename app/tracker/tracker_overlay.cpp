@@ -385,8 +385,11 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.1)),
                    pal.accentBright, false, 1);
     } else {
-        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary));
-        if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.accentBright));
+        // the title and the imam's line keep clear of the corner clock, on both sides so that they stay centred; a long one shrinks
+        const double side = d_.clock ? std::max(0.0, m.px(shell::kCornerClockLeftPx + shell::kCornerClockWidthPx + 16) - l.title.left()) : 0.0;
+        fitted(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title).adjusted(side, 0, -side, 0), 20, static_cast<int>(m.textPx(theme::type::kTitle)),
+               pal.textPrimary, false, 1);
+        if (!imam.isEmpty()) fitted(strings::imamLine(imam), QRectF(l.imamLine).adjusted(side, 0, -side, 0), 20, bodyPx, pal.accentBright, false, 1);
 
         if (sc == Screen::Rakah) {
             const double dotD = std::min(m.px(46), static_cast<double>(l.hero.height()) / 6.0);
@@ -439,7 +442,7 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     if (d_.clock) {   // the small time in the top corner (PLAN-106, question 2): the controls are at the bottom, so it stays with them
         const shell::CornerClock corner{d_.clock, [this] { return d_.config->config().clockFormat == QLatin1String("12"); },
                                         [this] { return d_.timeTrust && d_.timeTrust() == time::TimeTrust::Unset; }};
-        shell::paintCornerClock(&p, corner, m, pal.textSecondary);
+        shell::paintCornerClock(&p, corner, m, pal.textPrimary);
         if (!minuteTimer_.isActive()) minuteTimer_.start(shell::msToNextMinute(corner));
     }
 

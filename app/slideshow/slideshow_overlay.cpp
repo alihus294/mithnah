@@ -250,7 +250,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     }
 
     if (cornerClock_.clock) {
-        if (!chromeVisible_) shell::paintCornerClock(&p, cornerClock_, m, pal.textSecondary);
+        if (!chromeVisible_) shell::paintCornerClock(&p, cornerClock_, m, pal.textPrimary);
         if (!minuteTimer_.isActive()) minuteTimer_.start(shell::msToNextMinute(cornerClock_));   // armed by a paint only: a hidden screen wakes nobody
     }
 

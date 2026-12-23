@@ -1,6 +1,6 @@
 // The small time in the top corner (the left one, the end side in Arabic) of a screen that covers the wall: a dua, the rakah count. Header-only, shared by the
 // two painters. The time is the wall's own (FeatureHost::clock), in the wall's form: «٤:٣٥ ص», or «١٦:٣٥» with the 24 h clock. Nothing is drawn while the
-// clock is not set. It is as tall as the wall's cell names, so that the hall reads it; its ink stays in cornerClockBox(). The screen repaints itself at the next minute (msToNextMinute).
+// clock is not set. It is large enough to be read from the back of the hall; its ink stays in cornerClockBox(). The screen repaints itself at the next minute (msToNextMinute).
 #pragma once
 
 #include <QPainter>
@@ -26,9 +26,9 @@ struct CornerClock {
     std::function<bool()> unset;            ///< true while the clock is not set; empty: it is set
 };
 
-inline constexpr double kCornerClockLeftPx = 48, kCornerClockTopPx = 40, kCornerClockWidthPx = 290, kCornerClockHeightPx = 84;   // design px
-/// Its size at text scale 1: read from the hall like the wall's cell names, and a little taller than they are (44) at every setting.
-inline constexpr double kCornerClockTextPx = 46;
+inline constexpr double kCornerClockLeftPx = 48, kCornerClockTopPx = 28, kCornerClockWidthPx = 390, kCornerClockHeightPx = 118;   // design px; ends above the dua text (150)
+/// Its size at text scale 1 (92.5 at 1.25, 111 at 1.5): well over the wall's cell names (44 at scale 1).
+inline constexpr double kCornerClockTextPx = 74;
 
 inline QString cornerClockText(const CornerClock& c) {
     if (!c.clock || (c.unset && c.unset())) return QString();
