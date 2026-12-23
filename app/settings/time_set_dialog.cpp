@@ -37,13 +37,14 @@ QString noteText(Note note) {
     return QString();
 }
 
-// 0-9 of the keyboard as it is, in either script; -1: not a digit. (The character, not the key code: an Arabic layout may give its own digits.)
+// 0-9 of the keyboard as it is, in any of the three scripts; -1: not a digit. (The character, not the key code: an Arabic layout may give its own digits.)
 int digitOf(const QKeyEvent* e) {
     const QString t = e->text();
     if (t.size() != 1) return -1;
     const ushort u = t.at(0).unicode();
     if (u >= '0' && u <= '9') return u - '0';
     if (u >= 0x0660 && u <= 0x0669) return u - 0x0660;
+    if (u >= 0x06F0 && u <= 0x06F9) return u - 0x06F0;   // a Persian or Urdu layout
     return -1;
 }
 }  // namespace

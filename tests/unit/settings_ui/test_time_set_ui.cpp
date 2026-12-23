@@ -164,8 +164,8 @@ private slots:
         }
     }
 
-    void byTheKeysAloneInEitherScriptTheReviewOpensOnBackAndYesSaves() {
-        for (const bool arabic : {false, true}) {
+    void byTheKeysAloneInAnyScriptTheReviewOpensOnBackAndYesSaves() {
+        for (const int zero : {0, 0x0660, 0x06F0}) {   // Latin digits; Arabic; a Persian or Urdu layout
             FakePort port;
             port.reading = doubt();
             port.afterAnswer = trusted();
@@ -173,12 +173,13 @@ private slots:
             f.startSettings();
             QPointer<TimeSetDialog> d = openOn(f, &port);
             QVERIFY(d);
-            if (arabic) {
+            if (zero != 0) {
+                const auto digit = [&f, zero](int v) { f.keyText(static_cast<Qt::Key>(Qt::Key_0 + v), QString(QChar(static_cast<ushort>(zero + v)))); };
                 for (int i = 0; i < 3; ++i) f.key(Qt::Key_Left);
-                f.keyText(Qt::Key_9, QStringLiteral("٩"));
+                digit(9);
                 f.key(Qt::Key_Left);
-                f.keyText(Qt::Key_0, QStringLiteral("٠"));
-                f.keyText(Qt::Key_5, QStringLiteral("٥"));
+                digit(0);
+                digit(5);
                 f.key(Qt::Key_Left);
                 f.key(Qt::Key_Up);
                 f.key(Qt::Key_Left);
