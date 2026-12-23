@@ -467,6 +467,7 @@ void SettingsOverlay::moveFocus(int delta) {
 }
 
 bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::nowMs() - timeChangedAtMs_ < kClickGuardMs; }
+bool SettingsOverlay::stepsHeld() const { return stepsHeldAtMs_ >= 0 && guard::nowMs() - stepsHeldAtMs_ < kClickGuardMs; }
 
 bool SettingsOverlay::scrolledToFocus() {
     if (!open_) return false;
@@ -900,10 +901,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
     // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
-    if (stepsHeld_) {
-        stepsHeld_ = timeAnswerGuarded();
-        if (stepsHeld_ && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
-    }
+    if (stepsHeld() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
@@ -963,7 +961,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     } else if (rowId == QLatin1String("time.no")) {
         model_.showClockFix();   // nothing is confirmed
         startTimeGuard();        // the list moves under the pointer and the focus with it: the second press of this one answers nothing
-        stepsHeld_ = true;
+        stepsHeldAtMs_ = guard::nowMs();
         goToFirstStep();
     } else if (rowId == QLatin1String("time.confirm")) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
@@ -1401,7 +1399,7 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
         if (!g.rect.contains(pt)) continue;
         const Row& row = rows[g.index];
         if (!row.focusable()) return;
-        focusId_ = row.id;
+        if (!stepsHeld()) focusId_ = row.id;   // the second press of the one on «لا» may land on «نعم»: the focus stays on the first step
         if (row.kind == RowKind::Stepper) {
             if (g.plus.contains(pt)) adjustRow(row.id, +1);
             else if (g.minus.contains(pt)) adjustRow(row.id, -1);
