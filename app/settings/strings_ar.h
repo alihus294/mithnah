@@ -71,6 +71,9 @@ enum class Str {
     TypeHint, TypeHintLatin, PhoneHintConnected, PhoneHintNone, PhoneHintOffline, LimitReached, TextBadChars, TextNoLetter, NameEmpty, TextChanged,
     // ruling 725 (855 Q8): the reason line when this process cannot install
     UpdHeldNotHere,
+    // «ضبط التاريخ والوقت» (1.0.6, E-1b): the button of the time tab, the boxes, the two lines of the review, and why «التالي» or «نعم» did not go on
+    TimeSetOpen, TimeSetTitle, TimeSetDay, TimeSetMonth, TimeSetYear, TimeSetHour, TimeSetMinute, TimeSetAm, TimeSetPm, TimeSetOlder, TimeSetThisRun,
+    TimeSetNoDate, TimeSetNoHour, TimeSetBeforeBuild, TimeSetVoid, TimeSetEmpty,
     kCount
 };
 

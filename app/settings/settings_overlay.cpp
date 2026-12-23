@@ -939,6 +939,48 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     }
 }
 
+TimeSetDialog* SettingsOverlay::openTimeSet() {
+    if (!open_) return nullptr;
+    model_.refreshClock();
+    const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+    if (!v) return nullptr;
+    // The date boxes start from the date shown only when it is believed; the time boxes are always empty. Core refuses what is before the build to the
+    // second; the years only keep the list short.
+    std::optional<common::CivilDate> date;
+    if (v->trust != time::TimeTrust::Unset) date.emplace(v->wall.date);
+    const int firstYear = std::max(2026, common::utcFieldsFromUtcMs(host_.buildTime()).date.y);
+    const bool h24 = host_.config.config().clockFormat == QLatin1String("24");
+    const QPointer<SettingsOverlay> self(this);   // the dialog may outlive this screen by a moment: it asks a screen that is gone for nothing
+    TimeSetFlow::Port port;
+    port.begin = [self](const common::CivilDateTime& t) -> std::optional<time::WallEntryAnswer> {
+        if (!self) return std::nullopt;
+        return self->model_.beginWallEntry(t);
+    };
+    port.held = [self]() -> std::optional<time::WallEntry> {
+        if (!self) return std::nullopt;
+        return self->model_.wallEntry();
+    };
+    port.save = [self](std::uint64_t id) {
+        if (!self) return common::Status::failure(codes::kLocked, "the settings are closed");
+        return self->model_.setTimeAtWall(id);
+    };
+    port.cancel = [self] {
+        if (self) self->model_.cancelWallEntry();
+    };
+    port.nowMs = [] { return guard::nowMs(); };
+    auto* d = new TimeSetDialog(TimeSetForm(h24, firstYear, firstYear + 20, date), port, h24, &host_.theme,
+                                [self](const common::CivilDateTime& t) { return self ? self->model_.clockDateText(t) : QString(); }, nullptr);
+    d->onSaved = [self] {
+        if (!self) return;
+        self->ensureFocus(self->currentRows());
+        self->answerTime(common::Status());   // the model has read the clock again
+    };
+    d->onError = [self](const common::Error& e) {
+        if (self) self->present(e);
+    };
+    return qobject_cast<TimeSetDialog*>(host_.overlays().open(d));
+}
+
 // What the operator is told after one of the time answers. The question stays up unless the call returned ok (a refused or failed call changed
 // nothing), and «تم تأكيد» is said only when the reading taken AFTER the call has no warning left (R-0).
 void SettingsOverlay::answerTime(const common::Status& s) {

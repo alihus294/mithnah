@@ -17,6 +17,7 @@
 #include "settings/pin_entry_panel.h"
 #include "settings/pin_gate.h"
 #include "settings/settings_model.h"
+#include "settings/time_set_dialog.h"
 #include "shell/feature_host.h"
 #include "shell/overlay.h"
 
@@ -100,6 +101,8 @@ public:
     void adjustRow(const QString& rowId, int delta);
     /// Writes a pending stepper value now.
     void flushPending();
+    /// «ضبط التاريخ والوقت» above this screen (1.0.6, E-1b). Null while this screen is locked or the app has no clock: there is no other way to it.
+    TimeSetDialog* openTimeSet();
     bool hasPendingStep() const { return !pendingId_.isEmpty(); }
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
