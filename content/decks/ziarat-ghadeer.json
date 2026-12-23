@@ -2,13 +2,15 @@
   "id": "ziarat-ghadeer",
   "title": "زيارت امير المؤمنين روزِ غدير",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 436–447",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -1526,7 +1528,7 @@
     },
     {
       "kind": "text",
-      "ar": "عِنْدَ الْوَحْدَةِ وَعَدَمِ الْاَ نْصَارِ"
+      "ar": "عِنْدَ الْوَحْدَةِ وَعَدَمِ الْاَنْصَارِ"
     },
     {
       "kind": "text",
@@ -1542,7 +1544,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِذْ قَالَ لَهٗ يَا بُنَيَّ اِنِّيْ أَرٰي فِي الْمَنَامِ أَنّٰي أَذْبَحُكَ"
+      "ar": "اِذْ قَالَ لَهٗ يَا بُنَيَّ اِنِّيْ أَرٰي فِي الْمَنَامِ أَنِّي أَذْبَحُكَ"
     },
     {
       "kind": "text",

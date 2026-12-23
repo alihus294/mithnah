@@ -2,13 +2,15 @@
   "id": "ziarat-bibi-masooma",
   "title": "زيارت معصومۂ قم سلام الله عليها",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 650–652",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-masooma.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -78,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "سِيِّدَ الْعَابِدِيْنَ وَقُرَّةَ عَيْنِ النَّاظِرِيْنَ"
+      "ar": "سَيِّدَ الْعَابِدِيْنَ وَقُرَّةَ عَيْنِ النَّاظِرِيْنَ"
     },
     {
       "kind": "text",
@@ -186,7 +188,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْ يَجْمَعَنَا وِاِيَّاكُمْ فِيْ زُمْرَةِ جَدِّكُمْ مُحَمَّدٍ"
+      "ar": "وَأَنْ يَجْمَعَنَا وَاِيَّاكُمْ فِيْ زُمْرَةِ جَدِّكُمْ مُحَمَّدٍ"
     },
     {
       "kind": "text",

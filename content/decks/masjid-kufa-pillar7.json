@@ -2,13 +2,15 @@
   "id": "masjid-kufa-pillar7",
   "title": "ساتويں ستون كے اعمال",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 463–465",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-pillar7.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -354,7 +356,7 @@
     },
     {
       "kind": "text",
-      "ar": "تَسُوْقُهٗ اِلَيَّ بِحَوْ لِكَ وَقُوَّتِكَ"
+      "ar": "تَسُوْقُهٗ اِلَيَّ بِحَوْلِكَ وَقُوَّتِكَ"
     },
     {
       "kind": "text",

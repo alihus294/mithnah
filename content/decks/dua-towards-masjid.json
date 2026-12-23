@@ -2,13 +2,15 @@
   "id": "dua-towards-masjid",
   "title": "مسجد ميں جاتے وقت كي دعا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 668",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-towards-masjid.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,19 +20,19 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ الله الَّذِيْ خَلَقَنِيْ فَهُوَ يَهْدِيْنِيْ"
+      "ar": "بِسْمِ الله الَّذِيْ خَلَقَنِيْ فَهُوَ يَهْدِيْنِ"
     },
     {
       "kind": "text",
-      "ar": "وَالَّذِيْ هُوَ يُطْعِمُنِيْ وَيَسْقِيْنِيْ"
+      "ar": "وَالَّذِيْ هُوَ يُطْعِمُنِيْ وَيَسْقِيْنِ"
     },
     {
       "kind": "text",
-      "ar": "وَاِذَا مَرِضْتُ فَهُوَ يَشْفِيْنِيْ"
+      "ar": "وَاِذَا مَرِضْتُ فَهُوَ يَشْفِيْنِ"
     },
     {
       "kind": "text",
-      "ar": "وَالَّذِيْ يُمِيْتُنِيْ ثُمَّ يُحْيِيْنِيْ"
+      "ar": "وَالَّذِيْ يُمِيْتُنِيْ ثُمَّ يُحْيِيْنِ"
     },
     {
       "kind": "text",

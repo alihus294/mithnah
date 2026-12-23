@@ -2,13 +2,15 @@
   "id": "fajr-to-sunrise-amaal",
   "title": "اعمال مابين طلوعين",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 666–667",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/fajr-to-sunrise-amaal.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -86,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ يُحْيِ وَيُمِيْتُ وَيُمِيْتُ وَيُحْيِيْ"
+      "ar": "لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ يُحْيِي وَيُمِيْتُ وَيُمِيْتُ وَيُحْيِيْ"
     },
     {
       "kind": "text",

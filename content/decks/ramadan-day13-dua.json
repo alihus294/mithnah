@@ -2,13 +2,15 @@
   "id": "ramadan-day13-dua",
   "title": "تيرهويں دن كي دعا",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 298",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-day13-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِعَوْ نِكَ يَا قُرَّةَ عَيْنِ الْمَسَاكِيْنِ۔"
+      "ar": "بِعَوْنِكَ يَا قُرَّةَ عَيْنِ الْمَسَاكِيْنِ۔"
     }
   ]
 }

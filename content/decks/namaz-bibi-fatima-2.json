@@ -2,13 +2,15 @@
   "id": "namaz-bibi-fatima-2",
   "title": "حضرت فاطمه زهرا كي ايك اور نماز",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 70",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-bibi-fatima-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَلَا تُخَيِّبْنِيْ مِنْ ذلٰكَ"
+      "ar": "فَلَا تُخَيِّبْنِيْ مِنْ ذلِكَ"
     },
     {
       "kind": "text",

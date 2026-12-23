@@ -2,13 +2,15 @@
   "id": "amaal-roz-arafa",
   "title": "روز عرفه كے اعمال",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 324–327",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/amaal-roz-arafa.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -90,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَيُّ الْقَيُّوْمُ وَاَتَوُبُ اِلَيْهِ"
+      "ar": "الْحَيُّ الْقَيُّوْمُ وَاَتُوُبُ اِلَيْهِ"
     },
     {
       "kind": "text",
@@ -170,7 +172,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ أَعْطِى مُحَمَّدًا وَاٰلَهُ الْوَسِيْلَةَ وَالْفَضِيْلَةَ"
+      "ar": "اَللّٰهُمَّ أَعْطِ مُحَمَّدًا وَاٰلَهُ الْوَسِيْلَةَ وَالْفَضِيْلَةَ"
     },
     {
       "kind": "text",

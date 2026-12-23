@@ -2,13 +2,15 @@
   "id": "ramadan-day-last",
   "title": "تيسويں رمضان كا دن",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 294–295",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-day-last.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاِخْلَاصَ الْمُوْقِنِيْنَ، وَمُرَافَقَةَ الْاَ بْرَارِ"
+      "ar": "وَاِخْلَاصَ الْمُوْقِنِيْنَ، وَمُرَافَقَةَ الْاَبْرَارِ"
     },
     {
       "kind": "text",

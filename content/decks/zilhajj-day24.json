@@ -2,13 +2,15 @@
   "id": "zilhajj-day24",
   "title": "چوبيسويں ذي الحجه كا دن",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 349–353",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-day24.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -326,7 +328,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِمَا أَنْتَ فَيهِ مِنَ الشَّأْنِ وَالْجَبَرُوْتِ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِمَا أَنْتَ فِيهِ مِنَ الشَّأْنِ وَالْجَبَرُوْتِ"
     },
     {
       "kind": "text",

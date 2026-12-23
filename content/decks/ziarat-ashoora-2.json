@@ -2,13 +2,15 @@
   "id": "ziarat-ashoora-2",
   "title": "زيارت عاشورا غير معروف",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 538–541",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoora-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -534,7 +536,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاِلَيْكَ الْمُشْتَكٰي فِيْ عَظِيْمِ الْمُشْتَكٰي"
+      "ar": "وَاِلَيْكَ الْمُشْتَكٰي"
     },
     {
       "kind": "text",

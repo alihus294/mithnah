@@ -2,13 +2,15 @@
   "id": "munajat-safar",
   "title": "مناجات سفر",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 783",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-safar.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاكْلَاْنِيْ بِحُسْنِ الْحِفْظِ الْحِرَاسَةِ"
+      "ar": "وَاكْلَاْنِيْ بِحُسْنِ الْحِفْظِ وَالْحِرَاسَةِ"
     },
     {
       "kind": "text",

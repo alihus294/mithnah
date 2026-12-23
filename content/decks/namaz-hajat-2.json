@@ -2,13 +2,15 @@
   "id": "namaz-hajat-2",
   "title": "ديگر نماز حاجت",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 723–726",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hajat-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -326,7 +328,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَظَنَّونَ بِاللّٰهِ ظَنَّ السَّوْٓءِ عَلَيْهِمْ دَائِرَةُ السَّوْٓءِ"
+      "ar": "يَظُنُّونَ بِاللّٰهِ ظَنَّ السَّوْٓءِ عَلَيْهِمْ دَائِرَةُ السَّوْٓءِ"
     }
   ]
 }

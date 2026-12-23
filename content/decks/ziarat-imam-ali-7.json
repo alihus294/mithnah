@@ -2,14 +2,15 @@
   "id": "ziarat-imam-ali-7",
   "title": "ساتويں زيارت مطلقه",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 430–434",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-7.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -396,7 +397,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَهَا أَنَا نَازِلٌ بِفِنَائِكَ"
+      "ar": "فَهَا أَنَا ذا نَازِلٌ بِفِنَائِكَ"
     },
     {
       "kind": "text",
@@ -488,7 +489,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ اِنْ كَانَ قَدْ عَصَيْتُكَ فَاِنِّيْ قَدْ اَطَعْتُكَ فِيْ أَحَبِّ الْأَشْيَاءِ اِلَيْكَ"
+      "ar": "اِلٰهِيْ اِنْ كُنْتَ قَدْ عَصَيْتُكَ فَاِنِّيْ قَدْ اَطَعْتُكَ فِيْ أَحَبِّ الْأَشْيَاءِ اِلَيْكَ"
     },
     {
       "kind": "text",

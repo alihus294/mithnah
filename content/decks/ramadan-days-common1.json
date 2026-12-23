@@ -2,13 +2,15 @@
   "id": "ramadan-days-common1",
   "title": "شيخ و سيد سے منقول دعا",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 256–261",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-days-common1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -62,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعِنِّيْ عَلَيْهِ بِأَفْضَلِ عَوْ نِكَ"
+      "ar": "وَأَعِنِّيْ عَلَيْهِ بِأَفْضَلِ عَوْنِكَ"
     },
     {
       "kind": "text",
@@ -290,7 +292,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَمَلِيْ فِيْهِ مَقْبُوْلًا، وَسَعْيِيْ فِيْهِ مَشْكَوْرًا"
+      "ar": "وَعَمَلِيْ فِيْهِ مَقْبُوْلًا، وَسَعْيِيْ فِيْهِ مَشْكُوْرًا"
     },
     {
       "kind": "text",

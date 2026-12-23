@@ -2,13 +2,15 @@
   "id": "duas-hajaat-3",
   "title": "حصه سوم",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 769–776",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-3.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -206,7 +208,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَسْأَلُكَ اَللّٰهُمَّ الرَّفَاهِيَّةَ فِيْ مَعِيْشَتِيْ عَلٰي مَا أَبْقَيْتَنِيْ"
+      "ar": "أَسْأَلُكَ اَللّٰهُمَّ الرَّفَاهِيَّةَ فِيْ مَعِيْشَتِيْ مَا أَبْقَيْتَنِيْ"
     },
     {
       "kind": "text",
@@ -266,7 +268,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَافْقَأْ عَنِّيْ عُيُوْنَ الْكَفَرَةِ الظَّلَمَةِ وَالطُّغَاةِ ا لْحَسَدَةِ"
+      "ar": "وَافْقَأْ عَنِّيْ عُيُوْنَ الْكَفَرَةِ الظَّلَمَةِ وَالطُّغَاةِ الْحَسَدَةِ"
     },
     {
       "kind": "text",

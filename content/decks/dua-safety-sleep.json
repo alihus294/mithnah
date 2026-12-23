@@ -2,13 +2,15 @@
   "id": "dua-safety-sleep",
   "title": "تينتيسواں امر۔ سوتے وقت حفاظت كي دعا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 800",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-safety-sleep.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَوِلَايَةِ مَنِ افْتَرَضاللهُ طَاعَتَهٗ"
+      "ar": "وَوِلَايَةِ مَنِ افْتَرَض اللهُ طَاعَتَهٗ"
     },
     {
       "kind": "text",

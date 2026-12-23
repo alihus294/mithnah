@@ -2,13 +2,15 @@
   "id": "non-muslim-resemblance",
   "title": "اٹهائيسواں امر۔ غير مسلموں سے محبت و مشابهت",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 798–799",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/non-muslim-resemblance.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "قَدْ كَانَ لَكُمْ أُسْوَةٌ حَسَنَةٌ فِيْ اِبْرَاهِيْمَ وَالَّذِيْنَ مَعَهٗ"
+      "ar": "قَدْ كَانَتْ لَكُمْ أُسْوَةٌ حَسَنَةٌ فِيْ اِبْرَاهِيْمَ وَالَّذِيْنَ مَعَهٗ"
     },
     {
       "kind": "text",
@@ -42,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا تَرْكَنُوْا اِلَي الَّذيِنَ ظَلَمُوْا تَمَسَّكُمُ النَّارُ"
+      "ar": "وَلَا تَرْكَنُوْا اِلَي الَّذيِنَ ظَلَمُوْا فَتَمَسَّكُمُ النَّارُ"
     },
     {
       "kind": "text",

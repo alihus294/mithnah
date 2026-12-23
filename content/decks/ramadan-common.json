@@ -2,13 +2,15 @@
   "id": "ramadan-common",
   "title": "هر نماز كے بعد كي دعائيں",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 227–229",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-common.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -266,7 +268,7 @@
     },
     {
       "kind": "text",
-      "ar": "تَحْتَ رَايَةِ نَبِيِّكَ مَعَ أَوْ لِيَائِكَ"
+      "ar": "تَحْتَ رَايَةِ نَبِيِّكَ مَعَ أَوْلِيَائِكَ"
     },
     {
       "kind": "text",
@@ -278,7 +280,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا تُهِنِّيْ بِكَرَامَةِ أَحَدٍ مِنْ أَوْ لِيَائِكَ"
+      "ar": "وَلَا تُهِنِّيْ بِكَرَامَةِ أَحَدٍ مِنْ أَوْلِيَائِكَ"
     },
     {
       "kind": "text",

@@ -2,13 +2,15 @@
   "id": "haram-najaf-after-namaz",
   "title": "حرم امير المومنين ميں هر نماز كے بعد كي دعا",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 420–421",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/haram-najaf-after-namaz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَنَعْمَائِنَا وَكَرَامَتِنَا فِي الدُّنْيَا وَالْاٰخِرَةِ"
+      "ar": "وَنَعْمائِكَ وَكَرامَتِكَ فِي الدُّنْيَا وَالْاٰخِرَةِ"
     },
     {
       "kind": "text",

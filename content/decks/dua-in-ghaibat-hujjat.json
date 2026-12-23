@@ -2,13 +2,15 @@
   "id": "dua-in-ghaibat-hujjat",
   "title": "غيبت امام العصر ميں دعا",
   "subtitle": "ملحقات مفاتيح الجنان",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 102–105",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-in-ghaibat-hujjat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -742,7 +744,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا تَجَعَلْنِيْ مِنْ أَهْلِ الْحَنَقِ وَالْغَيْظِ عَلٰي اٰلِ مُحَمَّدٍ عَلَيْهِمُ السَّلَامُ"
+      "ar": "وَلَا تَجْعَلْنِيْ مِنْ أَهْلِ الْحَنَقِ وَالْغَيْظِ عَلٰي اٰلِ مُحَمَّدٍ عَلَيْهِمُ السَّلَامُ"
     },
     {
       "kind": "text",

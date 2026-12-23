@@ -2,13 +2,15 @@
   "id": "ziarat-ameer-maulid-nabi",
   "title": "زيارت امير المومنين يوم ولادت پيغمبر",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 447–451",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ameer-maulid-nabi.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -98,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا عِصْمَةَ الْاَوْ لِيَاءِ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا عِصْمَةَ الْاَوْلِيَاءِ"
     },
     {
       "kind": "text",
@@ -130,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَنْ وُ لِدَ فِي الْكَعْبَةِ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَنْ وُلِدَ فِي الْكَعْبَةِ"
     },
     {
       "kind": "text",
@@ -446,7 +448,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰي نُوْرِ الْاَ نْوَارِ، وَحُجَّةِ الْجَبَّارِ"
+      "ar": "اَلسَّلَامُ عَلٰي نُوْرِ الْاَنْوَارِ، وَحُجَّةِ الْجَبَّارِ"
     },
     {
       "kind": "text",

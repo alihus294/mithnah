@@ -2,13 +2,15 @@
   "id": "wuzu-miswak",
   "title": "آداب وضو ۔ فضيلت مسواك",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 667–668",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/wuzu-miswak.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -86,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "الّهُمَّ اِنِّيْ أَسْأَلُكَ تَمَامَ الْوُضُوْءِ"
+      "ar": "اللّهُمَّ اِنِّيْ أَسْأَلُكَ تَمَامَ الْوُضُوْءِ"
     },
     {
       "kind": "text",

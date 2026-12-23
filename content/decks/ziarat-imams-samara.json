@@ -2,13 +2,15 @@
   "id": "ziarat-imams-samara",
   "title": "امام علي نقي و امام حسن عسكري كي زيارت",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 584",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-samara.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -126,7 +128,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ فَرَجَنَا مَعَ فَرَجِهٖ، يَا أَرْحَمَ الرَّاحِمِيْنَ۔"
+      "ar": "وَاجْعَلْ فَرَجَنَا مَعَ فَرَجِهِمْ، يَا أَرْحَمَ الرَّاحِمِيْنَ۔"
     }
   ]
 }

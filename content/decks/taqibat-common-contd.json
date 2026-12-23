@@ -2,13 +2,15 @@
   "id": "taqibat-common-contd",
   "title": "مزيد تعقيبات",
   "subtitle": "تعقيبات الصلاة",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 40",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-contd.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -54,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا ذَالْجَلَالِ وَالْاِكْرَامِ صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

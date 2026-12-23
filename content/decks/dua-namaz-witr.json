@@ -2,13 +2,15 @@
   "id": "dua-namaz-witr",
   "title": "نماز وتر كي دعا",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 814",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-namaz-witr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ كَيْفَ تُؤْيِسُنِيْ مِنْ عَطَائِكَ وَأَمَرْتَنِيْ بِدُعَاءِ"
+      "ar": "اِلٰهِيْ كَيْفَ تُؤْيِسُنِيْ مِنْ عَطَائِكَ وَأَمَرْتَنِيْ بِدُعائِكَ"
     },
     {
       "kind": "text",

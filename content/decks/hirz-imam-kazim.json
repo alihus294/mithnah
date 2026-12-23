@@ -2,13 +2,15 @@
   "id": "hirz-imam-kazim",
   "title": "۵۔ حرز امام موسيٰ كاظم",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 778",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/hirz-imam-kazim.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -62,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ فَخُذْهُ بِعِزَّتِكَ وَافْلُلْ حِدَّهٗ عَنِّيْ بِقُدْرَتِكَ"
+      "ar": "اَللّٰهُمَّ فَخُذْهُ بِعِزَّتِكَ وَافْلُلْ حَدَّهٗ عَنِّيْ بِقُدْرَتِكَ"
     },
     {
       "kind": "text",

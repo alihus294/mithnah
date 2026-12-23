@@ -2,13 +2,15 @@
   "id": "eidfitr-khutba1",
   "title": "عيد الفطر كا پهلا خطبه",
   "subtitle": "ملحقات مفاتيح الجنان",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 307–310",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/eidfitr-khutba1.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -374,7 +376,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَلْيُؤَدِّ هِكُلُّ امْرِءٍ مِنْكُمْ عَنْ نَفْسِهٖ وَعَنْ عِيَالِهٖ كُلِّهِمْ"
+      "ar": "فَلْيُؤَدِّها كُلُّ امْرِءٍ مِنْكُمْ عَنْ نَفْسِهٖ وَعَنْ عِيَالِهٖ كُلِّهِمْ"
     },
     {
       "kind": "text",

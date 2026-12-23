@@ -2,13 +2,15 @@
   "id": "salawat-bibi-fatima",
   "title": "حضرت فاطمه زهرا پر صلوات",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 644",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/salawat-bibi-fatima.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَحَلِيْلَةَ صَاحِبِ الِلَّوَاءِ"
+      "ar": "وَحَلِيْلَةَ صَاحِبِ اللِّواءِ"
     },
     {
       "kind": "text",

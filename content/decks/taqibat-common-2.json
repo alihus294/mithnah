@@ -2,13 +2,15 @@
   "id": "taqibat-common-2",
   "title": "مشتركه تعقيبات نماز",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 673–680",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "الحمد الله"
+      "ar": "الحمد لِلَّهِ"
     },
     {
       "kind": "text",
@@ -198,7 +200,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتُخْرِجُ الْحَيَّ مِنَ الْمَيِّتِ و َتُخْرِجُ الْميِّتَ مِنَ الْحَيِّ"
+      "ar": "وَتُخْرِجُ الْحَيَّ مِنَ الْمَيِّتِ وَتُخْرِجُ الْميِّتَ مِنَ الْحَيِّ"
     },
     {
       "kind": "text",

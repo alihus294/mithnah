@@ -2,13 +2,15 @@
   "id": "ruqa-al-habib",
   "title": "۶۔ رقعة الحبيب",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 778–779",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ruqa-al-habib.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -74,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهٗ أَنَاتَكَ أَنْي وَيَسْتَخِفَّنِيْ"
+      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهٗ أَنَاتَكَ أَنْ تَسْتَفِزَّني وَتَسْتَخِفَّني"
     },
     {
       "kind": "text",

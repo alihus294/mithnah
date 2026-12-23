@@ -2,13 +2,15 @@
   "id": "zeeqad-day25",
   "title": "پچيسويں ذيقعد كا دن",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 313–315",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/zeeqad-day25.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -146,7 +148,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْنِيْ مِنْ مُرَافِقِيْ أَوْ لِيَائِكَ"
+      "ar": "وَاجْعَلْنِيْ مِنْ مُرَافِقِيْ أَوْلِيَائِكَ"
     },
     {
       "kind": "text",
@@ -214,7 +216,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ وَعَجِّلْ فَرَجَ أَوْ لِيَائِكَ"
+      "ar": "اَللّٰهُمَّ وَعَجِّلْ فَرَجَ أَوْلِيَائِكَ"
     },
     {
       "kind": "text",

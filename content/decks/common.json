@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/taqibat.js",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,7 +36,7 @@
     {
       "kind": "step",
       "heading": "٤. الصلوات الخمس",
-      "ar": "أَشْهَدُ أنَّ لا إلٰهَ إلّا اللهُ وَحْدَهُ لا شَرِيكَ لَهُ، وَأَشْهَدُ أنَّ مُحَمَّداً عَبْدُهُ وَرَسُولُهُ،\nاللّٰهُمَّ صَلِّ عَلى مُحَمَّدٍ وَآلِ مُحَمَّدٍ."
+      "ar": "أَشْهَدُ أنْ لا إلٰهَ إلّا اللهُ وَحْدَهُ لا شَرِيكَ لَهُ، وَأَشْهَدُ أنَّ مُحَمَّداً عَبْدُهُ وَرَسُولُهُ،\nاللّٰهُمَّ صَلِّ عَلى مُحَمَّدٍ وَآلِ مُحَمَّدٍ."
     },
     {
       "kind": "step",

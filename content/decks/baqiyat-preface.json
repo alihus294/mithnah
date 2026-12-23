@@ -2,13 +2,15 @@
   "id": "baqiyat-preface",
   "title": "مقدمه",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 665",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/baqiyat-preface.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَمْدُ اللهِ الَّذِيْ سَمَكَ السَّمَاءَ"
+      "ar": "الْحَمْدُ لِلَّهِ الَّذِيْ سَمَكَ السَّمَاءَ"
     },
     {
       "kind": "text",

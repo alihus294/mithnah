@@ -2,13 +2,15 @@
   "id": "dua-rahba",
   "title": "دعاء رهبه (خوفِ خدا)",
   "subtitle": "باقيات الصالحات",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 816–817",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-rahba.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَقَدَّمَ مِنِّيْ مَا عَلِمْتَ"
+      "ar": "وَقَدْ تَقَدَّمَ مِنِّيْ مَا عَلِمْتَ"
     },
     {
       "kind": "text",
@@ -142,7 +144,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَوْ أَنَّ عَذَابِيْ لَسَأَلْتُكَ الصَّبْرَ عَلَيْهِ"
+      "ar": "وَلَوْ أَنَّ عَذَابِيْ مِمَّا يَزِيدُ فِي مُلْكِكَ لَسَأَلْتُكَ الصَّبْرَ عَلَيْهِ"
     },
     {
       "kind": "text",

@@ -2,7 +2,7 @@
   "id": "kumayl",
   "title": "دعاء كُمَيْل",
   "subtitle": "علّمه أمير المؤمنين عليه السلام كُمَيل بن زياد",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 96–101",
   "fiqh": "shia",
   "category": "dua",
   "review": {
@@ -10,7 +10,8 @@
     "source": "src/main/shia-content/data/kumayl.json",
     "notes": [
       "migrate.py: 212 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 533 occurrences, see content/review/yeh-review.tsv"
+      "U+06CC left untouched: 533 occurrences, see content/review/yeh-review.tsv",
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -253,7 +254,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَكَثْرَ ۃِ شَهَوَاتِیْ وَغَفْلَتِیْ"
+      "ar": "وَكَثْرَۃِ شَهَوَاتِیْ وَغَفْلَتِیْ"
     },
     {
       "kind": "text",

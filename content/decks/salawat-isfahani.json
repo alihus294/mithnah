@@ -2,13 +2,15 @@
   "id": "salawat-isfahani",
   "title": "صلوات ابالحسن ضراب اصفهاني",
   "subtitle": "الأعمال",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 83–85",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/salawat-isfahani.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -178,7 +180,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْعُلَمَاءِ الصَّادِقِيْنَ الْاَ بْرَارِ الْمُتَّقِيْنَ"
+      "ar": "الْعُلَمَاءِ الصَّادِقِيْنَ الْاَبْرَارِ الْمُتَّقِيْنَ"
     },
     {
       "kind": "text",

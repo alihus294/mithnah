@@ -10,6 +10,7 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 |---|---|
 | `migrate.py` | Legacy decks -> `content/decks/*.json` and the three review lists. Idempotent: a second run changes nothing. `--check` writes nothing and compares. Refuses to overwrite decks marked `reviewed:true` unless `--force`. Prints the codepoint histogram before/after. |
 | `validate.py DIR [--expect N] [--write-reviews] [--check-reviews]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1). Prints the auto-hidden decks with their number of sites (rulings 1-2). Exit 0 = valid. `--write-reviews` rewrites the two derived review lists, `--check-reviews` fails when they are stale. |
+| `corrections.py` | Applies the word corrections of `content/review/text-corrections.tsv` and the citations of `text-sources.tsv` (called by `migrate.py`). A row whose old words are not at its place stops the build. |
 | `autohide.py` | The auto-hide rule: a digit directly followed by an Arabic combining mark (a) or directly before U+06DD (b) hides the deck with reason `pending-quran-text-review`. Evaluated from the text at validate and pack time; deck files are never edited. |
 | `reviews.py` | Derives `pending-quran-text-review.tsv` and `nonarabic-letters-review.tsv` from the decks. |
 | `glyph_coverage.py` | Checks that Scheherazade New has a glyph for every code point of every visible deck (and of the city Arabic names). fontTools if installed (`pip install --user fonttools`), else a built-in cmap reader. |
@@ -20,12 +21,29 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 
 ## What migrate changes
 * Only U+06BE and U+06C1 become U+0647, in every string field. Nothing else is normalised (no NFC, no trimming).
+* The word corrections against the printed books, one row each in `content/review/text-corrections.tsv`, and the page added to the deck's citation (`source`).
 * Added per deck, before `slides`: `category` (`dua|ziyarah|taqib`, the old openShia kind), `hidden:true` (only incomplete decks),
-  `review {reviewed:false, source:<legacy file>, notes:[...]}`. The original `source` field (book citation) is untouched.
+  `review {reviewed:false, source:<legacy file>, notes:[...]}`. The book in the original `source` field is kept; only the page is added after it.
 * `tasbih.js` is not a deck (phrases and counts, no slides); it is handled by work order 1C (`content/data/tasbih.json`).
 * Slide kinds: title, text, section, context, note, opening, step (the old app's set). Observed: all seven.
 
+## Correcting a prayer text
+A deck is never edited by hand: the next `migrate.py` run would undo it and CI (`--check`) fails. Add a row to `text-corrections.tsv`:
+the word index counts `slide["ar"].split()` of the uncorrected text, `before` must be exactly what stands there, and the witnesses name the
+book, the page and the words as printed. No word may be written from memory: copy it from the book. A change needs two books that agree
+(one of them older than Mafatih al-Jinan), or the Quran for a verse; one letter that makes a word no word at all (TYPO) or one impossible
+vowel (VOWEL) may rest on Mafatih alone. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
+To undo a correction, delete its row (and lower `corrected` in `text-sources.tsv`).
+
 ## Review lists (`content/review/*.tsv`, UTF-8, tab separated, header row, `\n` in text shown as U+23CE)
+* `text-corrections.tsv` (input of the build): the corrections. Classes: ERROR (another word than the books), TYPO (no word at all, or a doubled one),
+  VOWEL, INCOMPLETE (words restored), SPACE (only a space moved).
+* `text-sources.tsv` (input of the build): one row per deck. `classes` = MATCH, SPELLING, ERROR, INCOMPLETE, VARIANT, NOT_FOUND, WRONG_PLACE (all that
+  apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
+  the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.
+  Page numbers of Mafatih al-Jinan are those of the al-Alami edition as published online; they differ in other printings.
+* `text-open.tsv` (derived by hand-run comparison, not read by the build): places where a book differs and the deck was left as it is, for a scholar to decide.
+  None of the three tables replaces the review of a scholar: `review.reviewed` stays false in every deck.
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`
   (yes = no Arabic letter follows, skipping marks and tatweel; only these can be ى instead of ي), 12 characters before and after,
   empty `decision` column for the reviewer.

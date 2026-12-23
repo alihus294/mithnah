@@ -2,13 +2,15 @@
   "id": "ziarat-imams-adaab",
   "title": "زيارات ائمه كے آداب",
   "subtitle": "زيارات المعصومين",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 376–378",
   "fiqh": "shia",
   "category": "dua",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "قُلْتُ فَلِيْ ذَنْبٌ فَمَا حِيْلَتِيْ، بِأَيِّ وُجْهٍ أَتَلَقَّاهُمُ"
+      "ar": "قُلْتُ فَلِيْ ذَنْبٌ فَمَا حِيْلَتِيْ، بِأَيِّ وَجْهٍ أَتَلَقَّاهُمُ"
     },
     {
       "kind": "text",

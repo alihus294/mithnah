@@ -2,7 +2,7 @@
   "id": "nudbah",
   "title": "دعاء النُّدبة",
   "subtitle": "في ظهور الإمام الحجّة عجّل الله فرجه الشريف",
-  "source": "مفاتيح الجنان",
+  "source": "مفاتيح الجنان، ص 607–614",
   "fiqh": "shia",
   "category": "dua",
   "review": {
@@ -10,7 +10,8 @@
     "source": "src/main/shia-content/data/nudbah.json",
     "notes": [
       "migrate.py: 274 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 575 occurrences, see content/review/yeh-review.tsv"
+      "U+06CC left untouched: 575 occurrences, see content/review/yeh-review.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -273,7 +274,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَقُلْتَ قُلْ لَا ٲَسْٲَلُكُمْ عَلَیْهِ ٲَجْرًا اِلَّا الْمَوَدَّ ۃَ فِی الْقُرْبٰی"
+      "ar": "فَقُلْتَ قُلْ لَا ٲَسْٲَلُكُمْ عَلَیْهِ ٲَجْرًا اِلَّا الْمَوَدَّۃَ فِی الْقُرْبٰی"
     },
     {
       "kind": "text",
@@ -1125,7 +1126,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ صَلَا تَنَا بِهٖ مَقبُوْلَۃً، وَذُنُوْبَنَا بِهٖ مَغْفُوْرَۃً"
+      "ar": "وَاجْعَلْ صَلَاتَنَا بِهٖ مَقبُوْلَۃً، وَذُنُوْبَنَا بِهٖ مَغْفُوْرَۃً"
     },
     {
       "kind": "text",

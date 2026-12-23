@@ -225,7 +225,7 @@ namaz-asr-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:10	
 namaz-bakhshish	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:52	ِ الْعَلِيِّ۔	
 namaz-debt	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:61	قِّكَ مِنْكَ۔	
 namaz-difficulty	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الْوَكِيْلُ۔	
-namaz-hadees-nafs	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		1:ar:41	َا بِاللّٰهِ۔	
+namaz-hadees-nafs	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		1:ar:63	ِ الْعَظِيمِ۔	
 namaz-hadiya-masoomeen	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:54	ْهِ وَاٰلِهٖ۔	
 namaz-hadiya-walidain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:47	يْ صَغِيْرًا۔	
 namaz-hajat-2	dua	visible	U+06D4	ARABIC FULL STOP	9	.	0		6:ar:54	َبَرَكَاتُهٗ۔	
@@ -286,7 +286,7 @@ ramadan-day11-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:
 ramadan-day12-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	بارهويں دن كي دعا	
 ramadan-day12-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:40	ْخَائِفِيْنَ۔	
 ramadan-day13-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	تيرهويں دن كي دعا	
-ramadan-day13-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:45	ْمَسَاكِيْنِ۔	
+ramadan-day13-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:44	ْمَسَاكِيْنِ۔	
 ramadan-day14-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	چودهويں دن كي دعا	
 ramadan-day14-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:37	مُسْلِمِيْنَ۔	
 ramadan-day15-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:7	پندرهويں دن كي دعا	
