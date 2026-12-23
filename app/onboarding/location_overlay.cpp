@@ -13,6 +13,7 @@
 #include "text/arabic_digits.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "shell/error_presenter.h"
 #include "shell/place_text.h"
@@ -85,7 +86,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
         rebuildItems();
         update();
     });
-    connect(query_, &QLineEdit::returnPressed, this, [this] { activate(); });
+    connect(query_, &QLineEdit::returnPressed, this, [this] { if (!answersHeld()) activate(); });
     connect(query_, &QueryEdit::moveRequested, this, [this](int d) { moveSelection(d); });
     connect(query_, &QueryEdit::sideRequested, this, [this](int dir) { queueSide(dir); });
     for (QLineEdit* e : {lat_, lng_}) connect(e, &QLineEdit::textEdited, this, [e](const QString& t) {
@@ -149,6 +150,7 @@ bool LocationOverlay::hasPlaces() const { return !config::buildRegion().places.i
 
 void LocationOverlay::showOtherCities() {
     if (stage_ != Stage::Search) return;
+    holdAnswers();
     tiles_ = false;
     query_->tilesMode = false;
     query_->setPlaceholderText(str(Str::SearchHint));
@@ -163,6 +165,7 @@ void LocationOverlay::showOtherCities() {
 
 void LocationOverlay::showPlaces() {
     if (stage_ != Stage::Search || !hasPlaces()) return;
+    holdAnswers();
     tiles_ = true;
     query_->tilesMode = true;
     query_->setPlaceholderText(str(Str::PlacesHint));
@@ -233,6 +236,7 @@ void LocationOverlay::rebuildItems() {
 
 void LocationOverlay::setStage(Stage s) {
     stage_ = s;
+    holdAnswers();
     error_.clear();
     button_ = (s == Stage::Search) ? -1 : 0;
     rebuildItems();
@@ -415,7 +419,9 @@ void LocationOverlay::activate() {
 bool LocationOverlay::onAction(const QString& a) {
     if (a == QLatin1String("up")) moveSelection(-1);
     else if (a == QLatin1String("down")) moveSelection(1);
-    else if (a == QLatin1String("activate")) activate();
+    else if (a == QLatin1String("activate")) {
+        if (!answersHeld()) activate();
+    }
     else if (a == QLatin1String("switch")) {
         if (stage_ == Stage::Search) {
             if (button_ >= 0) { button_ = 1 - button_; update(); }
@@ -426,6 +432,8 @@ bool LocationOverlay::onAction(const QString& a) {
     } else return false;
     return true;
 }
+
+bool LocationOverlay::answersHeld() const { return !painted_ || settings::guard::nowMs() - paintedAtMs_ < settings::kClickGuardMs; }
 
 // ---- stage actions ---------------------------------------------------------------------------------------------------------------
 
@@ -656,7 +664,16 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
         }
         case Stage::Region:
         case Stage::Confirm:
-        case Stage::SkipConfirm: l.card = QRect(x0, y, W, std::max(0, contentBottom - y)); break;
+        case Stage::SkipConfirm: {
+            int cardBottom = contentBottom;
+            if (mode_ == Mode::Onboarding) {   // UX-A6: the line that says how to answer stands between the card and the buttons
+                const int hintH = kit::blockHeight(str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
+                l.hint = QRect(x0, contentBottom - hintH, W, hintH);
+                cardBottom = l.hint.top() - look.px(theme::space::k2);
+            }
+            l.card = QRect(x0, y, W, std::max(0, cardBottom - y));
+            break;
+        }
     }
     return l;
 }
@@ -693,6 +710,10 @@ void LocationOverlay::showEvent(QShowEvent*) {
 }
 
 void LocationOverlay::paintEvent(QPaintEvent*) {
+    if (!painted_) {   // counted from the first paint, not from the change: a slow PC draws it late
+        painted_ = true;
+        paintedAtMs_ = settings::guard::nowMs();
+    }
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = computeLayout();
     QPainter p(this);
@@ -778,6 +799,8 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             break;
         }
     }
+    if (error_.isEmpty() && !l.hint.isEmpty())
+        kit::drawBlock(&p, l.hint, str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
     if (!error_.isEmpty())
         kit::drawBlock(&p, l.message, error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter));
     for (int i = 0; i < 2; ++i) {
@@ -811,6 +834,7 @@ void LocationOverlay::drawTiles(QPainter& p, const kit::Look& look, const Layout
 }
 
 void LocationOverlay::mousePressEvent(QMouseEvent* e) {
+    if (answersHeld()) return;   // also the double-click event, which Qt hands on to here
     const Layout l = computeLayout();
     for (int i = 0; i < 2; ++i) {
         if (!l.buttons[i].contains(e->pos())) continue;

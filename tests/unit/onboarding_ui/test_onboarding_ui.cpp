@@ -15,6 +15,7 @@
 #include "onboarding/location_overlay.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"

@@ -13,6 +13,8 @@
 #include <QPainter>
 #include <QVector>
 
+#include <cstdint>
+
 #include "geo/nearest_place.h"
 #include "onboarding/city_search.h"
 #include "place_confirm/place_card.h"
@@ -81,6 +83,8 @@ public:
     QLineEdit* nameEdit() { return name_; }
     int button() const { return button_; }
     QString buttonText(int i) const { return buttonLabel(i); }
+    /// The line that says how to answer with the keys (UX-A6): first-run question stages only, empty elsewhere.
+    QRect hintRect() const { return computeLayout().hint; }
     /// The first screen shows the profile's villages as tiles (ruling 191) instead of the list of 16 cities. Only while a profile has places.
     bool tiles() const { return tiles_; }
     bool hasPlaces() const;
@@ -132,6 +136,7 @@ private:
     struct Layout {
         QRect title, subtitle, field, list, message, buttons[2], card;
         QRect coordLabel[3], coordField[3];
+        QRect hint;
         int rowHeight = 0, visibleRows = 0;
         int cols = 1, tileGap = 0, tileW = 0, tileH = 0;   // the village grid (tiles_)
     };
@@ -139,6 +144,10 @@ private:
     void layoutWidgets();
     void setError(const QString& message);   // sets the message and places the boxes again (the line above them may give way)
     void setStage(Stage s);
+    /// UX-A7: what is on the screen changed. No Enter, Space or click answers it before kClickGuardMs from its first paint, so the second press of
+    /// a double press answers nothing. Esc and the arrows are never held.
+    void holdAnswers() { painted_ = false; }
+    bool answersHeld() const;
     void rebuildKeys();
     void rebuildItems();
     void prepareConfirm();
@@ -173,6 +182,8 @@ private:
     std::optional<City> pending_;
     QString error_;
     bool done_ = false;
+    bool painted_ = false;
+    std::int64_t paintedAtMs_ = 0;
     shell::KeyMap keys_;
     QueryEdit* query_;
     QLineEdit* lat_;
