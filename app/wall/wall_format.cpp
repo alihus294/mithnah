@@ -6,6 +6,7 @@
 #include "common/count_text.h"
 #include "text/arabic_digits.h"
 #include "wall/wall_strings.h"
+#include "wall/wall_turns.h"
 
 namespace mithnah::wall {
 
@@ -47,6 +48,32 @@ qint64 countdownNextChangeMs(qint64 remainingMs) {
     // they are not (an hour or more remains)
     const qint64 edge = sec >= 3600 ? (sec / 60) * 60 : sec;
     return std::max<qint64>(1, remainingMs - edge * 1000 + 1);
+}
+
+QString wallTimeText(int hour, int minute, bool twelveHour) {
+    const int shown = !twelveHour ? hour : hour % 12 == 0 ? 12 : hour % 12;
+    return text::arabicIndicNumber(shown) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2);
+}
+
+QString remainingText(common::UtcMs now, common::UtcMs at) {
+    using common::countedUnit;
+    using common::Unit;
+    const Remaining r = remainingUntil(now, at);
+    const std::int64_t h = r.minutes / 60, m = r.minutes % 60;
+    QString words;
+    if (r.minutes == 0) words = countedUnit(Unit::Second, r.seconds);
+    else if (h == 0) words = countedUnit(Unit::Minute, m);
+    else if (m == 0) words = countedUnit(Unit::Hour, h);
+    else words = common::joinedCounts(countedUnit(Unit::Hour, h), countedUnit(Unit::Minute, m));
+    return strings::countdownPrefix() + QLatin1Char(' ') + words;
+}
+
+QString wallDateText(const common::CivilDate& day, const hijri::HijriDate& date, bool night) {
+    return (night ? strings::nightOf() + QLatin1Char(' ') : QString()) + strings::weekdayName(common::weekday(day)) + QLatin1Char(' ') + hijriDayMonth(date);
+}
+
+QString wallGregorianText(const common::CivilDate& date) {
+    return text::arabicIndicNumber(date.d) + QLatin1Char(' ') + strings::gregorianMonthName(date.m);
 }
 
 bool isHonorific(const QString& title) {

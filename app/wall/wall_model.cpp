@@ -4,12 +4,14 @@
 
 #include "events/occasion.h"
 #include "hijri/maghrib_pivot.h"
+#include "prayer/prayer_names.h"
 #include "prayer/prayer_service.h"
 #include "text/arabic_digits.h"
 #include "time/time_source.h"
 #include "wall/prayer_instants.h"
 #include "wall/wall_format.h"
 #include "wall/wall_strings.h"
+#include "wall/wall_turns.h"
 
 namespace mithnah::wall {
 
@@ -38,6 +40,13 @@ QString kindLabel(events::EventKind k) {
     return strings::eventKindOther();
 }
 
+/// The full name of a cell: the wall has the room for "منتصف الليل" (ruling 887).
+QString fullName(const QString& key) {
+    for (const prayer::names::Name& n : prayer::names::kAll)
+        if (key == QLatin1String(n.key)) return QString::fromUtf8(n.ar);
+    return QString();
+}
+
 const char* nextKey(prayer::NextPrayerName n) {
     switch (n) {
         case prayer::NextPrayerName::Fajr: return "fajr";
@@ -62,6 +71,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     const ClockText clk = clockText(now.wall.hour, now.wall.minute, s.twelveHour);
     s.clockTime = clk.time;
     s.clockSuffix = clk.suffix;
+    s.wallClock = wallTimeText(now.wall.hour, now.wall.minute, s.twelveHour);
+    s.secondTurn = secondTurn(now.utc);
     s.drift = burnInDrift(now.utc);
     // typed free text: a telephone number in it keeps its typed order (text::keepPhoneNumbers, ruling 629); any other text is unchanged
     s.mosqueName = text::keepPhoneNumbers(cfg.mosqueName);
@@ -75,6 +86,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     // function says it for the wall and the phone (item 70, rulings 549 and 807): a phone's time that is kept counts down under a zone warning.
     const bool unsure = !now.noTimeSource && !time::countsDown(time::trustOf(now.warnings), now.tied);
     s.gregorian = gregorianText(now.wall.date);
+    s.wallGregorian = wallGregorianText(now.wall.date);
+    s.wallDate = strings::weekdayName(common::weekday(now.wall.date));   // until the calendar gives the Hijri day below
     s.bannerEnabled = cfg.features.announcementBanner;
     s.announcement = text::keepPhoneNumbers(cfg.announcementText);
     s.announcementHideSeconds = cfg.announcementAutoHideSeconds;
@@ -104,14 +117,16 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             PrayerCell c;
             c.key = QLatin1String(key);
             c.name = strings::prayerName(c.key);
+            c.wallName = fullName(c.key);
             if (t) {
                 const common::CivilDateTime f = local(*t);
                 const ClockText split = clockText(f.hour, f.minute, s.twelveHour);   // the one split timeOfDayText joins (M-G2 D3)
                 c.digits = split.time;
                 c.suffix = split.suffix;
                 c.time = timeText(*t);
+                c.wallTime = wallTimeText(f.hour, f.minute, s.twelveHour);
             } else {
-                c.digits = c.time = strings::noTime();
+                c.digits = c.time = c.wallTime = strings::noTime();
             }
             s.cells.push_back(c);
         };
@@ -133,8 +148,12 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             s.nextLabel = strings::nextPrayerLabel();   // B16 gives sunrise and midnight their own words in 1.0.5, with Q4 (ruling 871 A)
             s.nextName = strings::prayerName(key);
             s.nextTime = timeText(next->at);
-            s.countdown = unsure ? strings::timeUnconfirmed() : strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);
-            for (PrayerCell& c : s.cells) c.next = !unsure && c.key == key;   // tomorrow's fajr highlights the fajr cell, as the old row did
+            s.countdown = unsure ? strings::timeUnconfirmed() : remainingText(now.utc, next->at);
+            const common::CivilDateTime nextLocal = local(next->at);
+            for (PrayerCell& c : s.cells) {
+                c.next = !unsure && c.key == key;   // tomorrow's fajr highlights the fajr cell, as the old row did
+                if (c.next) c.wallTime = wallTimeText(nextLocal.hour, nextLocal.minute, s.twelveHour);   // and says tomorrow's time, which "remaining" counts to
+            }
         }
         s.prayers = PrayerAvailability::Available;
     }
@@ -148,6 +167,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             // "ليلة": the Islamic day began at maghrib, and the night lasts until fajr, so the word also stays after civil midnight
             const bool afterMidnightNight = cfg.features.maghribPivot && yesterdayDay && todayDay && now.utc < todayDay->fajr;
             s.hijri = hijriText(h.value(), pivot.eve || afterMidnightNight);
+            s.wallDate = wallDateText(pivot.civil, h.value(), pivot.eve || afterMidnightNight);
         }
         if (data.events) {
             auto te = events::eventsOn(*data.events, *ctx.calendar, pivot.civil);
@@ -185,9 +205,12 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         s.countdown.clear();
         s.nextAtMs = 0;
         s.clockTime = strings::noTime();
+        s.wallClock = strings::noTime();
         s.clockSuffix.clear();
         s.hijri.clear();
         s.gregorian.clear();
+        s.wallDate.clear();
+        s.wallGregorian.clear();
         s.hasEvent = false;
         s.event = EventLine();
         todays.clear();
@@ -201,10 +224,15 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.autoOccasion = mapOccasion(events::occasionFor(todays, events::OccasionOverride::Auto));
     s.occasion = mapOccasion(events::occasionFor(todays, ov));
 
+    std::optional<LookTimes> lookTimes;
+    if (todayDay && s.timeWarning != TimeWarning::ClockUnset) lookTimes = LookTimes{todayDay->sunrise, todayDay->maghrib};
+    s.look = lookAt(now.utc, lookTimes, s.occasion);
+
     // ---- the next instant at which anything shown can differ ----
     qint64 delay = common::kMsPerMinute - (static_cast<qint64>(now.wall.second) * 1000 + now.wall.millisecond);   // the clock's next minute
     if (delay <= 0) delay = common::kMsPerMinute;
-    if (s.hasNext && !unsure) delay = std::min<qint64>(delay, countdownNextChangeMs(s.nextAtMs - now.utc.ms));
+    if (s.hasNext && !unsure) delay = std::min<qint64>(delay, remainingNextChangeMs(now.utc, common::UtcMs{s.nextAtMs}));
+    if (const auto change = nextLookChange(now.utc, lookTimes, s.occasion)) delay = std::min<qint64>(delay, common::diffMs(*change, now.utc));
     if (cfg.features.maghribPivot && out.maghribToday && now.utc < *out.maghribToday) delay = std::min<qint64>(delay, common::diffMs(*out.maghribToday, now.utc));
     if (cfg.features.maghribPivot && todayDay && now.utc < todayDay->fajr) delay = std::min<qint64>(delay, common::diffMs(todayDay->fajr, now.utc));   // "ليلة" ends
     if (todays.size() > 1) delay = std::min<qint64>(delay, kEventRotationMs - common::floorMod(now.utc.ms, kEventRotationMs));

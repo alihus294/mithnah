@@ -9,6 +9,7 @@
 
 #include "theme/tokens.h"
 #include "wall/wall_layout.h"
+#include "wall/wall_looks.h"
 
 namespace mithnah::wall {
 
@@ -18,9 +19,11 @@ struct PrayerCell {
     QString time;    ///< "٠٥:١٢ ص" or "--:--": the whole time (the model's tests read it; the painter draws `digits` and `suffix`, and this only if `digits` is empty)
     QString digits;  ///< "٠٥:١٢" or "--:--": the run the five cells share one size for (M-G2 D3)
     QString suffix;  ///< "ص" / "م" with the 12 h clock, drawn as its own run at 0.6 of the digits (rule R7); empty with 24 h and with no time
+    QString wallName;   ///< the full name the wall draws ("منتصف الليل"); `name` is the short form
+    QString wallTime;   ///< what the wall draws: "٥:١٢" (wallTimeText); in the next cell the NEXT instant's time, which after midnight's is tomorrow's fajr
     bool next = false;
     bool operator==(const PrayerCell& o) const {
-        return key == o.key && name == o.name && time == o.time && digits == o.digits && suffix == o.suffix && next == o.next;
+        return key == o.key && name == o.name && time == o.time && digits == o.digits && suffix == o.suffix && wallName == o.wallName && wallTime == o.wallTime && next == o.next;
     }
     bool operator!=(const PrayerCell& o) const { return !(*this == o); }
 };
@@ -44,6 +47,13 @@ TimeWarning timeWarningFor(unsigned timeWarningBits);
 /// What the wall says about the last update (D8, ruling 569): one value, whichever happened last; its words are strings::updateDone() and
 /// strings::updateRolledBack(). The integration reads it from the update ledger (UpdateController::notice(), saved, its day counted only while the row is drawn: ruling 815).
 enum class UpdateNote { None, Updated, RolledBack };
+
+/// The event as the bottom line says it, nothing twice: today the title, with the kind before it only when the title does not say it; else
+/// "بعد ٣٣ يوماً: ..." with the title.
+struct EventLine;
+QString eventLineText(const EventLine& event);
+/// Today's event is a martyrdom: the line is drawn at its largest.
+bool isMartyrdom(const EventLine& event);
 
 /// The sentence of the warning row; empty for None.
 QString timeWarningText(TimeWarning warning);
@@ -81,16 +91,19 @@ struct WallState {
     bool securityFile = false;
     QString hijri;
     QString gregorian;
+    QString wallDate;       ///< "الاثنين ٧ شوال" / "ليلة الثلاثاء ٨ شوال": the wall's first date line (the weekday alone when there is no Hijri date)
+    QString wallGregorian;  ///< "١٥ مارس"
 
     // clock zone
     QString clockTime;
     QString clockSuffix;
+    QString wallClock;            ///< the clock as the wall draws it: "٧:٣٠", no leading zero and no ص / م
     QPoint drift;                 ///< design px, burn-in protection (applies to the whole clock zone)
     bool hasNext = false;
     QString nextLabel;            ///< the line above the next block (B16: it names a time, not a prayer, for sunrise and midnight); set and cleared with nextName
     QString nextName;
     QString nextTime;
-    QString countdown;            ///< "بعد ٣ ساعات و ٢٥ دقيقة"
+    QString countdown;            ///< "بعد ٣ ساعات و ٢٥ دقيقة" (remainingText); drawn only under a next cell, so timeUnconfirmed() is never on the wall: its notice says why
     qint64 nextAtMs = 0;
 
     // footer
@@ -100,10 +113,13 @@ struct WallState {
     // event strip
     bool hasEvent = false;
     EventLine event;
+    bool secondTurn = false;      ///< whose minute it is on the bottom line (wall_turns.h bottomLineFor)
 
     // look
     theme::Occasion occasion = theme::Occasion::Normal;       ///< effective (override, else today's event)
     theme::Occasion autoOccasion = theme::Occasion::Normal;   ///< from today's events alone (what the theme controller needs)
+
+    Look look = Look::Day;                                    ///< the plate and the three text colours (wall_looks.h)
 
     // announcement (config)
     bool bannerEnabled = false;
@@ -120,8 +136,8 @@ enum Group : unsigned {
     kGroupNextBlock = 1u << 3,   ///< label, prayer name and time (not the countdown)
     kGroupCountdown = 1u << 4,
     kGroupRow = 1u << 5,         ///< prayer cells, availability
-    kGroupEvent = 1u << 6,
-    kGroupLook = 1u << 7,        ///< occasion: everything repaints
+    kGroupEvent = 1u << 6,       ///< the event and whose turn the bottom line is
+    kGroupLook = 1u << 7,        ///< look or occasion: everything repaints
     kGroupBanner = 1u << 8,      ///< enabled flag or text: the layout may change
 };
 

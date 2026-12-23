@@ -36,19 +36,26 @@ QString prayersMissingText(PrayerAvailability a) {
     return QString();
 }
 
+bool isMartyrdom(const EventLine& e) { return e.today && e.kind == strings::eventKindShahadah(); }
+
+QString eventLineText(const EventLine& e) {
+    if (!e.today) return e.daysLabel + QStringLiteral(": ") + e.title;
+    return e.kind.isEmpty() || e.title.contains(e.kind) ? e.title : e.kind + QStringLiteral(": ") + e.title;
+}
+
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;
     if (a.mosqueName != b.mosqueName || a.locationName != b.locationName || a.defaultLocation != b.defaultLocation || a.timeWarning != b.timeWarning ||
         a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.updateNote != b.updateNote || a.securityFile != b.securityFile)
         g |= kGroupMasthead;
-    if (a.hijri != b.hijri || a.gregorian != b.gregorian) g |= kGroupDates;
-    if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix) g |= kGroupClock;
+    if (a.hijri != b.hijri || a.gregorian != b.gregorian || a.wallDate != b.wallDate || a.wallGregorian != b.wallGregorian) g |= kGroupDates;
+    if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix || a.wallClock != b.wallClock) g |= kGroupClock;
     if (a.drift != b.drift) g |= kGroupClock | kGroupNextBlock | kGroupCountdown;   // the whole clock zone moves
     if (a.hasNext != b.hasNext || a.nextLabel != b.nextLabel || a.nextName != b.nextName || a.nextTime != b.nextTime) g |= kGroupNextBlock;
     if (a.countdown != b.countdown) g |= kGroupCountdown;
     if (a.prayers != b.prayers || a.cells != b.cells) g |= kGroupRow;
-    if (a.hasEvent != b.hasEvent || !(a.event == b.event)) g |= kGroupEvent;
-    if (a.occasion != b.occasion) g |= kGroupLook;
+    if (a.hasEvent != b.hasEvent || !(a.event == b.event) || a.secondTurn != b.secondTurn) g |= kGroupEvent;
+    if (a.occasion != b.occasion || a.look != b.look) g |= kGroupLook;
     if (a.bannerEnabled != b.bannerEnabled || a.announcement != b.announcement || a.announcementHideSeconds != b.announcementHideSeconds)
         g |= kGroupBanner;
     if (a.twelveHour != b.twelveHour) g |= kGroupClock | kGroupRow | kGroupNextBlock;

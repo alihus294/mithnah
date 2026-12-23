@@ -8,6 +8,7 @@
 
 #include "text/arabic_digits.h"
 #include "wall/wall_format.h"
+#include "wall/wall_turns.h"
 #include "wall_test_support.h"
 
 using namespace mithnah;
@@ -103,6 +104,57 @@ private slots:
         QCOMPARE(hijriText(hijri::HijriDate{1448, 7, 3}), QStringLiteral("٣ رجب ١٤٤٨ هـ"));
         QCOMPARE(hijriText(hijri::HijriDate{1448, 7, 3}, true), QStringLiteral("ليلة ٣ رجب ١٤٤٨ هـ"));
         QCOMPARE(hijriDayMonth(hijri::HijriDate{1448, 9, 21}), QStringLiteral("٢١ رمضان"));
+    }
+
+    void wallTimesHaveNoLeadingZeroAndNoSuffix() {
+        QCOMPARE(wallTimeText(4, 5, true), QStringLiteral("٤:٠٥"));
+        QCOMPARE(wallTimeText(0, 5, true), QStringLiteral("١٢:٠٥"));
+        QCOMPARE(wallTimeText(18, 4, true), QStringLiteral("٦:٠٤"));
+        QCOMPARE(wallTimeText(18, 4, false), QStringLiteral("١٨:٠٤"));
+        QCOMPARE(wallTimeText(0, 5, false), QStringLiteral("٠:٠٥"));
+    }
+
+    void remainingWording() {
+        const auto said = [](qint64 left) { return remainingText(common::UtcMs{0}, common::UtcMs{left}); };
+        QCOMPARE(said(87 * 60000), QStringLiteral("بعد ساعة و ٢٧ دقيقة"));
+        QCOMPARE(said(120 * 60000), QStringLiteral("بعد ساعتين"));   // a part that is zero is not said
+        QCOMPARE(said(34 * 60000), QStringLiteral("بعد ٣٤ دقيقة"));
+        QCOMPARE(said(60000), QStringLiteral("بعد دقيقة"));
+        QCOMPARE(said(59999), QStringLiteral("بعد ٥٩ ثانية"));
+        QCOMPARE(said(-5), QStringLiteral("بعد ٠ ثانية"));
+    }
+
+    /// The clock's minute and the minutes that remain add up to the minute of the time, whatever the seconds of either; the change is exact.
+    void remainingAddsUpAndItsChangeIsExact() {
+        for (const qint64 at : {qint64(7200000), qint64(7230500)})   // a whole minute (the prayers) and not (the night's middle)
+            for (qint64 now = at - 3 * 3600000; now < at; now += 997) {
+                const Remaining r = remainingUntil(common::UtcMs{now}, common::UtcMs{at});
+                if (r.minutes > 0) QCOMPARE(common::floorDiv(now, 60000) + r.minutes, common::floorDiv(at, 60000));
+                else QVERIFY(at - now < 60000 && r.seconds == (at - now) / 1000);
+                const qint64 d = remainingNextChangeMs(common::UtcMs{now}, common::UtcMs{at});
+                const Remaining last = remainingUntil(common::UtcMs{now + d - 1}, common::UtcMs{at}), then = remainingUntil(common::UtcMs{now + d}, common::UtcMs{at});
+                QVERIFY(d >= 1 && last.minutes == r.minutes && last.seconds == r.seconds);
+                if (now + d <= at) QVERIFY(then.minutes != r.minutes || then.seconds != r.seconds);
+            }
+    }
+
+    /// Today's event and an announcement are never displaced; a notice silences only the coming event and the salawat.
+    void theBottomLineHasOneThing() {
+        for (const bool notice : {false, true})
+            for (const bool second : {false, true}) {
+                QVERIFY(bottomLineFor(true, false, false, notice, second) == BottomLine::TodayEvent);
+                QVERIFY(bottomLineFor(false, true, true, notice, second) == BottomLine::Announcement);
+                QVERIFY(bottomLineFor(true, true, false, notice, second) == (second ? BottomLine::Announcement : BottomLine::TodayEvent));
+            }
+        QVERIFY(bottomLineFor(false, false, true, false, false) == BottomLine::ComingEvent);
+        QVERIFY(bottomLineFor(false, false, true, false, true) == BottomLine::Salawat);
+        QVERIFY(bottomLineFor(false, false, false, false, false) == BottomLine::Salawat);
+        QVERIFY(bottomLineFor(false, false, true, true, false) == BottomLine::None);
+        QVERIFY(!secondTurn(common::UtcMs{59999}) && secondTurn(common::UtcMs{60000}) && !secondTurn(common::UtcMs{120000}));
+        QCOMPARE(announcementPage(11999, 3), 0);
+        QCOMPARE(announcementPage(12000, 3), 1);
+        QCOMPARE(announcementPage(36000, 3), 0);
+        QCOMPARE(announcementPage(99999, 1), 0);
     }
 
     void marquee() {

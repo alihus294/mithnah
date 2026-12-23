@@ -247,9 +247,9 @@ private slots:
     /// Phase 2: while the time is not confirmed the wall counts nothing down to it and points at no cell; the times stay.
     void anUnconfirmedTimeHasNoCountdownAndNoNextCell() {
         const WallContext ctx = contextFor(najafConfig());
-        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -(7 * 60000 + 9500));
+        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -9500);
         const WallComputation sure = computeWall(ctx, momentAt(at));
-        QVERIFY(sure.nextChangeMs <= 1000);   // the last minutes are counted in seconds
+        QVERIFY(sure.nextChangeMs <= 1000);   // the last minute is counted in seconds
         for (const unsigned bits : {unsigned(time::kTimeWarningOsOffsetDisagrees), unsigned(time::kTimeWarningBeforeLastSeen),
                                     unsigned(time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed)}) {
             const WallComputation c = computeWall(ctx, momentAt(at, bits));
@@ -271,7 +271,7 @@ private slots:
     /// and points at the next cell, with the warning row still up. A plain wall under the same warning does not (above); a Doubt never does.
     void aPhoneTimeUnderAZoneWarningCountsDown() {
         const WallContext ctx = contextFor(najafConfig());
-        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -(7 * 60000 + 9500));
+        const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -9500);
         const WallComputation sure = computeWall(ctx, momentAt(at));
         Moment m = momentAt(at, time::kTimeWarningOsOffsetDisagrees);
         m.tied = true;
@@ -486,6 +486,68 @@ private slots:
         QCOMPARE(t.mosqueName, cfg.mosqueName);
         QCOMPARE(t.locationName, cfg.location.name);
         QCOMPARE(t.announcement, cfg.announcementText);
+    }
+
+    /// Ruling 887: what the wall itself draws. No leading zero, no ص / م, no year; the clock and what remains add up to the time in the column for the
+    /// whole of the minute; the night has its full name.
+    void theWallsOwnWords() {
+        const WallContext ctx = contextFor(najafConfig());
+        const WallState noon = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        const common::UtcMs at = common::plusMs(common::UtcMs{noon.nextAtMs}, -87 * 60000);
+        for (const int ms : {0, 1, 30000, 59999}) QCOMPARE(computeWall(ctx, momentAt(common::plusMs(at, ms))).state.countdown, QStringLiteral("بعد ساعة و ٢٧ دقيقة"));
+        QCOMPARE(noon.wallClock, QStringLiteral("١٠:٠٠"));
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 7, 5))).state.wallClock, QStringLiteral("٧:٠٥"));
+        QCOMPARE(noon.wallGregorian, QStringLiteral("١٥ مارس"));
+        QCOMPARE(noon.wallDate, QStringLiteral("الاثنين ") + hijriDayMonth(jafari().toHijri(common::CivilDate{2027, 3, 15}).value()));
+        QCOMPARE(noon.cells[4].wallName, QStringLiteral("منتصف الليل"));
+        for (const PrayerCell& cell : noon.cells) QVERIFY2(!cell.wallTime.startsWith(QStringLiteral("٠")) && !cell.wallTime.contains(QLatin1Char(' ')), qPrintable(cell.wallTime));
+    }
+
+    /// From maghrib to fajr the line names the night of the coming day, its weekday included, and civil midnight does not change it.
+    void theDateLineNamesTheNight() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::UtcMs maghrib = *computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 12, 0))).maghribToday;
+        const QString tuesday = QStringLiteral("الثلاثاء ") + hijriDayMonth(jafari().toHijri(common::CivilDate{2027, 3, 16}).value());
+        const QString night = QStringLiteral("ليلة ") + tuesday;
+        QVERIFY(computeWall(ctx, momentAt(common::plusMs(maghrib, -1))).state.wallDate.startsWith(QStringLiteral("الاثنين ")));
+        QCOMPARE(computeWall(ctx, momentAt(maghrib)).state.wallDate, night);
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 3, 0))).state.wallDate, night);
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 12, 0))).state.wallDate, tuesday);
+        QCOMPARE(computeWall(ctx, momentAt(maghrib)).state.wallGregorian, QStringLiteral("١٥ مارس"));   // the civil date does not turn at maghrib
+    }
+
+    /// The look is part of the state and of the wake-up: 60 minutes before maghrib and 45 after it, to the millisecond; an unset clock has the day look.
+    void theLookTurnsInItsInstant() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::UtcMs maghrib = *computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 12, 0))).maghribToday;
+        for (const int minutes : {-kMaghribLookBeforeMinutes, kMaghribLookAfterMinutes}) {
+            const common::UtcMs turn = common::plusMs(maghrib, minutes * common::kMsPerMinute);
+            const WallComputation before = computeWall(ctx, momentAt(common::plusMs(turn, -700)));
+            const WallComputation after = computeWall(ctx, momentAt(turn));
+            QVERIFY(before.state.look != after.state.look);
+            QVERIFY(before.nextChangeMs <= 700);
+            QVERIFY(changedGroups(before.state, after.state) & kGroupLook);
+        }
+        QVERIFY(computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 23, 0))).state.look != Look::Day);
+        QVERIFY(computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 10, 0))).state.look == Look::Mourning);
+        QVERIFY(computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 23, 0), time::kTimeWarningBeforeBuild)).state.look == Look::Day);
+    }
+
+    /// The bottom line says nothing twice.
+    void theEventLineHasTheKindOnlyWhenTheTitleDoesNot() {
+        EventLine e;
+        e.today = true;
+        e.kind = strings::eventKindShahadah();
+        e.title = QStringLiteral("شهادة الإمام موسى الكاظم عليه السلام");
+        QCOMPARE(eventLineText(e), e.title);
+        QVERIFY(isMartyrdom(e));
+        e.kind = strings::eventKindEid();
+        e.title = QStringLiteral("يوم الغدير");
+        QCOMPARE(eventLineText(e), QStringLiteral("عيد: يوم الغدير"));
+        QVERIFY(!isMartyrdom(e));
+        e.today = false;
+        e.daysLabel = daysLabel(33);
+        QCOMPARE(eventLineText(e), QStringLiteral("بعد ٣٣ يوماً: يوم الغدير"));
     }
 
     /// The timer's promise: nothing shown differs at any instant before nextChangeMs, and something does at it.

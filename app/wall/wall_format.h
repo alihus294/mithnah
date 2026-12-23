@@ -26,6 +26,15 @@ QString countdownText(qint64 remainingMs);
 /// shown, the next whole minute while only hours and minutes are.
 qint64 countdownNextChangeMs(qint64 remainingMs);
 
+/// What the wall shows of a time (ruling 887): no leading zero and no ص / م: "٧:٣٠", "١١:٥١"; in 24 h "١٩:٣٠".
+QString wallTimeText(int hour, int minute, bool twelveHour);
+/// wall_turns.h remainingUntil in words, with "بعد": "بعد ساعة و ٢٧ دقيقة", "بعد ٣٤ دقيقة", and in the last minute "بعد ٥٩ ثانية".
+QString remainingText(common::UtcMs now, common::UtcMs at);
+/// "الاثنين ٧ شوال"; with `night` "ليلة الثلاثاء ٨ شوال". `day` is the civil day the Hijri date belongs to (hijri::pivotedDay).
+QString wallDateText(const common::CivilDate& day, const hijri::HijriDate& date, bool night);
+/// "١٥ مارس".
+QString wallGregorianText(const common::CivilDate& date);
+
 /// The old HONORIFIC_RE: the title names an Imam, the Prophet or Fatima, so a circled "ع" follows it.
 bool isHonorific(const QString& title);
 /// "اليوم" / "غداً" / "بعد يومين" / "بعد ٣ أيام" / "بعد ١١ يوماً" (G48: common::dayCountText, the one formatter).
