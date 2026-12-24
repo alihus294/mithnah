@@ -239,7 +239,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         QRect text = content;
         int y = text.top();
         const bool asking = hub_->firewallStatus() == FirewallStatus::Asking;
-        block(&text, &y, str(asking ? Str::FirewallAskingTitle : Str::FirewallMissingTitle), theme::type::kHeading, look.pal.textPrimary, Qt::AlignRight, true);
+        block(&text, &y, str(asking ? Str::FirewallAskingTitle : Str::FirewallMissingTitle), theme::type::kTitle, look.pal.textPrimary, Qt::AlignRight, true);
         block(&text, &y, str(asking ? Str::FirewallAskingText : Str::FirewallMissingText), theme::type::kBody * 1.25, look.pal.textSecondary);
         if (!asking) {
             block(&text, &y, str(Str::FirewallMissingNote), theme::type::kBody * 0.9, look.pal.textMuted);
@@ -311,7 +311,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     } else if (st.network == N::Offline) {
         QRect text = content;
         int y = text.top();
-        block(&text, &y, str(Str::OfflineTitle), theme::type::kHeading * 0.8, look.pal.textPrimary, Qt::AlignRight, true);
+        block(&text, &y, str(Str::OfflineTitle), theme::type::kTitle, look.pal.textPrimary, Qt::AlignRight, true);
         for (const QString& s : offlineParagraphs()) {
             const bool note = s == str(Str::HotspotNote);
             const bool firewall = s == str(Str::OfflineFirewall);
@@ -323,7 +323,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     } else {
         QRect text = content;
         int y = text.top();
-        block(&text, &y, str(Str::StoppedTitle), theme::type::kHeading * 0.8, look.pal.textPrimary, Qt::AlignRight, true);
+        block(&text, &y, str(Str::StoppedTitle), theme::type::kTitle, look.pal.textPrimary, Qt::AlignRight, true);
         block(&text, &y, str(Str::StoppedText), theme::type::kBody, look.pal.textSecondary);
         if (!error_.isEmpty()) block(&text, &y, error_, kit::kNoteText, look.pal.dangerText);
     }
