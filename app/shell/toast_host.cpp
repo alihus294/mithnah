@@ -34,6 +34,7 @@ void ToastHost::post(const ToastSpec& spec) {
     raise();
     startTimer();
     update();
+    emit changed();
 }
 
 void ToastHost::startTimer() {
@@ -62,6 +63,7 @@ void ToastHost::dismissCurrent() {
     hovering_ = false;
     QWidget::hide();
     emit dismissed(key);
+    emit changed();
 }
 
 void ToastHost::relayout() { layoutToast(); }

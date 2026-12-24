@@ -50,6 +50,8 @@ public:
     int scrollOffset() const { return scroll_; }
     /// Where a row is on the screen now (widget coordinates, scroll applied); an empty rect when there is no such row. For tests.
     QRect rowRect(const QString& rowId) const;
+    /// Where the key line at the foot of the screen is drawn; empty while a message covers its place. For tests.
+    QRect footerRect() const;
     /// The tab's button in the tab strip, as painted now (tests).
     QRect tabRect(Tab tab) const;
     /// The area the rows are drawn in (widget coordinates). For tests.
@@ -228,6 +230,7 @@ private:
     int scroll_ = 0;
     QRect followedShape_;          ///< the update's lines the list last followed, by their height and their top from the status line (paintEvent): the list follows them again only when they, or the viewport, changed
     int followedViewportHeight_ = -1;
+    int seenViewportHeight_ = 0;   ///< the list's height at the last paint (a message over the foot of the list shortens it)
     shell::KeyMap keys_;
     QTimer stepTimer_;
     QTimer clockTimer_;   ///< the time tab re-reads the app's clock when the minute changes (single shot, only while that tab is shown)

@@ -47,6 +47,8 @@ public:
 
 signals:
     void dismissed(const QString& key);
+    /// A message came up, was replaced or left: a screen under it that keeps clear of it lays itself out again.
+    void changed();
 
 protected:
     void paintEvent(QPaintEvent*) override;

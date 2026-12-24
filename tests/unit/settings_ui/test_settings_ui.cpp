@@ -1069,6 +1069,38 @@ private slots:
 
     // ---- the toast that offers undo ------------------------------------------------------------------------------------------------------
 
+    /// While a message is up: no key line under it, the list ends above it and the focused row is clear of it. When it leaves, both come back.
+    void aMessageAtTheFootCoversNeitherTheKeyLineNorTheFocusedRow() {
+        SettingsFixture f;
+        f.startSettings();
+        for (const QSize size : {QSize(1280, 720), QSize(1920, 1080)}) {
+            f.win().resize(size);
+            SettingsOverlay* s = f.openSettings();
+            s->setGeometry(QRect(QPoint(0, 0), size));
+            s->setTab(Tab::Prayer);
+            s->focusRow(s->currentRows().last().id);   // the row at the foot of the list, where the message comes
+            s->grab();
+            const QRect footer = s->footerRect();
+            const QRect full = s->rowsViewport();
+            QVERIFY(!footer.isEmpty());
+            shell::ToastSpec t;
+            t.key = QStringLiteral("settings.undo");
+            t.title = QStringLiteral("حُفظ");
+            t.actionLabel = QStringLiteral("تراجع");
+            f.win().toasts()->post(t);
+            s->grab();
+            const int top = s->mapFrom(&f.win(), f.win().toasts()->pos()).y();
+            QVERIFY(s->footerRect().isEmpty());
+            QVERIFY2(s->rowsViewport().bottom() < top, qPrintable(QStringLiteral("%1 %2").arg(s->rowsViewport().bottom()).arg(top)));
+            const QRect row = s->rowRect(s->focusedRowId());
+            QVERIFY2(!row.isNull() && row.bottom() < top, qPrintable(QStringLiteral("%1: %2 %3").arg(s->focusedRowId()).arg(row.bottom()).arg(top)));
+            f.win().toasts()->dismissCurrent();
+            QCOMPARE(s->footerRect(), footer);
+            QCOMPARE(s->rowsViewport(), full);
+            f.ov().closeTop();
+        }
+    }
+
     void undoToastOnlyForAChangeMadeOnTheScreenWhileItIsOpen() {
         SettingsFixture f;
         f.startSettings();

@@ -184,6 +184,8 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     // A toast lies above everything, closes on one press and is no overlay (review T1: the stick's «update is ready», the guard's own refusal): its second press
     // falls on the tab as well, so its dismissal holds the buttons back too.
     connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { startTimeGuard(); });
+    // the list and the key line make room for a message while it is up (currentView)
+    connect(&host_.toasts(), &shell::ToastHost::changed, this, [this] { update(); });
 
     applyGate(gate_.probe(host_.config.config().supportContact));
 }
@@ -418,6 +420,13 @@ SettingsOverlay::View SettingsOverlay::currentView(const kit::Look& look) const 
     const Fit form = fit();   // once: fit() lays the whole tab out up to ten times
     v.rows = rowsAt(form.level);
     v.l = computeLayout(v.rows, look, form);
+    // A message at the foot of the window would cut the key line in half and cover the last row: while it is up the line is not drawn and the list ends
+    // above it, so the focused row is scrolled clear of it. Only here: the fit (sizes and spacing) does not change under a message.
+    if (const shell::ToastHost& toast = host_.toasts(); toast.isShowing()) {
+        const int top = mapFrom(window(), toast.pos()).y() - look.px(theme::space::k2);
+        v.l.footer = QRect();
+        v.l.viewport.setHeight(std::clamp(top - v.l.viewport.top(), 0, v.l.viewport.height()));
+    }
     return v;
 }
 
@@ -1193,6 +1202,11 @@ QRect SettingsOverlay::rowRect(const QString& rowId) const {
     return QRect();
 }
 
+QRect SettingsOverlay::footerRect() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return currentView(look).l.footer;
+}
+
 QRect SettingsOverlay::rowsViewport() const {
     const kit::Look look(&host_.theme, window()->size());
     return currentView(look).l.viewport;
@@ -1289,7 +1303,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     const bool updateMoved = onUpdate && (shape != followedShape_ || l.viewport.height() != followedViewportHeight_);
     followedShape_ = shape;
     followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
-    if (focusId_ != focusSeen_ || updateMoved) {
+    // a message that came up over the foot of the list: a focused row that was seen whole is scrolled out from under it
+    bool covered = false;
+    if (l.viewport.height() < seenViewportHeight_) {
+        const QRect r = followedArea(l, rows);
+        covered = !r.isNull() && r.top() >= scroll_ && r.bottom() < scroll_ + seenViewportHeight_;
+    }
+    seenViewportHeight_ = l.viewport.height();
+    if (focusId_ != focusSeen_ || updateMoved || covered) {
         ensureFocusVisible(l, rows);
         focusSeen_ = focusId_;
     } else {
