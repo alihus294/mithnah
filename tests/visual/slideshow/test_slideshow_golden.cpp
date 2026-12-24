@@ -119,7 +119,8 @@ private slots:
     void resumed768() { check(QStringLiteral("resumed-1366x768"), QSize(1366, 768), 1, false, false, QStringLiteral("normal"), true); }
     void resumed1080() { check(QStringLiteral("resumed-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("normal"), true); }
     void resumed720XLarge() { check(QStringLiteral("resumed-1280x720-x-large"), QSize(1280, 720), 1, false, false, QStringLiteral("normal"), true, QStringLiteral("x-large")); }
-    void textEid1080() { check(QStringLiteral("text-eid-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("eid")); }
+    // an Eid day has the day look (ruling 887), so the one other look of a dua is a martyrdom's
+    void textShahadah1080() { check(QStringLiteral("text-shahadah-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("shahadah")); }
 };
 
 QTEST_MAIN(TestSlideshowGolden)
