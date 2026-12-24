@@ -127,6 +127,34 @@ private slots:
         QCOMPARE(kmText(32.4), QStringLiteral("٣٢"));
     }
 
+    /// The card is as high as its content and no line of it runs over its edge or under the buttons: coordinates, the near line and the times.
+    void theCardHoldsAllItsLinesAboveTheButtons() {
+        testutil::ShellFixture f;
+        f.start();
+        Card card = najafCard();
+        card.coordinates = QStringLiteral("العرض ٣٢٫٠٢٥٦، الطول ٤٤٫٣٢٦٩");
+        card.nearLine = QStringLiteral("قرب: النجف الأشرف، ١٫٨ كم");
+        auto* o = new ConfirmOverlay(f.rt->host(), card, DefaultFocus::No);
+        QVERIFY(f.ov().open(o));
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+            for (const QSize& size : {QSize(1280, 720), QSize(1024, 768), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                o->setGeometry(QRect(QPoint(0, 0), size));
+                const CardLayout l = o->cardLayout();
+                const QString at = QStringLiteral("%1x%2 %3: content %4, card %5, button %6").arg(size.width()).arg(size.height()).arg(QLatin1String(textSize))
+                                       .arg(l.contentBottom).arg(l.card.bottom()).arg(o->buttonRect(0).top());
+                QVERIFY2(!l.values.isEmpty() && l.contentBottom == l.values.bottom() + 1, qPrintable(at));
+                QVERIFY2(l.contentBottom <= l.card.bottom() + 1, qPrintable(at));
+                QVERIFY2(l.card.bottom() < o->buttonRect(0).top() && l.card.bottom() < o->buttonRect(1).top(), qPrintable(at));
+                QVERIFY2(l.name.bottom() < l.coords.top() && l.coords.bottom() < l.nearLine.top() && l.nearLine.bottom() < l.heading.top()
+                             && l.heading.bottom() < l.names.top() && l.names.bottom() < l.values.top(), qPrintable(at));
+                const settings::kit::Look look(&f.rt->host().theme, size);
+                QVERIFY2(look.textPx(kTimeValueDesignPx * l.timeScale) >= std::min(28, look.textPx(kTimeValueDesignPx)), qPrintable(at));
+            }
+        }
+    }
+
     void aPhonesProposalStartsOnNoSoEnterDeclines() {
         testutil::ShellFixture f;
         f.start();

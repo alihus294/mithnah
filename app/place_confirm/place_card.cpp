@@ -2,6 +2,8 @@
 
 #include <QPainter>
 
+#include <algorithm>
+
 #include "config/day.h"
 #include "config/region_profile.h"
 #include "place_confirm/strings_ar.h"
@@ -76,45 +78,109 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
     return card;
 }
 
-int paintCard(QPainter* p, const kit::Look& look, const QRect& rect, const Card& card) {
+namespace {
+
+CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note, bool tight, double lineScale, double timeScale) {
+    CardLayout l;
+    l.tight = tight;
+    l.lineScale = lineScale;
+    l.timeScale = timeScale;
     const int pad = look.px(14);
-    kit::drawCard(p, look, rect);
-    const QRect inner = rect.adjusted(pad * 2, pad, -pad * 2, -pad);
-    int y = inner.top();
-    text::TextStyle nameStyle = kit::style(look, theme::type::kTitle, look.pal.accentBright, Qt::AlignHCenter);
+    const int padY = tight ? look.px(6) : pad;
+    const int left = room.left() + pad * 2;
+    const int width = room.width() - pad * 4;
+    int y = room.top() + padY;
+    l.contentBottom = y;
+    // one row: at the normal spacing as high as `loose`, tight as high as the ink of its own words
+    const auto row = [&](QRect& out, kit::InkSpan& ink, double design, const QStringList& words, int loose, int gapAfter) {
+        int h = loose;
+        if (tight) {
+            ink = kit::inkSpan(look, design, words);
+            h = ink.height();
+        }
+        out = QRect(left, y, width, h);
+        l.contentBottom = y + h;
+        y += h + (tight ? look.px(4) : gapAfter);
+    };
+    const double title = theme::type::kTitle * lineScale;
+    const double line = kCardLine * lineScale;
+    row(l.name, l.nameInk, title, {card.name}, kit::linePitch(look, title), look.px(6));
+    if (!card.coordinates.isEmpty())   // only a point somebody typed, pasted or proposed (ruling 204)
+        row(l.coords, l.coordsInk, line, {str(Str::Coords), card.coordinates}, kit::linePitch(look, line) + look.px(4), 0);
+    if (!card.nearLine.isEmpty()) row(l.nearLine, l.nearInk, line, {card.nearLine}, kit::linePitch(look, line) + look.px(4), 0);
+    if (!card.times.isEmpty() || card.clockUnset) {
+        if (!tight) y += look.px(8);
+        // tight rows: the pitch of a line allows for tall marks that none of these words has
+        const int headingH = look.textPx(56 * lineScale);
+        if (card.clockUnset) {
+            row(l.heading, l.headingInk, line, {str(Str::ClockUnset)}, headingH, 0);
+        } else {
+            row(l.heading, l.headingInk, kCardNote * lineScale, {str(Str::TimesToday)}, headingH, look.px(8));
+            QStringList names, values;
+            for (const TimeCell& t : card.times) {
+                names << t.name;
+                values << t.time;
+            }
+            row(l.names, l.namesInk, kTimeNameDesignPx * timeScale, names, look.textPx(58 * timeScale), 0);
+            row(l.values, l.valuesInk, kTimeValueDesignPx * timeScale, values, look.textPx(64 * timeScale), 0);
+        }
+    }
+    if (!note.isEmpty()) {
+        y = l.contentBottom + look.px(tight ? 4 : 12);
+        const int h = kit::blockHeight(note, kit::style(look, theme::type::kBody * lineScale, look.pal.textSecondary, Qt::AlignHCenter), width);
+        l.note = QRect(left, y, width, h);
+        l.contentBottom = y + h;
+    }
+    l.card = QRect(room.left(), room.top(), room.width(), l.contentBottom + padY - room.top());
+    return l;
+}
+
+}  // namespace
+
+CardLayout layoutCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note) {
+    CardLayout l = measureCard(look, room, card, note, false, 1, 1);
+    // ruling 203: the times are not shrunk under 28 px on the screen
+    const double timeFloor = std::min(1.0, 28.0 / look.textPx(kTimeValueDesignPx));
+    for (int step = 0; step <= 10 && l.card.height() > room.height(); ++step) {
+        const double scale = 1.0 - 0.05 * step;
+        l = measureCard(look, room, card, note, true, scale, std::max(scale, timeFloor));
+    }
+    return l;
+}
+
+void paintCard(QPainter* p, const kit::Look& look, const QRect& room, const Card& card, const QString& note) {
+    const CardLayout l = layoutCard(look, room, card, note);
+    kit::drawCard(p, look, l.card);
+    const auto line = [&](const QRect& r, const kit::InkSpan& ink, const QString& s, const text::TextStyle& st) {
+        if (l.tight)
+            kit::drawInkLine(p, r, s, st, ink);
+        else
+            kit::drawLine(p, r, s, st);
+    };
+    const double size = kCardLine * l.lineScale;
+    text::TextStyle nameStyle = kit::style(look, theme::type::kTitle * l.lineScale, look.pal.accentBright, Qt::AlignHCenter);
     nameStyle.weight = text::kStrong;
-    kit::drawLine(p, QRect(inner.left(), y, inner.width(), kit::linePitch(look, theme::type::kTitle)), card.name, nameStyle);
-    y += kit::linePitch(look, theme::type::kTitle) + look.px(6);
-    if (!card.coordinates.isEmpty()) {   // only a point somebody typed, pasted or proposed (ruling 204)
-        const int h = kit::linePitch(look, kCardLine) + look.px(4);
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), str(Str::Coords), kit::style(look, kCardLine, look.pal.textMuted, Qt::AlignRight));
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.coordinates, kit::style(look, kCardLine, look.pal.textPrimary, Qt::AlignLeft));
-        y += h;
+    line(l.name, l.nameInk, card.name, nameStyle);
+    if (!l.coords.isEmpty()) {
+        line(l.coords, l.coordsInk, str(Str::Coords), kit::style(look, size, look.pal.textMuted, Qt::AlignRight));
+        line(l.coords, l.coordsInk, card.coordinates, kit::style(look, size, look.pal.textPrimary, Qt::AlignLeft));
     }
-    if (!card.nearLine.isEmpty()) {
-        const int h = kit::linePitch(look, kCardLine) + look.px(4);
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.nearLine, kit::style(look, kCardLine, look.pal.accentBright, Qt::AlignHCenter));
-        y += h;
-    }
-    if (card.times.isEmpty() && !card.clockUnset) return y;
-    y += look.px(8);
-    // ruling 203: the times are 40 design px (about 29 px on a 720p screen), names in the normal text colour
-    const int th = look.textPx(56);   // tight rows: the pitch of a line allows for tall marks that none of these words has
+    if (!l.nearLine.isEmpty()) line(l.nearLine, l.nearInk, card.nearLine, kit::style(look, size, look.pal.accentBright, Qt::AlignHCenter));
     if (card.clockUnset) {
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::ClockUnset), kit::style(look, kCardLine, look.pal.textPrimary, Qt::AlignHCenter));
-        return y + th;
+        line(l.heading, l.headingInk, str(Str::ClockUnset), kit::style(look, size, look.pal.textPrimary, Qt::AlignHCenter));
+    } else if (!card.times.isEmpty()) {
+        line(l.heading, l.headingInk, str(Str::TimesToday), kit::style(look, kCardNote * l.lineScale, look.pal.textMuted, Qt::AlignHCenter));
+        const int cellW = l.names.width() / static_cast<int>(card.times.size());
+        const text::TextStyle nameCell = kit::style(look, kTimeNameDesignPx * l.timeScale, look.pal.textPrimary, Qt::AlignHCenter);
+        const text::TextStyle valueCell = kit::style(look, kTimeValueDesignPx * l.timeScale, look.pal.textPrimary, Qt::AlignHCenter);
+        for (int i = 0; i < card.times.size(); ++i) {
+            const int x = l.names.right() + 1 - (i + 1) * cellW;   // the first prayer at the right
+            line(QRect(x, l.names.top(), cellW, l.names.height()), l.namesInk, card.times[i].name, nameCell);
+            line(QRect(x, l.values.top(), cellW, l.values.height()), l.valuesInk, card.times[i].time, valueCell);
+        }
     }
-    kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::TimesToday), kit::style(look, kCardNote, look.pal.textMuted, Qt::AlignHCenter));
-    y += th + look.px(8);
-    const int cellW = inner.width() / card.times.size();
-    const int nh = look.textPx(58);
-    const int vh = look.textPx(64);
-    for (int i = 0; i < card.times.size(); ++i) {
-        const int x = inner.right() + 1 - (i + 1) * cellW;   // the first prayer at the right
-        kit::drawLine(p, QRect(x, y, cellW, nh), card.times[i].name, kit::style(look, kTimeNameDesignPx, look.pal.textPrimary, Qt::AlignHCenter));
-        kit::drawLine(p, QRect(x, y + nh, cellW, vh), card.times[i].time, kit::style(look, kTimeValueDesignPx, look.pal.textPrimary, Qt::AlignHCenter));
-    }
-    return y + nh + vh;
+    if (!l.note.isEmpty())
+        kit::drawBlock(p, l.note, note, kit::style(look, theme::type::kBody * l.lineScale, look.pal.textSecondary, Qt::AlignHCenter));
 }
 
 }  // namespace mithnah::place_confirm

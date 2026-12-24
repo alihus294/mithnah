@@ -870,6 +870,43 @@ private slots:
         QVERIFY(!o->confirmCard().nearLine.isEmpty());
     }
 
+    /// The first screen's card, for the region question (with its sentence) and for a typed point: every line inside the card, the card above the
+    /// line that says how to answer and above the buttons, at every window and text size.
+    void theFirstScreensCardHoldsItsLinesAboveTheButtons() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        const auto check = [&](const QString& stage) {
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1024, 768), QSize(1366, 768), QSize(1920, 1080)}) {
+                    f.win().resize(size);
+                    o->setGeometry(QRect(QPoint(0, 0), size));
+                    const place_confirm::CardLayout l = o->cardLayout();
+                    const QString at = QStringLiteral("%1 %2x%3 %4: content %5, card %6, hint %7").arg(stage).arg(size.width()).arg(size.height())
+                                           .arg(QLatin1String(textSize)).arg(l.contentBottom).arg(l.card.bottom()).arg(o->hintRect().top());
+                    QVERIFY2(!l.values.isEmpty() && l.values.bottom() < l.contentBottom, qPrintable(at));
+                    QVERIFY2(l.contentBottom <= l.card.bottom() + 1, qPrintable(at));
+                    QVERIFY2(l.card.bottom() < o->hintRect().top(), qPrintable(at));
+                    QVERIFY2(l.card.bottom() < o->buttonRect(0).top(), qPrintable(at));
+                    if (o->stage() == Stage::Region) QVERIFY2(!l.note.isEmpty() && l.note.top() > l.values.bottom(), qPrintable(at));
+                }
+            }
+        };
+        check(QStringLiteral("region"));
+        o->regionNo();
+        OnboardingFixture::toCities(o);
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("33.3128"));
+        o->lngEdit()->setText(QStringLiteral("44.3615"));
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(!o->confirmCard().nearLine.isEmpty());
+        check(QStringLiteral("typed point"));
+    }
+
     void typedCoordinatesAreShownInArabicIndicDigitsAndBothStylesAreAccepted() {
         OnboardingFixture f;
         f.startAll();

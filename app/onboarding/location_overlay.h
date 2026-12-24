@@ -95,6 +95,8 @@ public:
     int visibleRows() const;
     /// What the confirmation shows (place_confirm::Card): the «قرب» place for a typed point, and today's five times.
     const place_confirm::Card& confirmCard() const { return card_; }
+    /// Where the card of the region question or of a confirmation lies, as it is painted (tests: its content is inside it, above the buttons).
+    place_confirm::CardLayout cardLayout() const;
     const place_confirm::Card& regionCard() const { return regionCard_; }
     const std::optional<geo::NearPlace>& near() const { return card_.near; }
     const QVector<place_confirm::TimeCell>& pendingTimes() const { return card_.times; }

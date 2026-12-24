@@ -53,6 +53,10 @@ public:
     bool requestClose() override;
     qint64 idleCloseAfterMs() const override { return 0; }
 
+    /// Where the card and the two buttons are, as painted (tests: the card's content is inside it, above the buttons).
+    CardLayout cardLayout() const;
+    QRect buttonRect(int i) const;
+
 signals:
     void accepted();
     void declined();

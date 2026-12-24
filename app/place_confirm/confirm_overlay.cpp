@@ -89,6 +89,13 @@ ConfirmOverlay::Layout ConfirmOverlay::computeLayout() const {
     return l;
 }
 
+CardLayout ConfirmOverlay::cardLayout() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return layoutCard(look, computeLayout().card, card_);
+}
+
+QRect ConfirmOverlay::buttonRect(int i) const { return computeLayout().buttons[i]; }
+
 void ConfirmOverlay::paintEvent(QPaintEvent*) {
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = computeLayout();

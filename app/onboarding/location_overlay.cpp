@@ -702,6 +702,12 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
     return l;
 }
 
+place_confirm::CardLayout LocationOverlay::cardLayout() const {
+    const kit::Look look(&host_.theme, window()->size());
+    const bool region = stage_ == Stage::Region;
+    return place_confirm::layoutCard(look, computeLayout().card, region ? regionCard_ : card_, region ? str(Str::RegionText) : QString());
+}
+
 void LocationOverlay::layoutWidgets() {
     if (width() <= 0) return;
     const kit::Look look(&host_.theme, window()->size());
@@ -801,10 +807,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             break;
         case Stage::Region: {
             // what "yes" confirms, from the config the screen will keep: the place and today's times (ruling 209; no coordinates, no zone line: 204)
-            const int y = place_confirm::paintCard(&p, look, l.card, regionCard_) + look.px(12);
-            const QRect inner = l.card.adjusted(pad * 2, pad, -pad * 2, -pad);
-            kit::drawBlock(&p, QRect(inner.left(), y, inner.width(), std::max(0, inner.bottom() - y)), str(Str::RegionText),
-                           kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
+            place_confirm::paintCard(&p, look, l.card, regionCard_, str(Str::RegionText));
             break;
         }
         case Stage::SkipConfirm:
