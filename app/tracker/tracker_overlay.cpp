@@ -27,7 +27,8 @@ constexpr double kPhrasePx = theme::type::kDuaText * 0.55;
 constexpr double kHadithPx = theme::type::kDuaText * 0.5;
 constexpr double kTitlePx = theme::type::kTitle;
 constexpr double kImamPx = theme::type::kBody;                    ///< and the height of the controls
-constexpr double kControlPx = theme::type::kSmall;                ///< buttons, the imam list, the hadith's source
+constexpr double kControlPx = theme::type::kBody;                 ///< buttons and the imam list; a label that has no room for it shrinks to fit
+constexpr double kSourcePx = theme::type::kSmall;                 ///< the hadith's source
 
 constexpr Prayer kPresetOrder[] = {Prayer::Fajr, Prayer::Dhuhr, Prayer::Jumuah, Prayer::Asr, Prayer::Maghrib, Prayer::Isha};
 
@@ -368,7 +369,7 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), pal.bgBase);
 
     const int bodyPx = static_cast<int>(m.textPx(kImamPx));
-    const int smallPx = static_cast<int>(m.textPx(kControlPx));
+    const int controlPx = static_cast<int>(m.textPx(kControlPx)), sourcePx = static_cast<int>(m.textPx(kSourcePx));
     auto centred = [&](const QString& s2, const QRectF& r, text::TextStyle st) {
         st.align = Qt::AlignHCenter;
         const text::LaidText t = text::layoutText(s2, st, r.width(), 1);
@@ -398,7 +399,8 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
                    pal.textSecondary, false, 1);
     } else {
         centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(kTitlePx)), pal.textPrimary));
-        if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.textSecondary));
+        if (!imam.isEmpty() && !imam_->isVisible())   // the list in the bar says the same name while the controls are shown
+            centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.textSecondary));
 
         if (sc == Screen::Rakah) {
             const double dotD = std::min(m.px(46), static_cast<double>(l.hero.height()) / 6.0);
@@ -435,38 +437,43 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             if (hasHadith) {
                 const double top = l.hero.top() + tilesH + m.px(16);
                 const QRectF hr(l.hero.left(), top, l.hero.width(), l.hero.bottom() - top);
-                const double srcH = smallPx * 1.9;
+                const double srcH = sourcePx * 1.9;
                 const QRectF textR(hr.left(), hr.top(), hr.width(), hr.height() - srcH);
                 fitted(hadithText(), textR, 18, static_cast<int>(m.textPx(kHadithPx)), pal.textSecondary, true, 4);
                 const QString src = hadithSource();
-                centred(src, QRectF(hr.left(), hr.bottom() - srcH, hr.width(), srcH), text::uiStyle(smallPx, pal.textMuted));
+                centred(src, QRectF(hr.left(), hr.bottom() - srcH, hr.width(), srcH), text::uiStyle(sourcePx, pal.textMuted));
             }
         }
     }
 
     if (!chromeVisible_) return;
-    auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int px, int leftPad = 0, int rightPad = 0) {
-        // words on the plain ground, no box: the chosen one is highlighted and bold, one that does nothing now is faint
-        text::TextStyle st = text::uiStyle(px, !enabled ? pal.textFaint : active ? pal.accentText : pal.textPrimary);
+    // words on the plain ground, no box: the chosen one is highlighted and bold, one that does nothing now is faint
+    auto labelPx = [&](const QString& label, const QSizeF& box, bool active) {
+        text::TextStyle st = text::uiStyle(controlPx);
         if (active) st.weight = text::kStrong;
-        centred(label, QRectF(r.adjusted(leftPad, 0, -rightPad, 0)), st);
+        return text::fitToBox(label, st, box, 14, controlPx, 1).pixelSize;
+    };
+    auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int leftPad = 0, int rightPad = 0, int px = 0) {
+        const QRectF box(r.adjusted(leftPad, 0, -rightPad, 0));
+        text::TextStyle st = text::uiStyle(px > 0 ? px : labelPx(label, box.size(), active), !enabled ? pal.textFaint : active ? pal.accentText : pal.textPrimary);
+        if (active) st.weight = text::kStrong;
+        centred(label, box, st);
     };
     const QVector<Prayer> shown = shownPresets();
-    for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, smallPx);
+    int presetPx = controlPx;   // one size for the row
+    for (int i = 0; i < shown.size(); ++i) presetPx = std::min(presetPx, labelPx(strings::presetLabel(shown[i]), QSizeF(l.presets[i].size()), true));
+    for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, 0, 0, presetPx);
     const bool tracking = !s.displayOnly;
-    button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking, true, smallPx);
+    button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking, true);
     const int chevW = static_cast<int>(l.next.height() * 0.7) + 8;
-    button(l.next, strings::next(), false, tracking, smallPx, chevW, 0);   // the chevron sits at the left edge
-    button(l.prev, strings::prev(), false, tracking, smallPx, 0, chevW);   // and at the right edge
-    button(l.reset, strings::reset(), false, tracking, smallPx);
+    button(l.next, strings::next(), false, tracking, chevW, 0);   // the chevron sits at the left edge
+    button(l.prev, strings::prev(), false, tracking, 0, chevW);   // and at the right edge
+    button(l.reset, strings::reset(), false, tracking);
     chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, tracking ? pal.textPrimary : pal.textFaint);
     chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, tracking ? pal.textPrimary : pal.textFaint);
-    button(l.close, strings::close(), false, true, smallPx);
+    button(l.close, strings::close(), false, true);
     if (imamEmpty_) {
-        text::TextStyle hs = text::uiStyle(smallPx, pal.textMuted);
-        hs.align = Qt::AlignRight;
-        const text::LaidText t = text::layoutText(strings::imamEmptyHint(), hs, l.imam.width(), 2);
-        t.paint(&p, QPointF(l.imam.left(), l.imam.top() + (l.imam.height() - t.height()) / 2));
+        fitted(strings::imamEmptyHint(), QRectF(l.imam), 14, controlPx, pal.textMuted, false, 2);
     }
 }
 

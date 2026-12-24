@@ -548,6 +548,12 @@ private slots:
         birth.kind = QStringLiteral("ولادة");
         birth.title = QStringLiteral("مولد أبي الفضل العباس عليه السلام");
         QCOMPARE(eventLineText(birth), birth.title);
+        EventLine twice;   // a title whose second part begins with the first
+        twice.daysLabel = daysLabel(33);
+        twice.title = QStringLiteral("الأربعين — أربعين الإمام الحسين");
+        QCOMPARE(eventLineText(twice), QStringLiteral("بعد ٣٣ يوماً: أربعين الإمام الحسين"));
+        twice.title = QStringLiteral("ليلة القدر — ليلة الضربة");   // two different things: both stay
+        QCOMPARE(eventLineText(twice), QStringLiteral("بعد ٣٣ يوماً: ليلة القدر — ليلة الضربة"));
         QVERIFY(!isMartyrdom(e));
         e.today = false;
         e.daysLabel = daysLabel(33);

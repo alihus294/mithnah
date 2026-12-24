@@ -23,8 +23,8 @@ constexpr double kDeckTitlePx = theme::type::kBody;
 constexpr double kSectionPx = theme::type::kTitle;
 constexpr double kSubtitlePx = theme::type::kHeading;
 constexpr double kLatinPx = theme::type::kBody;
-constexpr double kBadgePx = 30;
-constexpr double kSourcePx = 28;
+constexpr double kBadgePx = 34;
+constexpr double kSourcePx = 32;
 constexpr double kHintPx = 26;
 constexpr double kResumedPx = theme::type::kSmall;
 constexpr double kControlPx = theme::type::kSmall;
@@ -301,7 +301,9 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
             const text::LaidText t = text::layoutText(s, ss, source.width(), 1);
             t.paint(&p, source.topLeft());
         }
-        shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
+        // the keys: on the first page, for who opens the deck with a keyboard, and with the controls; not under every page
+        if (chromeVisible_ || snap.page == 0)
+            shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
     }
 
     // chrome: words and chevrons on the plain ground, no box or border; the ground is painted under each so that a page's words never run into them

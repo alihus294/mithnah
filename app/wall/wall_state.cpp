@@ -38,11 +38,24 @@ QString prayersMissingText(PrayerAvailability a) {
 
 bool isMartyrdom(const EventLine& e) { return e.today && e.kind == strings::eventKindShahadah(); }
 
+namespace {
+/// A title of two parts whose second begins with the first ("X — X of so and so") says it twice: the second part says it all. "ال" on the first makes no difference.
+QString titleOnce(const QString& title) {
+    const QString dash = QStringLiteral(" — "), article = QStringLiteral("ال");
+    const int at = title.indexOf(dash);
+    if (at <= 0) return title;
+    const QString rest = title.mid(at + dash.size()).trimmed();
+    auto bare = [&](const QString& word) { return word.startsWith(article) ? word.mid(article.size()) : word; };
+    return bare(rest.section(QLatin1Char(' '), 0, 0)) == bare(title.left(at).trimmed()) ? rest : title;
+}
+}  // namespace
+
 QString eventLineText(const EventLine& e) {
-    if (!e.today) return e.daysLabel + QStringLiteral(": ") + e.title;
+    const QString title = titleOnce(e.title);
+    if (!e.today) return e.daysLabel + QStringLiteral(": ") + title;
     // "ولادة: مولد ..." would say it twice as well
-    const bool said = e.title.contains(e.kind) || (e.kind == QStringLiteral("ولادة") && e.title.contains(QStringLiteral("مولد")));
-    return e.kind.isEmpty() || said ? e.title : e.kind + QStringLiteral(": ") + e.title;
+    const bool said = title.contains(e.kind) || (e.kind == QStringLiteral("ولادة") && title.contains(QStringLiteral("مولد")));
+    return e.kind.isEmpty() || said ? title : e.kind + QStringLiteral(": ") + title;
 }
 
 unsigned changedGroups(const WallState& a, const WallState& b) {
