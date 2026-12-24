@@ -89,7 +89,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
     for (QLineEdit* e : {static_cast<QLineEdit*>(query_), lat_, lng_, name_}) {
         e->setFrame(false);
         e->setLayoutDirection(Qt::RightToLeft);
-        e->setAlignment(Qt::AlignLeading | Qt::AlignVCenter);   // leading is the right side here; AlignRight is mirrored for the hint text, which then stands at the left
+        e->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     }
     name_->setMaxLength(config::kMaxLocationName + 20);  // longer is refused with a message, not silently cut
     query_->setMaxLength(60);
