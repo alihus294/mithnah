@@ -343,9 +343,10 @@ TrackerOverlay::Layout TrackerOverlay::layout() const {
     const int pw = n > 0 ? (inner - (n - 1) * gap) / n : inner;
     for (int i = 0; i < n; ++i) l.presets[i] = QRect(width() - margin - (i + 1) * pw - i * gap, barTop, pw, ctlS);   // first preset at the right
     const int rowY = barTop + ctlS + gap;
-    l.close = QRect(width() - margin - static_cast<int>(m.px(150)), rowY, static_cast<int>(m.px(150)), ctl);   // the word «إغلاق» (ruling 111)
+    // the word «إغلاق» (ruling 111), top left in the clock's corner while the controls show, as on the dua screens, the settings and the library
+    l.close = QRect(static_cast<int>(m.px(36)), static_cast<int>(m.px(36)), static_cast<int>(m.px(250)), static_cast<int>(m.px(84)));
     const int modeW = static_cast<int>(m.px(330));
-    l.mode = QRect(l.close.left() - gap - modeW, rowY, modeW, ctl);
+    l.mode = QRect(width() - margin - modeW, rowY, modeW, ctl);
     const int btnW = static_cast<int>(m.px(200));
     l.next = QRect(margin, rowY, btnW, ctl);
     l.prev = QRect(l.next.right() + gap, rowY, btnW, ctl);
@@ -384,7 +385,8 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
         t.paint(&p, QPointF(r.left(), r.top() + std::max(0.0, (r.height() - t.height()) / 2)));
     };
 
-    clock_.paint(&p, m, pal.textPrimary);
+    // the clock, in the top corner; «إغلاق» takes that corner while the controls are shown
+    if (!chromeVisible_) clock_.paint(&p, m, pal.textPrimary);
 
     const Screen sc = screen();
     const QString imam = currentImam();

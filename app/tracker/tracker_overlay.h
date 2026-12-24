@@ -9,7 +9,7 @@
 // Keys (offered by the router when no text field and no focused control has the keyboard; also what help prints):
 //   Left, PageDown, Space   next        Right, PageUp   previous        Home   back to the first rakah        End   to the tasbih
 //   Esc closes (requestClose -> AppState); F5 (shell) toggles.
-// Chrome (presets, mode, imam, prev/next/reset, close) shows on mouse or touch activity and hides after 10 s; it stays while the imam list is
+// Chrome (presets, mode, imam, prev/next/reset, close top left where the clock is otherwise) shows on mouse or touch activity and hides after 10 s; it stays while the imam list is
 // open. Everything on it is mouse-only (Qt::NoFocus), so a control can never own Space or the arrows (old defect 3: after choosing an imam the
 // <select> kept focus and ate the arrow keys).
 #pragma once

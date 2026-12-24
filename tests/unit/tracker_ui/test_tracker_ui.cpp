@@ -347,6 +347,11 @@ private slots:
         QVERIFY2(r.width() > r.height(), "a button wide enough for the word, not a square for a cross");
         QCOMPARE(tracker::strings::close(), QStringLiteral("إغلاق"));
         QVERIFY2(!r.intersects(ov()->modeRect()), "the mode button and the close button do not overlap");
+        QVERIFY2(r.right() < ov()->width() / 4 && r.bottom() < ov()->height() / 4, "top left, as on the other screens");
+        QVERIFY2(!ov()->imamCombo()->isVisible() || !r.intersects(ov()->imamCombo()->geometry()), "the imam list and the close button do not overlap");
+        QVERIFY2(ov()->modeRect().right() > ov()->width() * 9 / 10, "the close button's old place in the bar is used");
+        click(r);
+        QVERIFY(!ov());
     }
 
     void theTrackerClosesAfterThreeHoursWithoutInputAndNotBefore() {   // ruling 146
