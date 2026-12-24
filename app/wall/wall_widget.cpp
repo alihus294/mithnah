@@ -37,7 +37,7 @@ WallWidget::WallWidget(WallController* controller, theme::ThemeController* theme
     mono_ = [timer] { return timer->elapsed(); };
     pageTimer_.setInterval(static_cast<int>(kAnnouncementPageMs));
     pageTimer_.setTimerType(Qt::CoarseTimer);
-    connect(&pageTimer_, &QTimer::timeout, this, &WallWidget::onPageDue);
+    connect(&pageTimer_, &QTimer::timeout, this, &WallWidget::turnPage);
     hideTimer_.setSingleShot(true);
     connect(&hideTimer_, &QTimer::timeout, this, &WallWidget::onHideDue);
     connect(theme_, &theme::ThemeController::changed, this, [this] {
@@ -119,7 +119,7 @@ void WallWidget::syncBannerTimers() {
     else hideTimer_.stop();
 }
 
-void WallWidget::onPageDue() {
+void WallWidget::turnPage() {
     const int pages = announcementPages();
     page_ = pages > 1 ? (page_ + 1) % pages : 0;
     if (!layout_.bottom.isEmpty()) update(layout_.bottom.toAlignedRect());

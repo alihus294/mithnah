@@ -9,7 +9,6 @@
 #include <QStringList>
 #include <QVector>
 
-#include "theme/tokens.h"
 #include "wall/wall_painter.h"
 #include "wall/wall_state.h"
 
@@ -21,22 +20,17 @@ struct Scene {
     QString name;
     wall::WallState state;
     double textScale = 1.25;
-    bool banner = false;
+    bool banner = false;      ///< the state's announcement is on the wall
     bool logo = false;
-    double bannerPhase = 0.3;
-    QSize goldenSize;   ///< extra scenes only: the size of its golden (default: by position, 1280x720, 1366x768, 1920x1080 in turn)
-    /// The owner's variants, drawn only by the compare sheets (M-G2 section 5; Q1 and Q5); no golden ever sets them.
-    wall::WallPainter::ClockColon colon = wall::WallPainter::ClockColon::Plain;
-    double clockMinDesignPx = 0;         ///< 0: the layout's constant (kClockMinDesignPx)
-    double clockEmergencyDesignPx = 0;   ///< 0: the layout's constant (kClockEmergencyDesignPx)
+    int page = 0;
+    QVector<QSize> sizes;     ///< the sizes of its goldens
 };
 
-/// The four occasion scenes of the order (normal, shahadah, wiladah, eid): same mosque, same 10:00 local time, different day.
-QVector<Scene> occasionScenes();
-/// Extra scenes that exercise the crowded and the empty states.
+/// The six pictures the owner approved (2026-12-24): day, maghrib, night, mourning, notice, salawat, at the same instants.
+QVector<Scene> approvedScenes();
+/// Every state the approved pictures do not show: the notices, no times, the logo, long texts, text sizes, windows.
 QVector<Scene> extraScenes();
-/// All scenes with every combination of the sizes of the order.
-QVector<QSize> goldenSizes();
+QVector<Scene> allScenes();
 
 QImage testLogo();
 
@@ -46,8 +40,9 @@ struct Drawn {
     QVector<QPair<QString, QRectF>> inks;
 };
 
-/// Renders `scene` at `size`, with the «القائمة» pill on top in its faded look as the room sees it on an idle wall (shell::paintMenuPill at
-/// shell::menuPillRect, M-G2 Phase 3). `overflows` (if given) receives what WallPainter::overflows() found; `drawn` (if given) the layout and the inks.
-QImage render(const Scene& scene, const QSize& size, QStringList* overflows = nullptr, Drawn* drawn = nullptr);
+/// Renders `scene` at `size`, with the «القائمة» label on top as the window stacks it (shell::paintMenuLabel at shell::menuPillRect). `flat`: on the look's
+/// one ground colour instead of its painted plate, which is what the goldens keep (the plates are files of their own, and 1 MB in every picture).
+/// `overflows` (if given) receives what WallPainter::overflows() found; `drawn` (if given) the layout and the inks.
+QImage render(const Scene& scene, const QSize& size, bool flat, QStringList* overflows = nullptr, Drawn* drawn = nullptr);
 
 }  // namespace wallscenes

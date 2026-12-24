@@ -8,6 +8,16 @@ static void initPlateResources() { Q_INIT_RESOURCE(wall_plates); }
 
 namespace mithnah::wall {
 
+QColor plateGround(Look look) {
+    switch (look) {
+        case Look::Maghrib: return QColor(0x2a, 0x12, 0x16);
+        case Look::Night: return QColor(0x04, 0x0a, 0x18);
+        case Look::Mourning: return QColor(0x10, 0x10, 0x10);
+        case Look::Day: break;
+    }
+    return QColor(0x03, 0x22, 0x18);
+}
+
 namespace {
 QString plateName(Look look) {
     switch (look) {
@@ -17,16 +27,6 @@ QString plateName(Look look) {
         case Look::Day: break;
     }
     return QStringLiteral("day");
-}
-
-QColor groundColor(Look look) {
-    switch (look) {
-        case Look::Maghrib: return QColor(0x2a, 0x12, 0x16);
-        case Look::Night: return QColor(0x04, 0x0a, 0x18);
-        case Look::Mourning: return QColor(0x10, 0x10, 0x10);
-        case Look::Day: break;
-    }
-    return QColor(0x03, 0x22, 0x18);
 }
 
 /// The plate from its two grey files (tools/wall-plates/pack_plates.py says how they were made): the green channel at full size, and red minus green
@@ -61,7 +61,7 @@ QPixmap platePixmap(Look look, const QSize& window) {
     if (window.isEmpty()) return QPixmap();
     initPlateResources();
     QPixmap out(window);
-    out.fill(groundColor(look));
+    out.fill(plateGround(look));
     const QImage plate = readPlate(plateName(look));
     if (!plate.isNull()) {
         const QRect source = plateSource(window).toAlignedRect().intersected(plate.rect());

@@ -2,13 +2,9 @@
 
 #include <QPainter>
 
-#include <utility>
-
 #include "common/civil_date.h"
-#include "hijri/hijri_calendar.h"
 #include "shell/floating_menu.h"
 #include "time/time_source.h"
-#include "time/zone.h"
 #include "wall/wall_model.h"
 #include "../../unit/wall/wall_test_support.h"
 
@@ -18,9 +14,13 @@ using walltest::baghdadUtc;
 
 namespace {
 
-Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, unsigned warnings = 0, wall::UpdateNote note = wall::UpdateNote::None, bool securityFile = false) {
+const QSize k720(1280, 720), k768(1366, 768), k1080(1920, 1080), k54(1280, 1024), k43(1024, 768), k4K(3840, 2160);
+
+Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, const QVector<QSize>& sizes, unsigned warnings = 0, wall::UpdateNote note = wall::UpdateNote::None,
+            bool securityFile = false) {
     Scene s;
     s.name = name;
+    s.sizes = sizes;
     wall::WallContext ctx = walltest::contextFor(cfg);
     ctx.updateNote = note;   // through the model, so that what it hides is hidden here too
     ctx.securityFile = securityFile;
@@ -28,186 +28,135 @@ Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, uns
     return s;
 }
 
+config::Config withAnnouncement(config::Config cfg, const QString& text) {
+    cfg.features.announcementBanner = true;
+    cfg.announcementText = text;
+    return cfg;
+}
+
+QString longName() { return QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي"); }
+QString oneLine() { return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء، والدعوة عامة"); }
+QString threePages() {
+    return QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء، ويبدأ المجلس بقراءة القرآن الكريم ثم كلمة الخطيب، "
+                          "ويليها العشاء في الساحة الخارجية، ونرجو من الإخوة إيقاف السيارات في المواقف المخصصة خلف المسجد");
+}
+
+common::UtcMs march15(int hour, int minute) { return baghdadUtc(2027, 3, 15, hour, minute); }
+
 }  // namespace
 
-QVector<QSize> goldenSizes() { return {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}; }
-
-QVector<Scene> occasionScenes() {
+QVector<Scene> approvedScenes() {
     const config::Config cfg = walltest::najafConfig();
-    return {
-        scene(QStringLiteral("normal"), cfg, baghdadUtc(2027, 3, 15, 10, 0)),
-        scene(QStringLiteral("shahadah"), cfg, baghdadUtc(2027, 1, 3, 10, 0)),
-        scene(QStringLiteral("wiladah"), cfg, baghdadUtc(2027, 1, 12, 10, 0)),
-        scene(QStringLiteral("eid"), cfg, baghdadUtc(2027, 3, 9, 10, 0)),
+    config::Config named = withAnnouncement(cfg, oneLine());
+    named.mosqueName = longName();
+    QVector<Scene> out = {
+        scene(QStringLiteral("day"), cfg, march15(10, 24), {k1080, k720, k768, k54, k43}),
+        scene(QStringLiteral("maghrib"), cfg, march15(17, 30), {k1080, k768}),
+        scene(QStringLiteral("night"), cfg, march15(20, 41), {k1080, k720}),
+        scene(QStringLiteral("mourning"), cfg, baghdadUtc(2027, 1, 3, 10, 0), {k1080, k768, k43}),
+        scene(QStringLiteral("notice"), named, march15(10, 24), {k1080, k768, k54}),
+        scene(QStringLiteral("salawat"), cfg, march15(10, 24), {k1080, k720}),
     };
+    // whose turn it is follows the minute; the pictures were approved at one minute, so it is set here
+    for (Scene& s : out) s.state.secondTurn = s.name == QLatin1String("salawat");
+    out[4].banner = true;
+    return out;
 }
 
 QVector<Scene> extraScenes() {
     QVector<Scene> out;
-    {   // crowded: banner, logo, both warnings, a long vocalised title, 24 h clock and the biggest text size
-        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        cfg.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
-        cfg.features.announcementBanner = true;
-        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
-        cfg.textSize = QStringLiteral("x-large");
-        cfg.clockFormat = QStringLiteral("24");
-        Scene s = scene(QStringLiteral("crowded"), cfg, baghdadUtc(2027, 1, 23, 18, 30, 5), time::kTimeWarningOsOffsetDisagrees);
+    const config::Config cfg = walltest::najafConfig();
+    const config::Config factory = config::defaultConfig();   // factory location: the default-location warning
+    const QVector<QSize> usual = {k1080, k720}, hard = {k1080, k720, k43};
+    // the time is doubtful, unset, or Windows' zone is another: no time counts down then
+    out << scene(QStringLiteral("clock-doubt"), cfg, march15(10, 24), usual, time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen)
+        << scene(QStringLiteral("clock-unset"), cfg, march15(10, 24), usual, time::kTimeWarningBeforeBuild)
+        << scene(QStringLiteral("zone-only"), cfg, march15(10, 24), {k768}, time::kTimeWarningOsOffsetDisagrees);
+    // one notice alone, on the bottom line's place: a warning, and the news of an update
+    out << scene(QStringLiteral("security-file"), cfg, march15(10, 24), {k768}, 0, wall::UpdateNote::None, true)
+        << scene(QStringLiteral("updated"), cfg, march15(10, 24), {k1080}, 0, wall::UpdateNote::Updated)
+        << scene(QStringLiteral("rolled-back"), cfg, march15(10, 24), {k720}, 0, wall::UpdateNote::RolledBack)
+        << scene(QStringLiteral("default-location"), factory, march15(10, 24), {k1080});
+    {   // the settings were restored from a backup: with the warning about the time and the default location, the three rows
+        Scene s = scene(QStringLiteral("restored"), factory, baghdadUtc(2027, 1, 23, 9, 15), usual, time::kTimeWarningBeforeLastSeen);
+        s.state.restoreWarning = true;
+        s.logo = true;
+        out << s;
+    }
+    {   // a restore was cut off (ruling 110): the row says that instead
+        Scene s = scene(QStringLiteral("restore-incomplete"), factory, baghdadUtc(2027, 1, 23, 9, 15), {k720}, time::kTimeWarningBeforeLastSeen);
+        s.state.restoreWarning = s.state.restoreIncomplete = true;
+        out << s;
+    }
+    {   // everything at once, at the largest text: the three notices, a martyrdom, an announcement of more than two lines, the logo, a long name
+        config::Config c = withAnnouncement(factory, threePages());
+        c.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
+        c.clockFormat = QStringLiteral("24");
+        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 18, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
         s.textScale = 1.5;
+        s.banner = s.logo = true;
+        s.state.secondTurn = false;
+        out << s;
+        s.name = QStringLiteral("crowded-second-turn");
+        s.state.secondTurn = true;
+        s.sizes = {k1080};
+        out << s;
+    }
+    {   // no prayer times at this latitude, and an install that cannot read its data
+        config::Config c = cfg;
+        c.location.lat = 78.2;
+        c.location.lng = 15.6;
+        Scene s = scene(QStringLiteral("unavailable"), c, baghdadUtc(2027, 6, 21, 12, 0), hard);
+        s.logo = true;
+        out << s;
+    }
+    {   // the logo beside a short name and beside a long one
+        Scene s = scene(QStringLiteral("logo"), cfg, march15(10, 24), {k1080});
+        s.logo = true;
+        out << s;
+        config::Config c = cfg;
+        c.mosqueName = longName();
+        s = scene(QStringLiteral("logo-long-name"), c, march15(10, 24), {k768});
+        s.logo = true;
+        out << s;
+        c.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي للرجال والنساء في حي الأندلس بمدينة الهفوف");   // more than two lines at the nominal size
+        out << scene(QStringLiteral("longest-name"), c, march15(10, 24), usual);
+    }
+    {   // an announcement in two lines, and the second page of a longer one
+        config::Config c = withAnnouncement(cfg, QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء"));
+        Scene s = scene(QStringLiteral("notice-two-lines"), c, march15(10, 24), hard);
         s.banner = true;
-        s.logo = true;
-        out.push_back(s);
+        out << s;
+        s = scene(QStringLiteral("notice-page-2"), withAnnouncement(cfg, threePages()), march15(10, 24), {k768});
+        s.banner = true;
+        s.page = 1;
+        out << s;
     }
-    {   // no prayer times at this latitude
-        config::Config cfg = walltest::najafConfig();
-        cfg.location.lat = 78.2;
-        cfg.location.lng = 15.6;
-        Scene s = scene(QStringLiteral("unavailable"), cfg, baghdadUtc(2027, 6, 21, 12, 0));
-        s.logo = true;
-        out.push_back(s);
-    }
-    {   // the last minutes before a prayer: seconds in the countdown, the next cell highlighted
-        config::Config cfg = walltest::najafConfig();
-        const auto day = wall::computeWall(walltest::contextFor(cfg), walltest::momentAt(baghdadUtc(2027, 3, 15, 10, 0)));
-        Scene s = scene(QStringLiteral("countdown"), cfg, common::plusMs(day.schedule.maghrib.value(), -(7 * 60000 + 9500)));
-        s.textScale = 1.0;
-        out.push_back(s);
-    }
-    {   // the settings were restored from a backup (or the defaults): all three warning rows at once, the hardest case at 720p
-        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        Scene s = scene(QStringLiteral("restored"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeLastSeen);
-        s.state.restoreWarning = true;
-        s.logo = true;
-        out.push_back(s);
-    }
-    {   // ruling 110: a restore was cut off. One row, "run it again"; the older-backup warning is on too and must give way to it
-        config::Config cfg = config::defaultConfig();
-        Scene s = scene(QStringLiteral("restore-incomplete"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeLastSeen);
-        s.state.restoreWarning = true;
-        s.state.restoreIncomplete = true;
-        s.logo = true;
-        s.goldenSize = QSize(1280, 720);
-        out.push_back(s);
-    }
-    {   // B11: all five prayer cells on a 1366x768 panel (this width used to drop sunrise); maghrib is the highlighted next one
-        const config::Config cfg = walltest::najafConfig();
-        Scene s = scene(QStringLiteral("five-cells"), cfg, baghdadUtc(2027, 3, 15, 14, 30));
-        s.goldenSize = QSize(1366, 768);
-        out.push_back(s);
-    }
-    // Phase 2: what the wall says when the time cannot be trusted, each at the three sizes (ruling 628). A state that is not the one a name says
-    // is caught by test_wall_model (the table of the bits).
-    const std::pair<const char*, unsigned> clocks[] = {{"clock-unset", time::kTimeWarningBeforeBuild},
-                                                       {"clock-doubt", time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen},
-                                                       {"zone-only", time::kTimeWarningOsOffsetDisagrees}};
-    for (const auto& [name, bits] : clocks)
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QString::fromLatin1(name), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), bits);
-            s.goldenSize = size;
-            out.push_back(s);
-        }
-    // D8 (plan B4, ruling 569): what the wall says a day after an update or a rollback, each at the three sizes.
-    {   // an ordinary wall: nothing else is wrong
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QStringLiteral("updated"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), 0, wall::UpdateNote::Updated);
-            s.goldenSize = size;
-            out.push_back(s);
-        }
-    }
-    {   // the crowded case, with the longer sentence: banner, logo, the default-location row, a long vocalised name, 24 h clock, the biggest text size.
-        // The time row is not there: a warning about the time hides the note (computeWall), so this is the most rows the note can meet.
-        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        cfg.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
-        cfg.features.announcementBanner = true;
-        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
-        cfg.textSize = QStringLiteral("x-large");
-        cfg.clockFormat = QStringLiteral("24");
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QStringLiteral("rolled-back"), cfg, baghdadUtc(2027, 1, 23, 18, 30, 5), 0, wall::UpdateNote::RolledBack);
-            s.textScale = 1.5;
-            s.banner = true;
-            s.logo = true;
-            s.goldenSize = size;
-            out.push_back(s);
-        }
-    }
-    // UX-B6 (ruling 817): the security file cannot be read. At the three sizes: an ordinary wall, and the crowded one with a time warning beside it (both rows
-    // drawn, the time row in its place), the banner, the logo, the default-location row and the biggest text.
-    for (const QSize& size : goldenSizes()) {
-        Scene s = scene(QStringLiteral("security-file"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), 0, wall::UpdateNote::None, true);
-        s.goldenSize = size;
-        out.push_back(s);
+    // the three text sizes ("large" is every other scene), and the longest remaining time
+    for (double scale : {1.0, 1.5}) {
+        Scene s = scene(scale < 1.25 ? QStringLiteral("text-normal") : QStringLiteral("text-x-large"), cfg, march15(10, 24), usual);
+        s.textScale = scale;
+        out << s;
     }
     {
-        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        cfg.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
-        cfg.features.announcementBanner = true;
-        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
-        cfg.textSize = QStringLiteral("x-large");
-        cfg.clockFormat = QStringLiteral("24");
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QStringLiteral("security-file-crowded"), cfg, baghdadUtc(2027, 1, 23, 18, 30, 5), time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
-            s.textScale = 1.5;
-            s.banner = true;
-            s.logo = true;
-            s.goldenSize = size;
-            out.push_back(s);
-        }
+        Scene s = scene(QStringLiteral("longest-remaining"), cfg, baghdadUtc(2027, 12, 20, 23, 20), {k1080, k43});
+        s.state.countdown = wall::remainingText(common::UtcMs{0}, common::UtcMs{(11 * 60 + 59) * 60000LL});
+        s.textScale = 1.5;
+        out << s;
     }
-    // M-G2 row 25 (addendum section 5.2): the notice rows on a shahadah day keep their fixed tokens (noticeText, noticeFill), not the occasion's red accent: the
-    // default location and the unreadable security file, at the three sizes.
-    for (const QSize& size : goldenSizes()) {
-        Scene s = scene(QStringLiteral("notice-shahadah"), config::defaultConfig(), baghdadUtc(2027, 1, 3, 10, 0), 0, wall::UpdateNote::None, true);
-        s.goldenSize = size;
-        out.push_back(s);
-    }
-    // M-G2 B15 and D20: the faded pill on the wall that gives its room up the most, R4's corner (stage 7: event today, the security file, the default location and
-    // a time warning, the banner, the logo, the biggest text, 12 h): the night cell sits nearest the pill there (up to 9.8 design px under its top edge), and
-    // nothing of its text may be under it.
+    // the wide column on the other times
+    out << scene(QStringLiteral("next-sunrise"), cfg, march15(5, 40), {k768}) << scene(QStringLiteral("next-midnight"), cfg, march15(21, 0), {k720})
+        << scene(QStringLiteral("next-fajr"), cfg, march15(23, 50), {k1080}) << scene(QStringLiteral("eid"), cfg, baghdadUtc(2027, 3, 9, 10, 0), {k1080, k768})
+        << scene(QStringLiteral("wiladah"), cfg, baghdadUtc(2027, 1, 12, 10, 0), {k720});
     {
-        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        cfg.features.announcementBanner = true;
-        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
-        cfg.textSize = QStringLiteral("x-large");
-        cfg.clockFormat = QStringLiteral("12");
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QStringLiteral("menu-faded"), cfg, baghdadUtc(2027, 1, 3, 10, 0), time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
-            s.textScale = 1.5;
-            s.banner = true;
-            s.logo = true;
-            s.goldenSize = size;
-            out.push_back(s);
-        }
-    }
-    // M-G2 B16 (addendum section 5.2): the next block names a time that is not a prayer: between fajr and sunrise (sunrise next), and between maghrib and the
-    // night's middle (midnight next). The label is the model's (WallState::nextLabel); in 1.0.4 it is always «الصلاة القادمة» (B16 moved to 1.0.5, ruling 871 A), so these scenes cover the block's place only.
-    for (const QSize& size : goldenSizes()) {
-        Scene s = scene(QStringLiteral("next-sunrise"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 5, 40));
-        s.goldenSize = size;
-        out.push_back(s);
-    }
-    for (const QSize& size : goldenSizes()) {
-        Scene s = scene(QStringLiteral("next-midnight"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 21, 0));
-        s.goldenSize = size;
-        out.push_back(s);
-    }
-    // M-G2 B14 and ruling 383.1 (addendum section 5.2): times made of zeros, where the colon and the zeros have the same shape: the cells at ٠٥:٠٠ ص, ٠٦:٠٠ ص,
-    // ١٢:٠٠ م, ٠٦:٠٠ م, ١٠:٠٠ م and the clock at ١٠:٠٠ (the normal scene's instant), at the three sizes, the smallest too.
-    {
-        const QString digits[] = {QStringLiteral("٠٥:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٢:٠٠"), QStringLiteral("٠٦:٠٠"), QStringLiteral("١٠:٠٠")};
-        const QString suffix[] = {QStringLiteral("ص"), QStringLiteral("ص"), QStringLiteral("م"), QStringLiteral("م"), QStringLiteral("م")};
-        for (const QSize& size : goldenSizes()) {
-            Scene s = scene(QStringLiteral("zeros"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0));
-            for (int i = 0; i < s.state.cells.size() && i < 5; ++i) {
-                s.state.cells[i].digits = digits[i];
-                s.state.cells[i].suffix = suffix[i];
-                s.state.cells[i].time = digits[i] + QLatin1Char(' ') + suffix[i];
-            }
-            s.goldenSize = size;
-            out.push_back(s);
-        }
+        Scene s = scene(QStringLiteral("4k"), cfg, march15(10, 24), {k4K});
+        s.state.secondTurn = false;
+        out << s;
     }
     return out;
 }
+
+QVector<Scene> allScenes() { return approvedScenes() + extraScenes(); }
 
 QImage testLogo() {
     QImage img(256, 256, QImage::Format_ARGB32_Premultiplied);
@@ -223,25 +172,21 @@ QImage testLogo() {
     return img;
 }
 
-QImage render(const Scene& scene, const QSize& size, QStringList* overflows, Drawn* drawn) {
+QImage render(const Scene& scene, const QSize& size, bool flat, QStringList* overflows, Drawn* drawn) {
     QImage img(size, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::black);
     wall::WallPainter painter;
+    painter.setFlatPlate(flat);
     painter.setReportOverflow(overflows != nullptr || drawn != nullptr);
     if (scene.logo) painter.setLogo(testLogo());
-    wall::LayoutInput in = wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo);
-    if (scene.clockMinDesignPx > 0) in.clockMinDesignPx = scene.clockMinDesignPx;
-    if (scene.clockEmergencyDesignPx > 0) in.clockEmergencyDesignPx = scene.clockEmergencyDesignPx;
-    painter.setClockColonStyle(scene.colon);
-    const wall::WallLayout layout = wall::computeLayout(in);
+    const wall::WallLayout layout = painter.layoutFor(wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo), scene.state.announcement);
     wall::BannerFrame banner;
     banner.visible = scene.banner;
     banner.text = scene.state.announcement;
-    banner.phase = scene.bannerPhase;
+    banner.page = scene.page;
     QPainter p(&img);
-    const theme::Palette& pal = theme::paletteFor(scene.state.occasion);
-    painter.paint(&p, scene.state, layout, pal, scene.textScale, banner);
-    shell::paintMenuPill(&p, QRectF(shell::menuPillRect(size)), pal, theme::Metrics(size, scene.textScale), true);   // the chrome over the wall, as the window stacks it (its label follows the text size, as FloatingMenu::paintEvent)
+    painter.paint(&p, scene.state, layout, banner);
+    shell::paintMenuLabel(&p, QRectF(shell::menuPillRect(size)), wall::wallPalette(scene.state.look).soft, scene.textScale);
     p.end();
     if (overflows) *overflows = painter.overflows();
     if (drawn) {

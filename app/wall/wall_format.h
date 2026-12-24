@@ -19,13 +19,6 @@ ClockText clockText(int hour, int minute, bool twelveHour);
 /// "٠٧:٣٠ ص" / "١٩:٣٠": the time of a prayer cell.
 QString timeOfDayText(int hour, int minute, bool twelveHour);
 
-/// The countdown without its "بعد" prefix: hours > 0: "N ساعة و M دقيقة"; else minutes > 0: "M دقيقة و S ثانية"; else "S ثانية". Seconds
-/// are floored, as the old formatCountdown; a time already passed shows "٠ ثانية".
-QString countdownText(qint64 remainingMs);
-/// Milliseconds (>= 1) until countdownText(remainingMs - delay) differs from countdownText(remainingMs): the next second while seconds are
-/// shown, the next whole minute while only hours and minutes are.
-qint64 countdownNextChangeMs(qint64 remainingMs);
-
 /// What the wall shows of a time (ruling 887): no leading zero and no ص / م: "٧:٣٠", "١١:٥١"; in 24 h "١٩:٣٠".
 QString wallTimeText(int hour, int minute, bool twelveHour);
 /// wall_turns.h remainingUntil in words, with "بعد": "بعد ساعة و ٢٧ دقيقة", "بعد ٣٤ دقيقة", and in the last minute "بعد ٥٩ ثانية".

@@ -6,6 +6,9 @@ out/
 .parcel-cache/
 .vite/
 
+# the wall's scenes on their plates, written by a golden update
+/tests/visual/wall/pictures/
+
 # --- Logs ---
 *.log
 # the launcher's own output, kept as test fixtures

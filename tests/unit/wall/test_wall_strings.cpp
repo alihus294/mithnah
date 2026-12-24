@@ -63,7 +63,7 @@ private slots:
         for (int h = 0; h < 24; ++h)
             for (int m : {0, 5, 30, 59}) {
                 samples << wall::timeOfDayText(h, m, true) << wall::timeOfDayText(h, m, false);
-                samples << wall::countdownText((h * 60 + m) * 60000LL + 7000);
+                samples << wall::remainingText(common::UtcMs{0}, common::UtcMs{(h * 60 + m) * 60000LL + 7000});
             }
         samples << wall::gregorianText(common::CivilDate{2027, 12, 31}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}, true) << wall::daysLabel(364);
         for (const QString& s : samples) {

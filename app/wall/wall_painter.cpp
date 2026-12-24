@@ -354,7 +354,12 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
     bottomTexts_.clear();
     if (plate_.isNull() || plate_.size() != L.size || plateLook_ != state.look) {
         plate_ = QPixmap();   // the old one first: never two of a 4K window at once
-        plate_ = platePixmap(state.look, L.size);
+        if (flatPlate_) {
+            plate_ = QPixmap(L.size);
+            plate_.fill(plateGround(state.look));
+        } else {
+            plate_ = platePixmap(state.look, L.size);
+        }
         plateLook_ = state.look;
     }
     const WallPalette pal = wallPalette(state.look);

@@ -38,42 +38,6 @@ private slots:
                 }
     }
 
-    void countdownWording() {
-        // ruling 865 U3: 1, 2, 3 to 10 and 11 and over, for hours, minutes and seconds; a zero part is not said
-        QCOMPARE(countdownText(3 * 3600000LL + 25 * 60000LL + 59000LL), QStringLiteral("٣ ساعات و ٢٥ دقيقة"));   // seconds are not shown with hours
-        QCOMPARE(countdownText(3600000LL), QStringLiteral("ساعة"));
-        QCOMPARE(countdownText(3600000LL + 60000LL), QStringLiteral("ساعة ودقيقة"));
-        QCOMPARE(countdownText(2 * 3600000LL + 2 * 60000LL), QStringLiteral("ساعتين ودقيقتين"));
-        QCOMPARE(countdownText(3 * 3600000LL + 15 * 60000LL), QStringLiteral("٣ ساعات و ١٥ دقيقة"));
-        QCOMPARE(countdownText(10 * 3600000LL + 10 * 60000LL), QStringLiteral("١٠ ساعات و ١٠ دقائق"));
-        QCOMPARE(countdownText(11 * 3600000LL + 11 * 60000LL), QStringLiteral("١١ ساعة و ١١ دقيقة"));
-        QCOMPARE(countdownText(59 * 60000LL + 1000), QStringLiteral("٥٩ دقيقة وثانية"));
-        QCOMPARE(countdownText(3 * 60000LL + 2000), QStringLiteral("٣ دقائق وثانيتين"));
-        QCOMPARE(countdownText(60000LL), QStringLiteral("دقيقة"));
-        QCOMPARE(countdownText(59999), QStringLiteral("٥٩ ثانية"));
-        QCOMPARE(countdownText(10999), QStringLiteral("١٠ ثوانٍ"));
-        QCOMPARE(countdownText(1999), QStringLiteral("ثانية"));
-        QCOMPARE(countdownText(999), QStringLiteral("٠ ثانية"));
-        QCOMPARE(countdownText(-5000), QStringLiteral("٠ ثانية"));   // already passed
-    }
-
-    /// countdownNextChangeMs is exact: the text is the same for every instant before it and different at it.
-    void countdownChangeTimesAreExact() {
-        const qint64 samples[] = {1, 500, 999, 1000, 1001, 59999, 60000, 60001, 61500, 3599999, 3600000, 3600001, 3659999, 3660000,
-                                  3661234, 7200000, 7259999, 10 * 3600000LL + 12345};
-        for (qint64 r : samples) {
-            const qint64 d = countdownNextChangeMs(r);
-            QVERIFY2(d >= 1, qPrintable(QString::number(r)));
-            const QString now = countdownText(r);
-            QCOMPARE(countdownText(r - (d - 1)), now);
-            if (r - d > 0) QVERIFY2(countdownText(r - d) != now, qPrintable(QStringLiteral("r=%1 d=%2").arg(r).arg(d)));
-            // and nothing changes before it: spot check the whole range for small values
-            if (r < 5000) for (qint64 k = 0; k < d; ++k) QCOMPARE(countdownText(r - k), now);
-        }
-        QCOMPARE(countdownNextChangeMs(0), qint64(1));
-        QCOMPARE(countdownNextChangeMs(-20), qint64(1));
-    }
-
     void honorificRule() {
         QVERIFY(isHonorific(QStringLiteral("استشهاد الإمام علي")));
         QVERIFY(isHonorific(QStringLiteral("ولادة السيدة فاطمة الزهراء")));

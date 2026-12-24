@@ -58,6 +58,9 @@ if [ "$update" = 1 ] && [ -n "$out" ] && [ -d "$out" ]; then
   done < "$list"
   echo "goldens regenerated: $count changed or new PNG(s) of $(grep -c . "$list") in $dest"
 fi
+if [ "$update" = 1 ] && [ -n "$out" ] && [ -d "$src/tests/visual/wall/pictures" ]; then
+  cp -r "$src/tests/visual/wall/pictures" "$out/wall-pictures"   # the wall's scenes on their painted plates: to look at, never committed
+fi
 if [ -n "$out" ] && [ -d "$out" ]; then
   cp -r "$build/test-logs" "$out/" 2>/dev/null || true
   # the image of a failed comparison, when a suite wrote one next to its golden, is the evidence

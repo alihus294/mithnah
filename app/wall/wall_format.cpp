@@ -27,29 +27,6 @@ QString timeOfDayText(int hour, int minute, bool twelveHour) {
     return c.suffix.isEmpty() ? c.time : c.time + QLatin1Char(' ') + c.suffix;
 }
 
-QString countdownText(qint64 remainingMs) {
-    const qint64 total = std::max<qint64>(0, remainingMs / 1000);
-    const qint64 h = total / 3600, m = (total % 3600) / 60, s = total % 60;
-    using common::countedUnit;
-    using common::Unit;
-    // ruling 865 U3: each count agrees with its number; a part that is zero beside a larger one is not said («بعد ساعة», never «ساعة و ٠ دقيقة»)
-    const auto two = [](const QString& large, qint64 small, Unit unit) {
-        return small == 0 ? large : common::joinedCounts(large, countedUnit(unit, small));
-    };
-    if (h > 0) return two(countedUnit(Unit::Hour, h), m, Unit::Minute);
-    if (m > 0) return two(countedUnit(Unit::Minute, m), s, Unit::Second);
-    return countedUnit(Unit::Second, s);
-}
-
-qint64 countdownNextChangeMs(qint64 remainingMs) {
-    if (remainingMs <= 0) return 1;
-    const qint64 sec = remainingMs / 1000;   // the floored seconds on show
-    // the text changes when the floored seconds drop below `edge`: the current second while seconds are shown, the current minute while
-    // they are not (an hour or more remains)
-    const qint64 edge = sec >= 3600 ? (sec / 60) * 60 : sec;
-    return std::max<qint64>(1, remainingMs - edge * 1000 + 1);
-}
-
 QString wallTimeText(int hour, int minute, bool twelveHour) {
     const int shown = !twelveHour ? hour : hour % 12 == 0 ? 12 : hour % 12;
     return text::arabicIndicNumber(shown) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2);

@@ -45,6 +45,9 @@ public:
     /// A logo (any size); empty image: none.
     void setLogo(const QImage& logo);
 
+    /// Paints on the look's one ground colour instead of its plate (the goldens' pictures; never set by the widget).
+    void setFlatPlate(bool on) { flatPlate_ = on; }
+
     /// Collects a description of every text whose ink left its box (tests); off by default.
     void setReportOverflow(bool on) { reportOverflow_ = on; }
     const QStringList& overflows() const { return overflows_; }
@@ -97,6 +100,7 @@ private:
     QImage logoScaled_;
     QPixmap plate_;
     Look plateLook_ = Look::Day;
+    bool flatPlate_ = false;
     QHash<QString, int> fitCache_;
     QString announcementKey_;
     AnnouncementLines announcement_;

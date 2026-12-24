@@ -64,7 +64,7 @@ private:
     void relayout();
     void syncBannerTimers();
     void onHideDue();
-    void onPageDue();
+    Q_INVOKABLE void turnPage();
     void styleMenu();
     /// How many pages the announcement takes at this size (0: none on the wall).
     int announcementPages();

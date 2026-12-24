@@ -9,6 +9,9 @@
 
 namespace mithnah::wall {
 
+/// The one dark colour nearest a look's plate: under the plate, and in its place without its file.
+QColor plateGround(Look look);
+
 /// The plate of `look` covering `window` (plateSource), exactly `window` pixels. Without its file: the look's dark ground colour, never a null
 /// pixmap for a non-empty size, so the words stay readable.
 QPixmap platePixmap(Look look, const QSize& window);
