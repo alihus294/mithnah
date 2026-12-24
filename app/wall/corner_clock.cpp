@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "common/civil_date.h"
-#include "text/text_style.h"
 #include "text/text_layout.h"
+#include "text/text_style.h"
 #include "wall/wall_format.h"
 
 namespace mithnah::wall {

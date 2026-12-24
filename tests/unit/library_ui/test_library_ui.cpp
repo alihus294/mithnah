@@ -327,7 +327,7 @@ private slots:
         QCOMPARE(lib()->selectedRow(), 0);
     }
     /// D19 (addendum section 4.1, proposal B): the selected row is filled with primaryDeep (its 3 px bright border stays the selection mark), so its star and page
-    /// count read at textSecondary (5.18:1); on the old primaryDim fill the muted page count was 2.26:1. No solid pixel of the muted colour is left in the row.
+    /// count read at textSecondary (test_app_theme holds it at 7:1 on that fill; textMuted is the same soft colour now).
     void theSelectedRowReadsOnItsFill() {
         startWall();
         openLib();
@@ -340,13 +340,10 @@ private slots:
         };
         const QPoint fillAt(row.center().x(), row.top() + 3 + 8);   // under the 3 px border, above the line of text
         QVERIFY2(sameColour(img.pixel(fillAt), pal.primaryDeep, 3), qPrintable(QColor(img.pixel(fillAt)).name()));
-        int muted = 0, secondary = 0;
+        int secondary = 0;
         for (int y = row.top() + 6; y < row.bottom() - 6; ++y)
-            for (int x = row.left() + 6; x < row.right() - 6; ++x) {
-                if (sameColour(img.pixel(x, y), pal.textMuted, 2)) ++muted;
+            for (int x = row.left() + 6; x < row.right() - 6; ++x)
                 if (sameColour(img.pixel(x, y), pal.textSecondary, 2)) ++secondary;
-            }
-        QCOMPARE(muted, 0);
         QVERIFY2(secondary > 0, "the star or the page count in textSecondary");
     }
     void escClosesLibrary() {
