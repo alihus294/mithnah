@@ -79,6 +79,7 @@ protected:
 
 private:
     struct Layout {
+        bool large = true;   ///< the small lines at 32 and the title bold; false where that does not fit
         QRect card, title, body, now, proposed, difference, left, apply, decline;
     };
     Layout computeLayout() const;

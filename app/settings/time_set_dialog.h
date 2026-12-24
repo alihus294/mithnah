@@ -65,6 +65,7 @@ protected:
 private:
     static constexpr int kItems = 9;
     struct Layout {
+        bool large = true;   ///< the notes at 32 and the heads bold; false where that does not fit
         QRect card, title, date, time, question, older, thisRun, note;
         QRect caption[TimeSetForm::kBoxes], plus[TimeSetForm::kBoxes], minus[TimeSetForm::kBoxes];
         QRect item[kItems];

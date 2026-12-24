@@ -572,7 +572,7 @@ private slots:
         QCOMPARE(d->itemRect(Item::Next), next);
         const kit::Look look(&f.rt->host().theme, size);
         const QRect room = d->noteRect();
-        const int needed = kit::blockHeight(str(Str::TimeSetVoid), kit::style(look, theme::type::kSmall, look.pal.accentBrightText, Qt::AlignHCenter), room.width());
+        const int needed = kit::blockHeight(str(Str::TimeSetVoid), kit::style(look, kit::kNoteText, look.pal.accentBrightText, Qt::AlignHCenter), room.width());
         QVERIFY2(needed <= room.height(), qPrintable(QStringLiteral("the line needs %1 px, its room is %2").arg(needed).arg(room.height())));
     }
 };

@@ -22,6 +22,14 @@ using Note = TimeSetFlow::Note;
 
 constexpr int kRepeatFirstMs = 500;
 constexpr int kRepeatMs = 120;
+// The sizes of this dialog (design px at 1920x1080). A note is the shared 32; where that does not fit, 30 (1.0.5) before the title is given up.
+constexpr double kNoteClose = theme::type::kSmall;
+double noteSize(bool large) { return large ? kit::kNoteText : kNoteClose; }
+text::TextStyle headStyle(const kit::Look& look, const QColor& c, bool large) {
+    text::TextStyle st = kit::style(look, theme::type::kTitle, c, Qt::AlignHCenter);
+    if (large) st.weight = text::kStrong;
+    return st;
+}
 constexpr Str kNotes[] = {Str::TimeSetEmpty, Str::TimeSetNoDate, Str::TimeSetNoHour, Str::TimeSetBeforeBuild, Str::TimeSetVoid};
 constexpr Str kCaptions[] = {Str::TimeSetDay, Str::TimeSetMonth, Str::TimeSetYear, Str::TimeSetHour, Str::TimeSetMinute};
 
@@ -247,9 +255,14 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
     const int valueH = std::max(target, kit::linePitch(look, theme::type::kBody));
     auto blockH = [&](const QString& s, double design) { return kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner); };
     Layout l;
-    // the title goes when the card would be taller than the window, as in the panel of a phone's time
-    for (const bool withTitle : {true, false}) {
+    // the notes shrink, and then the title goes, when the card would be taller than the window, as in the panel of a phone's time
+    struct Form {
+        bool title, large;
+    };
+    for (const Form form : {Form{true, true}, Form{true, false}, Form{false, true}, Form{false, false}}) {
         l = Layout();
+        l.large = form.large;
+        const double note = noteSize(form.large);
         int y = pad;
         auto place = [&](QRect* r, const QString& s, double design) {
             if (s.isEmpty()) return;
@@ -257,16 +270,22 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
             *r = QRect(pad, y, inner, h);
             y += h;
         };
-        if (withTitle) place(&l.title, t.title, theme::type::kTitle);
+        auto head = [&](QRect* r, const QString& s) {
+            if (s.isEmpty()) return;
+            const int h = kit::blockHeight(s, headStyle(look, look.pal.textPrimary, form.large), inner);
+            *r = QRect(pad, y, inner, h);
+            y += h;
+        };
+        if (form.title) head(&l.title, t.title);
         if (review) {
-            place(&l.date, t.date, theme::type::kTitle);
-            place(&l.time, t.time, theme::type::kTitle);
+            head(&l.date, t.date);
+            head(&l.time, t.time);
             place(&l.question, t.question, theme::type::kBody);
-            place(&l.older, t.older, theme::type::kSmall);
-            place(&l.thisRun, t.thisRun, theme::type::kSmall);
+            place(&l.older, t.older, note);
+            place(&l.thisRun, t.thisRun, note);
         } else {
             const int col = (inner - 2 * gap) / 3;
-            const int captionH = kit::linePitch(look, theme::type::kSmall);
+            const int captionH = kit::linePitch(look, note);
             for (int i = 0; i < TimeSetForm::kBoxes; ++i) {
                 const int x = pad + (2 - i % 3) * (col + gap);   // right to left
                 const int top = y + (i / 3) * (captionH + valueH + gap);
@@ -286,7 +305,7 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
             }
             y += 2 * (captionH + valueH + gap);
             int noteH = 0;   // the room of the longest line is always kept, so that no button moves under the pointer when a line comes
-            for (const Str s : kNotes) noteH = std::max(noteH, blockH(str(s), theme::type::kSmall));
+            for (const Str s : kNotes) noteH = std::max(noteH, blockH(str(s), note));
             l.note = QRect(pad, y, inner, noteH);
             y += noteH;
         }
@@ -323,13 +342,17 @@ void TimeSetDialog::paintEvent(QPaintEvent*) {
         const QRect r = l.item[static_cast<int>(item)];
         if (!r.isNull()) kit::drawButton(&p, look, r, str(label), kind, flow_.focus() == item);
     };
-    block(l.title, t.title, theme::type::kTitle, look.pal.textPrimary);
-    block(l.date, t.date, theme::type::kTitle, look.pal.accentBrightText);
-    block(l.time, t.time, theme::type::kTitle, look.pal.accentBrightText);
+    auto head = [&](const QRect& r, const QString& s, const QColor& c) {
+        if (!r.isNull() && !s.isEmpty()) kit::drawBlock(&p, r, s, headStyle(look, c, l.large));
+    };
+    const double note = noteSize(l.large);
+    head(l.title, t.title, look.pal.textPrimary);
+    head(l.date, t.date, look.pal.accentBrightText);
+    head(l.time, t.time, look.pal.accentBrightText);
     block(l.question, t.question, theme::type::kBody, look.pal.textPrimary);
-    block(l.older, t.older, theme::type::kSmall, look.pal.accentBrightText);
-    block(l.thisRun, t.thisRun, theme::type::kSmall, look.pal.textSecondary);
-    block(l.note, t.note, theme::type::kSmall, look.pal.accentBrightText);
+    block(l.older, t.older, note, look.pal.accentBrightText);
+    block(l.thisRun, t.thisRun, note, look.pal.textSecondary);
+    block(l.note, t.note, note, look.pal.accentBrightText);
     if (flow_.step() == Step::Entry) {
         for (int i = 0; i < TimeSetForm::kBoxes; ++i) {
             const Box box = static_cast<Box>(i);
@@ -343,7 +366,7 @@ void TimeSetDialog::paintEvent(QPaintEvent*) {
                 kit::drawButton(&p, look, l.minus[i], str(Str::TimeSetPm), chosen == TimeSetForm::kPm ? kit::ButtonKind::Primary : kit::ButtonKind::Normal, focused);
                 continue;
             }
-            kit::drawLine(&p, l.caption[i], str(kCaptions[i]), kit::style(look, theme::type::kSmall, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawLine(&p, l.caption[i], str(kCaptions[i]), kit::style(look, note, look.pal.textSecondary, Qt::AlignHCenter));
             const std::string typed = flow_.form().typed(box);
             const QString shown = !typed.empty() ? QString::fromStdString(typed) : v ? QString::number(*v) : QString();
             kit::drawButton(&p, look, r, text::toArabicIndic(shown), kit::ButtonKind::Normal, focused);

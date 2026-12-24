@@ -200,6 +200,16 @@ bool TimeConfirmPanel::requestClose() {
     return true;
 }
 
+namespace {
+// The sizes of this panel (design px at 1920x1080): the small lines are the shared 32; where that does not fit, 30 (1.0.5) before the title is given up.
+double smallSize(bool large) { return large ? kit::kNoteText : theme::type::kSmall; }
+text::TextStyle headStyle(const kit::Look& look, bool large) {
+    text::TextStyle st = kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter);
+    if (large) st.weight = text::kStrong;
+    return st;
+}
+}  // namespace
+
 TimeConfirmPanel::Layout TimeConfirmPanel::computeLayout() const {
     const kit::Look look(theme_, window()->size());
     Layout l;
@@ -209,30 +219,38 @@ TimeConfirmPanel::Layout TimeConfirmPanel::computeLayout() const {
     const Texts t = texts();
     const int bh = look.px(110);
     const int bw = (inner - pad) / 2;
-    // Two passes: with the title, and without it when the card would be taller than the window (the body says what this is; the buttons and the
-    // seconds left must stay on screen at every text size, so the title is what goes).
-    for (const bool withTitle : {true, false}) {
+    // The passes: the small lines shrink, and then the title goes, when the card would be taller than the window (the body says what this is; the buttons and
+    // the seconds left must stay on screen at every text size).
+    struct Form {
+        bool title, large;
+    };
+    for (const Form form : {Form{true, true}, Form{true, false}, Form{false, true}, Form{false, false}}) {
         int y = pad;
         l = Layout();
+        l.large = form.large;
         auto place = [&](QRect* r, const QString& s, double design) {
             if (s.isEmpty()) return;
             const int h = kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner);
             *r = QRect(pad, y, inner, h);
             y += h;
         };
-        if (withTitle) place(&l.title, t.title, theme::type::kTitle);
+        if (form.title && !t.title.isEmpty()) {
+            const int h = kit::blockHeight(t.title, headStyle(look, form.large), inner);
+            l.title = QRect(pad, y, inner, h);
+            y += h;
+        }
         place(&l.body, t.body, theme::type::kBody);
         y += pad / 2;
         place(&l.now, t.now, theme::type::kBody);
         place(&l.proposed, t.proposed, theme::type::kBody);
-        place(&l.difference, t.difference, theme::type::kSmall);
-        place(&l.left, t.left, theme::type::kSmall);
+        place(&l.difference, t.difference, smallSize(form.large));
+        place(&l.left, t.left, smallSize(form.large));
         y += pad;
         l.decline = QRect(pad + inner - bw, y, bw, bh);  // RTL: the safe answer (no) at the right
         l.apply = QRect(pad, y, bw, bh);
         y += bh + pad;
         l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
-        noTitle_ = !withTitle;
+        noTitle_ = !form.title;
         if (y <= height()) break;
     }
     return l;
@@ -247,12 +265,12 @@ void TimeConfirmPanel::paintEvent(QPaintEvent*) {
     const QPoint o = l.card.topLeft();
     auto st = [&](double d, const QColor& c) { return kit::style(look, d, c, Qt::AlignHCenter); };
     const Texts t = texts();
-    if (!l.title.isEmpty()) kit::drawBlock(&p, l.title.translated(o), t.title, st(theme::type::kTitle, look.pal.textPrimary));
+    if (!l.title.isEmpty()) kit::drawBlock(&p, l.title.translated(o), t.title, headStyle(look, l.large));
     kit::drawBlock(&p, l.body.translated(o), t.body, st(theme::type::kBody, look.pal.textSecondary));
     kit::drawBlock(&p, l.now.translated(o), t.now, st(theme::type::kBody, look.pal.textPrimary));
     if (!l.proposed.isEmpty()) kit::drawBlock(&p, l.proposed.translated(o), t.proposed, st(theme::type::kBody, look.pal.accentBright));
-    if (!l.difference.isEmpty()) kit::drawBlock(&p, l.difference.translated(o), t.difference, st(theme::type::kSmall, look.pal.textSecondary));
-    kit::drawBlock(&p, l.left.translated(o), t.left, st(theme::type::kSmall, look.pal.textMuted));
+    if (!l.difference.isEmpty()) kit::drawBlock(&p, l.difference.translated(o), t.difference, st(smallSize(l.large), look.pal.textSecondary));
+    kit::drawBlock(&p, l.left.translated(o), t.left, st(smallSize(l.large), look.pal.textMuted));
     kit::drawButton(&p, look, l.decline.translated(o), str(Str::TimeDecline), kit::ButtonKind::Normal, !applyFocused_);
     kit::drawButton(&p, look, l.apply.translated(o), str(info_.ackOnly ? Str::TimeAckApply : Str::TimeApply), kit::ButtonKind::Primary, applyFocused_);
 }
