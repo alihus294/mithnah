@@ -31,6 +31,16 @@ public:
     /// ASCII, Arabic-Indic (U+0660..) and extended Arabic-Indic (U+06F0..) digits to ASCII; other characters are dropped.
     static QString normalizeDigits(const QString& text);
 
+    static constexpr double kDigitDesign = 44;       ///< the digits are never drawn smaller (design px, at the text size in use)
+    static constexpr double kBackspaceDesign = 32;   ///< nor «مسح»
+    /// The height at which the digits reach kDigitDesign: a dialog gives the pad at least this.
+    static int minHeight(const theme::Metrics& metrics);
+    /// The pad is wider than it is high, so that its four rows stay low.
+    static int widthFor(int height, int maxWidth);
+    /// The pixel sizes of the digits and of «مسح» as the pad is drawn now (tests).
+    int digitPx() const;
+    int backspacePx() const;
+
     QSize sizeHint() const override;
     /// Centre of progress dot `slot` (0 = the first digit). The dots fill from the right, the way Arabic reads.
     QPoint dotCenter(int slot) const;

@@ -104,6 +104,8 @@ private:
         int messageDropped = 0;
     };
     Layout computeLayout() const;
+    /// `shown` with lines given way, one at a time, until the card is whole and the keypad is at least `minPad` high.
+    Layout givingWay(Shown shown, int minPad) const;
     Layout layoutWith(const Shown& shown) const;
     void refreshMode();
     void applyResult(const security::PinResult& result);

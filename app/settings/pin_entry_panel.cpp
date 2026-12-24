@@ -128,10 +128,14 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     const bool entry = mode_ == Mode::Entry;
     Shown idle;
     idle.idle = true;
-    idle.large = false;
-    const int idlePad = entry ? layoutWith(idle).pad.height() : 0;
-    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!entry || l.pad.height() >= idlePad); };
-    Shown s;
+    // the idle panel gives way by the same order where its own lines and keys of kDigitDesign do not fit
+    const int idlePad = entry ? givingWay(idle, 0).pad.height() : 0;
+    return givingWay(Shown(), idlePad);
+}
+
+PinEntryPanel::Layout PinEntryPanel::givingWay(Shown s, int minPad) const {
+    const bool entry = mode_ == Mode::Entry;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!entry || l.pad.height() >= minPad); };
     Layout l;
     // at every step the small lines at 32 first, then at 30 (1.0.5): they shrink before one more line gives way
     auto fitted = [&] {
@@ -182,8 +186,9 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     if (entry) {
         const int fixedBelow = pad / 2 + bh + pad;
         const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
-        const int ph = std::max(look.px(kPadFloor), std::min(look.px(640), room));
-        const int pw = ph * 520 / 640;
+        // never under the height at which the digits are shell::PinPad::kDigitDesign: the lines above give way first
+        const int ph = std::max({look.px(kPadFloor), shell::PinPad::minHeight(look.m), std::min(look.px(640), room)});
+        const int pw = shell::PinPad::widthFor(ph, inner);
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
     }
@@ -195,6 +200,8 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
     return l;
 }
+
+double PinEntryPanel::noteDesignPx() const { return computeLayout().large ? kit::kNoteText : theme::type::kSmall; }
 
 QRect PinEntryPanel::helpButton() const {
     const Layout l = computeLayout();

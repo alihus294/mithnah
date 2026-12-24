@@ -4149,13 +4149,18 @@ private slots:
                     const theme::Metrics m = f.rt->host().theme.metrics(size);
                     // whole where there is no keypad; under a keypad the title with the attempts left always stays and the hint gives way last (ruling 814)
                     const QString shown = unavailable ? said : said.section(QLatin1Char('\n'), 0, 0);
-                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());   // the smaller of the panel's two note sizes
+                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(panel->noteDesignPx()))), panel->messageRect().width());   // the size the panel draws it at
                     QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the message is in its box")));
                     QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->primaryButton().top(), qPrintable(where));
                     if (!unavailable) {
                         QVERIFY2(card.contains(panel->padRect()) && panel->padRect().top() > panel->messageRect().bottom() && panel->padRect().bottom() < panel->primaryButton().top(),
                                  qPrintable(where));
                         QVERIFY2(panel->padRect().height() >= static_cast<int>(m.px(PinEntryPanel::kPadFloor)), qPrintable(where));
+                        panel->grab();   // the pad takes its place at a paint
+                        QVERIFY2(panel->pad()->digitPx() >= static_cast<int>(m.textPx(shell::PinPad::kDigitDesign)),
+                                 qPrintable(where + QStringLiteral(": digits ") + QString::number(panel->pad()->digitPx())));
+                        QVERIFY2(panel->pad()->backspacePx() >= static_cast<int>(m.textPx(shell::PinPad::kBackspaceDesign)),
+                                 qPrintable(where + QStringLiteral(": backspace ") + QString::number(panel->pad()->backspacePx())));
                         const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
                         QVERIFY2(panel->padRect().height() >= idlePad.value(key), qPrintable(where + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
                         if (size == QSize(1280, 720) && QLatin1String(textSize) == QLatin1String("x-large"))
@@ -4209,7 +4214,7 @@ private slots:
                         const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
                         const QString where = QStringLiteral("%1 contact '%2' %3").arg(QLatin1String(code), contact, key);
                         const theme::Metrics m = f.rt->host().theme.metrics(size);
-                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());   // the smaller of the panel's two note sizes
+                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(panel->noteDesignPx()))), panel->messageRect().width());   // the size the panel draws it at
                         QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the title and the call line are in the box")));
                         const QRect card = panel->cardRect();
                         QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card), qPrintable(where));

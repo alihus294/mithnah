@@ -211,9 +211,14 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
     const bool pin = mode_ == Mode::Pin;
     Shown idle;
     idle.idle = true;
-    const int idlePad = pin ? layoutWith(idle).pad.height() : 0;
-    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!pin || l.pad.height() >= idlePad); };
-    Shown s;
+    // the idle panel gives way by the same order where its own lines and keys of kDigitDesign do not fit
+    const int idlePad = pin ? givingWay(idle, 0).pad.height() : 0;
+    return givingWay(Shown(), idlePad);
+}
+
+QuitDialog::Layout QuitDialog::givingWay(Shown s, int minPad) const {
+    const bool pin = mode_ == Mode::Pin;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!pin || l.pad.height() >= minPad); };
     Layout l = layoutWith(s);
     if (fits(l)) return l;
     s.digitsLine = false;
@@ -260,8 +265,9 @@ QuitDialog::Layout QuitDialog::layoutWith(const Shown& shown) const {
         // the keypad takes what is left of the window, never more than its design size (a 720 p window still shows the buttons)
         const int fixedBelow = pad / 2 + bh + pad;
         const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
-        const int ph = std::max(static_cast<int>(m.px(kPadFloor)), std::min(static_cast<int>(m.px(640)), room));
-        const int pw = ph * 520 / 640;
+        // never under the height at which the digits are PinPad::kDigitDesign: the lines above give way first
+        const int ph = std::max({static_cast<int>(m.px(kPadFloor)), PinPad::minHeight(m), std::min(static_cast<int>(m.px(640)), room)});
+        const int pw = PinPad::widthFor(ph, inner);
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
     }

@@ -56,6 +56,8 @@ public:
     QRect padRect() const { const Layout l = computeLayout(); return l.pad.translated(l.card.topLeft()); }
     QRect primaryButton() const { const Layout l = computeLayout(); return l.primary.translated(l.card.topLeft()); }
     QRect cancelButton() const { const Layout l = computeLayout(); return l.secondary.translated(l.card.topLeft()); }
+    /// The design size of the small lines (the digits line and the message) as they are drawn now (tests measure with it).
+    double noteDesignPx() const;
     /// False while the line «٤ إلى ٨ أرقام» has given way to a long message (see computeLayout).
     bool hintShown() const { return !computeLayout().hint.isEmpty(); }
     /// The keypad is never drawn smaller than this (design px); a message that would leave less takes the room the line «٤ إلى ٨ أرقام» had, and no more.
@@ -92,6 +94,8 @@ private:
         int messageDropped = 0;
     };
     Layout computeLayout() const;
+    /// `shown` with lines given way, one at a time, until the card is whole and the keypad is at least `minPad` high.
+    Layout givingWay(Shown shown, int minPad) const;
     Layout layoutWith(const Shown& shown) const;
     void askForHelp();
 
