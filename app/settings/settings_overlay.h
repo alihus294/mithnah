@@ -164,7 +164,7 @@ private:
     Fit fit() const;
     Layout computeLayout(const QVector<Row>& rows, const kit::Look& look, Fit form) const;
     /// True when what ruling 691 puts in view (the rows marked `essential`) lies inside the viewport of `l`.
-    bool essentialFits(const QVector<Row>& rows, const Layout& l) const;
+    bool essentialFits(const QVector<Row>& rows, const Layout& l, bool coreOnly = false) const;   ///< coreOnly: without those a level may give up (essential 2)
     /// The label a `third` row paints: the full one where it fits the button, else its short one (ruling 706 b).
     QString labelFor(const Row& row, int buttonWidth, const kit::Look& look, bool large) const;
     /// The text an Info row paints: its hint, or its shorter text when the hint does not fit one line and the row has one (the one-line zone name, 706 c).

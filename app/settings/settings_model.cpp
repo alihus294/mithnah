@@ -671,20 +671,23 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     // (two times side by side need the room of the screen: the question itself says that the time is in doubt, so the doubt line is left out there)
     if (unset) info(QStringLiteral("time.warn"), str(Str::TimeWarnOld), true);
     else if (v.trust == time::TimeTrust::Doubt && !pair) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
-    // A time question that is open puts the zone warning in its one-line name when the sentence does not leave the question room (ruling 706 c); the zone step
-    // stays below, and the tab already says that something lies below.
-    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) {
-        const bool oneLine = asks && timeFit >= 3;
-        info(QStringLiteral("time.zone"), str(oneLine ? Str::TimeWarnZoneShort : Str::TimeWarnZone), true);
-        if (oneLine) out.back().shortLabel = str(Str::TimeWarnZoneShorter);   // the painter takes it only where the first does not fit one line
-    }
-    if (v.question == time::TimeQuestion::ZoneChanged) {
+    // While a time question is open (consultation 5) the tab reads: the question and what answers it first, then why it is asked. So the zone sentences and the
+    // time before the change come under the answers, each in full; in every other state they stand above the clock.
+    const bool open = asks || pair;
+    auto zoneSentences = [&] {
+        if (zoneBit) info(QStringLiteral("time.zone"), str(Str::TimeWarnZone), true);
+        if (v.question != time::TimeQuestion::ZoneChanged) return;
         info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
-        if (v.wallBeforeChange && timeFit < 4) beforeLine();
-    }
+        if (v.wallBeforeChange) beforeLine();
+    };
+    auto question = [&](Str s) {
+        info(QStringLiteral("time.question"), str(s), false, 1);
+        out.back().lead = true;
+    };
+    if (!open) zoneSentences();
 
     if (pair) {
-        info(QStringLiteral("time.question"), str(Str::TimeWhich), false, 1);
+        question(Str::TimeWhich);
         // each time carries its date only when the two are on different days; on one day the date is said once, above them, and 720p has room for one
         const bool sameDay = v.wall.date == v.windowsWall->date;
         if (sameDay) info(QStringLiteral("time.date"), clockDateText(v.wall), false, 1);   // the date once, above both times (ruling 686)
@@ -704,6 +707,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
                 r.third = true;
             }
         }
+        zoneSentences();
     } else {
         clockRow(QStringLiteral("time.clock"), v.wall, QString(), true, false, true, asks ? 1 : 0);
         if (two && unset) {
@@ -713,7 +717,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
             action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), false, true);
         }
         if (asks) {
-            info(QStringLiteral("time.question"), str(Str::TimeQuestionSuspect), false, 1);
+            question(Str::TimeQuestionSuspect);
             action(QStringLiteral("time.no"), str(Str::TimeNo), true, false, 1);
             action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true, 1);
         }
@@ -722,7 +726,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     // (ruling 706 c).
     const bool needsTime = asks || unset || v.trust == time::TimeTrust::Doubt;
     if (needsTime) setHere(asks && !pair && !zoneBit ? 2 : 0);
-    if (v.question == time::TimeQuestion::ZoneChanged && v.wallBeforeChange && timeFit >= 4) beforeLine();   // below the answers (ruling 736): it stays on the tab
+    if (open && !pair) zoneSentences();
     if (unset) {
         info(QStringLiteral("time.battery"), str(Str::TimeBattery));
         info(QStringLiteral("time.contact"), shell::ErrorPresenter::contactLine(env_.config->config().supportContact, false));   // whom to call for it; never empty

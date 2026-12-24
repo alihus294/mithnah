@@ -272,11 +272,26 @@ SettingsOverlay::Fit SettingsOverlay::fit() const {
         }
         return {0, top < 0 || bottom - top + 1 <= l.viewport.height()};
     }
-    // At each level the large sizes first, then the close ones: the text shrinks before the screen gives up one more thing.
-    for (int level = 0; level <= 4; ++level) {
-        const QVector<Row> rows = model_.rows(Tab::Time, level);
-        for (const bool large : {true, false})
-            if (essentialFits(rows, computeLayout(rows, look, {level, large}))) return {level, large};
+    const QVector<Row> first = model_.rows(Tab::Time, 0);
+    const bool open = std::any_of(first.begin(), first.end(), [](const Row& r) { return r.lead; });
+    if (open) {
+        // Question, date, times and answers never shrink (consultation 5): the large sizes at every level before the close ones. «ضبط الوقت هنا» is wanted in
+        // view too, but is no reason to shrink them.
+        for (const bool large : {true, false}) {
+            for (const bool coreOnly : {false, true}) {
+                for (int level = 0; level <= 4; ++level) {
+                    const QVector<Row> rows = model_.rows(Tab::Time, level);
+                    if (essentialFits(rows, computeLayout(rows, look, {level, large}), coreOnly)) return {level, large};
+                }
+            }
+        }
+    } else {
+        // At each level the large sizes first, then the close ones: the text shrinks before the screen gives up one more thing.
+        for (int level = 0; level <= 4; ++level) {
+            const QVector<Row> rows = model_.rows(Tab::Time, level);
+            for (const bool large : {true, false})
+                if (essentialFits(rows, computeLayout(rows, look, {level, large}))) return {level, large};
+        }
     }
     return {4, false};   // nothing more may yield: the rest is for the director (ruling 706 e)
 }
@@ -388,11 +403,11 @@ void SettingsOverlay::endPhoneQuestion() {
     if (cur) backend->decline(cur->id);   // its `changed` closes the panel, and a key pressed next answers nothing
 }
 
-bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l) const {
+bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l, bool coreOnly) const {
     const bool xl = host_.theme.textSize() == QLatin1String("x-large");
     for (const RowGeom& g : l.rows) {
         const int e = rows[g.index].essential;
-        if (e == 0 || (e == 2 && xl)) continue;
+        if (e == 0 || (e == 2 && (xl || coreOnly))) continue;
         if (g.rect.bottom() >= l.viewport.height()) return false;
     }
     return true;
@@ -1113,7 +1128,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look,
             if (row.label.isEmpty()) {
                 // measured with the same inset the painter indents by (Sizes::inset), so a sentence that wraps is given the height it is painted with
                 const int textW = width - 2 * look.px(z.inset);
-                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look, large), kit::style(look, z.note, look.pal.textMuted), textW)) + pad;
+                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look, large), kit::style(look, row.lead ? z.label : z.note, look.pal.textMuted), textW)) + pad;
             }
             return labelP + pad * 2;
         default: break;
@@ -1382,7 +1397,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (row.kind == RowKind::Info) {
             if (row.label.isEmpty()) {
                 if (focused) kit::drawRowGround(&p, look, r, true);
-                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), hintFor(row, r.width() - 2 * pad, look, l.large), kit::style(look, z.note, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
+                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), hintFor(row, r.width() - 2 * pad, look, l.large), kit::style(look, row.lead ? z.label : z.note, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
             } else {
                 kit::drawRowGround(&p, look, r, focused);
                 const int inner = r.width() - 2 * pad;

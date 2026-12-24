@@ -4944,7 +4944,8 @@ private slots:
                 QVERIFY2(rowNamed(rows, "time.zonechanged") && rowNamed(rows, "time.no"), qPrintable(where));
                 QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
                 const QRect view = s->rowsViewport();
-                for (const char* id : {"time.zonechanged", "time.no", "time.confirm"})
+                // consultation 5: the question, the time and the answers are what is in view; the zone sentence stands under them and may be scrolled to
+                for (const char* id : {"time.question", "time.clock", "time.no", "time.confirm"})
                     QVERIFY2(view.contains(s->rowRect(QString::fromLatin1(id))), qPrintable(fitReport(s, where) + QStringLiteral(" -- not in view: ") + QString::fromLatin1(id)));
                 // no sentence of the tab says that nothing more will be asked after an answer (a question may follow at the next start, ruling 657)
                 for (const Row& r : rows)
@@ -5784,23 +5785,35 @@ private slots:
         QVector<Row> rows = s->model()->rows(Tab::Time, 2);
         for (const char* id : {"time.confirm", "time.windows", "time.no"}) QVERIFY2(rowNamed(rows, id)->third && !rowNamed(rows, id)->half, id);
         QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));   // (c) is not applied yet
-        rows = s->model()->rows(Tab::Time, 3);
-        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZoneShort));
-        QCOMPARE(rowNamed(rows, "time.zone")->shortLabel, str(Str::TimeWarnZoneShorter));   // taken only where the first does not fit one line
-        QVERIFY(str(Str::TimeWarnZoneShort).contains(QStringLiteral("في ويندوز")) && !str(Str::TimeWarnZoneShorter).contains(QStringLiteral("ويندوز")));
-        QVERIFY(rowNamed(rows, "time.fix"));   // its step is still on the tab (below the answers)
-        // (c2), ruling 736: the line of the time before a zone change moves below the answers; it stays on the tab
-        port.reading = fitReading(FitVariant::ZoneChangedWithBefore, true, true);
-        s->model()->refreshClock();
+        // consultation 5 amends 706 (c) and 736 (c2): under an open question the zone sentence and the time before the change stand under the answers, so the
+        // sentence keeps its full form and the line its place at every level
         auto indexOf = [](const QVector<Row>& rs, const char* id) {
             for (int i = 0; i < rs.size(); ++i)
                 if (rs[i].id == QLatin1String(id)) return i;
             return -1;
         };
-        QVector<Row> before3 = s->model()->rows(Tab::Time, 3), before4 = s->model()->rows(Tab::Time, 4);
-        QVERIFY(indexOf(before3, "time.before") >= 0 && indexOf(before3, "time.before") < indexOf(before3, "time.question"));
-        QVERIFY(indexOf(before4, "time.before") > indexOf(before4, "time.no"));
-        QCOMPARE(rowNamed(before4, "time.before")->hint, rowNamed(before3, "time.before")->hint);
+        rows = s->model()->rows(Tab::Time, 3);
+        QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));
+        QVERIFY(indexOf(rows, "time.zone") > indexOf(rows, "time.no"));
+        QVERIFY(indexOf(rows, "time.fix") > indexOf(rows, "time.zone"));
+        port.reading = fitReading(FitVariant::ZoneChangedWithBefore, true, true);
+        s->model()->refreshClock();
+        for (int level = 0; level <= 4; ++level) {
+            const QVector<Row> at = s->model()->rows(Tab::Time, level);
+            QVERIFY(indexOf(at, "time.question") >= 0 && indexOf(at, "time.question") < indexOf(at, "time.clock"));
+            QVERIFY(indexOf(at, "time.no") > indexOf(at, "time.clock"));
+            QVERIFY(indexOf(at, "time.zonechanged") > indexOf(at, "time.no"));
+            QVERIFY(indexOf(at, "time.before") > indexOf(at, "time.zonechanged"));
+            QVERIFY(rowNamed(at, "time.question")->lead);
+        }
+        // one time: date and time, the question, the answers, then the zone sentence
+        port.reading = fitReading(FitVariant::ZoneWarning, false, true);
+        s->model()->refreshClock();
+        rows = s->model()->rows(Tab::Time, 0);
+        QVERIFY(indexOf(rows, "time.clock") >= 0 && indexOf(rows, "time.clock") < indexOf(rows, "time.question"));
+        QVERIFY(indexOf(rows, "time.question") < indexOf(rows, "time.no"));
+        QVERIFY(indexOf(rows, "time.no") < indexOf(rows, "time.confirm"));
+        QVERIFY(indexOf(rows, "time.confirm") < indexOf(rows, "time.zone"));
         port.reading = fitReading(FitVariant::ZoneWarning, true, true);
         s->model()->refreshClock();
         // a zone warning with no question open keeps the sentence at every level, and one time has no one-row form
