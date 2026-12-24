@@ -72,6 +72,7 @@ class TestSlideshowGolden : public QObject {
         if (resumed) resumedDeck.begin(QStringLiteral("golden"));
         slideshow::SlideshowOverlay ov(&state, &theme, &settings);
         if (resumed) ov.setResumedDeck(&resumedDeck);
+        ov.setClock(&clock, [] { return true; }, nullptr);   // the fake clock: it stands still
         ov.resize(size);
         QCOMPARE(ov.resumedLineShown(), resumed);
         if (chrome) {
