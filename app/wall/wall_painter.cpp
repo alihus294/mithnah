@@ -79,7 +79,7 @@ void WallPainter::invalidate() {
 WallPainter::Run WallPainter::shape(const QString& s, bool bold, int px, const QColor& color) const {
     text::TextStyle st = text::uiStyle(px, color);
     st.align = Qt::AlignLeft;
-    if (bold) st.weight = QFont::Bold;
+    if (bold) st.weight = text::kStrong;
     Run r;
     r.laid = text::layoutText(s, st, 100000.0, 1);
     if (r.laid.lineCount() > 0) {
@@ -214,7 +214,7 @@ void WallPainter::paintName(QPainter* p, const WallState& s, const WallLayout& L
     const QString name = s.mosqueName.simplified();
     auto lay = [&](const QVector<Slot>& at, QStringList* lines) {
         text::TextStyle st = text::uiStyle(wholePx(at.first().px), ink);
-        st.weight = QFont::Bold;
+        st.weight = text::kStrong;
         for (;; --st.pixelSize) {
             const text::LaidText laid = text::layoutText(name, st, at.first().box.width(), at.size());
             lines->clear();
@@ -239,7 +239,7 @@ void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout
         const QString text = prayersMissingText(s.prayers);
         const QRectF box = L.unavailable;
         text::TextStyle st = text::uiStyle(wholePx(L.unavailablePx), pal.ink);
-        st.weight = QFont::Bold;
+        st.weight = text::kStrong;
         for (;; --st.pixelSize) {
             const text::LaidText laid = text::layoutText(text, st, box.width(), 2);
             if ((laid.truncated() || laid.height() > box.height()) && st.pixelSize > 8) continue;
