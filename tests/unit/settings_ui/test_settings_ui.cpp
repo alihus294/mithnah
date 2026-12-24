@@ -2,7 +2,6 @@
 // spec-renderer-2.md), PIN set/change/clear, import/undo/devices/diagnostics/logo/update/time panels, and the string tables.
 #include <QDir>
 #include <QHash>
-#include <QDirIterator>
 #include <QFile>
 #include <QFontMetricsF>
 #include <QRegularExpression>
@@ -158,16 +157,6 @@ protected:
     void paintEvent(QPaintEvent*) override {}
     void mousePressEvent(QMouseEvent*) override { emit closeRequested(); }
 };
-
-
-
-/// Every byte of every file under `dir` (the data folder), to look for something that must be nowhere.
-QByteArray everythingUnder(const QString& dir) {
-    QByteArray all;
-    QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    while (it.hasNext()) { QFile f(it.next()); if (f.open(QIODevice::ReadOnly)) all += f.readAll(); }
-    return all;
-}
 
 QByteArray readAll(const QString& path) {
     QFile f(path);
