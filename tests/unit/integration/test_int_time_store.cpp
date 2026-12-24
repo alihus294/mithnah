@@ -1197,14 +1197,14 @@ private slots:
         Rig r;
         const auto put = [&](const QString& path, const QString& state, std::int64_t correction) {
             if (state == "missing") return;
-            r.fs.putDurable(path, state == "damaged" ? QByteArray("garbage") : state == "newer" ? kNewer : timeJson(correction));
+            r.fs.putDurable(path, state == "damaged" ? QByteArray("garbage") : state == "newer" ? kNewer : timeJson(correction, kT0 + correction));   // seen a moment ago: no start of Windows since
             if (state == "unreadable") r.fs.injectFailure(Op::ReadAll, path, storage::kErrIo, 100000);
         };
         put(kPath, main, kConfirmed);
         put(kLastGood, lastGood, kOlder);
         if (mark != "none") r.fs.putDurable(markPath, mark == "pending" ? "pending\n" : "stale\n");
         if (mark == "unreadable") r.fs.injectFailure(Op::ReadAll, markPath, storage::kErrIo, 100000);
-        const QByteArray mainBytes = main == "unreadable" ? timeJson(kConfirmed) : r.fs.readAll(kPath).valueOr(QByteArray());
+        const QByteArray mainBytes = main == "unreadable" ? timeJson(kConfirmed, kT0 + kConfirmed) : r.fs.readAll(kPath).valueOr(QByteArray());
 
         FileTimeStore store(r.df, kPath);
         const bool loaded = store.load().ok();
@@ -1522,7 +1522,7 @@ private slots:
     void aJumpIsOnTheDiskAtOnceWhereATimeJsonExists() {
         for (const bool phone : {true, false}) {
             Rig r;
-            r.fs.putDurable(kPath, timeJson(phone ? 600000 : 0));
+            r.fs.putDurable(kPath, phone ? timeJson(600000, kT0 + 600000) : timeJson(0));   // the app alone started again
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             TimeSource source(r.clock, r.zone(), kBuild, store);
@@ -1588,7 +1588,7 @@ private slots:
     void aJumpIsReadTheSameByTheOlderReaders() {
         for (const bool phone : {true, false}) {
             Rig r;
-            r.fs.putDurable(kPath, timeJson(phone ? 600000 : 0));
+            r.fs.putDurable(kPath, phone ? timeJson(600000, kT0 + 600000) : timeJson(0));   // the app alone started again
             std::int64_t shown = 0;
             {
                 FileTimeStore store(r.df, kPath);
@@ -1612,6 +1612,34 @@ private slots:
             const TimeReading after = next.read();
             QCOMPARE(after.utc.ms, shown);
             QVERIFY(trustOf(after.warnings) == (phone ? TimeTrust::Trusted : TimeTrust::Doubt));
+        }
+    }
+
+    // A kept difference after a start of Windows: the question is on the disk before the first reading returns, also when the file is read late; and a
+    // start of the app alone writes and asks nothing.
+    void aKeptDifferenceIsAskedAboutOnTheDiskAtOnce() {
+        for (const bool late : {false, true}) {
+            for (const bool windowsStarted : {true, false}) {
+                Rig r;
+                r.clock.advanceMs(windowsStarted ? 60000 : 9 * 3600000);
+                const std::int64_t shown = r.clock.nowUtc().ms + 3600000;
+                r.fs.putDurable(kPath, timeJson(3600000, shown - (windowsStarted ? 8 * 3600000 : 60000)));
+                if (late) r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+                FileTimeStore store(r.df, kPath);
+                QCOMPARE(store.load().ok(), !late);
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                if (late) {
+                    source.read();
+                    r.clock.advanceMs(60000);
+                    source.read();
+                    r.fs.clearFailures();
+                    (void)store.load();
+                    // what was shown meanwhile was not the file's time, so a late file with a kept difference asks in any case (row 26's rule)
+                }
+                const bool asked = windowsStarted || late;
+                QCOMPARE(source.read().question == TimeQuestion::Confirm, asked);
+                if (!late) QCOMPARE(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"), asked);   // no flush
+            }
         }
     }
 
@@ -1663,13 +1691,14 @@ private slots:
     }
 
     void aTypedHourAndACorrectedPlaceAreOnTheDiskAtOnce() {
-        Rig r;   // Windows on +3
+        Rig r;   // Windows on +3, and up for some hours: every start below is one of the app alone
+        r.clock.advanceMs(6 * 3600000);
         common::CivilDateTime wall;
         {
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             TimeSource source(r.clock, zoneOf("Asia/Riyadh"), kBuild, store);
-            wall = zoneOf("Asia/Riyadh").wallAt(common::UtcMs{kT0 + 7200000});
+            wall = zoneOf("Asia/Riyadh").wallAt(common::plusMs(r.clock.nowUtc(), 7200000));
             wall.second = wall.millisecond = 0;
             const WallEntryAnswer a = source.beginWallEntry(wall);
             QVERIFY(a.ok());

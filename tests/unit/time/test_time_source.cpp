@@ -1091,6 +1091,133 @@ private slots:
         }
     }
 
+    // The saved difference was right for the clock Windows had then. Whoever set that clock while the PC was off left no trace but the difference itself, so a
+    // start of Windows asks; a start of the app alone does not. A new FakeClock is a PC that has just started, the same one an app that starts again.
+    void aKeptDifferenceIsAskedAboutOnceAfterAStartOfWindows() {
+        enum class Start { App, Windows, Fast };   // Fast: Windows' fast startup, where the time since boot goes on over the night
+        const std::int64_t h = common::kMsPerHour, min = common::kMsPerMinute;
+        struct Row { const char* name; std::int64_t ahead; Start start; std::int64_t off; std::int64_t setBy; bool asked; std::int64_t unstamped; };
+        for (const Row& row : {
+                 Row{"the clock put forward, PC off", 3 * h, Start::Windows, 8 * h, 3 * h, true, 0},
+                 Row{"the clock put back, PC off", -3 * h, Start::Windows, 8 * h, -3 * h, true, 0},
+                 Row{"nothing changed, the difference kept", 3 * h, Start::Windows, 8 * h, 0, true, 0},
+                 Row{"nothing changed, a wall behind Windows", -3 * h, Start::Windows, 8 * h, 0, true, 0},
+                 Row{"a quick restart of Windows", 3 * h, Start::Windows, min, 0, true, 0},
+                 Row{"exactly 2 minutes", 2 * min, Start::Windows, 8 * h, 0, true, 0},
+                 Row{"under 2 minutes", 2 * min - 1, Start::Windows, 8 * h, 0, false, 0},
+                 Row{"a plain time", 0, Start::Windows, 8 * h, 0, false, 0},
+                 Row{"the app alone", 3 * h, Start::App, min, 0, false, 0},
+                 Row{"the app alone, Windows ahead", -3 * h, Start::App, min, 0, false, 0},
+                 Row{"the app alone, after a crash with the oldest stamp", 3 * h, Start::App, min, 0, false, 70 * min},
+                 Row{"the app alone, the clock put forward meanwhile", 3 * h, Start::App, min, 3 * h, true, 0},
+                 Row{"the app alone, the clock put back by 5 minutes", 3 * h, Start::App, min, -5 * min, true, 0},
+                 Row{"fast startup, the clock put forward", 3 * h, Start::Fast, 8 * h, 3 * h, true, 0},
+                 Row{"fast startup, the clock put back", 3 * h, Start::Fast, 8 * h, -3 * h, true, 0},
+                 Row{"fast startup, nothing changed", 3 * h, Start::Fast, 8 * h, 0, true, 0},
+                 Row{"fast startup within the 90 minutes: cannot be told from the app alone", 3 * h, Start::Fast, 80 * min, 0, false, 0}}) {
+            common::FakeClock first(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(first, zone("Asia/Baghdad"), kBuild, store);
+                (void)ts.read();
+                if (row.ahead != 0) {
+                    const std::uint64_t id = ts.beginWallEntry(ts.zone().wallAt(common::plusMs(first.nowUtc(), row.ahead))).entry.id;
+                    if (row.ahead % min == 0) QVERIFY2(ts.setTimeAtWall(id).ok(), row.name);
+                    else store.put(tied(row.ahead));
+                }
+                first.advanceMs(5 * h);
+                (void)ts.read();
+                first.advanceMs(row.unstamped);
+            }
+            common::FakeClock booted(common::plusMs(first.nowUtc(), row.off), 10800);
+            if (row.start == Start::App) first.advanceMs(row.off);
+            if (row.start == Start::Fast) first.sleepMs(row.off, false, true);
+            common::FakeClock& clock = row.start == Start::Windows ? booted : first;
+            clock.setUtc(common::plusMs(clock.nowUtc(), row.setBy));
+            clock.advanceMs(min);
+            for (int start = 0; start < 2; ++start) {   // until it is answered, by a start of the app alone too
+                store.reload();
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const TimeReading r = ts.read();
+                QVERIFY2((r.question == TimeQuestion::Confirm) == row.asked, row.name);
+                QVERIFY2(store.correctionUnconfirmed() == row.asked, row.name);   // saved
+                QVERIFY2(!row.asked || r.windowsWall, row.name);                   // with both times
+                QVERIFY2(countsDown(trustOf(r.warnings), r.tied) != row.asked, row.name);
+                clock.advanceMs(min);
+            }
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY2(ts.acknowledgeClock().ok(), row.name);
+            }
+            clock.advanceMs(min);
+            store.reload();
+            TimeSource again(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY2(again.read().question == TimeQuestion::None, row.name);   // once for this start of Windows
+            common::FakeClock tomorrow(common::plusMs(clock.nowUtc(), 8 * h), 10800);
+            store.reload();
+            TimeSource next(tomorrow, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY2((next.read().question == TimeQuestion::Confirm) == (row.ahead >= 2 * min || row.ahead <= -2 * min), row.name);
+        }
+    }
+
+    // The stamp must not stop under a zone warning: every weekly restart would look like a PC that was off for days.
+    void aKeptDifferenceUnderAZoneWarningIsNotAskedAboutByTheAppAlone() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(clock.nowUtc()).id).ok());
+        for (int day = 0; day < 7; ++day) {
+            clock.advanceMs(common::kMsPerDay);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+        }
+        clock.advanceMs(common::kMsPerMinute);
+        store.reload();
+        TimeSource app(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(app.read().question == TimeQuestion::None);
+        store.reload();
+        common::FakeClock booted(common::plusMs(clock.nowUtc(), common::kMsPerHour), 0);
+        TimeSource next(booted, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(next.read().question == TimeQuestion::Confirm);
+    }
+
+    // time.json was locked at the start and is read hours later: judged by what it was at the start of the app. (Until then the store is in Doubt.)
+    void aKeptDifferenceReadLateIsJudgedAsAtTheStart() {
+        for (const bool windowsStarted : {true, false}) {
+            const common::UtcMs quit = at(2027, 3, 1, 12, 0);
+            common::FakeClock clock(common::plusMs(quit, -5 * common::kMsPerHour), 10800);
+            if (windowsStarted) clock.setUtc(common::plusMs(quit, common::kMsPerMinute));
+            else clock.advanceMs(5 * common::kMsPerHour + common::kMsPerMinute);
+            MemoryTimeStore store;
+            SavedTime notRead;
+            notRead.unconfirmed = true;
+            store.put(notRead);
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            (void)ts.read();
+            clock.advanceMs(3 * common::kMsPerHour);
+            (void)ts.read();
+            QVERIFY(!store.lastSeen());
+            QVERIFY(store.setLastSeen(common::plusMs(quit, common::kMsPerHour)).ok());
+            store.put(afterReload(tied(common::kMsPerHour)));
+            QCOMPARE(ts.read().question == TimeQuestion::Confirm, windowsStarted);
+        }
+    }
+
+    // A dead battery on top: the date before the build is said first, and the repaired clock is asked about when it comes.
+    void aKeptDifferenceIsAskedAboutOnceTheDateIsRepaired() {
+        MemoryTimeStore store;
+        {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
+        }
+        store.reload();
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().question == TimeQuestion::BeforeBuild);
+        clock.setUtc(at(2027, 3, 2, 12, 0));
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+    }
+
     // Ruling 657: a confirmation in the run in which Windows' zone changed says nothing about what the restart does to its clock. The first start after it
     // asks all the same, once; the answer given at a later start of the app ends it.
     void theMarkOutlivesAConfirmationInTheSameRun() {
@@ -1353,14 +1480,14 @@ private slots:
         QVERIFY(!store.saved().askNextStart);
     }
 
-    // A mosque in London, in autumn. Windows follows: never a question. Windows never switches: a phone's time stays right and is asked about only
-    // when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
+    // A mosque in London, in autumn. Windows follows: the switch is never a question (a phone's time 5 h from Windows' is asked about after
+    // the two days off, switch or not). Windows never switches: a phone's time stays right and is asked about only when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
     void theSwitchOfSummerTimeAsksOnlyWhereWindowsDoesNotFollow() {
         const common::UtcMs summer = at(2027, 10, 30, 12, 0), winter = at(2027, 11, 1, 12, 0);
         struct Row { const char* name; int offset, offsetAfter; std::int64_t windowsOff; bool phone; TimeQuestion running, closed; std::int64_t wrongBy; };
         const std::int64_t h = common::kMsPerHour;
         const TimeQuestion none = TimeQuestion::None;
-        for (const Row& row : {Row{"follows, plain", 3600, 0, 0, false, none, none, 0}, Row{"follows, phone", 3600, 0, -5 * h, true, none, none, 0},
+        for (const Row& row : {Row{"follows, plain", 3600, 0, 0, false, none, none, 0}, Row{"follows, phone", 3600, 0, -5 * h, true, none, TimeQuestion::Confirm, 0},
                                Row{"stays on summer time, phone", 3600, 3600, -5 * h, true, none, TimeQuestion::Confirm, 0},
                                Row{"never on summer time, phone", 0, 0, 0, true, none, TimeQuestion::Confirm, 0},
                                Row{"never on summer time, clock set by hand", 0, 0, h, false, TimeQuestion::ZoneChanged, TimeQuestion::ZoneChanged, h}}) {
@@ -1884,12 +2011,11 @@ private slots:
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
             store.put(tied(correction));
-            const bool asked = correction == 3 * common::kMsPerDay;
-            store.reload();   // a correction of days is asked about, the small ones are not: Windows' time is given either way
+            const bool differ = correction >= limit || correction <= -limit;
+            store.reload();   // no stamp beside it: nothing says that Windows was not started since, so whatever differs is asked about
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
             const TimeReading r = ts.read();
-            QVERIFY(r.question == (asked ? TimeQuestion::Confirm : TimeQuestion::None));
-            const bool differ = correction >= limit || correction <= -limit;
+            QVERIFY(r.question == (differ ? TimeQuestion::Confirm : TimeQuestion::None));
             QCOMPARE(r.windowsWall.has_value(), differ);
             if (!differ) continue;
             QVERIFY(*r.windowsWall != r.wall);
@@ -2123,8 +2249,8 @@ private slots:
     // Ruling 854: the time service or the operator repairing a dead battery's date is not a jump; the result is exactly 1.0.3's. The tied form too
     // (M-J plan 2.3): a kept tie with Windows before the build is read after a dead battery, and in Doubt already.
     void leavingUnsetIsNotAJump() {
-        // the wall: plain; a tie of a day or more (afterReload asks about it, ruling 378); a small tie (5 minutes: not asked, Unset while Windows is
-        // before the build, and Windows plus the tie, Trusted, once Windows is repaired, as in 1.0.3)
+        // the wall: plain; a tie of a day or more (afterReload asks about it, ruling 378); a small tie (5 minutes: Unset while Windows is
+        // before the build, and Windows plus the tie, asked about, once Windows is repaired: the PC was started since the tie was confirmed)
         enum class Wall { Plain, LargeTie, SmallTie };
         for (const Wall wall : {Wall::Plain, Wall::LargeTie, Wall::SmallTie}) {
             common::FakeClock clock(at(2010, 1, 1, 0, 5), 10800);
@@ -2142,7 +2268,7 @@ private slots:
             clock.setUtc(at(2027, 3, 1, 12, 0));
             const TimeReading r = ts.read();
             QVERIFY(!ts.lastJump());
-            QVERIFY(trustOf(r.warnings) == (wall == Wall::LargeTie ? TimeTrust::Doubt : TimeTrust::Trusted));
+            QVERIFY(trustOf(r.warnings) == (wall == Wall::Plain ? TimeTrust::Trusted : TimeTrust::Doubt));
             QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms + tie);
             if (wall != Wall::Plain) QCOMPARE(store.saved().tiedMs.value_or(0), tie);
         }

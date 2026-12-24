@@ -17,7 +17,7 @@
 //   Doubt    kTimeWarningBeforeLastSeen and/or          perhaps wrong. acknowledgeClock(), or a phone proposal confirmed at the wall, ends it.
 //            kTimeWarningCorrectionUnconfirmed
 //   Zone     kTimeWarningOsOffsetDisagrees              Windows' zone is not the mosque's; only Windows can fix it.
-//   Trusted  none                                       the only state that may be called confirmed, and the only one that moves the last-seen stamp.
+//   Trusted  none                                       the only state that may be called confirmed, and with a tied time under Zone the only one that moves the last-seen stamp.
 // A screen may read a single bit to choose its words (which warning to speak of, which step to show: Doubt and the zone bit can stand together), and never
 // to decide a level: whether a reading is Unset, Doubt, Zone or Trusted is asked of trustOf, nowhere else (ruling 807).
 // What a phone sees of it: in Doubt a phone time within 2 minutes is not "ignored" but asks at the wall (TimeProposal::ackOnly; on the wire
@@ -44,6 +44,8 @@
 //   plain or old                         10 min or more: the question (Doubt); under 10 min only TimeSource::lastJump() records it. The wall
 //                                        follows Windows either way.
 //   perRun                               ended by ruling 613, as before.
+// A clock set while the app was closed has no pair. A kept time that differs from Windows' by 2 minutes or more is therefore asked about at the first reading
+// after a start of Windows: see onlyTheAppRestarted().
 // The proposal timers are not touched (ruling 554). A clock that is not real time (Clock::judgesJumps()) has no pair judged.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
@@ -100,6 +102,7 @@ struct SavedTime {
 ///                   belongs to it, but never silently. While Windows is before the build, that date speaks first (Unset). A clock that was only
 ///                   behind passes the build while the PC is off, and then nothing but the question says that a correction is missing.
 ///   the old form, or a day or more   used, with the question.
+///   tied, 2 minutes or more from Windows   used; the first reading asks when Windows was started since (TimeSource::onlyTheAppRestarted()).
 inline SavedTime afterReload(SavedTime s) {
     s.fromLastRun = true;
     if (s.askNextStart) s.unconfirmed = true;
@@ -342,13 +345,16 @@ public:
     static constexpr std::int64_t kDeclineQuietUntrustedMs = common::kMsPerMinute;    // ... 1 min when the reading was not Trusted (ruling 377, R11)
     static constexpr std::int64_t kLastSeenWriteIntervalMs = 10 * common::kMsPerMinute;
     static constexpr std::int64_t kLastSeenToleranceMs = 10 * common::kMsPerMinute;   // small OS clock steps back are not a dead CMOS
+    /// The longest that the stamp on the disk lies behind when the app alone starts again: 10 minutes (kLastSeenWriteIntervalMs) + the hour between two saves
+    /// (TimeHub) after a crash, and 20 minutes for the restart itself.
+    static constexpr std::int64_t kAppRestartMs = 90 * common::kMsPerMinute;
     static constexpr std::int64_t kPlainJumpAsksMs = 10 * common::kMsPerMinute;      // a plain wall is asked about from here (ruling 854, D2)
     static constexpr std::int64_t kSuspendTicksMs = 2 * common::kMsPerMinute;        // sinceBootMs() ahead of monotonicMs() by this: a sleep
 
     /// `buildTime`: when this binary was built (supplied by the app from build metadata). `clock` and `store` must outlive this.
     TimeSource(const common::Clock& clock, Zone zone, common::UtcMs buildTime, TimeStore& store);
 
-    /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while any warning is up).
+    /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while a warning is up, but for a zone warning over a tied time).
     TimeReading read();
 
     /// The mosque's zone changed (settings). A phone's time stays what it is; under a typed one the hour on the wall stays, and is asked
@@ -433,6 +439,16 @@ private:
     /// or double in the mosque's zone, and the difference looks changed without anybody's doing. A start, or a correction of the place, within hours of
     /// the switch can then ask needlessly: up to 5 hours, the further the two zones are apart the longer.
     void trackZones(const common::ClockReading& r, bool clockSet);
+    /// Whether nothing but the app was started again since the last run: an update, the weekly restart, a crash. `shown` is the wall now. A tied time that
+    /// differs from Windows' is asked about otherwise, because Windows' clock may have been put right meanwhile and the difference would be added to it.
+    /// No single sign tells it, and nothing kept in the file would (no value of the last run shows a fast startup), so all must agree; else it asks:
+    ///   Windows started before the last-seen stamp   both on the wall's scale, not on Windows'. An answer is a stamp, so it ends the question for this
+    ///                                                start of Windows. No stamp: not known.
+    ///   the wall is not behind the stamp by 2 min    else the clock went back while the app was closed.
+    ///   the app was closed for 90 min at most        the fast startup of Windows 8 to 11 (a hibernation) goes on counting the time since boot, so an
+    ///                                                ordinary night off looks like no start at all. Also finds every wall that went 90 min or more ahead.
+    /// Counted to the first reading of the run, for a file that is read late. What passes unseen is in docs/rebuild/RESIDUAL-RISKS.md.
+    bool onlyTheAppRestarted(common::UtcMs shown) const;
     /// The judgement of a set clock (the table at the top of this file), after ruling 613's endPerRun(). `wasPerRun`: the time in force before it.
     void judgeJump(const common::ClockReading& r, std::int64_t stepMs, std::int64_t ticksAheadMs, bool earlierBeforeBuild, bool wasPerRun);
     /// One reading without touching the stamp.
@@ -493,6 +509,7 @@ private:
         bool beforeBuild = false;   ///< Windows' own time was before the build
     };
     std::optional<LastRead> lastRead_;
+    std::int64_t firstReadMs_ = 0;   ///< Clock::monotonicMs() at the first reading of this run
     /// Windows' zone has changed since a reading: its offset moved otherwise than the mosque's did between the two instants, both by Windows' own clock.
     /// An ordinary switch of summer time is no change, nor is a correction of the mosque's place.
     bool windowsZoneMoved(common::UtcMs before, int osOffsetBefore, const common::ClockReading& r) const;
