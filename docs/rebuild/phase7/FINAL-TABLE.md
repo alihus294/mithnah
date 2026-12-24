@@ -1213,3 +1213,122 @@ Every commit named here is an ancestor of `550f83c1` and not of `v1.0.4` (checke
 | small lane | the undo line; «نعم، صحيحان» at the largest text; the pairing screen's last line; a disabled firewall rule; Edge's two warnings in the guide; the card's step 3 | BUILT | b0169cbb, 5e62368c, 84ba20e0, 533ff6d7, 9a29cd23, 321e32c6, e84914ac |
 
 672, 689 and 717 were closed in 1.0.4 (the ledger). Every other row that the reconciliation of 1.0.4 marks "1.0.5" has no commit in this release and moves to 1.0.6 by the cut of ruling 874: lanes D and W, rows 14, 15, 17, 19, 20, 22 (the card half), 23, 26, 28, 29, 59, 60, 64, 66, 67, 75, 76, UX-A7, UX-A8, UX-B16, UX-D23, the size part of UX-B18, the full guide of UX-A1, and the lines below that table other than U3 and T items 61 and 62. New for 1.0.6: the three log items of the review, and the time limit of the `linux-asan` job.
+
+## 1.0.6 gate: record and reconciliation
+
+- SHA of record `ad2295932720bb9202783f7b0e49cbd5bf4e34a7` (branch `l106-settings`, 157 commits after `v1.0.5`).
+- Ci runs 51525210293 and 51535406750: green, 17 of 17 jobs, attempt 1 each. Start gates measured on the second (PASS); clock-set and acceptance clean; memory 27.66 MB of 80, cold start 5492 ms of 10000, warm 254 ms of 1000.
+- Soak A (two simulated years): green in run 51525235735, whose soak B ended at once because the installer was not uploaded yet. Soak B (5 h): green in run 51535028992.
+- Windows 10 trials (2026-12-24, setup of ci 51525210293): clean install, F3 without a click, a forced end (back in about 1.6 s), three starts by logon, and the time set from the wall by keyboard alone with Windows at 1 January 2020, asked again after a restart: PASS. Found, for the next version: the side arrows went past «صباحاً / مساءً». The signed update is recorded with the release.
+- Review verdict: the whole diff was RETURNED once (one major: a double click straddling the click guard could save a time), its fixes RETURNED once (the same gap on the place screens and in the review of a typed time), the fixes `f974fac1..ad229593` APPROVED with four minors, no blocker or major.
+- Gate verdict (Fable, 2026-12-24, before ci and soak ended): GO UNDER THE CONDITION: ci green in one attempt, start gates, clock-set and acceptance clean, both soaks green, the plates row (memory and paint time on 32-bit) green, the Windows 10 trials with the time set from the wall by keyboard among them, and the signed update tried before publishing. Ruling 891.
+
+### Reconciliation of 1.0.6 (rulings 878 to 890)
+
+The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation marked "new for 1.0.6" or moved to 1.0.6, rulings 879 to 890 (878 is the scope), the owner's approved design and text corrections. Every commit named here is an ancestor of `ad229593` and not of `v1.0.5` (checked with `git merge-base --is-ancestor`). "Closed" means the commit is in the tree; a test run is the ci line above. Rulings 885 and 886 described a wall that was dropped: 887 replaces them, and the plan's W rows are read against 887. For most rows the evidence is the commit and its builder's report, not a reading of the whole diff. What no ruling moved and no commit closes stays OPEN.
+
+**Count: 101 rows: 40 CLOSED, 10 CLOSED in a later form, 41 OPEN, 8 MOVED, 2 REFUSED.**
+
+| Row | What it asked | State | Commit or ruling |
+|---|---|---|---|
+| E-2 | a clock set by hand out of Unset is asked about | CLOSED | a6575944, fac9b6a0 (881) |
+| F-C Missed 1 | an ended announcement stays off after a restart | CLOSED | 5a814c19, ba6e74eb, d727215c |
+| A-M1 | clicking the chosen prayer keeps the rakah count | CLOSED | 4ed1c6d6, f3fb5c9e |
+| W-8 | a short announcement stands still | CLOSED, later form 887 | 5314c6fd (no moving announcement) |
+| W-1, W-2 | one large next line; the event strip | CLOSED, later form 887 | 5314c6fd (885 was not used) |
+| W-3 | a clock on the dua and rakah screens | CLOSED, later form 887 | 894f4d5b, e8b56265 |
+| W-4 | after midnight the Fajr cell shows tomorrow | CLOSED | 33f23c6e |
+| W-7 / UX-B16 | «الصلاة القادمة» named sunrise or midnight | CLOSED, later form 887 | 5314c6fd: the wall no longer draws the label |
+| E Missed 2 | in doubt the wall still named the next prayer | CLOSED, later form 887 | 33f23c6e, 5314c6fd: no next column, the line says the time is not confirmed (886 was not used) |
+| E Missed 3 (wall) | the Unset line names the phone only when one is paired | MOVED to 1.0.7 (891) | no commit: the wall line still says «من الجوال أو من F3» with no phone paired |
+| S-1, M1, M2, M3 | arrows, second click and keys on an unseen row change nothing | CLOSED | 184d49e8, b9e087de (883) |
+| E-1a, E-5, E Missed 3 (settings) | settings open on «الوقت» while Unset; pair button; whom to call | CLOSED | 00974c01, 299ba2bc |
+| S-4 | the announcement row first; a saved text shows it | CLOSED | a1bb7497, c05fa4b5 |
+| S-3, row 37 | an added imam is selected; a full list says so | CLOSED | d7b8062f, aea3b500 |
+| UX-D23 | settings viewport at 720p | MOVED to 1.0.7 (891) | no commit answers it (not built by lane S) |
+| row 17 / A-3 / E-8 | clock screens: year-first stamp beside a 12-hour wall | MOVED to 1.0.7 (891) | `wallStamp` is still year/month/day; cd64a38d only dropped the leading zero |
+| S-8 (cover) | the saved message lay over the row just changed | CLOSED, later form 888 | c97bcbbd (settings); naming the setting is row 818 |
+| 818 | the saved message names the setting | MOVED | ruling 884: a later release |
+| M5 | the message's undo reverts the newest change, a phone's too | MOVED to 1.0.7 (891) | no commit |
+| S-10 | Esc drops typed text without asking | MOVED to 1.0.7 (891) | no commit (the text dialog has no close question) |
+| A-1 (fill) | the filled button is not always the one Enter presses | MOVED to 1.0.7 (891) | no commit names it; not verified on screen |
+| A-2 | messages with an instruction vanish after 5 s | MOVED to 1.0.7 (891) | no commit; the settings message is still 5000 ms |
+| P-1 | a double tap turns one page | CLOSED | b57370dd, 4eb52048 |
+| phone tick | editing the announcement ticks «show» | CLOSED | 9d27ad8a, ebdaeb8f |
+| C-6 / Missed 2 | 60 to 119 s of difference is not called a match | CLOSED | e9a612ef, 499943a0 |
+| P-2 | after 3 failed retries: scan again | CLOSED | 751a080b, e6221145 |
+| P-8, P-M4, UX-C17, UX-C18, UX-C19, P-13, P-14, A-13 | phone: lost look, toast, library, controls, text size, margins | CLOSED | b9bc56d3, 2e28e7e1, 3023bb31 (P-14: the optional empty-page line is not built) |
+| F-1 | the first question names Hofuf | CLOSED | 4ec88714, 58f51e5b, 812fa531 (884) |
+| UX-A7, UX-A6 | one press, one answer; how to answer | CLOSED | eec37ee1, cd0b5f88 |
+| P-4 + P-M1 | hotspot offered only where it can work | CLOSED | f20af6de, a1178b09 |
+| P-6 | the line after a pairing says how to leave | CLOSED | e14fa06c, 1784c3b0 |
+| F-2, F-3, F-5 | the card | CLOSED | b7032322 |
+| E-12, arrows line | the guide | CLOSED | 06929307, 265a26ab |
+| E-1b | date and time set at the wall | CLOSED | 6abfb10d to 9c0739b4 (879) |
+| C-2 (hide) | hide 28 library texts | OPEN | the owner: open, build nothing |
+| C-4 | crescent line on the card | REFUSED by the owner | owner's answer in the plan |
+| C-1 | Arabic library titles | REFUSED by the owner | ruling 878 |
+| log items (review of 1.0.5) | log suffix; retry when the front window closes; the comment | CLOSED | 35eb69dd |
+| linux-asan | the job's time limit | CLOSED | 20d60e0b |
+| 879 | set at the wall through saveTied | CLOSED | 623ab874, 9c0739b4 |
+| 880 | a typed hour is a wall hour | CLOSED | 4efc3ee2, 803c43d5 |
+| 881 | only an open question written at once; Unset asked | CLOSED | 3cb73f13, d727215c, fac9b6a0 |
+| 882 | after «لا» the focus goes to the first step | CLOSED | 681d74ae, c13d8228, f38bed92 |
+| 883 | a key on a row out of view only scrolls | CLOSED | b9e087de |
+| 884 | the city named; yes saves the place asked about | CLOSED | 58f51e5b, 812fa531 |
+| 887 | the approved wall, its bold cut, four plates | CLOSED | a99c5c47, 556d2fec, 33f23c6e, 5314c6fd (hours of the looks: a proposal) |
+| 888 time tab | question and answers first | CLOSED | c2e152e9 |
+| 888 PIN pad | larger digits | CLOSED | 595d046d |
+| 888 «إغلاق» at the left | one place for close | CLOSED | cfa2bd8c, a4c63e49 |
+| 888 hours | no leading zero | CLOSED | cd64a38d |
+| 888 phone words | three phone texts | CLOSED | 1272b876 |
+| 889 | shared notice row; announcement time; title once | CLOSED | 531f7f07, 421695cc, 2b9df2b8 (the 90 % / 75 % floor: not verified here) |
+| 890 | a refused «نعم» starts the guard again | CLOSED | 8b50a07e, 2667ba8f |
+| design: the other screens | dua, rakah, settings, time, first question, library, phone | CLOSED | 894f4d5b, e8b56265, 983866f3, 02666e28, 10f75a63, 8fb07d15, 70cd766d, 588271b7 |
+| design: cases not drawn | warnings, notices, long texts, text sizes, five screen sizes in pictures | CLOSED | 0acf4c14, f974fac1, ad229593 (scenes exist; one at 3840x2160; not looked at here) |
+| design: cost | plates scaled once; memory and paint time on 32-bit | CLOSED | ad229593: ci 51525210293 (27.66 MB of 80; cold start 5492 ms of 10000) |
+| prayer texts | corrections against the printed books | CLOSED | 7a416c13, eef2edc4 (owner, 2026-12-24) |
+| row 29 | larger PIN keys at x-large 1280x720 | CLOSED, later form 888 | 595d046d |
+| UX-A8 | onboarding text is small | CLOSED, later form 887 | 8fb07d15 |
+| UX-B18 (size) | reading-screen instruction is small | CLOSED, later form 887 | 0c1f3f90, 2b9df2b8 (subjects read, not measured) |
+| K m3 | focused control below the view | CLOSED, later form 883 | b9e087de |
+| row 14 | support number joined | OPEN | parked for cost by rulings 874/878; no commit |
+| row 15 | guide time section cut | OPEN | parked for cost by rulings 874/878; no commit |
+| row 19 | phone numbers kept together at the remaining sites | OPEN | parked for cost by rulings 874/878; no commit |
+| row 20 | message over the wall clock and «القائمة» | OPEN | parked for cost by rulings 874/878; no commit |
+| row 22 (card half) | centre the place card (card redrawn; vertical centring not verified) | OPEN | parked for cost by rulings 874/878; no commit |
+| row 23 | callout gap | OPEN | parked for cost by rulings 874/878; no commit |
+| row 26 | buttons centred by their ink | OPEN | parked for cost by rulings 874/878; no commit |
+| row 28 | stick question without pulling the stick | OPEN | parked for cost by rulings 874/878; no commit |
+| row 32 | Arabic keys drawn by the app | OPEN | parked for cost by rulings 874/878; no commit |
+| row 33 | failed-write sentence in the text dialog | OPEN | parked for cost by rulings 874/878; no commit |
+| row 34 | the dialog knows there is no network | OPEN | parked for cost by rulings 874/878; no commit |
+| row 35 | limit line while the text changes | OPEN | parked for cost by rulings 874/878; no commit |
+| row 36 | phone back to the opened text | OPEN | parked for cost by rulings 874/878; no commit |
+| row 40 | phone: hint and 15 s on one-word errors | OPEN | parked for cost by rulings 874/878; no commit |
+| row 41 | phone: tab labels at 200 % | OPEN | parked for cost by rulings 874/878; no commit |
+| row 43 | phone: the refresh word at 12.8 px | OPEN | parked for cost by rulings 874/878; no commit |
+| row 44 | phone tests: page.clock | OPEN | parked for cost by rulings 874/878; no commit |
+| row 45 | phone: hint beside the announcement box | OPEN | parked for cost by rulings 874/878; no commit |
+| row 46 | phone: cap the 5 s re-asks | OPEN | parked for cost by rulings 874/878; no commit |
+| row 47 | phone: a second drag hides the message | OPEN | parked for cost by rulings 874/878; no commit |
+| row 48 | phone: a text-size change gives no event | OPEN | parked for cost by rulings 874/878; no commit |
+| row 49 | settings test asserts the box | OPEN | parked for cost by rulings 874/878; no commit |
+| row 50 | showArmed scroll on old browsers | OPEN | parked for cost by rulings 874/878; no commit |
+| row 51 | phone browser with no storage | OPEN | parked for cost by rulings 874/878; no commit |
+| row 52 | pairing busy test | OPEN | parked for cost by rulings 874/878; no commit |
+| row 53 | UX-C5 typed-address fallback | OPEN | parked for cost by rulings 874/878; no commit |
+| row 59 | Enter after a native dialog | OPEN | parked for cost by rulings 874/878; no commit |
+| row 60 | auto-repeat rule | OPEN | parked for cost by rulings 874/878; no commit |
+| row 64 | start gates record run counts | OPEN | parked for cost by rulings 874/878; no commit |
+| row 66 | golden tolerance per region | OPEN | parked for cost by rulings 874/878; no commit |
+| row 67 | golden tolerance, fourth form | OPEN | parked for cost by rulings 874/878; no commit |
+| row 75 | one label table for config fields | OPEN | parked for cost by rulings 874/878; no commit |
+| row 76 | middle splash size for 1080 lines | OPEN | not promised (ruling 853); the launcher did not change |
+| UX-A12 | first run asks the mosque name | OPEN | parked for cost by rulings 874/878; no commit |
+| UX-A1 (guide) | the full guide in the installer | OPEN | parked for cost by rulings 874/878; no commit |
+| fit-round minors | review minors of ruling 873 (1) | OPEN | no commit names them |
+| K m4 | list clip with a fractional line height | OPEN | no commit |
+| subtitle orphan | «خرائط الجوال» alone on a line | OPEN | no commit names it; not verified on screen |
+| clip review minor 2 | a tall row cut by one edge is hidden whole | OPEN | no commit (not a regression) |
+| owner offers | sleep run, power events, firewall check, Q4/Q5 pictures | OPEN | not run or not asked |
