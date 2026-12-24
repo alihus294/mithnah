@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "common/digits.h"
 #include "config/region_profile.h"
 
 namespace mithnah::onboarding {
@@ -12,14 +13,8 @@ std::optional<double> parseDecimal(const QString& text) {
     int digits = 0;
     for (const QChar c : text.trimmed()) {
         const ushort u = c.unicode();
-        if (u >= '0' && u <= '9') {
-            ascii += c;
-            ++digits;
-        } else if (u >= 0x0660 && u <= 0x0669) {
-            ascii += QChar(static_cast<ushort>('0' + (u - 0x0660)));
-            ++digits;
-        } else if (u >= 0x06F0 && u <= 0x06F9) {
-            ascii += QChar(static_cast<ushort>('0' + (u - 0x06F0)));
+        if (const int digit = common::digitValue(u); digit >= 0) {
+            ascii += QChar('0' + digit);
             ++digits;
         } else if (u == '.' || u == 0x066B || u == ',' || u == 0x060C) {
             if (sawDot) return std::nullopt;

@@ -1,5 +1,7 @@
 #include "content/search.h"
 
+#include "common/digits.h"
+
 namespace mithnah::content {
 
 namespace {
@@ -19,9 +21,8 @@ uint foldMap(uint c) {
         case 0x06D4: return 0x002E;
         default: break;
     }
-    if (c >= 0x0660 && c <= 0x0669) return 0x30 + (c - 0x0660);
-    if (c >= 0x06F0 && c <= 0x06F9) return 0x30 + (c - 0x06F0);
-    return c;
+    const int digit = common::digitValue(c);
+    return digit >= 0 ? 0x30u + static_cast<uint>(digit) : c;
 }
 
 // Python's re \s on str: str.isspace() = bidi class WS/B/S or category Zs. Qt's isSpace lacks the C0 separators U+001C..U+001F.

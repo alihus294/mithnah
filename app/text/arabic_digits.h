@@ -6,10 +6,11 @@
 
 #include <cstdint>
 
+#include "common/digits.h"
+
 namespace mithnah::text {
 
-/// ASCII '0'-'9' become U+0660..U+0669; every other character is kept (Latin letters, ':' '/' and so on).
-QString toArabicIndic(const QString& text);
+using common::toArabicIndic;
 /// A whole number in Arabic-Indic digits; negative numbers keep a leading '-' (hyphen-minus).
 QString arabicIndicNumber(std::int64_t value);
 /// "٣ من ١٢"-style helpers are built by callers from these; this one pads to at least `width` digits with leading zeros ("٠٥").

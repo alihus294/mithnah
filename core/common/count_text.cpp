@@ -1,5 +1,7 @@
 #include "common/count_text.h"
 
+#include "common/digits.h"
+
 namespace mithnah::common {
 
 namespace {
@@ -28,12 +30,7 @@ constexpr UnitForms kUnits[4] = {
     {"ثانية", "ثانيتين", "ثوانٍ", "ثانية"},
 };
 
-QString easternDigits(std::int64_t n) {
-    QString s = QString::number(n);
-    for (QChar& c : s)
-        if (c.unicode() >= '0' && c.unicode() <= '9') c = QChar(static_cast<ushort>(0x0660 + (c.unicode() - '0')));
-    return s;
-}
+QString easternDigits(std::int64_t n) { return toArabicIndic(QString::number(n)); }
 
 }  // namespace
 

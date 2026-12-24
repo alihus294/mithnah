@@ -6,13 +6,6 @@
 
 namespace mithnah::text {
 
-QString toArabicIndic(const QString& text) {
-    QString out = text;
-    for (QChar& c : out)
-        if (c.unicode() >= '0' && c.unicode() <= '9') c = QChar(0x0660 + (c.unicode() - '0'));
-    return out;
-}
-
 QString arabicIndicNumber(std::int64_t value) {
     return toArabicIndic(QString::number(static_cast<qlonglong>(value)));
 }
@@ -31,16 +24,7 @@ QString ltrIsolate(const QString& text) {
 
 namespace {
 
-bool isAnyDigit(QChar c) {
-    const ushort u = c.unicode();
-    return (u >= '0' && u <= '9') || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9);
-}
-
-int digitValue(QChar c) {
-    const ushort u = c.unicode();
-    if (u <= '9') return u - '0';
-    return u <= 0x0669 ? u - 0x0660 : u - 0x06F0;
-}
+bool isAnyDigit(QChar c) { return common::digitValue(c.unicode()) >= 0; }
 
 // Punctuation that joins two numbers into ONE thing (a time, a list «1,2»): a match next to it is not a number of its own. (A single . or / is part
 // of a group, see digitGroupAt.)
@@ -65,7 +49,7 @@ int digitsRunEnd(const QString& s, int at, int* digits, int* value) {
     for (;;) {
         const int runStart = k;
         while (k < n && isAnyDigit(s.at(k))) {
-            *value = *value * 10 + digitValue(s.at(k));
+            *value = *value * 10 + common::digitValue(s.at(k).unicode());
             if (*digits >= 6) *value = 0;   // only four-digit values are used; keep the arithmetic far from overflow
             ++*digits;
             ++k;

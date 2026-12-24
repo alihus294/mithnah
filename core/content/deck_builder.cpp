@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include "common/digits.h"
+
 namespace mithnah::content {
 
 QString customDeckSubtitle() { return QStringLiteral("دعاء مضاف من المسجد"); }
@@ -87,13 +89,7 @@ common::Result<TasbihData> parseTasbihJson(const QByteArray& json) {
     return d;
 }
 
-QString arabicIndicDigits(int number) {
-    QString s = QString::number(number);
-    for (QChar& c : s) {
-        if (c.unicode() >= '0' && c.unicode() <= '9') c = QChar(static_cast<ushort>(0x0660 + (c.unicode() - '0')));
-    }
-    return s;
-}
+QString arabicIndicDigits(int number) { return common::toArabicIndic(QString::number(number)); }
 
 Deck buildTasbihDeck(const TasbihData& data) {
     Deck d;

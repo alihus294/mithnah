@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/digits.h"
 #include "shell/strings_ar.h"
 #include "text/arabic_digits.h"
 #include "text/ink.h"
@@ -53,10 +54,8 @@ PinPad::PinPad(theme::ThemeController* theme, QWidget* parent) : QWidget(parent)
 QString PinPad::normalizeDigits(const QString& text) {
     QString out;
     for (const QChar c : text) {
-        const ushort u = c.unicode();
-        if (u >= '0' && u <= '9') out += c;
-        else if (u >= 0x0660 && u <= 0x0669) out += QChar('0' + (u - 0x0660));
-        else if (u >= 0x06F0 && u <= 0x06F9) out += QChar('0' + (u - 0x06F0));
+        const int digit = common::digitValue(c.unicode());
+        if (digit >= 0) out += QChar('0' + digit);
     }
     return out;
 }

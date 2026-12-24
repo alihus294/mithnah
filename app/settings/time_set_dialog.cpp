@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "common/digits.h"
 #include "settings/strings_ar.h"
 #include "shell/overlay_manager.h"
 #include "shell/toast_host.h"
@@ -44,12 +45,7 @@ QString noteText(Note note) {
 // 0-9 of the keyboard as it is, in any of the three scripts; -1: not a digit. (The character, not the key code: an Arabic layout may give its own digits.)
 int digitOf(const QKeyEvent* e) {
     const QString t = e->text();
-    if (t.size() != 1) return -1;
-    const ushort u = t.at(0).unicode();
-    if (u >= '0' && u <= '9') return u - '0';
-    if (u >= 0x0660 && u <= 0x0669) return u - 0x0660;
-    if (u >= 0x06F0 && u <= 0x06F9) return u - 0x06F0;   // a Persian or Urdu layout
-    return -1;
+    return t.size() == 1 ? common::digitValue(t.at(0).unicode()) : -1;
 }
 }  // namespace
 

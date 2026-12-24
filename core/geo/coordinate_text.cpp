@@ -10,6 +10,8 @@
 #include <optional>
 #include <string>
 
+#include "common/digits.h"
+
 namespace mithnah::geo {
 
 namespace {
@@ -29,8 +31,7 @@ QString normalised(const QString& in) {
     out.reserve(in.size());
     for (QChar ch : in) {
         const ushort u = ch.unicode();
-        if (u >= 0x0660 && u <= 0x0669) out.append(QChar('0' + (u - 0x0660)));
-        else if (u >= 0x06F0 && u <= 0x06F9) out.append(QChar('0' + (u - 0x06F0)));
+        if (const int digit = common::digitValue(u); digit >= 0) out.append(QChar('0' + digit));
         else if (u == 0x066B) out.append(QLatin1Char('.'));
         else if (u == 0x060C || u == 0x066C) out.append(QLatin1Char(','));
         else if (u == 0x2212) out.append(QLatin1Char('-'));
