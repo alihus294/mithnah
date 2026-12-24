@@ -9,6 +9,7 @@
 #include "security/rate_limit.h"
 #include "shell/floating_menu.h"
 #include "shell/idle_monitor.h"
+#include "shell/pin_pad.h"
 #include "shell/quit_dialog.h"
 #include "shell/strings_ar.h"
 #include "shell_fixture.h"
@@ -813,6 +814,26 @@ private slots:
                     const int smallest = static_cast<int>(m.textPx(24));
                     QVERIFY2(text::layoutText(strings::pinHelp(), text::uiStyle(smallest), help.width()).lineCount() == 1, qPrintable(what));
                 }
+        }
+    }
+
+    /// The quit dialog's keys are as large as those of the settings' PIN panel: at 1280x720 digits of 44 design px and «مسح» of 32, at every text size.
+    void theQuitDialogsKeysAreLargeAt720p() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().resize(1280, 720);
+        QCoreApplication::processEvents();
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            f.rt->host().theme.setTextSize(QLatin1String(textSize));
+            QCOMPARE(q->window()->size(), QSize(1280, 720));
+            q->grab();   // the pad takes its place at a paint
+            const theme::Metrics m = f.rt->host().theme.metrics(QSize(1280, 720));
+            QVERIFY2(q->pad()->digitPx() >= static_cast<int>(m.textPx(PinPad::kDigitDesign)), textSize);
+            QVERIFY2(q->pad()->backspacePx() >= static_cast<int>(m.textPx(PinPad::kBackspaceDesign)), textSize);
         }
     }
 

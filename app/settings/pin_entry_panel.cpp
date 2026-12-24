@@ -123,8 +123,8 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     // and whom to call, so it can be several lines. The card must stay whole in the window and the keys of the keypad never get smaller than they are in the idle
     // panel (ruling 814: at x-large on 1280x720 they are already the smallest in the app). What gives way, in this order: (1) the line «٤ إلى ٨ أرقام»; (2) the
     // prompt; (3) the hint of the error and the support code (the paragraphs after the first, from the second on; row 30 of 1.0.4: the line of whom to call is the
-    // last of them to go). The title with the attempts left stays. Where there is no keypad (a store that cannot answer) the message is whole and only (1) and (2)
-    // give way.
+    // last of them to go). The title with the attempts left stays. Where there is no keypad (a store that cannot answer) the message is whole wherever the card then
+    // fits; a longer one gives way by (3) too, so that the buttons never leave the window.
     const bool entry = mode_ == Mode::Entry;
     Shown idle;
     idle.idle = true;
@@ -150,7 +150,7 @@ PinEntryPanel::Layout PinEntryPanel::givingWay(Shown s, int minPad) const {
     s.digitsLine = false;
     if (fitted()) return l;
     s.body = false;
-    if (fitted() || !entry) return l;
+    if (fitted()) return l;
     // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone
     const int after = shell::ErrorPresenter::panelParagraphsAfterTitle(message_);
     for (s.messageDropped = 1; s.messageDropped < after; ++s.messageDropped) {

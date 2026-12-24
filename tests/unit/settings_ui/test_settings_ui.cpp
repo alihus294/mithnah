@@ -3817,6 +3817,16 @@ private slots:
             }
         }
         for (const PinHelpOverlay::Line& l : c->lines()) QCOMPARE(text::layoutText(l.text, text::uiStyle(30), 2000).stats().missing, 0);
+        // a storage message longer than the window, with no pad under it: its later lines give way, the card and its buttons stay whole
+        f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+        f.win().resize(1280, 720);
+        QCoreApplication::processEvents();
+        PinEntryPanel* panel = s->gatePanel();
+        panel->setMode(PinEntryPanel::Mode::Unavailable);
+        panel->setMessage((shell::strings::pinHelp() + QLatin1Char('\n')).repeated(20).trimmed());
+        QVERIFY2(panel->rect().contains(panel->cardRect()), qPrintable(QString::number(panel->cardRect().height())));
+        QVERIFY(panel->cardRect().contains(panel->helpButton()));
+        QVERIFY(panel->messageShown().startsWith(shell::strings::pinHelp()));
     }
 
     void aWrongPinAfterCheckingSaysHowManyAttemptsAreLeft() {
