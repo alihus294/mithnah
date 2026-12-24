@@ -2,9 +2,8 @@
 // ONE source of truth for colours, spacing, radii and the text-size scale: no widget hard-codes a colour or a pixel size. The old CSS had
 // the same token twice with different values and ~190 hard-coded golds; here a colour is a field of Palette and nothing else.
 //
-// Colour values come from the old build-output/vendor/mithnah-design.css: the dark teal base, ivory text, turquoise primary and, per
-// occasion, the background temperature and the accent (the [data-occasion] blocks; the oklch backgrounds were converted to sRGB once,
-// the hex values below are those results). The light theme is dropped (never reachable in the old app).
+// Colour values are those of the approved wall (wall_looks.cpp): the day look for normal, wiladah and eid days, the mourning look for a
+// martyrdom. The light theme is dropped (never reachable in the old app).
 //
 // Sizes: a design size is written in pixels of a 1920x1080 wall. `Metrics` turns it into real pixels for the actual window
 // (unit = min(w/1920, h/1080)) and the operator's text size ("normal" | "large" | "x-large", config textSize). Only text sizes are
@@ -33,12 +32,10 @@ struct Palette {
     QColor textPrimary, textSecondary, textMuted, textFaint;
     QColor primary, primaryDim, primaryDeep;
     QColor accent, accentBright, accentGlow;
-    /// B13: the accent as TEXT on a dark surface. `accent` / `accentBright` stay the ornaments' colours (lines, stars, fills); text that has to be read takes these. They
-    /// equal the ornament colours in the normal, wiladah and eid looks, and are lifted in the shahadah look (#d98a8a / #e6a6a6; the accents there gave 2.57:1 and 3.65:1
-    /// on the next prayer's cell). `accentText` reads 4.5:1 on bgBase, bgSurface at 60 % and bgRaised at 85 %; `accentBrightText` also on the wall's gradient under the halo.
+    /// B13: the accent as TEXT on a dark surface. Both accents are the wall's highlight now, which reads as it is, so the four are one colour.
     QColor accentText, accentBrightText;
-    /// Row 25: the notice's warning colour, FIXED: the same in all four looks, it does not follow the occasion (on a shahadah day the occasion's bright accent sits 1.57:1
-    /// from the danger red). `noticeText` is the normal look's accentBright (text, the triangle's fill), `noticeFill` its accent (the row's band at 0.28, the pin).
+    /// Row 25: the notice's warning colour, FIXED: the same in all four looks, it does not follow the occasion. `noticeText` is the day look's
+    /// highlight (text, the triangle's fill), `noticeFill` the tone of the row's band (at 0.28) and of the pin.
     QColor noticeText, noticeFill;
     QColor hairline, hairlineBright, hairlineFaint, divider;
     QColor danger, dangerText;

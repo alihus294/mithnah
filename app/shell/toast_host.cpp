@@ -98,7 +98,7 @@ void ToastHost::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const bool error = current_->kind == ToastSpec::Kind::Error;
     p.setBrush(pal.bgRaised);
-    p.setPen(QPen(error ? pal.danger : pal.hairlineBright, 2));
+    p.setPen(QPen(error ? pal.dangerText : pal.hairlineBright, 2));
     p.drawRoundedRect(QRectF(1, 1, width() - 2, height() - 2), m.px(theme::radius::kLg), m.px(theme::radius::kLg));
 
     const int actionW = actionRect_.isNull() ? 0 : actionRect_.width();

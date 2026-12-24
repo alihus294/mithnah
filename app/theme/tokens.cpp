@@ -12,57 +12,58 @@ QColor rgba(int r, int g, int b, double a) {
     return c;
 }
 
+/// The colours of the approved wall (ruling 887) as every other screen uses them: a plain dark ground with a few calm lighter steps, and three text
+/// colours: ink (read first), soft (the supporting words) and highlight (headings, the focused thing). The grounds are those of the wall's plates
+/// (wall_plates.cpp plateGround) and the text colours those of wall_looks.cpp wallPalette, day and mourning; test_app_theme holds them together by value.
+/// Every text colour reads at 7:1 or more on every ground it is drawn on.
 struct Temperature {
     const char* bgBase;
     const char* bgAlt;
     const char* bgInset;
-    const char* accent;
-    const char* accentBright;
-    const char* accentText;        // B13: the accent as text (equals `accent` where that already reads)
-    const char* accentBrightText;
-    int ar, ag, ab;  // accent as RGB for the translucent tokens
-    double glow;
-    double hairline;
-    double hairlineBright;
-    double hairlineFaint;
+    const char* bgSurface;    ///< a field or a button at rest
+    const char* bgRaised;     ///< a dialog, a list
+    const char* primaryDeep;  ///< the focused row
+    const char* primaryDim;   ///< a selected button, the selection in a field
+    const char* ink;
+    const char* soft;
+    const char* faint;        ///< a control that does nothing now
+    const char* highlight;
 };
 
-// design.css [data-occasion=...]; backgrounds are oklch(0.24|0.27|0.20 ...) converted to sRGB.
-constexpr Temperature kNormal{"#092520", "#0e2c27", "#021b17", "#d4a574", "#e6bc8e", "#d4a574", "#e6bc8e", 212, 165, 116, 0.22, 0.32, 0.60, 0.16};
-constexpr Temperature kShahadah{"#321616", "#3b1c1c", "#250e0e", "#b25656", "#c77474", "#d98a8a", "#e6a6a6", 178, 86, 86, 0.22, 0.32, 0.60, 0.16};
-constexpr Temperature kWiladah{"#281e06", "#302409", "#1d1502", "#3dd47a", "#6ee39c", "#3dd47a", "#6ee39c", 61, 212, 122, 0.32, 0.40, 0.68, 0.18};
-constexpr Temperature kEid{"#0b2516", "#0f2e1b", "#051b0e", "#e6b84a", "#f0ca70", "#e6b84a", "#f0ca70", 230, 184, 74, 0.22, 0.34, 0.60, 0.16};
+constexpr Temperature kDay{"#032218", "#07291d", "#021a12", "#0d3325", "#113829", "#143a2a", "#153e2d", "#fbf4e4", "#cfdccd", "#b4c4b6", "#ffdf9c"};
+constexpr Temperature kMourning{"#101010", "#151515", "#0a0a0a", "#1b1b1b", "#222222", "#262626", "#2c2c2c", "#dedbd4", "#bcb9b2", "#b0ada6", "#fffaf0"};
+
+QColor hex(const char* value) { return QColor(QLatin1String(value)); }
+QColor faded(const QColor& c, double a) { return rgba(c.red(), c.green(), c.blue(), a); }
 
 Palette build(const Temperature& t) {
     Palette p;
-    p.bgBase = QColor(QLatin1String(t.bgBase));
-    p.bgAlt = QColor(QLatin1String(t.bgAlt));
-    p.bgInset = QColor(QLatin1String(t.bgInset));
-    // surface and raised are the oklch(0.30|0.34 ...) teal steps of the base theme; they stay teal in every occasion
-    // (only the base, accent and hairlines change temperature), as in the old CSS.
-    p.bgSurface = QColor(QStringLiteral("#17342e"));
-    p.bgRaised = QColor(QStringLiteral("#233e39"));
-    p.textPrimary = QColor(QStringLiteral("#f5ecd2"));
-    p.textSecondary = QColor(QStringLiteral("#d6cdb2"));
-    p.textMuted = QColor(QStringLiteral("#b8c2b8"));
-    p.textFaint = QColor(QStringLiteral("#a0aaa4"));
-    p.primary = QColor(QStringLiteral("#4ec1b6"));
-    p.primaryDim = QColor(QStringLiteral("#2d8a82"));
-    p.primaryDeep = QColor(QStringLiteral("#195851"));
-    p.accent = QColor(QLatin1String(t.accent));
-    p.accentBright = QColor(QLatin1String(t.accentBright));
-    p.accentText = QColor(QLatin1String(t.accentText));
-    p.accentBrightText = QColor(QLatin1String(t.accentBrightText));
-    // row 25: one pair for all four looks: the normal look's accentBright and accent (kNormal), whatever the occasion
-    p.noticeText = QColor(QLatin1String(kNormal.accentBright));
-    p.noticeFill = QColor(QLatin1String(kNormal.accent));
-    p.accentGlow = rgba(t.ar, t.ag, t.ab, t.glow);
-    p.hairline = rgba(t.ar, t.ag, t.ab, t.hairline);
-    p.hairlineBright = rgba(t.ar, t.ag, t.ab, t.hairlineBright);
-    p.hairlineFaint = rgba(t.ar, t.ag, t.ab, t.hairlineFaint);
-    p.divider = rgba(245, 236, 210, 0.10);
-    p.danger = QColor(QStringLiteral("#b8443f"));
-    p.dangerText = QColor(QStringLiteral("#f4b9b4"));
+    p.bgBase = hex(t.bgBase);
+    p.bgAlt = hex(t.bgAlt);
+    p.bgInset = hex(t.bgInset);
+    p.bgSurface = hex(t.bgSurface);
+    p.bgRaised = hex(t.bgRaised);
+    p.textPrimary = hex(t.ink);
+    p.textSecondary = hex(t.soft);
+    p.textMuted = hex(t.soft);
+    p.textFaint = hex(t.faint);
+    p.primary = hex(t.soft);
+    p.primaryDim = hex(t.primaryDim);
+    p.primaryDeep = hex(t.primaryDeep);
+    p.accent = hex(t.highlight);
+    p.accentBright = p.accent;
+    p.accentText = p.accent;
+    p.accentBrightText = p.accent;
+    // row 25: one pair for all four looks, whatever the occasion: the day look's highlight, and a warmer tone for the band under a notice
+    p.noticeText = hex(kDay.highlight);
+    p.noticeFill = hex("#d4a574");
+    p.accentGlow = faded(p.accent, 0.22);
+    p.hairline = faded(p.textPrimary, 0.18);
+    p.hairlineBright = faded(p.textPrimary, 0.40);
+    p.hairlineFaint = faded(p.textPrimary, 0.10);
+    p.divider = faded(p.textPrimary, 0.10);
+    p.danger = hex("#7a2420");   // dark enough that ink reads on it at 7:1; where danger has to be seen as a line, take dangerText
+    p.dangerText = hex("#f4b9b4");
     p.scrim = rgba(0, 0, 0, 0.62);
     return p;
 }
@@ -87,17 +88,10 @@ Occasion parseOccasion(const QString& name) {
 }
 
 const Palette& paletteFor(Occasion occasion) {
-    static const Palette normal = build(kNormal);
-    static const Palette shahadah = build(kShahadah);
-    static const Palette wiladah = build(kWiladah);
-    static const Palette eid = build(kEid);
-    switch (occasion) {
-        case Occasion::Shahadah: return shahadah;
-        case Occasion::Wiladah: return wiladah;
-        case Occasion::Eid: return eid;
-        case Occasion::Normal: break;
-    }
-    return normal;
+    // wiladah and eid wear the day look, as the wall does; only a martyrdom changes the colours
+    static const Palette day = build(kDay);
+    static const Palette mourning = build(kMourning);
+    return occasion == Occasion::Shahadah ? mourning : day;
 }
 
 double textScaleFactor(const QString& textSize) {
