@@ -1114,7 +1114,20 @@ private slots:
                  Row{"fast startup, the clock put forward", 3 * h, Start::Fast, 8 * h, 3 * h, true, 0},
                  Row{"fast startup, the clock put back", 3 * h, Start::Fast, 8 * h, -3 * h, true, 0},
                  Row{"fast startup, nothing changed", 3 * h, Start::Fast, 8 * h, 0, true, 0},
-                 Row{"fast startup within the 90 minutes: cannot be told from the app alone", 3 * h, Start::Fast, 80 * min, 0, false, 0}}) {
+                 Row{"fast startup within the 90 minutes: cannot be told from the app alone", 3 * h, Start::Fast, 80 * min, 0, false, 0},
+                 // The app closed for some minutes, Windows' clock set, the app opened: only the moment Windows started, by its own clock, tells it.
+                 Row{"the app alone, Windows put right by an hour", h, Start::App, 5 * min, h, true, 0},
+                 Row{"the app alone, the clock put forward by 5 minutes", 3 * h, Start::App, 5 * min, 5 * min, true, 0},
+                 Row{"the app alone, the clock put back by as long as it was closed", 3 * h, Start::App, 5 * min, -5 * min, true, 0},
+                 Row{"the app alone, the clock put back by an hour behind an old stamp", 3 * h, Start::App, 5 * min, -h, true, 70 * min},
+                 Row{"the app alone, a wall behind Windows, the clock put forward", -3 * h, Start::App, 5 * min, 5 * min, true, 0},
+                 Row{"the app alone, set forward by exactly 2 minutes", 3 * h, Start::App, 5 * min, 2 * min, true, 0},
+                 Row{"the app alone, set back by exactly 2 minutes", 3 * h, Start::App, 5 * min, -2 * min, true, 0},
+                 Row{"the app alone, set forward by less than 2 minutes", 3 * h, Start::App, 5 * min, 2 * min - 1, false, 0},
+                 Row{"the app alone, set back by less than 2 minutes", 3 * h, Start::App, 5 * min, 1 - 2 * min, false, 0},
+                 Row{"fast startup within the 90 minutes, the clock put forward", 3 * h, Start::Fast, 80 * min, 5 * min, true, 0},
+                 Row{"a plain time, the clock set with the app closed", 0, Start::App, 5 * min, h, false, 0},
+                 Row{"under 2 minutes from Windows, the clock set with the app closed", 2 * min - 1, Start::App, 5 * min, h, false, 0}}) {
             common::FakeClock first(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
             {
@@ -1157,6 +1170,83 @@ private slots:
             store.reload();
             TimeSource next(tomorrow, zone("Asia/Baghdad"), kBuild, store);
             QVERIFY2((next.read().question == TimeQuestion::Confirm) == (row.ahead >= 2 * min || row.ahead <= -2 * min), row.name);
+        }
+    }
+
+    // Ordinary use asks nothing: Windows' clock runs away from the time since boot by some seconds a day, the PC sleeps, Windows is set while the app runs
+    // (absorbed), and the app starts again every week, after a crash too. Only the last start, with Windows set while the app was closed, asks.
+    void aStartOfTheAppAloneStaysSilentAfterDaysOfRunning() {
+        const std::int64_t h = common::kMsPerHour, min = common::kMsPerMinute;
+        for (const std::int64_t drift : {std::int64_t(500), std::int64_t(-500)}) {   // an hour: 84 seconds a week, 5 minutes and a half in all
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 3 * h)).id).ok());
+            }
+            for (int week = 0; week < 4; ++week) {
+                store.reload();
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY2(ts.read().question == TimeQuestion::None, qPrintable(QString::number(week)));
+                for (int hour = 0; hour < 7 * 24; ++hour) {
+                    clock.advanceMs(h);
+                    clock.setUtc(common::plusMs(clock.nowUtc(), drift));
+                    QVERIFY(ts.read().question == TimeQuestion::None);
+                }
+                clock.setUtc(common::plusMs(clock.nowUtc(), week % 2 ? h : -h));   // set in front of the app
+                QVERIFY(ts.read().question == TimeQuestion::None);
+                QVERIFY(ts.lastJump()->outcome == ClockJump::Outcome::Absorbed);
+                clock.sleepMs(20 * min, false, true);                               // closed or killed at once, and the PC sleeps
+            }
+            store.reload();
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.read().question == TimeQuestion::None);
+            }
+            clock.advanceMs(5 * min);
+            clock.setUtc(common::plusMs(clock.nowUtc(), 5 * min));
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        }
+    }
+
+    // What the comparison does not decide: a clock that is not real time, and a file of an older version (no such value): as before it.
+    void aClockSetWithTheAppClosedIsNotSeenWithoutAValueOrARealClock() {
+        for (const bool realClock : {true, false}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            clock.setJudgesJumps(realClock);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
+            }
+            if (realClock) store.put(tied(3 * common::kMsPerHour));
+            for (int start = 0; start < 2; ++start) {   // the second one after an update has the value of the first
+                clock.advanceMs(5 * common::kMsPerMinute);
+                clock.setUtc(common::plusMs(clock.nowUtc(), 5 * common::kMsPerMinute));
+                store.reload();
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QCOMPARE(ts.read().question == TimeQuestion::Confirm, realClock && start == 1);
+            }
+        }
+    }
+
+    // The price, in a PC whose time since boot does not count a sleep: Microsoft says it does. The sleep with the app closed is then taken for a set clock.
+    void aSleepTheTimeSinceBootDoesNotCountIsAskedAbout() {
+        for (const bool counts : {true, false}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
+                clock.advanceMs(common::kMsPerDay);
+                (void)ts.read();
+            }
+            clock.sleepMs(20 * common::kMsPerMinute, counts, counts);
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QCOMPARE(ts.read().question == TimeQuestion::Confirm, !counts);
         }
     }
 

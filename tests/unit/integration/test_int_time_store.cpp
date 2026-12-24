@@ -1600,7 +1600,8 @@ private slots:
             }
             const QJsonObject o = QJsonDocument::fromJson(r.fs.readAll(kPath).value()).object();
             const QStringList known{QStringLiteral("schema"), QStringLiteral("lastSeenUtcMs"), QStringLiteral("correctionMs"), QStringLiteral("utcOffsetMs"),
-                                    QStringLiteral("zoneDiffMs"), QStringLiteral("unconfirmed"), QStringLiteral("perRun")};
+                                    QStringLiteral("zoneDiffMs"), QStringLiteral("unconfirmed"), QStringLiteral("perRun"),
+                                    QStringLiteral("windowsStartUtcMs")};   // the last one they pass over, and lose when they write
             for (const QString& key : o.keys()) QVERIFY2(known.contains(key), qPrintable(key));
             QCOMPARE(o.value(QStringLiteral("schema")).toInt(), 1);
             const std::int64_t by102 = r.zone().fromWall(r.clock.read().wall).value().utc.ms + std::int64_t(o.value(QStringLiteral("correctionMs")).toDouble());
@@ -1641,6 +1642,60 @@ private slots:
                 if (!late) QCOMPARE(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"), asked);   // no flush
             }
         }
+    }
+
+    // Windows' clock set while the app was closed for minutes: the value on the disk tells it. The value goes out with the answer, with an absorbed set at
+    // once (the power is pulled after it), and with the stamp; a file without it, or with an odd one, is judged as before it was kept.
+    void theMomentWindowsStartedIsKeptWithTheStamp() {
+        const QString key = QStringLiteral("windowsStartUtcMs");
+        enum class File { Answered, Absorbed, Stamped, Without, Odd };
+        for (const File file : {File::Answered, File::Absorbed, File::Stamped, File::Without, File::Odd}) {
+            for (const bool setWhileClosed : {true, false}) {
+                Rig r;
+                std::int64_t started = kT0;   // the FakeClock's time since boot is 0 at kT0
+                {
+                    FileTimeStore store(r.df, kPath);
+                    QVERIFY(store.load().ok());
+                    TimeSource source(r.clock, r.zone(), kBuild, store);
+                    source.read();
+                    QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 3 * 3600000}).id).ok());
+                    if (file == File::Absorbed) {
+                        r.clock.setUtc(common::UtcMs{kT0 + 3600000});
+                        started += 3600000;
+                        QVERIFY(source.read().question == TimeQuestion::None);
+                    }
+                    if (file == File::Stamped) {
+                        for (int hour = 0; hour < 200; ++hour) {
+                            r.clock.advanceMs(3600000);
+                            r.clock.setUtc(common::plusMs(r.clock.nowUtc(), 1000));
+                            started += 1000;
+                            source.read();
+                        }
+                        QVERIFY(store.flush().ok());
+                    }
+                }
+                QJsonObject o = QJsonDocument::fromJson(r.fs.readAll(kPath).value()).object();
+                QCOMPARE(std::int64_t(o.value(key).toDouble()), started);
+                if (file == File::Without) o.remove(key);
+                if (file == File::Odd) o.insert(key, QStringLiteral("x"));
+                if (file == File::Without || file == File::Odd) r.fs.putDurable(kPath, QJsonDocument(o).toJson(QJsonDocument::Compact));
+                r.clock.advanceMs(5 * 60000);
+                if (setWhileClosed) r.clock.setUtc(common::plusMs(r.clock.nowUtc(), 5 * 60000));
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                const bool asked = setWhileClosed && file != File::Without && file != File::Odd;
+                QCOMPARE(source.read().question == TimeQuestion::Confirm, asked);
+                QCOMPARE(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"), asked);   // no flush
+            }
+        }
+        Rig r;   // a plain time has no use for it
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        source.read();
+        QVERIFY(source.acknowledgeClock().ok());
+        QVERIFY(!r.fs.readAll(kPath).value().contains("windowsStartUtcMs"));
     }
 
     void aSetClockQuestionSurvivesARestart() {
