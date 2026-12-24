@@ -149,8 +149,8 @@ bool TimeSetDialog::handleKey(QKeyEvent* e) {
         flow_.digit(d);
     } else {
         switch (e->key()) {
-            case Qt::Key_Left: flow_.horizontal(true); break;
-            case Qt::Key_Right: flow_.horizontal(false); break;
+            case Qt::Key_Left: if (e->isAutoRepeat()) flow_.move(1); else flow_.horizontal(true); break;   // held: it passes, it does not choose
+            case Qt::Key_Right: if (e->isAutoRepeat()) flow_.move(-1); else flow_.horizontal(false); break;
             case Qt::Key_Tab: flow_.move(1); break;
             case Qt::Key_Backtab: flow_.move(-1); break;
             case Qt::Key_Up: flow_.vertical(true); break;

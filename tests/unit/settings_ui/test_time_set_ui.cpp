@@ -175,6 +175,26 @@ private slots:
         }
     }
 
+    void aHeldSideArrowPassesTheMeridiemWithoutChoosing() {
+        FakePort port;
+        port.reading = doubt();
+        SettingsFixture f;
+        f.startSettings();
+        TimeSetDialog* d = openOn(f, &port);
+        QVERIFY(d);
+        for (int i = 0; i < 6 && d->flow().focus() != Item::Meridiem; ++i) f.key(Qt::Key_Left);
+        QCOMPARE(n(d->flow().focus()), n(Item::Meridiem));
+        QCOMPARE(boxValue(d, Box::Meridiem), -1);
+        QKeyEvent held(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier, QString(), true);
+        d->handleKey(&held);
+        QCOMPARE(n(d->flow().focus()), n(Item::Next));
+        QCOMPARE(boxValue(d, Box::Meridiem), -1);
+        f.key(Qt::Key_Right);
+        f.key(Qt::Key_Left);   // pressed: it chooses the one on its side
+        QCOMPARE(n(d->flow().focus()), n(Item::Meridiem));
+        QCOMPARE(boxValue(d, Box::Meridiem), int(TimeSetForm::kPm));
+    }
+
     void byTheKeysAloneInAnyScriptTheReviewOpensOnBackAndYesSaves() {
         for (const int zero : {0, 0x0660, 0x06F0}) {   // Latin digits; Arabic; a Persian or Urdu layout
             FakePort port;
