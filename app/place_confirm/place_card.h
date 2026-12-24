@@ -65,7 +65,7 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
 
 /// Design sizes of the times (ruling 203: at least 28 px on a 720p screen; the names are in the normal text colour, not dim).
 inline constexpr double kTimeValueDesignPx = 40;
-inline constexpr double kTimeNameDesignPx = 34;
+inline constexpr double kTimeNameDesignPx = 40;
 
 /// Paints the card into `rect` (a card background, then the lines). The same pixels wherever it is used. Returns the y below the last line
 /// (the region question writes its sentence there).

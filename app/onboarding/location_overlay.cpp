@@ -36,6 +36,15 @@ QString skipPlace(const config::Config& c) {
 constexpr int kMaxResults = 40;
 constexpr int kCoordsRowId = -1;
 constexpr int kSecondRowId = -2;  // skip (first run) or close (settings)
+// The sizes of this screen (design px at 1920x1080); notes, hints and the error line are the shared 32, list rows and buttons the shared 40.
+constexpr double kDetailMin = 30;                        // a list row's second word shrinks no further than this
+constexpr double kTileMin = 38;                          // a village's name in its tile
+constexpr double kLabelClose = theme::type::kSmall;      // the labels and the line above the coordinate boxes where 40 and 32 do not fit (the sizes of 1.0.5)
+text::TextStyle titleStyle(const kit::Look& look) {
+    text::TextStyle st = kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter);
+    st.weight = text::kStrong;
+    return st;
+}
 
 QString coordText(double v) { return text::ltrIsolate(text::toArabicIndic(QString::number(v, 'f', 4)).replace(QLatin1Char('.'), QChar(0x066B))); }
 
@@ -611,11 +620,11 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
                           : (mode_ == Mode::Onboarding ? str(Str::Title) : str(Str::SettingsTitle));
-    const int th = kit::blockHeight(title, kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter), W);
+    const int th = kit::blockHeight(title, titleStyle(look), W);
     l.title = QRect(x0, y, W, th);
     y += th;
     const QString sub = stage_ == Stage::Search ? (tiles_ ? str(Str::PlacesSubtitle) : mode_ == Mode::Onboarding ? str(Str::Subtitle) : str(Str::SettingsSubtitle)) : QString();
-    const int sh = kit::blockHeight(sub, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
+    const int sh = kit::blockHeight(sub, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter), W);
     l.subtitle = QRect(x0, y, W, sh);
     y += sh + look.px(theme::space::k3);
     const int btnH = kit::linePitch(look, theme::type::kBody) + look.px(26);
@@ -627,8 +636,8 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
     l.buttons[1] = QRect(x0, bottom - btnH, btnW, btnH);
     const int contentBottom = bottom - btnH - gap;
     // two lines of small text, and more when an error with its hint needs them (UX-D1: the title and the hint of a pasted link stand here)
-    int messageH = kit::linePitch(look, theme::type::kSmall) * 2;
-    if (!error_.isEmpty()) messageH = std::max(messageH, kit::blockHeight(error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter), W));
+    int messageH = kit::linePitch(look, kit::kNoteText) * 2;
+    if (!error_.isEmpty()) messageH = std::max(messageH, kit::blockHeight(error_, kit::style(look, kit::kNoteText, look.pal.dangerText, Qt::AlignHCenter), W));
     l.message = QRect(x0, contentBottom - messageH, W, messageH);
     switch (stage_) {
         case Stage::Search: {
@@ -640,7 +649,7 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
                 l.tileGap = look.px(10);
                 l.cols = std::clamp((W + l.tileGap) / (look.px(290) + l.tileGap), 2, 5);
                 l.tileW = (W - (l.cols - 1) * l.tileGap) / l.cols;
-                l.tileH = kit::linePitch(look, 38) + look.px(24);
+                l.tileH = kit::linePitch(look, kit::kRowText) + look.px(24);
                 l.rowHeight = l.tileH + l.tileGap;
                 l.visibleRows = std::max(0, (l.list.height() + l.tileGap) / l.rowHeight);
             } else {
@@ -650,12 +659,12 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
             break;
         }
         case Stage::Coords: {
-            const int labelH = kit::linePitch(look, theme::type::kSmall);
             // latitude (right) and longitude (left) share a row so the three fields and the message fit a 720 px screen
             const int half = (W - gap) / 2;
             auto place = [&](bool withHint) {
                 int yy = y;
-                const int hintH = withHint ? kit::blockHeight(str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W) : 0;
+                const int labelH = kit::linePitch(look, l.large ? kit::kRowText : kLabelClose);
+                const int hintH = withHint ? kit::blockHeight(str(Str::CoordsHint), kit::style(look, l.large ? kit::kNoteText : kLabelClose, look.pal.textMuted, Qt::AlignHCenter), W) : 0;
                 l.card = QRect(x0, yy, W, hintH);
                 yy += withHint ? hintH + gap : 0;
                 l.coordLabel[0] = QRect(x0 + W - half, yy, half, labelH);
@@ -667,9 +676,14 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
                 l.coordField[2] = QRect(x0, yy + labelH, W, fieldH);
                 return l.coordField[2].bottom() + 1;
             };
+            // Where the large labels would reach into the message, the sizes of 1.0.5 are used.
             // The explaining line above the boxes gives way, and only then, when an error with its hint would otherwise reach into the last box (UX-D1): the hint of
             // a pasted link says what to copy instead, which is what that line explains.
-            if (place(true) > l.message.top() && !error_.isEmpty()) place(false);
+            l.large = true;
+            if (place(true) > l.message.top()) {
+                l.large = false;
+                if (place(true) > l.message.top() && !error_.isEmpty()) place(false);
+            }
             break;
         }
         case Stage::Region:
@@ -677,7 +691,7 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
         case Stage::SkipConfirm: {
             int cardBottom = contentBottom;
             if (mode_ == Mode::Onboarding) {   // UX-A6: the line that says how to answer stands between the card and the buttons
-                const int hintH = kit::blockHeight(str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
+                const int hintH = kit::blockHeight(str(Str::ChooseHint), kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter), W);
                 l.hint = QRect(x0, contentBottom - hintH, W, hintH);
                 cardBottom = l.hint.top() - look.px(theme::space::k2);
             }
@@ -735,10 +749,10 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
                           : (mode_ == Mode::Onboarding ? str(Str::Title) : str(Str::SettingsTitle));
-    kit::drawBlock(&p, l.title, title, kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.title, title, titleStyle(look));
     if (stage_ == Stage::Search)
         kit::drawBlock(&p, l.subtitle, tiles_ ? str(Str::PlacesSubtitle) : mode_ == Mode::Onboarding ? str(Str::Subtitle) : str(Str::SettingsSubtitle),
-                       kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+                       kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
 
     const int pad = look.px(14);
     switch (stage_) {
@@ -748,13 +762,13 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
                 break;
             }
             p.setBrush(look.pal.bgInset);
-            p.setPen(QPen(look.pal.hairlineBright, 2));   // one focus mark on the screen: the selected row (ruling 207); the field has a plain border
+            p.setPen(QPen(look.pal.hairline, 1));   // one focus mark on the screen: the selected row (ruling 207); the field has a plain border
             p.drawRoundedRect(l.field, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
             if (query_->text().isEmpty())
-                kit::drawLine(&p, l.field.adjusted(pad, 0, -pad, 0), query_->placeholderText(), kit::style(look, 34, look.pal.textFaint, Qt::AlignRight));
+                kit::drawLine(&p, l.field.adjusted(pad, 0, -pad, 0), query_->placeholderText(), kit::style(look, kit::kRowText, look.pal.textFaint, Qt::AlignRight));
             if (tiles_) {
                 drawTiles(p, look, l);
-                kit::drawBlock(&p, l.message, str(Str::OfflineNote), kit::style(look, theme::type::kSmall, look.pal.textFaint, Qt::AlignHCenter));
+                kit::drawBlock(&p, l.message, str(Str::OfflineNote), kit::style(look, kit::kNoteText, look.pal.textFaint, Qt::AlignHCenter));
                 break;
             }
             // list
@@ -768,16 +782,17 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             for (int i = first_; i < items_.size() && y + l.rowHeight <= l.list.bottom() + 1; ++i, y += l.rowHeight) {
                 const QRect r(l.list.left(), y, l.list.width(), l.rowHeight - look.px(6));
                 const bool sel = i == selected_ && button_ < 0;
-                p.setPen(QPen(sel ? look.pal.accentBright : look.pal.hairline, sel ? 3 : 1));
-                p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
-                p.drawRoundedRect(r, look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
-                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), items_[i].label, kit::style(look, 40, look.pal.textPrimary, Qt::AlignRight));
-                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), items_[i].detail, kit::style(look, 30, look.pal.textMuted, Qt::AlignLeft));
+                kit::drawRowGround(&p, look, r, sel);
+                const QRect words = r.adjusted(pad, 0, -look.px(32), 0);   // clear of the focus bar
+                text::TextStyle name = kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight);
+                if (sel) name.weight = text::kStrong;
+                kit::drawLine(&p, words, items_[i].label, name);
+                kit::drawLine(&p, words, items_[i].detail, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignLeft));
             }
             p.restore();
-            kit::drawLine(&p, QRect(l.list.left(), l.list.top() - 0, l.list.width(), 0), QString(), kit::style(look, 30, look.pal.textMuted));
+            kit::drawLine(&p, QRect(l.list.left(), l.list.top() - 0, l.list.width(), 0), QString(), kit::style(look, kDetailMin, look.pal.textMuted));
             Q_UNUSED(presets);
-            kit::drawBlock(&p, l.message, str(Str::OfflineNote), kit::style(look, theme::type::kSmall, look.pal.textFaint, Qt::AlignHCenter));
+            kit::drawBlock(&p, l.message, str(Str::OfflineNote), kit::style(look, kit::kNoteText, look.pal.textFaint, Qt::AlignHCenter));
             break;
         }
         case Stage::Confirm:
@@ -797,26 +812,26 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(skipPlace(host_.config.config())), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;
         case Stage::Coords: {
-            if (!l.card.isEmpty()) kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+            if (!l.card.isEmpty()) kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, l.large ? kit::kNoteText : kLabelClose, look.pal.textMuted, Qt::AlignHCenter));
             const QLineEdit* edits[3] = {lat_, lng_, name_};
             const Str labels[3] = {Str::Lat, Str::Lng, Str::Name};
             for (int i = 0; i < 3; ++i) {
-                kit::drawLine(&p, l.coordLabel[i], str(labels[i]), kit::style(look, theme::type::kSmall, look.pal.textSecondary, Qt::AlignRight));
+                kit::drawLine(&p, l.coordLabel[i], str(labels[i]), kit::style(look, l.large ? kit::kRowText : kLabelClose, look.pal.textSecondary, Qt::AlignRight));
                 p.setBrush(look.pal.bgInset);
-                p.setPen(QPen(edits[i]->hasFocus() ? look.pal.accentBright : look.pal.hairlineBright, 3));
+                p.setPen(edits[i]->hasFocus() ? QPen(look.pal.accentBright, std::max(3, look.px(7))) : QPen(look.pal.hairline, 1));
                 p.drawRoundedRect(l.coordField[i], look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
             }
             break;
         }
     }
     if (error_.isEmpty() && !l.hint.isEmpty())
-        kit::drawBlock(&p, l.hint, str(Str::ChooseHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+        kit::drawBlock(&p, l.hint, str(Str::ChooseHint), kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
     if (!error_.isEmpty())
-        kit::drawBlock(&p, l.message, error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter));
+        kit::drawBlock(&p, l.message, error_, kit::style(look, kit::kNoteText, look.pal.dangerText, Qt::AlignHCenter));
     for (int i = 0; i < 2; ++i) {
         const bool focus = button_ == i;
         kit::drawButton(&p, look, l.buttons[i], buttonLabel(i), i == 0 && stage_ != Stage::Search ? kit::ButtonKind::Primary : kit::ButtonKind::Normal, focus, true,
-                        stage_ == Stage::Search ? 34 : theme::type::kBody);
+                        theme::type::kBody);
     }
 }
 
@@ -834,10 +849,8 @@ void LocationOverlay::drawTiles(QPainter& p, const kit::Look& look, const Layout
             const int x = l.list.right() + 1 - l.tileW - col * (l.tileW + l.tileGap);   // right to left
             const QRect r(x, l.list.top() + row * l.rowHeight, l.tileW, l.tileH);
             const bool sel = i == selected_ && button_ < 0;
-            p.setPen(QPen(sel ? look.pal.accentBright : look.pal.hairline, sel ? 3 : 1));
-            p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
-            p.drawRoundedRect(r, look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
-            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), items_[i].label, kit::style(look, 38, look.pal.textPrimary, Qt::AlignHCenter));
+            kit::drawRowGround(&p, look, r, sel, true);
+            kit::drawFit(&p, look, r.adjusted(pad, 0, -look.px(22), 0), items_[i].label, kit::kRowText, kTileMin, look.pal.textPrimary, Qt::AlignHCenter, sel);
         }
     }
     p.restore();

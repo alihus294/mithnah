@@ -137,6 +137,7 @@ private:
         QRect title, subtitle, field, list, message, buttons[2], card;
         QRect coordLabel[3], coordField[3];
         QRect hint;
+        bool large = true;   ///< the coordinate boxes' labels at 40; false where that does not fit
         int rowHeight = 0, visibleRows = 0;
         int cols = 1, tileGap = 0, tileW = 0, tileH = 0;   // the village grid (tiles_)
     };

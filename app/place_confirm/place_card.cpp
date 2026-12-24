@@ -29,6 +29,8 @@ QString nearLineText(const geo::NearPlace& near) {
 }
 
 namespace {
+constexpr double kCardLine = 40;    // the card's lines (design px at 1920x1080)
+constexpr double kCardNote = 34;    // the heading of the times
 QString clockWords(int hour, int minute, bool twelve) {
     const int h = twelve ? (hour % 12 == 0 ? 12 : hour % 12) : hour;
     QString t = text::arabicIndicPadded(h, 2) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2);
@@ -79,33 +81,34 @@ int paintCard(QPainter* p, const kit::Look& look, const QRect& rect, const Card&
     kit::drawCard(p, look, rect);
     const QRect inner = rect.adjusted(pad * 2, pad, -pad * 2, -pad);
     int y = inner.top();
-    kit::drawLine(p, QRect(inner.left(), y, inner.width(), kit::linePitch(look, theme::type::kTitle)), card.name,
-                  kit::style(look, theme::type::kTitle, look.pal.accentBright, Qt::AlignHCenter));
+    text::TextStyle nameStyle = kit::style(look, theme::type::kTitle, look.pal.accentBright, Qt::AlignHCenter);
+    nameStyle.weight = text::kStrong;
+    kit::drawLine(p, QRect(inner.left(), y, inner.width(), kit::linePitch(look, theme::type::kTitle)), card.name, nameStyle);
     y += kit::linePitch(look, theme::type::kTitle) + look.px(6);
     if (!card.coordinates.isEmpty()) {   // only a point somebody typed, pasted or proposed (ruling 204)
-        const int h = kit::linePitch(look, 34) + look.px(4);
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), str(Str::Coords), kit::style(look, 34, look.pal.textMuted, Qt::AlignRight));
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.coordinates, kit::style(look, 34, look.pal.textPrimary, Qt::AlignLeft));
+        const int h = kit::linePitch(look, kCardLine) + look.px(4);
+        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), str(Str::Coords), kit::style(look, kCardLine, look.pal.textMuted, Qt::AlignRight));
+        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.coordinates, kit::style(look, kCardLine, look.pal.textPrimary, Qt::AlignLeft));
         y += h;
     }
     if (!card.nearLine.isEmpty()) {
-        const int h = kit::linePitch(look, 34) + look.px(4);
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.nearLine, kit::style(look, 34, look.pal.accentBright, Qt::AlignHCenter));
+        const int h = kit::linePitch(look, kCardLine) + look.px(4);
+        kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.nearLine, kit::style(look, kCardLine, look.pal.accentBright, Qt::AlignHCenter));
         y += h;
     }
     if (card.times.isEmpty() && !card.clockUnset) return y;
     y += look.px(8);
     // ruling 203: the times are 40 design px (about 29 px on a 720p screen), names in the normal text colour
-    const int th = look.px(48);   // tight rows: the pitch of a line allows for tall marks that none of these words has
+    const int th = look.textPx(56);   // tight rows: the pitch of a line allows for tall marks that none of these words has
     if (card.clockUnset) {
-        kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::ClockUnset), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
+        kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::ClockUnset), kit::style(look, kCardLine, look.pal.textPrimary, Qt::AlignHCenter));
         return y + th;
     }
-    kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::TimesToday), kit::style(look, 34, look.pal.textMuted, Qt::AlignHCenter));
+    kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::TimesToday), kit::style(look, kCardNote, look.pal.textMuted, Qt::AlignHCenter));
     y += th + look.px(8);
     const int cellW = inner.width() / card.times.size();
-    const int nh = look.px(50);
-    const int vh = look.px(64);
+    const int nh = look.textPx(58);
+    const int vh = look.textPx(64);
     for (int i = 0; i < card.times.size(); ++i) {
         const int x = inner.right() + 1 - (i + 1) * cellW;   // the first prayer at the right
         kit::drawLine(p, QRect(x, y, cellW, nh), card.times[i].name, kit::style(look, kTimeNameDesignPx, look.pal.textPrimary, Qt::AlignHCenter));

@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QTest>
 
+#include "settings/kit.h"
 #include "config/region_profile.h"
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
@@ -727,7 +728,7 @@ private slots:
             QVERIFY2(msg.top() > o->coordFieldRect(0).bottom() && msg.top() > o->coordFieldRect(1).bottom(), qPrintable(where + QStringLiteral(": under the boxes")));
             QVERIFY2(msg.bottom() < o->buttonRect(0).top() && msg.bottom() < o->buttonRect(1).top(), qPrintable(where + QStringLiteral(": above the buttons")));
             const theme::Metrics m = f.rt->host().theme.metrics(size);
-            const text::LaidText laid = text::layoutText(o->error(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), msg.width());
+            const text::LaidText laid = text::layoutText(o->error(), text::uiStyle(static_cast<int>(m.textPx(settings::kit::kNoteText))), msg.width());
             QVERIFY2(msg.height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is inside its box")));
             boxesFollowTheLayout(o, where);
         }
