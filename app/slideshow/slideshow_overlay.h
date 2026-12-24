@@ -21,6 +21,7 @@
 #include "slideshow/reading_settings.h"
 #include "slideshow/resumed_deck.h"
 #include "theme/theme_controller.h"
+#include "wall/corner_clock.h"
 
 namespace mithnah::slideshow {
 
@@ -39,6 +40,10 @@ public:
     /// Commands AppState to close; the overlay is removed by the manager (or earlier by the feature reacting to the state change).
     bool requestClose() override;
 
+    /// The clock in the corner (wall::CornerClock::feed). Not fed: no clock.
+    void setClock(const common::Clock* clock, std::function<bool()> twelveHour, std::function<time::TimeTrust()> trust) {
+        clock_.feed(clock, std::move(twelveHour), std::move(trust));
+    }
     /// The deck that came back by itself after a restart (UX-B4): while it is pending, a line in the footer says so and what to press (null: never).
     void setResumedDeck(ResumedDeck* resumed);
     bool resumedLineShown() const;
@@ -76,6 +81,7 @@ private:
     ReadingSettings* settings_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    wall::CornerClock clock_{[this] { update(); }};
     QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;

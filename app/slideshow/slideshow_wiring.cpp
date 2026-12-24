@@ -95,6 +95,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings, resumedDeck](QWidget* parent) -> shell::Overlay* {
         auto* overlay = new SlideshowOverlay(&host.state, &host.theme, settings, parent);
         overlay->setResumedDeck(resumedDeck);
+        overlay->setClock(&host.clock, [&host] { return host.config.config().clockFormat == QLatin1String("12"); }, [&host] { return host.timeTrust(); });
         return overlay;
     });
 
