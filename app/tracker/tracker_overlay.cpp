@@ -79,6 +79,7 @@ TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     });
     restyle();
     refreshImam();
+    clock_.feed(d_.clock, [this] { return d_.config->config().clockFormat == QLatin1String("12"); }, d_.timeTrust);
 }
 
 // ---- model --------------------------------------------------------------------------------------------------------------------------------
@@ -223,11 +224,11 @@ void TrackerOverlay::restyle() {
     imam_->setFont(f);
     imam_->view()->setFont(f);
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
-    imam_->setStyleSheet(QStringLiteral("QComboBox { background: %1; color: %2; border: 2px solid %3; border-radius: 12px; padding: 2px 14px; }"
+    imam_->setStyleSheet(QStringLiteral("QComboBox { background: %1; color: %2; border: none; border-bottom: 2px solid %3; padding: 2px 14px; }"
                                         "QComboBox::drop-down { border: none; width: 0px; }"
                                         "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %2; "
                                         "border: 2px solid %3; outline: 0; }")
-                             .arg(css(pal.bgSurface), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.primaryDim)));
+                             .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.primaryDim)));
 }
 
 // ---- chrome ------------------------------------------------------------------------------------------------------------------------------
@@ -362,13 +363,16 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
         const text::LaidText t = text::layoutText(s2, st, r.width(), 1);
         t.paint(&p, QPointF(r.left(), r.top() + (r.height() - t.height()) / 2));
     };
-    auto fitted = [&](const QString& s2, const QRectF& r, int minPx, int maxPx, const QColor& c, bool reading, int maxLines) {
+    auto fitted = [&](const QString& s2, const QRectF& r, int minPx, int maxPx, const QColor& c, bool reading, int maxLines, bool bold = false) {
         text::TextStyle st = reading ? text::readingStyle(maxPx, c) : text::uiStyle(maxPx, c);
+        if (bold) st.weight = QFont::Bold;
         const text::FitResult fr = text::fitToBox(s2, st, r.size(), minPx, maxPx, maxLines);
         st.pixelSize = fr.pixelSize;
         const text::LaidText t = text::layoutText(s2, st, r.width(), maxLines);
         t.paint(&p, QPointF(r.left(), r.top() + std::max(0.0, (r.height() - t.height()) / 2)));
     };
+
+    clock_.paint(&p, QRectF(m.px(40), 0, m.px(340), m.px(168)), static_cast<int>(m.px(100)), pal.textPrimary);
 
     const Screen sc = screen();
     const QString imam = currentImam();
@@ -377,21 +381,20 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
         QRectF area = QRectF(l.hero);
         const double imamH = imam.isEmpty() ? 0 : area.height() * 0.3;
         fitted(strings::prayerTitle(s), QRectF(area.left(), area.top(), area.width(), area.height() - imamH), 40, static_cast<int>(m.textPx(theme::type::kHeading * 2.4)),
-               pal.textPrimary, false, 1);
+               pal.textPrimary, false, 1, true);
         if (!imam.isEmpty())
             fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.1)),
-                   pal.accentBright, false, 1);
+                   pal.textSecondary, false, 1);
     } else {
         centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary));
-        if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.accentBright));
+        if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.textSecondary));
 
         if (sc == Screen::Rakah) {
             const double dotD = std::min(m.px(46), static_cast<double>(l.hero.height()) / 6.0);
             const double dotsH = dotD * 1.6;
-            const double progressH = smallPx * 1.9;
-            const QRectF heroText(l.hero.left(), l.hero.top(), l.hero.width(), l.hero.height() - dotsH - progressH);
-            fitted(headline(), heroText, 40, static_cast<int>(m.textPx(theme::type::kHeading * 2.2)), pal.textPrimary, false, 1);
-            centred(progressText(), QRectF(l.hero.left(), heroText.bottom(), l.hero.width(), progressH), text::uiStyle(smallPx, pal.textMuted));
+            const QRectF heroText(l.hero.left(), l.hero.top(), l.hero.width(), l.hero.height() - dotsH);
+            // the count is the largest thing on the screen, and is written once: the ordinal; the dots show how many there are
+            fitted(headline(), heroText, 40, static_cast<int>(m.textPx(theme::type::kHeading * 3.6)), pal.accentText, false, 1, true);
             const int n = s.rakahs;
             const double gapD = dotD * 0.6;
             const double total = n * dotD + (n - 1) * gapD;
@@ -413,11 +416,8 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             const double tw = (l.hero.width() - (nt - 1) * tgap) / nt;
             for (int i = 0; i < nt; ++i) {
                 const QRectF r(l.hero.right() - (i + 1) * tw - i * tgap, l.hero.top(), tw, tilesH);   // first phrase at the right
-                p.setPen(QPen(pal.hairlineBright, 2));
-                p.setBrush(pal.bgRaised);
-                p.drawRoundedRect(r, m.px(theme::radius::kLg), m.px(theme::radius::kLg));
                 const QRectF countR(r.left() + 8, r.top() + 8, r.width() - 16, r.height() * 0.5 - 8);
-                fitted(strings::times(tiles[i].count), countR, 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.6)), pal.accentBright, false, 1);
+                fitted(strings::times(tiles[i].count), countR, 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.6)), pal.accentText, false, 1, true);
                 const QRectF phraseR(r.left() + 12, r.top() + r.height() * 0.5, r.width() - 24, r.height() * 0.5 - 8);
                 fitted(tiles[i].phrase, phraseR, 20, static_cast<int>(m.textPx(theme::type::kDuaText * 0.55)), pal.textPrimary, true, 2);
             }
@@ -435,10 +435,10 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
 
     if (!chromeVisible_) return;
     auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int px, int leftPad = 0, int rightPad = 0) {
-        p.setPen(QPen(active ? pal.accentBright : pal.hairlineBright, active ? 3 : 2));
-        p.setBrush(active ? pal.primaryDim : pal.bgSurface);
-        p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-        centred(label, QRectF(r.adjusted(leftPad, 0, -rightPad, 0)), text::uiStyle(px, enabled ? pal.textPrimary : pal.textFaint));
+        // words on the plain ground, no box: the chosen one is highlighted and bold, one that does nothing now is faint
+        text::TextStyle st = text::uiStyle(px, !enabled ? pal.textFaint : active ? pal.accentText : pal.textPrimary);
+        if (active) st.weight = QFont::Bold;
+        centred(label, QRectF(r.adjusted(leftPad, 0, -rightPad, 0)), st);
     };
     const QVector<Prayer> shown = shownPresets();
     for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, smallPx);

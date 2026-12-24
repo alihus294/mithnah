@@ -2,7 +2,7 @@
 // reset, last, select prayer, display-only), so the wall and the phone cannot disagree and a hidden index cannot move (old defect: Left and
 // Right moved the index in display-only mode).
 //
-//   rakah screen   prayer title, imam, the ordinal of the rakah in large type and N progress dots
+//   rakah screen   prayer title, imam, the ordinal of the rakah as the largest thing on the screen and N progress dots; the clock in the corner
 //   tasbih screen  Tasbih al-Zahra: three tiles (34 / 33 / 33, phrases from content/data/tasbih.json) and the hadith of its virtue
 //   display only   the prayer name and the imam, nothing to track (a prayer in progress shown to the hall)
 //
@@ -28,6 +28,7 @@
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
 #include "time/time_source.h"
+#include "wall/corner_clock.h"
 
 namespace mithnah::tracker {
 
@@ -61,7 +62,7 @@ public:
     enum class Screen { Rakah, Tasbih, DisplayOnly };
     Screen screen() const;
     QString headline() const;           ///< the big text: the ordinal, the tasbih title or the prayer title
-    QString progressText() const;       ///< "١ من ٤", empty on the other screens
+    QString progressText() const;       ///< "١ من ٤", empty on the other screens; not drawn: the ordinal and the dots say it
     int dotsFilled() const;
     bool chromeVisible() const { return chromeVisible_; }
     int chromeTimeoutMs() const { return chromeTimer_.interval(); }
@@ -111,6 +112,7 @@ private:
     TrackerDeps d_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    wall::CornerClock clock_{[this] { update(); }};
     bool chromeVisible_ = true;
     QComboBox* imam_;
     bool imamEmpty_ = false;   ///< the roster has no names (the hint is shown instead of the list)
