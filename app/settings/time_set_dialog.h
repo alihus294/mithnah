@@ -44,6 +44,7 @@ public:
     QRect plusRect(TimeSetForm::Box box) const { return computeLayout().plus[static_cast<int>(box)]; }    ///< صباحاً for the last box
     QRect minusRect(TimeSetForm::Box box) const { return computeLayout().minus[static_cast<int>(box)]; }  ///< مساءً for the last box
     QRect noteRect() const { return computeLayout().note; }
+    double noteDesignPx() const;   ///< the design size the notes are drawn in now
     /// Each second: the time of the review runs on, or its entry is void (tests call it instead of waiting).
     void tick();
 

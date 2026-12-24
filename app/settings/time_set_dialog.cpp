@@ -328,6 +328,8 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
     return l;
 }
 
+double TimeSetDialog::noteDesignPx() const { return noteSize(computeLayout().large); }
+
 void TimeSetDialog::paintEvent(QPaintEvent*) {
     const kit::Look look(theme_, window()->size());
     const Layout l = computeLayout();

@@ -203,7 +203,8 @@ void SettingsOverlay::onProposalsChanged() {
 int SettingsOverlay::timeScreenKey() const {
     const std::optional<SettingsModel::ClockView>& v = model_.clockView();
     const bool sameDay = v && v->windowsWall && v->windowsWall->date == v->wall.date;
-    return model_.clockShape() * 100 + fitLevel() * 10 + (sameDay ? 1 : 0);
+    const Fit form = fit();   // the close sizes move the answers too
+    return model_.clockShape() * 100 + (form.large ? 0 : 50) + form.level * 10 + (sameDay ? 1 : 0);
 }
 
 bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
@@ -1318,6 +1319,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     p.save();
     p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const int pad = look.px(z.inset);
+    const int clear = std::max(0, look.px(32) - pad);   // words at the right stay off the focused row's bar
     const double minLabel = kClose.label, minNote = kClose.note;   // a long label or value shrinks before it is cut
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
@@ -1344,7 +1346,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             } else {
                 kit::drawRowGround(&p, look, r, focused);
                 const int inner = r.width() - 2 * pad;
-                kit::drawFit(&p, look, QRect(r.left() + pad + inner / 2, r.top(), inner - inner / 2, r.height()), row.label, z.label, minLabel, look.pal.textSecondary, Qt::AlignRight, focused);
+                kit::drawFit(&p, look, QRect(r.left() + pad + inner / 2, r.top(), inner - inner / 2 - clear, r.height()), row.label, z.label, minLabel, look.pal.textSecondary, Qt::AlignRight, focused);
                 kit::drawFit(&p, look, QRect(r.left() + pad, r.top(), inner / 2 - pad, r.height()), row.value, z.label, minLabel, look.pal.accentBright, Qt::AlignLeft);
             }
             continue;
@@ -1356,12 +1358,12 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             const int inner = r.width() - 2 * pad;
             const QString shown = shownValue(row);
             const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
-            kit::drawFit(&p, look, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
+            kit::drawFit(&p, look, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100 - clear, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
             kit::drawFit(&p, look, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v, z.label, minLabel,
                          row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft);
         } else if (row.kind == RowKind::Toggle) {
             const int state = look.px(z.state);
-            kit::drawFit(&p, look, QRect(r.left() + g.sw.right() + state + pad * 2, r.top(), r.width() - g.sw.right() - state - pad * 3, r.height()), row.label,
+            kit::drawFit(&p, look, QRect(r.left() + g.sw.right() + state + pad * 2, r.top(), r.width() - g.sw.right() - state - pad * 3 - clear, r.height()), row.label,
                          z.label, minNote, labelColor, Qt::AlignRight, focused);
             kit::drawSwitch(&p, look, g.sw.translated(r.left(), 0).translated(0, r.top() - g.rect.top()), row.on, false, row.enabled);
             // the state in words too: a switch alone does not say which end is "on"
@@ -1369,17 +1371,17 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
                          row.on ? look.pal.accentBright : look.pal.textMuted, Qt::AlignLeft);
         } else if (row.kind == RowKind::Stepper) {
             const int ctlRight = g.minus.right() + pad * 2;
-            kit::drawFit(&p, look, QRect(r.left() + ctlRight, r.top(), r.width() - ctlRight - pad, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
+            kit::drawFit(&p, look, QRect(r.left() + ctlRight, r.top(), r.width() - ctlRight - pad - clear, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
             const QPoint o(r.left(), r.top() - g.rect.top());
             kit::drawButton(&p, look, g.plus.translated(o), QStringLiteral("+"), kit::ButtonKind::Normal, false, row.step < row.max, z.label);
             kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, z.label);
             const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
             kit::drawFit(&p, look, vr.translated(o), row.value, z.label, minNote, look.pal.accentBright, Qt::AlignHCenter);
         } else if (row.half || row.third) {  // one of two (three) buttons on a line: its word in the middle
-            kit::drawFit(&p, look, r.adjusted(pad, 0, -pad, 0), labelFor(row, r.width() - 2 * pad, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
+            kit::drawFit(&p, look, r.adjusted(pad, 0, -pad - clear, 0), labelFor(row, r.width() - 2 * pad - clear, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
         } else {  // Action
             const int valueW = row.value.isEmpty() ? 0 : r.width() / 3;
-            kit::drawFit(&p, look, QRect(r.left() + pad + valueW, r.top(), r.width() - 2 * pad - valueW, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
+            kit::drawFit(&p, look, QRect(r.left() + pad + valueW, r.top(), r.width() - 2 * pad - clear - valueW, r.height()), row.label, z.label, minNote, labelColor, Qt::AlignRight, focused);
             if (!row.value.isEmpty())
                 kit::drawFit(&p, look, QRect(r.left() + pad, r.top(), r.width() / 3 - pad, r.height()), row.value, z.label, minNote, look.pal.textMuted, Qt::AlignLeft);
         }
