@@ -258,8 +258,20 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
 
 SettingsOverlay::Fit SettingsOverlay::fit() const {
-    if (!open_ || tab_ != Tab::Time) return {0, true};
+    if (!open_ || (tab_ != Tab::Time && tab_ != Tab::Advanced)) return {0, true};
     const kit::Look look(&host_.theme, window()->size());
+    if (tab_ == Tab::Advanced) {
+        // The update's status line, the line under it and its button are read together: where the large sizes make them higher than the list, the close ones.
+        // This hangs on the rows that are there, never on the focus, so the size does not change as the focus moves.
+        const QVector<Row> rows = model_.rows(tab_);
+        const Layout l = computeLayout(rows, look, {0, true});
+        int top = -1, bottom = -1;
+        for (int i = 0; i < rows.size() && i < l.rows.size(); ++i) {
+            if (rows[i].id == QLatin1String("update.status")) top = l.rows[i].rect.top();
+            if (top >= 0 && rows[i].id.startsWith(QLatin1String("update."))) bottom = l.rows[i].rect.bottom();
+        }
+        return {0, top < 0 || bottom - top + 1 <= l.viewport.height()};
+    }
     // At each level the large sizes first, then the close ones: the text shrinks before the screen gives up one more thing.
     for (int level = 0; level <= 4; ++level) {
         const QVector<Row> rows = model_.rows(Tab::Time, level);

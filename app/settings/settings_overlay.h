@@ -137,7 +137,7 @@ private:
         QRect rect;           ///< content coordinates (y = 0 at the top of the first row)
         QRect plus, minus, sw;
     };
-    /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used.
+    /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used. The advanced tab takes the close sizes too where the update's panel needs them.
     struct Fit {
         int level = 0;
         bool large = true;
