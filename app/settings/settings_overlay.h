@@ -72,6 +72,7 @@ public:
     /// The height of the ink box a Clock row gives its time and its date, and the policy line pitch of the time's size, for the fit message (ruling 749).
     int clockTimeBoxHeight(bool compact) const;
     int clockDateBoxHeight() const;
+    double clockDateDesignPx() const;   ///< the design size the date line is drawn in now
     int clockDigitsHeight(bool compact) const;
     /// Every row of the tab as it is laid out now, in ONE pass (the fit level is worked out once): the tests of the fit read many rows per cell and rowRect()
     /// lays the tab out again each time. `lines` is how many lines the row's text takes (1 for rows that are not wrapped sentences): it says whether a height is out of
@@ -134,7 +135,13 @@ private:
         QRect rect;           ///< content coordinates (y = 0 at the top of the first row)
         QRect plus, minus, sw;
     };
+    /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used.
+    struct Fit {
+        int level = 0;
+        bool large = true;
+    };
     struct Layout {
+        bool large = true;
         QRect title, subtitle, close, viewport, footer;
         QRect tabs[kTabCount];
         QVector<RowGeom> rows;
@@ -149,15 +156,16 @@ private:
     QRect listClip(const View& view, const kit::Look& look) const;
     /// The rows of the tab at a given fit level, with the stepper that is being dragged showing its pending value.
     QVector<Row> rowsAt(int level) const;
-    /// `fit` is the level of the time tab's form (fitLevel()); -1 = the one that fits now.
-    Layout computeLayout(const QVector<Row>& rows, const kit::Look& look, int fit = -1) const;
+    /// The form that fits now: at each level the large sizes are tried before the close ones; {0, large} on every other tab.
+    Fit fit() const;
+    Layout computeLayout(const QVector<Row>& rows, const kit::Look& look, Fit form) const;
     /// True when what ruling 691 puts in view (the rows marked `essential`) lies inside the viewport of `l`.
     bool essentialFits(const QVector<Row>& rows, const Layout& l) const;
     /// The label a `third` row paints: the full one where it fits the button, else its short one (ruling 706 b).
-    QString labelFor(const Row& row, int buttonWidth, const kit::Look& look) const;
+    QString labelFor(const Row& row, int buttonWidth, const kit::Look& look, bool large) const;
     /// The text an Info row paints: its hint, or its shorter text when the hint does not fit one line and the row has one (the one-line zone name, 706 c).
-    QString hintFor(const Row& row, int width, const kit::Look& look) const;
-    int rowHeight(const Row& row, int width, const kit::Look& look) const;
+    QString hintFor(const Row& row, int width, const kit::Look& look, bool large) const;
+    int rowHeight(const Row& row, int width, const kit::Look& look, bool large) const;
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     /// What ensureFocusVisible brings into view: the focused row, or for the update's button its line (with the button that may stand under it), in the list's own
     /// coordinates (no scroll); null when the focus is on no row.

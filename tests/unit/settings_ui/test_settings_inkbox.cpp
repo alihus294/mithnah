@@ -120,7 +120,7 @@ private slots:
             QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
         }
         {
-            const int px = look.textPx(34);
+            const int px = look.textPx(s->clockDateDesignPx());
             Union u;
             for (int weekday = 0; weekday < 7; ++weekday)
                 for (int month = 1; month <= 12; ++month) u.take(weekdayName(weekday) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("28")) + QStringLiteral(" ") + monthName(month) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("2025")), px);

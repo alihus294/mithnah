@@ -17,6 +17,16 @@
 
 namespace mithnah::settings {
 
+namespace {
+// The sizes of these dialogs (design px at 1920x1080); the row, note and button sizes are the shared ones (kit).
+constexpr double kDialogTitle = 48;
+text::TextStyle dialogTitle(const kit::Look& look) {
+    text::TextStyle st = kit::style(look, kDialogTitle, look.pal.textPrimary, Qt::AlignHCenter);
+    st.weight = text::kStrong;
+    return st;
+}
+}  // namespace
+
 // ---- ListDialog ------------------------------------------------------------------------------------------------------------------
 
 ListDialog::ListDialog(const QString& id, theme::ThemeController* theme, const QString& title, QWidget* parent)
@@ -101,13 +111,13 @@ ListDialog::Layout ListDialog::computeLayout() const {
     const int cardW = std::min(width() - 2 * pad, look.px(1100));
     const int inner = cardW - 2 * pad;
     int y = pad;
-    const int titleH = kit::blockHeight(title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter), inner);
+    const int titleH = kit::blockHeight(title_, dialogTitle(look), inner);
     l.title = QRect(pad, y, inner, titleH);
     y += titleH;
-    const int footerH = kit::blockHeight(footer_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), inner);
+    const int footerH = kit::blockHeight(footer_, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter), inner);
     l.footer = QRect(pad, y, inner, footerH);
     y += footerH + pad / 2;
-    l.rowHeight = kit::linePitch(look, 36) + look.px(12);
+    l.rowHeight = kit::linePitch(look, kit::kRowText) + look.px(12);
     const int buttonH = kit::linePitch(look, theme::type::kBody) + look.px(24);
     const int maxCardH = height() - 2 * look.px(theme::space::k4);
     const int roomForList = maxCardH - y - buttonH - pad - pad / 2;
@@ -155,25 +165,21 @@ void ListDialog::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), look.pal.scrim);
     kit::drawCard(&p, look, l.card);
     const QPoint o = l.card.topLeft();
-    kit::drawBlock(&p, l.title.translated(o), title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter));
-    kit::drawBlock(&p, l.footer.translated(o), footer_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.title.translated(o), title_, dialogTitle(look));
+    kit::drawBlock(&p, l.footer.translated(o), footer_, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
     const int pad = look.px(12);
     for (int i = 0; i < l.visibleRows; ++i) {
         const int idx = first_ + i;
         if (idx >= items_.size()) break;
         const ListItem& it = items_[idx];
         const QRect r = QRect(l.list.left(), l.list.top() + i * l.rowHeight, l.list.width(), l.rowHeight).translated(o);
-        if (idx == selected_) {
-            p.setPen(Qt::NoPen);
-            p.setBrush(look.pal.bgSurface);
-            p.drawRoundedRect(r.adjusted(0, 2, 0, -2), look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
-            kit::drawFocusRing(&p, look, r.adjusted(0, 2, 0, -2));
-        }
+        const bool sel = idx == selected_;
+        if (sel) kit::drawRowGround(&p, look, r.adjusted(0, 2, 0, -2), true);
         const QColor c = !it.enabled ? look.pal.textFaint : it.danger ? look.pal.dangerText : look.pal.textPrimary;
         const int detailW = it.detail.isEmpty() ? 0 : r.width() / 3;
-        kit::drawLine(&p, QRect(r.left() + pad + detailW, r.top(), r.width() - 2 * pad - detailW, r.height()), it.label,
-                      kit::style(look, 36, c, Qt::AlignRight));
-        if (detailW) kit::drawLine(&p, QRect(r.left() + pad, r.top(), detailW, r.height()), it.detail, kit::style(look, 28, look.pal.textMuted, Qt::AlignLeft));
+        const int in = look.px(32);   // clear of the focus bar
+        kit::drawFit(&p, look, QRect(r.left() + pad + detailW, r.top(), r.width() - pad - in - detailW, r.height()), it.label, kit::kRowText, 36, c, Qt::AlignRight, sel);
+        if (detailW) kit::drawFit(&p, look, QRect(r.left() + pad, r.top(), detailW, r.height()), it.detail, kit::kNoteText, 28, look.pal.textMuted, Qt::AlignLeft);
     }
     kit::drawButton(&p, look, l.cancel.translated(o), cancelLabel(), kit::ButtonKind::Normal, false);
 }
@@ -299,9 +305,9 @@ TextDialog::Layout TextDialog::computeLayout() const {
     const int pad = look.px(theme::space::k5);
     const int cardW = std::min(width() - 2 * pad, look.px(1100));
     const int inner = cardW - 2 * pad;
-    const text::TextStyle titleStyle = kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter);
-    const text::TextStyle smallStyle = kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter);
-    const int pitch = kit::linePitch(look, theme::type::kSmall);
+    const text::TextStyle titleStyle = dialogTitle(look);
+    const text::TextStyle smallStyle = kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter);
+    const int pitch = kit::linePitch(look, kit::kNoteText);
     const int titleH = kit::blockHeight(title_, titleStyle, inner);
     const QString msg = message();
     const int fieldH = kit::linePitch(look, 40) + look.px(16);
@@ -390,16 +396,16 @@ void TextDialog::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), look.pal.scrim);
     kit::drawCard(&p, look, l.card);
     const QPoint o = l.card.topLeft();
-    kit::drawBlock(&p, l.title.translated(o), title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.title.translated(o), title_, dialogTitle(look));
     if (l.hintLines > 0) {   // the hint loses lines from its last line when the window is too small for all of it (ruling 663)
-        const text::LaidText hint = text::layoutText(shownHint(), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), l.hint.width(), l.hintLines);
+        const text::LaidText hint = text::layoutText(shownHint(), kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter), l.hint.width(), l.hintLines);
         hint.paint(&p, l.hint.translated(o).topLeft());
     }
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(look.pal.bgInset);
     p.setPen(QPen(edit_->hasFocus() ? look.pal.accentBright : look.pal.hairlineBright, 3));
     p.drawRoundedRect(l.field.translated(o), look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
-    kit::drawBlock(&p, l.error.translated(o), message(), kit::style(look, theme::type::kSmall, error_.isEmpty() ? look.pal.textPrimary : look.pal.dangerText, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.error.translated(o), message(), kit::style(look, kit::kNoteText, error_.isEmpty() ? look.pal.textPrimary : look.pal.dangerText, Qt::AlignHCenter));
     kit::drawButton(&p, look, l.cancel.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     kit::drawButton(&p, look, l.save.translated(o), str(Str::Save), kit::ButtonKind::Primary, false);
 }

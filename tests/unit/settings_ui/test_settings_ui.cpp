@@ -826,8 +826,8 @@ private slots:
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
     }
 
-    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 4 design px) in `primary`
-    /// along its bottom edge (6.14:1 against the strip), on the selected tab only; the gold border stays the focus mark alone (ruling 207).
+    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 8 design px) in the highlight
+    /// along its bottom edge, on the selected tab only (the wall of 1.0.6); the thick bar at a row's start is the focus mark.
     void theSelectedTabHasABarAlongItsBottomEdge() {
         SettingsFixture f;
         f.startSettings();
@@ -835,7 +835,7 @@ private slots:
         for (int t = 0; t < kTabCount; ++t) {
             s->setTab(static_cast<Tab>(t));
             const QImage img = s->grab().toImage();
-            const QColor bar = f.rt->host().theme.palette().primary;
+            const QColor bar = f.rt->host().theme.palette().accent;
             for (int i = 0; i < kTabCount; ++i) {
                 const QRect r = s->tabRect(static_cast<Tab>(i));
                 QVERIFY(!r.isEmpty());

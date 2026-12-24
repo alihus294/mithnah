@@ -278,7 +278,7 @@ private slots:
         d->edit()->setText(QStringLiteral("Friday prayer is at one"));   // Latin letters only: the longer form of the layout line
         QVERIFY(d->shownHint().startsWith(str(Str::TypeHintLatin)) && d->shownHint().contains(str(Str::PhoneHintConnected)));
         const kit::Look look(&f.rt->host().theme, size);
-        const int pitch = kit::linePitch(look, theme::type::kSmall);
+        const int pitch = kit::linePitch(look, kit::kNoteText);
         const int fieldH = kit::linePitch(look, 40) + look.px(16);
         const int buttonH = kit::linePitch(look, theme::type::kBody) + look.px(24);
         const auto check = [&](const QString& what) {

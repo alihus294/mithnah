@@ -17,6 +17,12 @@
 
 namespace mithnah::settings::kit {
 
+// The sizes these screens share (design px at 1920x1080, the wall of 1.0.6): a row's label and value, and a section note or hint.
+inline constexpr double kRowText = 40;
+inline constexpr double kNoteText = 32;
+inline constexpr double kButtonMinText = 30;   ///< a label too wide for its button shrinks to fit, never below this
+inline constexpr double kFocusBar = 16;        ///< the width of the bar at the start (the right) of the focused row
+
 /// Palette and metrics of one paint pass.
 struct Look {
     Look(theme::ThemeController* theme, QSize window) : pal(theme->palette()), m(theme->metrics(window)) {}
@@ -51,16 +57,22 @@ void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::Text
 int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st);
 int blockHeight(const QString& s, const text::TextStyle& st, int width);
 
+/// drawLine at the largest size from `designPx` down to `minDesignPx` at which `s` is one line (never cut where it can shrink instead).
+void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s, double designPx, double minDesignPx, const QColor& color,
+             Qt::Alignment align = Qt::AlignRight, bool strong = false);
+
 enum class ButtonKind { Normal, Primary, Danger };
-/// A rounded button with a centred label. `focused` draws the thick accent ring (keyboard focus).
+/// A button with a filled ground and a lower edge (it looks pressable) and a centred label. `focused` (keyboard focus) draws the thick ring in the highlight
+/// and the label in bold.
 void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& label, ButtonKind kind, bool focused, bool enabled = true,
                 double designPx = theme::type::kBody);
-/// A card (raised surface with a hairline).
+/// The ground of a dialog or a panel (no frame).
 void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised = true);
 /// An on/off switch drawn in `r` (RTL: "on" is at the left, the direction the thumb moves is irrelevant to the operator: the label says it).
 void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled = true);
-/// A focus ring around `r` (rows, list items).
-void drawFocusRing(QPainter* p, const Look& look, const QRect& r);
+/// The ground of a row or a list item: a lighter ground and no frame. The focused one is lighter still and carries a thick bar in the highlight at its start
+/// (the right), so it is seen from across the room and not by colour alone; its text is drawn bold by the caller. `pressable` adds a button's lower edge.
+void drawRowGround(QPainter* p, const Look& look, const QRect& r, bool focused, bool pressable = false);
 /// A line edit that ACCEPTS Enter/Return after handling it. QLineEdit ignores those keys so a parent can use them; MainWindow then routes the
 /// propagated key again, and by then the screen has already moved on (a stage changed, a dialog closed), so Enter would act twice
 /// (found by the ASan run: the first-run screen saved on the Enter that had only picked the city).
@@ -76,6 +88,6 @@ protected:
 };
 
 /// Colours, bundled font and right-to-left alignment of a line edit (the only widget text of the app: typing needs a real editor).
-void styleLineEdit(QLineEdit* edit, const Look& look, double designPx = 40);
+void styleLineEdit(QLineEdit* edit, const Look& look, double designPx = kRowText);
 
 }  // namespace mithnah::settings::kit

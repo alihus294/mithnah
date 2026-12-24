@@ -64,6 +64,17 @@ void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::Text
     t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - t.height()) / 2.0));
 }
 
+void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s, double designPx, double minDesignPx, const QColor& color,
+             Qt::Alignment align, bool strong) {
+    if (s.isEmpty() || rect.width() <= 0) return;
+    text::TextStyle st = style(look, designPx, color, align);
+    if (strong) st.weight = text::kStrong;
+    const int low = look.textPx(minDesignPx);
+    const QString one = QStringLiteral("ا");
+    while (st.pixelSize > low && text::layoutText(s, st, rect.width()).height() > text::layoutText(one, st, rect.width(), 1).height()) --st.pixelSize;
+    drawLine(p, rect, s, st);
+}
+
 int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
     if (s.isEmpty() || rect.width() <= 0) return 0;
     const text::LaidText t = text::layoutText(s, st, rect.width());
@@ -86,11 +97,27 @@ void styleLineEdit(QLineEdit* edit, const Look& look, double designPx) {
     edit->setPalette(pal);
 }
 
-void drawFocusRing(QPainter* p, const Look& look, const QRect& r) {
+namespace {
+/// The lower edge that makes a filled ground look like a button.
+void drawLip(QPainter* p, const Look& look, const QRect& r) {
+    const int h = std::max(2, look.px(5));
+    const int inset = look.px(theme::radius::kMd);
+    p->fillRect(QRect(r.left() + inset, r.bottom() - h + 1, r.width() - 2 * inset, h), look.pal.hairlineBright);
+}
+}  // namespace
+
+void drawRowGround(QPainter* p, const Look& look, const QRect& r, bool focused, bool pressable) {
     p->save();
-    p->setBrush(Qt::NoBrush);
-    p->setPen(QPen(look.pal.accentBright, std::max(3, look.px(4))));
-    p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+    p->setRenderHint(QPainter::Antialiasing);
+    const double rad = look.m.px(theme::radius::kMd);
+    p->setPen(Qt::NoPen);
+    p->setBrush(focused ? look.pal.primaryDeep : (pressable ? look.pal.bgSurface : look.pal.bgAlt));
+    p->drawRoundedRect(r, rad, rad);
+    if (pressable) drawLip(p, look, r);
+    if (focused) {
+        const int w = std::max(6, look.px(kFocusBar));
+        p->fillRect(QRect(r.right() - w + 1, r.top(), w, r.height()), look.pal.accentBright);
+    }
     p->restore();
 }
 
@@ -98,7 +125,7 @@ void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised) {
     p->save();
     p->setRenderHint(QPainter::Antialiasing);
     p->setBrush(raised ? look.pal.bgRaised : look.pal.bgSurface);
-    p->setPen(QPen(look.pal.hairline, 2));
+    p->setPen(Qt::NoPen);
     p->drawRoundedRect(r, look.m.px(theme::radius::kLg), look.m.px(theme::radius::kLg));
     p->restore();
 }
@@ -111,10 +138,12 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     if (kind == ButtonKind::Primary) fill = look.pal.primaryDeep;
     if (kind == ButtonKind::Danger) fill = look.pal.danger;
     p->setBrush(fill);
-    p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
-    p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
-    text::TextStyle st = style(look, designPx, enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
-    drawLine(p, r.adjusted(look.px(8), 0, -look.px(8), 0), label, st);
+    p->setPen(focused ? QPen(look.pal.accentBright, std::max(4, look.px(7))) : QPen(look.pal.hairline, 1));
+    const int in = focused ? std::max(2, look.px(4)) : 1;
+    p->drawRoundedRect(r.adjusted(in, in, -in, -in), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+    if (!focused) drawLip(p, look, r);
+    drawFit(p, look, r.adjusted(look.px(12), 0, -look.px(12), 0), label, designPx, std::min(designPx, kButtonMinText),
+            enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter, focused);
     p->restore();
 }
 
