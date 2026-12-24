@@ -61,7 +61,7 @@ int blockHeight(const QString& s, const text::TextStyle& st, int width);
 void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s, double designPx, double minDesignPx, const QColor& color,
              Qt::Alignment align = Qt::AlignRight, bool strong = false);
 
-enum class ButtonKind { Normal, Primary, Danger };
+enum class ButtonKind { Normal, Primary, Danger, Chosen };   ///< Chosen: the one of a pair that holds now, filled with the highlight
 /// A button with a filled ground and a lower edge (it looks pressable) and a centred label. `focused` (keyboard focus) draws the thick ring in the highlight
 /// and the label in bold.
 void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& label, ButtonKind kind, bool focused, bool enabled = true,

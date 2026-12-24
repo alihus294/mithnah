@@ -364,8 +364,8 @@ void TimeSetDialog::paintEvent(QPaintEvent*) {
             const std::optional<int> v = flow_.form().value(box);
             if (box == Box::Meridiem) {
                 const int chosen = v.value_or(-1);
-                kit::drawButton(&p, look, l.plus[i], str(Str::TimeSetAm), chosen == TimeSetForm::kAm ? kit::ButtonKind::Primary : kit::ButtonKind::Normal, focused);
-                kit::drawButton(&p, look, l.minus[i], str(Str::TimeSetPm), chosen == TimeSetForm::kPm ? kit::ButtonKind::Primary : kit::ButtonKind::Normal, focused);
+                kit::drawButton(&p, look, l.plus[i], str(Str::TimeSetAm), chosen == TimeSetForm::kAm ? kit::ButtonKind::Chosen : kit::ButtonKind::Normal, focused);
+                kit::drawButton(&p, look, l.minus[i], str(Str::TimeSetPm), chosen == TimeSetForm::kPm ? kit::ButtonKind::Chosen : kit::ButtonKind::Normal, focused);
                 continue;
             }
             kit::drawLine(&p, l.caption[i], str(kCaptions[i]), kit::style(look, note, look.pal.textSecondary, Qt::AlignHCenter));

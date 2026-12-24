@@ -161,17 +161,17 @@ QRect SlideshowOverlay::buttonRect(int index) const {
     const int h = static_cast<int>(m.px(84));
     const int margin = static_cast<int>(m.px(36));
     switch (index) {
-        case kClose: {  // top, at the start side (right in RTL)
+        case kClose: {  // top left, as in the settings and the library
             const int w = static_cast<int>(m.px(250));
-            return QRect(width() - margin - w, margin, w, h);
-        }
-        case kLarger: {  // top, at the end side (left): "+" then "-" reading leftwards
-            const int w = static_cast<int>(m.px(190));
             return QRect(margin, margin, w, h);
+        }
+        case kLarger: {  // top right: "-" then "+" reading leftwards
+            const int w = static_cast<int>(m.px(190));
+            return QRect(width() - margin - 2 * w - static_cast<int>(m.px(150)), margin, w, h);
         }
         case kSmaller: {
             const int w = static_cast<int>(m.px(190));
-            return QRect(margin + w + static_cast<int>(m.px(150)), margin, w, h);
+            return QRect(width() - margin - w, margin, w, h);
         }
         case kPrev:
         case kNext: {
@@ -233,7 +233,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     const ReadingGeometry g = geometry();
     const bool isTitle = page && page->kind == QLatin1String("title");
 
-    // the clock, in the top corner; the two font buttons take that corner while the controls are shown
+    // the clock, in the top corner; «إغلاق» takes that corner while the controls are shown
     if (!chromeVisible_) clock_.paint(&p, m, pal.textPrimary);
 
     // the deck's name, once: not over a title page or a heading that already says exactly it. It keeps clear of the corners.

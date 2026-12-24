@@ -137,14 +137,16 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     QColor fill = look.pal.bgSurface;
     if (kind == ButtonKind::Primary) fill = look.pal.primaryDeep;
     if (kind == ButtonKind::Danger) fill = look.pal.danger;
+    const bool chosen = kind == ButtonKind::Chosen && enabled;
+    if (chosen) fill = look.pal.accent;
     // one that does nothing now has no ground and no lower edge: its words stay readable, so their colour cannot say it
     p->setBrush(enabled ? QBrush(fill) : QBrush(Qt::NoBrush));
-    p->setPen(focused ? QPen(look.pal.accentBright, std::max(4, look.px(7))) : QPen(look.pal.hairline, 1));
+    p->setPen(focused ? QPen(chosen ? look.pal.textPrimary : look.pal.accentBright, std::max(4, look.px(7))) : QPen(look.pal.hairline, 1));
     const int in = focused ? std::max(2, look.px(4)) : 1;
     p->drawRoundedRect(r.adjusted(in, in, -in, -in), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
     if (!focused && enabled) drawLip(p, look, r);
     drawFit(p, look, r.adjusted(look.px(12), 0, -look.px(12), 0), label, designPx, std::min(designPx, kButtonMinText),
-            enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter, focused);
+            chosen ? look.pal.bgBase : enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter, focused || chosen);
     p->restore();
 }
 
