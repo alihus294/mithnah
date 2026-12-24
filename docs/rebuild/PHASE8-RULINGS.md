@@ -1,4 +1,4 @@
-# Rulings 316–887 (after 1.0.0's first release run; phase 8)
+# Rulings 316–891 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2345,3 +2345,8 @@ Open:
      - Everywhere a «نعم» saves a time or a place (the time tab, the review of a typed time, the card of a time a phone proposed, the card of a place, the first-run and settings place screens): a double click that began just inside the second no longer answers with its second press. On the time tab the steps under the answers wait as well.
      - «لا», «رجوع» and Esc wait no longer than before. Somebody who presses «نعم» more often than once a second is not answered until they pause a second.
      - The USB card of an update stays as 435 has it: it confirms no time and no place.
+
+891. **The gate of 1.0.6** (Fable, 2026-12-24): go under the condition in `docs/rebuild/phase7/FINAL-TABLE.md`, "1.0.6 gate".
+     - Seven items of the plan of 1.0.6 that were not built move to 1.0.7: none is a regression, none can save a wrong time, none is worth a new ci and a new five-hour soak. In this order: the date of `wallStamp` (row 17), the undo that reverts a phone's change (M5), then E Missed 3, A-2, S-10, A-1 (fill), UX-D23.
+     - Ruling 890 is confirmed as written. The keys of the card of a place a phone proposed stay outside the guard: that card always opens on «لا». «نعم، استعادة» of a backup is outside it too.
+     - For 1.0.7: a refused «نعم» says so everywhere, as the time tab does; the question of the two times says to compare with a phone or a watch; a test in which the time card is replaced, «نعم» refused, and «لا» accepted at once.
