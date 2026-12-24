@@ -69,6 +69,8 @@ public:
     QRect deckTitleRect() const;
     /// The size the deck's name is drawn at in that box, on two lines at most.
     text::FitResult deckTitleFit(const QString& title) const;
+    /// The deck's name as painted: whole, or cut on a word with «…» where two lines at the floor size do not hold it.
+    QString deckTitleShown(const QString& title) const;
 
 protected:
     void paintEvent(QPaintEvent*) override;

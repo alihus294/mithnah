@@ -6,6 +6,8 @@
 // Keys are the overlay's KeyMap (the help screen lists them); Esc is the router's (one layer). Inner dialogs are overlays of their own.
 #pragma once
 
+#include <algorithm>
+
 #include <QPointer>
 #include <QString>
 #include <QTimer>
@@ -189,6 +191,8 @@ private:
     /// day (a date line goes or comes). A change of any of them moves the buttons under the pointer.
     int timeScreenKey() const;
     bool moreLiesBelow(const Layout& l) const { return l.contentHeight > l.viewport.height(); }
+    /// Keeps scroll_ inside the list of `l`, or where the hold has it.
+    void clampScroll(const Layout& l) { scroll_ = std::clamp(scroll_, 0, std::max({0, l.contentHeight - l.viewport.height(), heldScroll_})); }
     /// An acting key (an arrow, Enter, Space) while the focused row is not fully in view (the wheel moved the list, or the tab opened above it): scrolls to it
     /// and does nothing else (true = handled), so no switch, minute or answer is changed unseen (1.0.6, M2).
     /// «افحص الآن» alone acts at once: a check blanks nothing (ruling 855 Q7).
@@ -228,6 +232,8 @@ private:
     qint64 stepsHeldAtMs_ = -1;   ///< when «لا» was pressed (guard clock), -1 = never: the steps to mend the time wait as long as the guard, from that press only
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
+    int heldScroll_ = -1;          ///< where the list stays, past its end, after a message left the foot of the window; -1: no hold (the next focus move or wheel ends it)
+    bool seenMessage_ = false;     ///< a message stood over the foot of the window at the last paint
     QRect followedShape_;          ///< the update's lines the list last followed, by their height and their top from the status line (paintEvent): the list follows them again only when they, or the viewport, changed
     int followedViewportHeight_ = -1;
     int seenViewportHeight_ = 0;   ///< the list's height at the last paint (a message over the foot of the list shortens it)

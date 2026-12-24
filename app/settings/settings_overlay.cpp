@@ -479,6 +479,7 @@ void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
 }
 
 void SettingsOverlay::moveFocus(int delta) {
+    heldScroll_ = -1;   // a focus move: the list is brought back inside its end
     const QVector<Row> rows = currentRows();
     const int place = focusPlace(rows);
     QVector<int> idx;
@@ -523,7 +524,7 @@ bool SettingsOverlay::scrolledToFocus() {
     // an install wait for the row to be in view even then.
     if (focusSeen_ != focusId_ && !row->answersTime && !row->seenBeforeEnter) return false;
     const Layout& l = view.l;
-    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    clampScroll(l);
     const int before = scroll_;
     ensureFocusVisible(l, rows);
     if (scroll_ == before) return false;   // fully in view: the key answers
@@ -1287,12 +1288,12 @@ QRect SettingsOverlay::followedShape(const Layout& l, const QVector<Row>& rows) 
 }
 
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
-    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    clampScroll(l);
     if (const QRect r = followedArea(l, rows); !r.isNull()) {
         if (r.top() < scroll_) scroll_ = r.top();
         if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
-    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    clampScroll(l);
 }
 
 void SettingsOverlay::paintEvent(QPaintEvent*) {
@@ -1312,7 +1313,12 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
     const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
     const QRect shape = onUpdate ? followedShape(l, rows) : QRect();
-    const bool updateMoved = onUpdate && (shape != followedShape_ || l.viewport.height() != followedViewportHeight_);
+    // A message that left the foot of the window only made the list's window higher: the list stays where it is, so nothing moves under the mouse
+    const bool messageUp = host_.toasts().isShowing();
+    const bool messageLeft = seenMessage_ && !messageUp;
+    seenMessage_ = messageUp;
+    if (messageLeft && l.viewport.height() > seenViewportHeight_) heldScroll_ = scroll_;
+    const bool updateMoved = onUpdate && (shape != followedShape_ || (l.viewport.height() != followedViewportHeight_ && !messageLeft));
     followedShape_ = shape;
     followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
     // a message that came up over the foot of the list: a focused row that was seen whole is scrolled out from under it
@@ -1323,10 +1329,11 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     }
     seenViewportHeight_ = l.viewport.height();
     if (focusId_ != focusSeen_ || updateMoved || covered) {
+        heldScroll_ = -1;
         ensureFocusVisible(l, rows);
         focusSeen_ = focusId_;
     } else {
-        scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+        clampScroll(l);
     }
 
     const Sizes& z = sizesFor(l.large);
@@ -1476,10 +1483,11 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
 
 void SettingsOverlay::wheelEvent(QWheelEvent* e) {
     if (!open_) return;
+    heldScroll_ = -1;
     scroll_ -= e->angleDelta().y() / 2;
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = currentView(look).l;
-    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    clampScroll(l);
     update();
     e->accept();
 }

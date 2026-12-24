@@ -1094,9 +1094,21 @@ private slots:
             QVERIFY2(s->rowsViewport().bottom() < top, qPrintable(QStringLiteral("%1 %2").arg(s->rowsViewport().bottom()).arg(top)));
             const QRect row = s->rowRect(s->focusedRowId());
             QVERIFY2(!row.isNull() && row.bottom() < top, qPrintable(QStringLiteral("%1: %2 %3").arg(s->focusedRowId()).arg(row.bottom()).arg(top)));
+            const int held = s->scrollOffset();
+            if (size.height() == 720) QVERIFY2(held > 0, "the list is scrolled to its end under the message: this is the case under test");
             f.win().toasts()->dismissCurrent();
             QCOMPARE(s->footerRect(), footer);
             QCOMPARE(s->rowsViewport(), full);
+            // the message leaving does not move the list under the mouse, on that paint or the next; the wheel then brings it back inside its end
+            for (int paint = 0; paint < 2; ++paint) {
+                s->grab();
+                QCOMPARE(s->scrollOffset(), held);
+            }
+            if (held > 0) {
+                QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(s, &wheel);
+                QVERIFY2(s->scrollOffset() < held, qPrintable(QStringLiteral("%1 %2").arg(s->scrollOffset()).arg(held)));
+            }
             f.ov().closeTop();
         }
     }
@@ -2556,7 +2568,7 @@ private slots:
         QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٩:٣٠\u202c\u2069"));
         QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
         const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
-        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٩"), QStringLiteral("٣٠")});
         QVERIFY2(why.isEmpty(), qPrintable(why));
         const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
         const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});

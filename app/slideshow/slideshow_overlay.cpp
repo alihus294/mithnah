@@ -199,7 +199,24 @@ QRect SlideshowOverlay::deckTitleRect() const {
 text::FitResult SlideshowOverlay::deckTitleFit(const QString& title) const {
     const theme::Metrics m = theme_->metrics(size());
     const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kDeckTitlePx)), theme_->palette().textSecondary);
-    return text::fitToBox(title, st, QSizeF(deckTitleRect().size()), 14, st.pixelSize, 2);   // a long name: two lines, and smaller if it must be
+    // a long name: two lines, and smaller if it must be, down to 28 design px (never under the 14 px a screen can be read at)
+    const int floorPx = std::min(st.pixelSize, std::max(14, static_cast<int>(m.px(28))));
+    return text::fitToBox(title, st, QSizeF(deckTitleRect().size()), floorPx, st.pixelSize, 2);
+}
+
+QString SlideshowOverlay::deckTitleShown(const QString& title) const {
+    const text::TextStyle st = text::uiStyle(deckTitleFit(title).pixelSize, theme_->palette().textSecondary);
+    const double width = deckTitleRect().width();
+    if (!text::layoutText(title, st, width, 2).truncated()) return title;
+    // longer than two lines at the floor: whole words give way to «…», and letters only where one word is left
+    QString kept = title.simplified();
+    while (!kept.isEmpty()) {
+        const auto space = kept.lastIndexOf(QLatin1Char(' '));
+        kept.truncate(space > 0 ? space : kept.size() - 1);
+        const QString shown = kept + QChar(0x2026);
+        if (!text::layoutText(shown, st, width, 2).truncated()) return shown;
+    }
+    return QString(QChar(0x2026));
 }
 
 void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
@@ -255,7 +272,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     if (said != snap.deck.title.simplified()) {
         const QRectF band(deckTitleRect());
         text::TextStyle st = text::uiStyle(deckTitleFit(snap.deck.title).pixelSize, pal.textSecondary);
-        const text::LaidText t = text::layoutText(snap.deck.title, st, band.width(), 2);
+        const text::LaidText t = text::layoutText(deckTitleShown(snap.deck.title), st, band.width(), 2);
         t.paint(&p, QPointF(band.left(), band.top() + (band.height() - t.height()) / 2));
     }
 

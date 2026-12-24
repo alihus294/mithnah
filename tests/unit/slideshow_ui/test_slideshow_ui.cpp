@@ -408,6 +408,27 @@ private slots:
         }
     }
 
+    /// An own deck's name may have 200 characters: whole, or cut with «…», and clear of every button.
+    void anOwnNameOfTwoHundredCharactersIsNeverCutWithoutAMark() {
+        const QString title = QStringLiteral("كلمة ").repeated(40).trimmed();
+        startWall();
+        content::Deck deck = makeDeck(QStringLiteral("a"), 3);
+        deck.title = title;
+        QVERIFY(st().openDeck(deck).applied());
+        f.key(Qt::Key_End);
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.textSize = QStringLiteral("x-large"); }).ok());
+        auto* o = ov();
+        for (const QSize& window : {QSize(1024, 768), QSize(1280, 720)}) {
+            o->resize(window);
+            const QRect band = o->deckTitleRect();
+            const QString shown = o->deckTitleShown(title);
+            QVERIFY2(shown == title || (shown.endsWith(QChar(0x2026)) && title.startsWith(shown.left(shown.size() - 1))), qPrintable(shown));
+            QVERIFY2(!text::layoutText(shown, text::uiStyle(o->deckTitleFit(title).pixelSize), band.width(), 2).truncated(), qPrintable(shown));
+            for (const QRect& button : {o->closeButtonRect(), o->smallerButtonRect(), o->largerButtonRect(), o->prevButtonRect(), o->nextButtonRect()})
+                QVERIFY2(!band.intersects(button), qPrintable(QString::number(window.width())));
+        }
+    }
+
     // --- font scale --------------------------------------------------------------------------------------------------------------------
     void fontKeysChangeTheScaleRepaginateAndPersist() {
         startWall();

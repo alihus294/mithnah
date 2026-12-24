@@ -140,7 +140,8 @@ CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& car
 CardLayout layoutCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note) {
     CardLayout l = measureCard(look, room, card, note, false, 1, 1);
     // ruling 203: the times are not shrunk under 28 px on the screen
-    const double timeFloor = std::min(1.0, 28.0 / look.textPx(kTimeValueDesignPx));
+    // the small addition: textPx truncates, and 40 * (28.0 / 40) may come out as 27.999...
+    const double timeFloor = std::min(1.0, (28.0 + 1e-6) / look.textPx(kTimeValueDesignPx));
     for (int step = 0; step <= 10 && l.card.height() > room.height(); ++step) {
         const double scale = 1.0 - 0.05 * step;
         l = measureCard(look, room, card, note, true, scale, std::max(scale, timeFloor));
