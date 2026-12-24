@@ -25,9 +25,9 @@ private slots:
         f.start();
         Card c;
         c.name = QStringLiteral("النجف الأشرف");
-        c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
-                   {QStringLiteral("العصر"), QStringLiteral("٠٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")},
-                   {QStringLiteral("العشاء"), QStringLiteral("٠٦:٤٠ م")}};
+        c.times = {{QStringLiteral("الفجر"), QStringLiteral("٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
+                   {QStringLiteral("العصر"), QStringLiteral("٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٥:٥٢ م")},
+                   {QStringLiteral("العشاء"), QStringLiteral("٦:٤٠ م")}};
         auto* o = new ConfirmOverlay(f.rt->host(), c, DefaultFocus::Yes);
         QVERIFY(f.ov().open(o));
         QCoreApplication::processEvents();
