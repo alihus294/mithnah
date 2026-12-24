@@ -15,6 +15,16 @@
 
 namespace mithnah::library {
 
+namespace {
+// The sizes of these dialogs (design px at 1920x1080).
+constexpr double kEditorHead = 48;   // the editor's title
+constexpr double kNoteSize = 32;     // field labels, the line under the body
+text::TextStyle strong(text::TextStyle st) {
+    st.weight = text::kStrong;
+    return st;
+}
+}  // namespace
+
 // --- ConfirmOverlay ----------------------------------------------------------------------------------------------------------------------
 
 ConfirmOverlay::ConfirmOverlay(theme::ThemeController* theme, const QString& title, const QString& text, const QString& confirmLabel,
@@ -57,7 +67,7 @@ ConfirmOverlay::Layout ConfirmOverlay::layout() const {
     const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1200)));
     const int inner = cardW - 2 * pad;
     int y = pad;
-    const int th = static_cast<int>(shell::measureTextBlock(title_, text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary), inner));
+    const int th = static_cast<int>(shell::measureTextBlock(title_, strong(text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary)), inner));
     l.title = QRect(pad, y, inner, th);
     y += th + pad / 2;
     const int bh = static_cast<int>(shell::measureTextBlock(text_, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textSecondary), inner));
@@ -99,19 +109,21 @@ void ConfirmOverlay::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(rect(), pal.scrim);
     p.setBrush(pal.bgRaised);
-    p.setPen(QPen(pal.hairlineBright, 2));
+    p.setPen(Qt::NoPen);
     p.drawRoundedRect(l.card, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
     const QPoint o = l.card.topLeft();
-    text::TextStyle ts = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary);
+    const text::TextStyle ts = strong(text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary));
     shell::drawTextBlock(&p, title_, ts, QRectF(l.title).translated(o));
     text::TextStyle bs = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textSecondary);
     shell::drawTextBlock(&p, text_, bs, QRectF(l.body).translated(o));
     auto button = [&](const QRect& r, const QString& label, bool danger, bool selected) {
         const QRect rr = r.translated(o);
-        p.setPen(QPen(selected ? pal.accentBright : pal.hairline, selected ? 4 : 2));
-        p.setBrush(danger ? pal.danger : pal.bgSurface);
+        // a filled ground; the focused one has the thick ring in the highlight and its word in bold
+        p.setPen(selected ? QPen(pal.accentBright, std::max(4.0, m.px(7))) : QPen(pal.hairline, 1));
+        p.setBrush(danger ? pal.danger : selected ? pal.primaryDeep : pal.bgSurface);
         p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-        shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(rr));
+        const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary);
+        shell::drawCentered(&p, label, selected ? strong(st) : st, QRectF(rr));
     };
     button(l.cancel, strings::cancel(), false, !confirmSelected_);
     button(l.confirm, confirmLabel_, true, confirmSelected_);
@@ -275,12 +287,12 @@ void CustomEditorOverlay::relayout() {
     // Heights follow the text size (about 1.9 em per control or label), see LibraryOverlay::layout().
     const theme::Metrics m = theme_->metrics(size());
     const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
-    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int smallPx = static_cast<int>(m.textPx(kNoteSize));
     const int pad = static_cast<int>(m.px(20));
     const int gap = static_cast<int>(m.px(10));
     const int labelH = static_cast<int>(std::lround(smallPx * 1.8));
     const int fieldH = static_cast<int>(std::lround(bodyPx * 1.9));
-    const int headH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle * 0.8) * 1.8));
+    const int headH = static_cast<int>(std::lround(m.textPx(kEditorHead) * 1.8));
     const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1500)));
     const int inner = cardW - 2 * pad;
     // The line under the body is one line (the counter) until an error stands there with its hint (UX-D1): then it is as many lines as the words need, over the
@@ -351,28 +363,29 @@ void CustomEditorOverlay::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(rect(), pal.scrim);
     p.setBrush(pal.bgRaised);
-    p.setPen(QPen(pal.hairlineBright, 2));
+    p.setPen(Qt::NoPen);
     p.drawRoundedRect(card_, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
-    auto label = [&](const QRect& r, const QString& s, const QColor& c, double design) {
+    auto label = [&](const QRect& r, const QString& s, const QColor& c, double design, bool head = false) {
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(design)), c);
         st.align = Qt::AlignRight;
+        if (head) st.weight = text::kStrong;
         const text::LaidText t = text::layoutText(s, st, r.width(), 1);
         t.paint(&p, QPointF(r.left(), r.top() + (r.height() - t.height()) / 2));
     };
-    label(heading_, isNew_ ? strings::editorTitleNew(tab_) : strings::editorTitleEdit(tab_), pal.textPrimary, theme::type::kTitle * 0.8);
-    label(titleLabel_, strings::fieldTitle(), pal.textSecondary, theme::type::kSmall);
-    label(sourceLabel_, strings::fieldSource(), pal.textSecondary, theme::type::kSmall);
-    label(bodyLabel_, strings::fieldBody(), pal.textSecondary, theme::type::kSmall);
+    label(heading_, isNew_ ? strings::editorTitleNew(tab_) : strings::editorTitleEdit(tab_), pal.textPrimary, kEditorHead, true);
+    label(titleLabel_, strings::fieldTitle(), pal.textSecondary, kNoteSize);
+    label(sourceLabel_, strings::fieldSource(), pal.textSecondary, kNoteSize);
+    label(bodyLabel_, strings::fieldBody(), pal.textSecondary, kNoteSize);
     const bool warn = !error_.isEmpty() || body_->toPlainText().size() >= kBodyWarnAt;
     if (statusHasHint()) {   // the error and its hint: as many lines as they need (relayout made the room)
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.dangerText);
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kNoteSize)), pal.dangerText);
         st.align = Qt::AlignRight;
         text::layoutText(shownStatus(), st, counter_.width()).paint(&p, QPointF(counter_.left(), counter_.top()));
     } else {
-        label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
+        label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, kNoteSize);
     }
     if (hasUnsavedText() && !statusHasHint()) {
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.accentBright);
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kNoteSize)), pal.accentBright);
         st.align = Qt::AlignLeft;
         const text::LaidText t = text::layoutText(strings::notSavedYet(), st, unsaved_.width(), 1);
         t.paint(&p, QPointF(unsaved_.left(), unsaved_.top() + (unsaved_.height() - t.height()) / 2));

@@ -326,7 +326,7 @@ private slots:
         f.key(Qt::Key_Up);
         QCOMPARE(lib()->selectedRow(), 0);
     }
-    /// D19 (addendum section 4.1, proposal B): the selected row is filled with primaryDeep (its 3 px bright border stays the selection mark), so its star and page
+    /// D19 (addendum section 4.1, proposal B): the selected row is filled with primaryDeep (a thick bar at its right marks the selection, 1.0.6), so its star and page
     /// count read at textSecondary (test_app_theme holds it at 7:1 on that fill; textMuted is the same soft colour now).
     void theSelectedRowReadsOnItsFill() {
         startWall();
@@ -338,7 +338,7 @@ private slots:
         const auto sameColour = [](QRgb a, const QColor& b, int tol) {
             return std::abs(qRed(a) - b.red()) <= tol && std::abs(qGreen(a) - b.green()) <= tol && std::abs(qBlue(a) - b.blue()) <= tol;
         };
-        const QPoint fillAt(row.center().x(), row.top() + 3 + 8);   // under the 3 px border, above the line of text
+        const QPoint fillAt(row.center().x(), row.top() + 3 + 8);   // near the row's top, above the line of text
         QVERIFY2(sameColour(img.pixel(fillAt), pal.primaryDeep, 3), qPrintable(QColor(img.pixel(fillAt)).name()));
         int secondary = 0;
         for (int y = row.top() + 6; y < row.bottom() - 6; ++y)
@@ -726,7 +726,7 @@ private slots:
                     QVERIFY2(ed->statusRect().bottom() < ed->saveRect().top(), qPrintable(where + QStringLiteral(": the status is above the buttons")));
                     QVERIFY2(ed->bodyEdit()->geometry().bottom() < ed->statusRect().top() && ed->bodyEdit()->height() > 0, qPrintable(where + QStringLiteral(": the body is above the status")));
                     const theme::Metrics m = theme.metrics(size);
-                    const text::LaidText laid = text::layoutText(ed->shownStatus(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), ed->statusRect().width());
+                    const text::LaidText laid = text::layoutText(ed->shownStatus(), text::uiStyle(static_cast<int>(m.textPx(32))), ed->statusRect().width());   // the dialog's note size
                     QVERIFY2(ed->statusRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": what is shown of the error is in its box")));
                     QVERIFY2(ed->bodyEdit()->height() >= static_cast<int>(m.px(100)), qPrintable(where + QStringLiteral(": the body keeps its floor")));
                     delete ed;

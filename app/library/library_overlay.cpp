@@ -24,6 +24,10 @@ namespace mithnah::library {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+// The sizes of this screen (design px at 1920x1080); rows and buttons are theme::type::kBody (40).
+constexpr double kHeadSize = 48;    // the screen's title
+constexpr double kNoteSize = 32;    // section headings and page counts
+constexpr double kFocusBar = 16;    // the thick bar at the start (the right) of the selected row
 QString elided(const QString& s, const text::TextStyle& st, int width) {
     const QFontMetrics fm(text::makeFont(st));
     return fm.elidedText(s, Qt::ElideRight, std::max(1, width));
@@ -118,10 +122,10 @@ void LibraryOverlay::restyleSearch() {
     const theme::Metrics m = theme_->metrics(size().isEmpty() ? QSize(1280, 720) : size());
     search_->setFont(text::makeFont(text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)))));
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
-    search_->setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 2px solid %3; border-radius: 14px; padding: 4px 18px; "
+    search_->setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid %3; border-radius: 14px; padding: 4px 18px; "
                                           "selection-background-color: %4; selection-color: %2; }"
                                           "QLineEdit:focus { border: 3px solid %5; }")
-                               .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairlineBright), css(pal.primaryDim), css(pal.accentBright)));
+                               .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairline), css(pal.primaryDim), css(pal.accentBright)));
 }
 
 // ---- layout -----------------------------------------------------------------------------------------------------------------------------
@@ -134,11 +138,11 @@ LibraryOverlay::Layout LibraryOverlay::layout() const {
     const int margin = static_cast<int>(m.px(48));
     const int gap = static_cast<int>(m.px(14));
     const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
-    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int smallPx = static_cast<int>(m.textPx(kNoteSize));
     const int ctl = static_cast<int>(std::lround(bodyPx * 1.9));
     int y = static_cast<int>(m.px(24));
     const int right = width() - margin, left = margin;
-    const int titleH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle * 0.8) * 1.9));
+    const int titleH = static_cast<int>(std::lround(m.textPx(kHeadSize) * 1.9));
     const int closeH = std::max(titleH, ctl);
     const int closeW = static_cast<int>(m.px(150));   // the word «إغلاق», as on the settings and slideshow screens (ruling 111)
     l.title = QRect(left + closeW + gap, y, right - left - closeW - gap, closeH);
@@ -222,7 +226,7 @@ LibraryOverlay::Parts LibraryOverlay::parts(const QRect& row, bool custom) const
     Parts p;
     const int pad = static_cast<int>(m.px(14));
     const int icon = row.height() - 2 * pad;
-    int x = row.right() - pad;
+    int x = row.right() - static_cast<int>(m.px(kFocusBar)) - pad;   // clear of the focus bar
     p.star = QRect(x - icon, row.top() + pad, icon, icon);
     x = p.star.left() - pad;
     const int pagesW = static_cast<int>(m.px(200));
@@ -756,32 +760,51 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const QString e = elided(s, st, r.width());
         shell::drawCentered(&p, e, st, QRectF(r));
     };
-    auto button = [&](const QRect& r, const QString& label, bool active, bool primary = false) {
-        p.setPen(QPen(active ? pal.accentBright : pal.hairlineBright, active ? 3 : 2));
-        p.setBrush(primary ? pal.primaryDim : pal.bgSurface);
+    // a button: a filled ground with a lower edge, so it looks pressable; no frame
+    auto ground = [&](const QRect& r, const QColor& fill) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill);
         p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        const int lip = std::max(2, static_cast<int>(m.px(5)));
+        const int inset = static_cast<int>(m.px(theme::radius::kMd));
+        p.fillRect(QRect(r.left() + inset, r.bottom() - lip + 1, r.width() - 2 * inset, lip), pal.hairlineBright);
+    };
+    auto button = [&](const QRect& r, const QString& label, bool primary = false) {
+        ground(r, primary ? pal.primaryDim : pal.bgSurface);
         txt(label, r.adjusted(8, 0, -8, 0), pal.textPrimary, bodyPx, Qt::AlignHCenter);
     };
 
     // header
-    text::TextStyle ts = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle * 0.8)), pal.textPrimary);
+    text::TextStyle ts = text::uiStyle(static_cast<int>(m.textPx(kHeadSize)), pal.textPrimary);
     ts.align = Qt::AlignRight;
+    ts.weight = text::kStrong;
     const QString title = favouritesOnly_ ? strings::favouritesTitle() : strings::title();
     const text::LaidText tl = text::layoutText(title, ts, l.title.width(), 1);
     tl.paint(&p, QPointF(l.title.left(), l.title.top() + (l.title.height() - tl.height()) / 2));
-    button(l.close, strings::close(), false);
-    ts.pixelSize = static_cast<int>(m.textPx(theme::type::kTitle * 0.8));
+    button(l.close, strings::close());
 
     if (!favouritesOnly_) {
-        for (int i = 0; i < kTabCount; ++i) button(l.tabs[i], strings::tabName(i), i == tab_, i == tab_);
+        // no frame round a tab: a quiet line under the strip, and the chosen one in the highlight, bold and underlined
+        p.fillRect(QRect(l.tabs[kTabCount - 1].left(), l.tabs[0].bottom() + 1, l.tabs[0].right() - l.tabs[kTabCount - 1].left() + 1, 2), pal.divider);
+        for (int i = 0; i < kTabCount; ++i) {
+            const bool chosen = i == tab_;
+            text::TextStyle st = text::uiStyle(bodyPx, chosen ? pal.accent : pal.textSecondary);
+            st.align = Qt::AlignHCenter;
+            if (chosen) st.weight = text::kStrong;
+            shell::drawCentered(&p, elided(strings::tabName(i), st, l.tabs[i].width()), st, QRectF(l.tabs[i]));
+            if (chosen) {
+                const int bar = std::max(3, static_cast<int>(m.px(8)));
+                p.fillRect(QRect(l.tabs[i].left(), l.tabs[i].bottom() - bar + 1, l.tabs[i].width(), bar), pal.accent);
+            }
+        }
     }
     // the QLineEdit paints itself; keep its area clear of our fill
     if (today_ && l.today.isValid() && query_.isEmpty() && !favouritesOnly_) {
-        p.setPen(QPen(pal.accent, 2));
+        p.setPen(Qt::NoPen);
         p.setBrush(pal.bgRaised);
         p.drawRoundedRect(l.today, m.px(theme::radius::kLg), m.px(theme::radius::kLg));
         const int pad = static_cast<int>(m.px(24));
-        const int small = static_cast<int>(m.textPx(theme::type::kSmall));
+        const int small = static_cast<int>(m.textPx(kNoteSize));
         text::TextStyle hs = text::uiStyle(small, pal.accentBright);
         const QString label = strings::todayTitle();
         const int labelW = QFontMetrics(text::makeFont(hs)).horizontalAdvance(label) + pad;
@@ -795,7 +818,7 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const QString nm = elided(today_->entry.title, ns, nameR.width());
         const text::LaidText nl = text::layoutText(nm, ns, nameR.width(), 1);
         nl.paint(&p, QPointF(nameR.left(), nameR.top() + (nameR.height() - nl.height()) / 2));
-        button(l.todayOpen, strings::openLabel(), true, true);
+        button(l.todayOpen, strings::openLabel(), true);
     }
 
     // list
@@ -815,7 +838,7 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
             continue;
         }
         if (items_[i].type == Item::Header) {
-            text::TextStyle hs = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.accent);
+            text::TextStyle hs = text::uiStyle(static_cast<int>(m.textPx(kNoteSize)), pal.accent);
             hs.align = Qt::AlignRight;
             const text::LaidText hl = text::layoutText(items_[i].header, hs, r.width() - 24, 1);
             hl.paint(&p, QPointF(r.left(), r.top() + (r.height() - hl.height()) / 2));
@@ -823,30 +846,33 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         }
         const bool sel = d == selected_;
         const Row& row = items_[i].row;
-        p.setPen(QPen(sel ? pal.accentBright : pal.hairlineFaint, sel ? 3 : 1));
-        p.setBrush(sel ? pal.primaryDeep : pal.bgSurface);   // D19: the deep fill, so the row's own texts read on it; the bright border marks the selection
+        p.setPen(Qt::NoPen);
+        p.setBrush(sel ? pal.primaryDeep : pal.bgAlt);   // D19: the deep fill, so the row's own texts read on it; the thick bar and the bold title mark the selection
         const QRect rr = r.adjusted(0, 3, 0, -3);
         p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        if (sel) {
+            const int bar = std::max(6, static_cast<int>(m.px(kFocusBar)));
+            p.fillRect(QRect(rr.right() - bar + 1, rr.top(), bar, rr.height()), pal.accentBright);
+        }
         const Parts pt = parts(rr, row.customTab >= 0);
         const bool fav = service_->isFavourite(row);
         drawStar(&p, QRectF(pt.star).adjusted(6, 6, -6, -6), fav, fav ? pal.accentBright : sel ? pal.textSecondary : pal.textMuted);
         if (row.customTab >= 0) {
-            auto word = [&](const QRect& r, const QString& label, const QColor& edge, const QColor& ink) {
-                p.setPen(QPen(edge, 2));
-                p.setBrush(pal.bgSurface);
-                p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+            auto word = [&](const QRect& r, const QString& label, const QColor& ink) {
+                ground(r, pal.bgSurface);
                 txt(label, r.adjusted(6, 0, -6, 0), ink, bodyPx, Qt::AlignHCenter);
             };
-            word(pt.edit, strings::editLabel(), pal.hairlineBright, pal.textPrimary);
-            word(pt.del, strings::deleteLabel(), pal.dangerText, pal.dangerText);
+            word(pt.edit, strings::editLabel(), pal.textPrimary);
+            word(pt.del, strings::deleteLabel(), pal.dangerText);
         }
         text::TextStyle rs = text::uiStyle(bodyPx, pal.textPrimary);
         rs.align = Qt::AlignRight;
+        if (sel) rs.weight = text::kStrong;
         const QString t = elided(row.entry.title, rs, pt.title.width());
         const text::LaidText tl2 = text::layoutText(t, rs, pt.title.width(), 1);
         tl2.paint(&p, QPointF(pt.title.left(), rr.top() + (rr.height() - tl2.height()) / 2));
         if (const auto n = shownPageCount(row); n && *n > 0) {
-            text::TextStyle ps = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), sel ? pal.textSecondary : pal.textMuted);
+            text::TextStyle ps = text::uiStyle(static_cast<int>(m.textPx(kNoteSize)), sel ? pal.textSecondary : pal.textMuted);
             ps.align = Qt::AlignLeft;
             const text::LaidText pl = text::layoutText(strings::pages(*n), ps, pt.pages.width(), 1);
             pl.paint(&p, QPointF(pt.pages.left(), rr.top() + (rr.height() - pl.height()) / 2));
@@ -857,9 +883,9 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
 
     // the add / import / export buttons share the tabs' row
     if (!favouritesOnly_) {
-        button(l.add, strings::addLabel(tab_), false, true);
-        button(l.importBtn, strings::importLabel(), false);
-        button(l.exportBtn, strings::exportLabel(), false);
+        button(l.add, strings::addLabel(tab_), true);
+        button(l.importBtn, strings::importLabel());
+        button(l.exportBtn, strings::exportLabel());
     }
 }
 
