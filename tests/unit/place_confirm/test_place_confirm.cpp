@@ -183,6 +183,22 @@ private slots:
         QVERIFY(closest.name.top() - closest.card.top() >= look.px(14));
     }
 
+    void aCardWithNoNameIsPaintedAndAnswersAsAnyOther() {   // it threw while painting (run 51493992378), which ends the program
+        testutil::ShellFixture f;
+        f.start();
+        for (const QString& name : {QString(), QStringLiteral(" ")}) {
+            Card card;
+            card.name = name;
+            auto* o = new ConfirmOverlay(f.rt->host(), card, DefaultFocus::No);
+            QSignalSpy no(o, &ConfirmOverlay::declined);
+            QVERIFY(f.ov().open(o));
+            QVERIFY(!o->grab().isNull());
+            QVERIFY(o->cardLayout().card.isValid());
+            f.key(Qt::Key_Escape);
+            QCOMPARE(no.count(), 1);
+        }
+    }
+
     void aPhonesProposalStartsOnNoSoEnterDeclines() {
         testutil::ShellFixture f;
         f.start();

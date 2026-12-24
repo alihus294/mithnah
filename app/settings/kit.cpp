@@ -44,6 +44,7 @@ InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples) {
     if (it != cache.constEnd()) return it.value();
     int above = 0, below = 0;
     for (const QString& sample : samples) {
+        if (sample.trimmed().isEmpty()) continue;   // no words, no ink (and no line to scan: a place card may have no name)
         // a canvas as wide as the line needs (its advance and room for the policy insets), not the 40 em of a block: the scan visits every pixel of it
         const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(sample))) + 4 * px;
         const text::LaidText t = text::layoutText(sample, text::uiStyle(px), width, 1);
