@@ -45,7 +45,7 @@
 //                                        follows Windows either way.
 //   perRun                               ended by ruling 613, as before.
 // A clock set while the app was closed has no pair. A kept time that differs from Windows' by 2 minutes or more is therefore asked about at the first reading
-// after a start of Windows: see onlyTheAppRestarted().
+// after a start of Windows (onlyTheAppRestarted()), and after a start of the app alone when Windows' clock was set meanwhile (setWhileClosed()).
 // The proposal timers are not touched (ruling 554). A clock that is not real time (Clock::judgesJumps()) has no pair judged.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
@@ -84,6 +84,10 @@ struct SavedTime {
     /// the mosque's place asks for it: setZone() then moves tiedMs so that the hour on the wall stays. «نعم» at the wall keeps it (he read the wall's
     /// face); a phone's time, its agreement or Windows' time ends it. Never set without tiedMs.
     bool typedAtWall = false;
+    /// Only with tiedMs: when Windows started, by Windows' own clock (its UTC minus Clock::sinceBootMs()), as of the last stamp, confirmation or absorbed
+    /// set. Within one start of Windows a set clock moves it by exactly what was set, and nothing else moves it but seconds: TimeSource::setWhileClosed().
+    /// Absent: not known (a file of 1.0.6 or older; a clock that is not real time; Windows before the build).
+    std::optional<std::int64_t> windowsStartMs;
     bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
     /// Not asked now, but at the next start: Windows' zone has changed in this run, under a tied time or before the confirmation, plain or tied
@@ -102,7 +106,8 @@ struct SavedTime {
 ///                   belongs to it, but never silently. While Windows is before the build, that date speaks first (Unset). A clock that was only
 ///                   behind passes the build while the PC is off, and then nothing but the question says that a correction is missing.
 ///   the old form, or a day or more   used, with the question.
-///   tied, 2 minutes or more from Windows   used; the first reading asks when Windows was started since (TimeSource::onlyTheAppRestarted()).
+///   tied, 2 minutes or more from Windows   used; the first reading asks when Windows was started since (TimeSource::onlyTheAppRestarted()), or its
+///                   clock was set since (TimeSource::setWhileClosed()).
 inline SavedTime afterReload(SavedTime s) {
     s.fromLastRun = true;
     if (s.askNextStart) s.unconfirmed = true;
@@ -441,7 +446,8 @@ private:
     void trackZones(const common::ClockReading& r, bool clockSet);
     /// Whether nothing but the app was started again since the last run: an update, the weekly restart, a crash. `shown` is the wall now. A tied time that
     /// differs from Windows' is asked about otherwise, because Windows' clock may have been put right meanwhile and the difference would be added to it.
-    /// No single sign tells it, and nothing kept in the file would (no value of the last run shows a fast startup), so all must agree; else it asks:
+    /// No single sign tells it, and nothing kept in the file would (no value of the last run shows a fast startup), so all must agree; else it asks
+    /// (SavedTime::windowsStartMs is one more reason to ask, never one to stay silent: setWhileClosed()):
     ///   Windows started before the last-seen stamp   both on the wall's scale, not on Windows'. An answer is a stamp, so it ends the question for this
     ///                                                start of Windows. No stamp: not known.
     ///   the wall is not behind the stamp by 2 min    else the clock went back while the app was closed.
@@ -449,6 +455,11 @@ private:
     ///                                                ordinary night off looks like no start at all. Also finds every wall that went 90 min or more ahead.
     /// Counted to the first reading of the run, for a file that is read late. What passes unseen is in docs/rebuild/RESIDUAL-RISKS.md.
     bool onlyTheAppRestarted(common::UtcMs shown) const;
+    /// Windows' clock was set by 2 minutes or more since `s` was written: SavedTime::windowsStartMs moved that far. After another start of Windows it has
+    /// moved as well, and that asks anyway. False when it is not known, then or now.
+    bool setWhileClosed(const SavedTime& s, const common::ClockReading& r) const;
+    /// SavedTime::windowsStartMs at `r`, a reading just made.
+    std::optional<std::int64_t> windowsStart(const common::ClockReading& r) const;
     /// The judgement of a set clock (the table at the top of this file), after ruling 613's endPerRun(). `wasPerRun`: the time in force before it.
     void judgeJump(const common::ClockReading& r, std::int64_t stepMs, std::int64_t ticksAheadMs, bool earlierBeforeBuild, bool wasPerRun);
     /// One reading without touching the stamp.

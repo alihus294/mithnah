@@ -28,8 +28,9 @@ public:
     /// clock that tests move overrides it.
     virtual std::int64_t monotonicMs() const;
     /// Milliseconds since Windows started, counting the time the PC slept or hibernated (GetTickCount64; CLOCK_BOOTTIME on Linux). Evidence that a
-    /// sleep happened between two readings, when it ran ahead of monotonicMs(), never a time to anchor to (M-J plan 2.2). The default is
-    /// monotonicMs(): a clock that tests move and that does not say otherwise never slept.
+    /// sleep happened between two readings, when it ran ahead of monotonicMs(), never a time to anchor to (M-J plan 2.2). Taken from UTC it is also
+    /// evidence that the OS clock was set between two runs of the app: it raises a question and decides no time (TimeSource::setWhileClosed()). The
+    /// default is monotonicMs(): a clock that tests move and that does not say otherwise never slept.
     virtual std::int64_t sinceBootMs() const { return monotonicMs(); }
     /// Whether two readings of this clock may be compared to find a set clock (M-J plan 2.2). False for a clock that is not real time: the
     /// acceptance build's accelerated clock, whose UTC runs faster than monotonicMs() by design. Only the new judgement of a set clock asks it;

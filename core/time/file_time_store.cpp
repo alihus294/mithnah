@@ -54,7 +54,7 @@ bool readTie(const QJsonObject& o, SavedTime* s) {
     return true;
 }
 
-/// Both write the same file.
+/// Both write the same file, but for windowsStartMs: that goes out with the next write and is no reason for one.
 bool alike(const SavedTime& a, const SavedTime& b) {
     return a.correctionMs == b.correctionMs && a.tiedMs == b.tiedMs && a.zoneDiffMs == b.zoneDiffMs && a.perRun == b.perRun && a.typedAtWall == b.typedAtWall &&
            (a.unconfirmed || a.askNextStart) == (b.unconfirmed || b.askNextStart);
@@ -89,6 +89,7 @@ std::optional<Parsed> parse(const QByteArray& bytes, bool* newer) {
     if (flag(o, QStringLiteral("unconfirmed"), &p.time)) p.time.unconfirmed = true;
     p.time.perRun = flag(o, QStringLiteral("perRun"), &p.time);
     p.time.typedAtWall = flag(o, QStringLiteral("typedAtWall"), &p.time);
+    if (p.time.tiedMs) p.time.windowsStartMs = integer(o.value(QStringLiteral("windowsStartUtcMs")));   // anything odd: not known
     if (p.time.typedAtWall && !p.time.tiedMs) {   // a typed hour without its time: nobody writes that
         p.time.typedAtWall = false;
         p.time.unconfirmed = true;
@@ -209,6 +210,7 @@ common::Status FileTimeStore::write(qint64* tookMs) {
     if (saved_.unconfirmed || saved_.askNextStart) o.insert(QStringLiteral("unconfirmed"), true);
     if (saved_.perRun) o.insert(QStringLiteral("perRun"), true);
     if (saved_.typedAtWall) o.insert(QStringLiteral("typedAtWall"), true);
+    if (saved_.tiedMs && saved_.windowsStartMs) o.insert(QStringLiteral("windowsStartUtcMs"), static_cast<double>(*saved_.windowsStartMs));
     storage::PauseBudget budget{kMaxPauseMs};
     QString issue;
     QString markIssue;

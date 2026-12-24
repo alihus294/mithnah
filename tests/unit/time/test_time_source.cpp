@@ -1221,6 +1221,8 @@ private slots:
                 TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
                 QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
             }
+            clock.advanceMs(5 * common::kMsPerHour);   // running since long before the stamp
+            QVERIFY(store.setLastSeen(common::plusMs(clock.nowUtc(), 3 * common::kMsPerHour)).ok());
             if (realClock) store.put(tied(3 * common::kMsPerHour));
             for (int start = 0; start < 2; ++start) {   // the second one after an update has the value of the first
                 clock.advanceMs(5 * common::kMsPerMinute);
@@ -1229,6 +1231,27 @@ private slots:
                 TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
                 QCOMPARE(ts.read().question == TimeQuestion::Confirm, realClock && start == 1);
             }
+        }
+    }
+
+    // Windows set before the build while the app was closed, then put right in front of it: what counts is where the clock is after the repair.
+    void aClockSetBeforeTheBuildAndBackIsJudgedOnceItIsRepaired() {
+        for (const std::int64_t left : {std::int64_t(0), 5 * common::kMsPerMinute}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            {
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
+                clock.advanceMs(5 * common::kMsPerHour);
+                (void)ts.read();
+            }
+            clock.setUtc(at(2010, 1, 1, 0, 0));
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.read().question == TimeQuestion::BeforeBuild);
+            clock.advanceMs(common::kMsPerMinute);
+            clock.setUtc(common::plusMs(at(2027, 3, 1, 17, 1), left));
+            QCOMPARE(ts.read().question == TimeQuestion::Confirm, left != 0);
         }
     }
 

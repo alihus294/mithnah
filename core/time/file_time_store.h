@@ -5,6 +5,8 @@
 //                                                              and "typedAtWall":true: utcOffsetMs is an hour typed at the wall, not a phone's
 //                                                              time (SavedTime). Absent: not typed. 1.0.5 and older ignore it, and lose it when
 //                                                              they write: a place corrected afterwards moves that hour, as it did there
+//                                                              and "windowsStartUtcMs":N with a tied time: SavedTime::windowsStartMs. 1.0.6 and
+//                                                              older ignore it, and lose it when they write. Absent or odd: not known
 // utcOffsetMs and zoneDiffMs are SavedTime's tiedMs (null: plain) and zoneDiffMs (null: not known). Schema 1 and correctionMs keep their meaning, so
 // 1.0.0-1.0.2 read this file and show what they always showed: Windows' wall fields + correctionMs. When such an app writes, both keys are gone and
 // the file is an old one again (ruling 597). With only one of the two keys, or when correctionMs is not utcOffsetMs - zoneDiffMs (0 for null), the
@@ -42,7 +44,8 @@
 //                        The same happens within the run when somebody sets Windows' clock (endPerRun()), and is written at once.
 //   a day or more        the correction is used, with the question, at every start.
 //   tied, 2 minutes or more from Windows    used; the first reading asks after a start of Windows (TimeSource::onlyTheAppRestarted()), written at once.
-//                        Nothing new is kept for it: the stamp is what tells the two starts apart.
+//                        The stamp tells the two starts apart. After a start of the app alone it asks too when windowsStartUtcMs has moved by
+//                        2 minutes or more: somebody set Windows' clock while the app was closed (TimeSource::setWhileClosed()).
 //   an old file          a correction in it is used as that app used it, with the question, until it is answered.
 //
 // load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
