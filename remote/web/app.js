@@ -755,7 +755,8 @@
     for (var i = 0; i < d.eventsToday.length; i++) {
       var e = d.eventsToday[i];
       var li = mk('li');
-      li.appendChild(mk('span', 'when', (EVENT_KIND_AR[e.kind] || 'مناسبة') + ': '));
+      var kind = C.eventKindLabel(EVENT_KIND_AR[e.kind] || 'مناسبة', e.titleAr);
+      if (kind) li.appendChild(mk('span', 'when', kind + ': '));
       li.appendChild(mk('span', null, e.titleAr));
       ev.appendChild(li);
     }
@@ -843,7 +844,7 @@
 
     var t = data.tracker;
     var open = !!(t && t.open);
-    var txt = 'متابعة الصلاة مغلقة';
+    var txt = 'مغلقة';   // the heading above it says of what
     if (open) {
       txt = t.phase === 'tasbih' ? 'تسبيح الزهراء' : 'الركعة ' + C.toArabicDigits(t.rakah) + ' من ' + C.toArabicDigits(t.rakahs);
       if (t.prayer && TRACKER_PRAYER_AR[t.prayer]) txt += ' — ' + TRACKER_PRAYER_AR[t.prayer];

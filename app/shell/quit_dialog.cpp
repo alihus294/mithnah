@@ -221,10 +221,12 @@ QuitDialog::Layout QuitDialog::givingWay(Shown s, int minPad) const {
     auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!pin || l.pad.height() >= minPad); };
     Layout l = layoutWith(s);
     if (fits(l)) return l;
-    s.digitsLine = false;
+    // as in the settings' panel (ruling 888): while an error is shown the prompt gives way before the line that says how long the number is
+    const bool error = !s.idle && !message_.isEmpty();
+    (error ? s.body : s.digitsLine) = false;
     l = layoutWith(s);
     if (fits(l)) return l;
-    s.body = false;
+    (error ? s.digitsLine : s.body) = false;
     l = layoutWith(s);
     if (fits(l) || !pin) return l;
     // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone

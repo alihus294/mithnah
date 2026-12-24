@@ -80,7 +80,7 @@ test('the armed close button disarms by itself', async ({ page, wall }) => {
 test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and close with two taps', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
-  await expect(page.locator('#tr-status')).toHaveText('متابعة الصلاة مغلقة');
+  await expect(page.locator('#tr-status')).toHaveText('مغلقة');
   for (const id of ['#tr-close', '#tr-prev', '#tr-next', '#tr-reset']) await expect(page.locator(id)).toBeDisabled();
 
   await page.click('[data-rakahs="3"]');                 // closed: opens with 3 rakahs
@@ -107,10 +107,10 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');
 
   await page.click('#tr-close');
-  await expect(page.locator('#tr-status')).not.toHaveText('متابعة الصلاة مغلقة');
+  await expect(page.locator('#tr-status')).not.toHaveText('مغلقة');
   await waitOutTwoTapGap(page);
   await page.click('#tr-close');
-  await expect(page.locator('#tr-status')).toHaveText('متابعة الصلاة مغلقة');
+  await expect(page.locator('#tr-status')).toHaveText('مغلقة');
   expect((await wall.state()).tracker.open).toBe(false);
   await page.click('#tr-open');                          // open keeps the rakahs
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');

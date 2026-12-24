@@ -901,6 +901,12 @@
     return geoFromNumbers(t);
   }
 
+  /** The kind of an event as its label, or '' where the title says it already («ولادة السيدة…»): the wall's rule, eventLineText in app/wall/wall_state.cpp. */
+  function eventKindLabel(kind, title) {
+    title = String(title || '');
+    return title.indexOf(kind) >= 0 || (kind === 'ولادة' && title.indexOf('مولد') >= 0) ? '' : kind;
+  }
+
   var api = {
     toArabicDigits: toArabicDigits,
     dayCountText: dayCountText,
@@ -969,6 +975,7 @@
     effectiveClose: effectiveClose,
     backoffDelay: backoffDelay,
     newId: newId,
+    eventKindLabel: eventKindLabel,
     parseCoordinateText: parseCoordinateText
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

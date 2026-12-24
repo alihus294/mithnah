@@ -520,3 +520,11 @@ test('time proposal ignored: «matches» only under a minute', () => {
 test('the lost-connection banner gains its second sentence, the first one unchanged', () => {
   assert.equal(C.CONN_LOST_LONG, C.CONN_LOST + ' وإن طال الانقطاع فافتح «إقران الجوال» على الشاشة وامسح الصورة المربعة من جديد.');
 });
+
+test('eventKindLabel: the kind is left out where the title says it', () => {
+  assert.equal(C.eventKindLabel('ولادة', 'ولادة السيدة فاطمة الزهراء'), '');
+  assert.equal(C.eventKindLabel('ولادة', 'مولد الإمام المهدي'), '');
+  assert.equal(C.eventKindLabel('شهادة', 'شهادة الإمام الكاظم'), '');
+  assert.equal(C.eventKindLabel('مناسبة', 'عيد الغدير'), 'مناسبة');
+  assert.equal(C.eventKindLabel('عيد', undefined), 'عيد');
+});

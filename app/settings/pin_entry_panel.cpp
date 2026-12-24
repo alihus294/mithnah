@@ -122,7 +122,7 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     // UX-D1: the message under the prompt holds the title (with the attempts left) AND the hint of an error, and for a store that cannot answer the support code
     // and whom to call, so it can be several lines. The card must stay whole in the window and the keys of the keypad never get smaller than they are in the idle
     // panel (ruling 814: at x-large on 1280x720 they are already the smallest in the app). What gives way, in this order: (1) the line «٤ إلى ٨ أرقام»; (2) the
-    // prompt; (3) the hint of the error and the support code (the paragraphs after the first, from the second on; row 30 of 1.0.4: the line of whom to call is the
+    // prompt (under an error the prompt goes first and that line second); (3) the hint of the error and the support code (the paragraphs after the first, from the second on; row 30 of 1.0.4: the line of whom to call is the
     // last of them to go). The title with the attempts left stays. Where there is no keypad (a store that cannot answer) the message is whole wherever the card then
     // fits; a longer one gives way by (3) too, so that the buttons never leave the window.
     const bool entry = mode_ == Mode::Entry;
@@ -147,9 +147,11 @@ PinEntryPanel::Layout PinEntryPanel::givingWay(Shown s, int minPad) const {
         return false;
     };
     if (fitted()) return l;
-    s.digitsLine = false;
+    // consultation 5 of 1.0.6: while an error is shown the line that says how long the number is stays longer than the prompt
+    const bool error = !s.idle && !message_.isEmpty();
+    (error ? s.body : s.digitsLine) = false;
     if (fitted()) return l;
-    s.body = false;
+    (error ? s.digitsLine : s.body) = false;
     if (fitted()) return l;
     // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone
     const int after = shell::ErrorPresenter::panelParagraphsAfterTitle(message_);

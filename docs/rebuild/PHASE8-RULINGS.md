@@ -2330,3 +2330,14 @@ Open:
      - Four plates and their colours. The hours at which they change are a proposal, kept in one file (`app/wall/wall_looks.h`): day from sunrise, maghrib from 60 minutes before maghrib to 45 after, then night; a martyrdom wins all its day.
      - One bottom line: an event of the day or an announcement stays; otherwise the coming event and the salawat take turns, once a minute, with no animation.
      - Unchanged: the safety notices are always visible, the clock keeps its minimum, all ink stays inside its box, text keeps 7:1.
+888. **The other screens of 1.0.6** (consultation 5 and the coordinating session, 2026-12-24).
+     - **The time tab while a time question is open: this amends 706(c) and 736(c2).** One time: the red line where it is shown, the date, the time, the question, the answers, then the sentence about the zone and the steps. Two times: the question, the date, both times, the answers, the sentence, the time before the change. The question is as large as a row's label. The question, the date, the times and the answers do not shrink: every level of yielding is tried at the large sizes before the close ones, and the explanation scrolls. The focus starts on the answer that confirms nothing (151), and what lies below the view is marked (691). A cell where this does not fit comes back with its numbers.
+     - **The PIN pad:** digits at least 44 design px, «مسح» at least 32. While an error is shown the prompt gives way before «٤ إلى ٨ أرقام»; the line of whom to call is the last of the message to go. A number of the wrong length cannot be sent.
+     - **«إغلاق» is always at the left:** at the top on full screens (settings, library, dua, rakah counter), at the bottom where a QR picture or a row of answers has the top (pairing, the choice of the place).
+     - **Hours are written without a leading zero** wherever a person reads one; not in countdowns, entry boxes, logs and file names.
+     - **The phone page:** «يظهر هذا النص أسفل الشاشة. اتركه فارغاً لإخفائه.»; under the heading «متابعة الصلاة» the state is «مغلقة»; the kind of an event is left out where its title says it.
+889. **The lines of the wall of 1.0.6.**
+     - The line of the default place and another notice share one row in turns, by the minute: the news of an update has the row one minute in three, a safety notice two in three. The news' 24 hours run through the turns (815). The warning about the time has a row of its own and takes no turns (817).
+     - The time an announcement is shown stands still while another screen covers the wall.
+     - A title that says its kind twice is said once.
+     - The times of the prayers keep at least 90% of the approved size at the default text size; about 75% is the floor, and only where a warning about the time, another notice and an event or announcement come together. Less than that comes back with its numbers.
