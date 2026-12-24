@@ -8,6 +8,10 @@
 
 namespace mithnah::text {
 
+/// The weight of what stands out, on every screen. With theme::kUiFamily (and the files in fonts/font_set.cpp) and the sizes at the top of
+/// wall/wall_layout.h, the one place to change the interface's type.
+inline constexpr QFont::Weight kStrong = QFont::Bold;
+
 /// How one block of text is drawn. Whole-pixel sizes (QFont has no fractional pixel size).
 struct TextStyle {
     QString family = QString::fromLatin1(theme::kUiFamily);

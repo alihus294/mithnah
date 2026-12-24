@@ -18,6 +18,17 @@
 namespace mithnah::slideshow {
 
 namespace {
+// the screen's text sizes (design pixels of a 1920x1080 wall); the dua text's own size is reading_layout.cpp's, the clock's is corner_clock.cpp's
+constexpr double kDeckTitlePx = theme::type::kBody;
+constexpr double kSectionPx = theme::type::kTitle;
+constexpr double kSubtitlePx = theme::type::kHeading;
+constexpr double kLatinPx = theme::type::kBody;
+constexpr double kBadgePx = 30;
+constexpr double kSourcePx = 28;
+constexpr double kHintPx = 26;
+constexpr double kResumedPx = theme::type::kSmall;
+constexpr double kControlPx = theme::type::kSmall;
+
 // chrome button indices
 enum Button { kClose = 0, kSmaller, kLarger, kPrev, kNext };
 
@@ -223,12 +234,13 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     const bool isTitle = page && page->kind == QLatin1String("title");
 
     // the clock, in the top corner; the two font buttons take that corner while the controls are shown
-    if (!chromeVisible_) clock_.paint(&p, QRectF(m.px(40), 0, m.px(340), m.px(168)), static_cast<int>(m.px(100)), pal.textPrimary);
+    if (!chromeVisible_) clock_.paint(&p, m, pal.textPrimary);
 
-    // the deck's name, once: not over its own title page, nor over a page headed with it. It keeps clear of the corners.
-    if (!isTitle && !(page && page->heading == snap.deck.title)) {
+    // the deck's name, once: not over a title page or a heading that already says exactly it. It keeps clear of the corners.
+    const QString said = !page ? QString() : isTitle ? page->lines.join(QLatin1Char(' ')).simplified() : page->heading.simplified();
+    if (said != snap.deck.title.simplified()) {
         const QRectF band(g.stage.left() + m.px(480), m.px(36), g.stage.width() - m.px(960), m.px(96));
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textSecondary);
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kDeckTitlePx)), pal.textSecondary);
         const text::FitResult fr = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 1);
         st.pixelSize = fr.pixelSize;
         shell::drawCentered(&p, snap.deck.title, st, band);
@@ -242,16 +254,16 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
             paintLines(&p, page->lines, text::readingStyle(g.pixelSize, pal.accentText), QRectF(area.left(), area.top(), area.width(), h * 0.55), 14);
             QRectF sub(area.left(), area.top() + h * 0.58, area.width(), h * 0.2);
             if (!page->subtitle.isEmpty())
-                paintLines(&p, QStringList{page->subtitle}, text::uiStyle(static_cast<int>(m.textPx(theme::type::kHeading)), pal.textSecondary), sub, 20);
+                paintLines(&p, QStringList{page->subtitle}, text::uiStyle(static_cast<int>(m.textPx(kSubtitlePx)), pal.textSecondary), sub, 20);
             if (!page->latin.isEmpty()) {
-                text::TextStyle ls = text::readingStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textMuted);
+                text::TextStyle ls = text::readingStyle(static_cast<int>(m.textPx(kLatinPx)), pal.textMuted);
                 ls.direction = Qt::LeftToRight;
                 paintLines(&p, QStringList{page->latin}, ls, QRectF(area.left(), area.top() + h * 0.8, area.width(), h * 0.2), 16);
             }
         } else {
             if (!page->heading.isEmpty()) {
-                text::TextStyle hs = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.accentBright);
-                hs.weight = QFont::Bold;
+                text::TextStyle hs = text::uiStyle(static_cast<int>(m.textPx(kSectionPx)), pal.accentBright);
+                hs.weight = text::kStrong;
                 const double hh = text::lineGeometry(text::makeFont(hs)).pitch;
                 paintLines(&p, QStringList{page->heading}, hs, QRectF(area.left(), area.top(), area.width(), hh), 20);
                 area.setTop(area.top() + hh + m.px(theme::space::k4));
@@ -264,7 +276,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     if (resumedLineShown()) {
         const QRectF box = resumedLineRect();
         const QRectF inner = box.adjusted(m.px(24), m.px(2), -m.px(24), -m.px(2));
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.accentText);
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kResumedPx)), pal.accentText);
         st.align = Qt::AlignHCenter;
         const text::FitResult fr = text::fitToBox(strings::resumedLine(), st, inner.size(), 14, st.pixelSize, 2);   // two lines at most, the text size as large as the box allows
         st.pixelSize = fr.pixelSize;
@@ -274,14 +286,14 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
         const double y0 = height() - m.px(170) + m.px(20);
         const QRectF badge(g.stage.left() + g.stage.width() / 2, y0, g.stage.width() / 2, m.px(70));
         const QRectF source(g.stage.left(), y0, g.stage.width() / 2, m.px(70));
-        text::TextStyle bs = text::uiStyle(static_cast<int>(m.textPx(30)), pal.textSecondary);
+        text::TextStyle bs = text::uiStyle(static_cast<int>(m.textPx(kBadgePx)), pal.textSecondary);
         bs.align = Qt::AlignRight;
         {
             const text::LaidText t = text::layoutText(badgeText(), bs, badge.width(), 1);
             t.paint(&p, badge.topLeft());
         }
         if (!snap.deck.source.isEmpty()) {
-            text::TextStyle ss = text::uiStyle(static_cast<int>(m.textPx(28)), pal.textMuted);
+            text::TextStyle ss = text::uiStyle(static_cast<int>(m.textPx(kSourcePx)), pal.textMuted);
             ss.align = Qt::AlignLeft;
             const QString s = strings::sourceLine(snap.deck.source);
             const text::FitResult fr = text::fitToBox(s, ss, source.size(), 14, ss.pixelSize, 1);
@@ -289,20 +301,20 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
             const text::LaidText t = text::layoutText(s, ss, source.width(), 1);
             t.paint(&p, source.topLeft());
         }
-        shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(26)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
+        shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
     }
 
     // chrome: words and chevrons on the plain ground, no box or border; the ground is painted under each so that a page's words never run into them
     if (chromeVisible_) {
         auto button = [&](const QRect& r, const QString& label) {
             p.fillRect(r, pal.bgBase);
-            shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary), QRectF(r));
+            shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textPrimary), QRectF(r));
         };
         button(closeButtonRect(), strings::close());
         const QRect lg = largerButtonRect(), sm = smallerButtonRect();
         button(lg, strings::fontLarger());
         button(sm, strings::fontSmaller());
-        shell::drawCentered(&p, strings::fontScaleLabel(settings_->fontScale()), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textSecondary),
+        shell::drawCentered(&p, strings::fontScaleLabel(settings_->fontScale()), text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textSecondary),
                             QRectF(lg.right(), lg.top(), sm.left() - lg.right(), lg.height()));
         const QRect pv = prevButtonRect(), nx = nextButtonRect();
         p.fillRect(pv, pal.bgBase);

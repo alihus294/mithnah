@@ -4,13 +4,13 @@
 
 #include <QColor>
 #include <QObject>
-#include <QRectF>
 #include <QString>
 #include <QTimer>
 
 #include <functional>
 
 #include "common/clock.h"
+#include "theme/tokens.h"
 #include "time/time_source.h"
 
 class QPainter;
@@ -26,8 +26,8 @@ public:
     void feed(const common::Clock* clock, std::function<bool()> twelveHour, std::function<time::TimeTrust()> trust);
     /// "٧:٣٠"; empty when there is nothing to show (not fed, or the clock is not set).
     QString text() const;
-    /// Draws text() from the left edge of `box`, centred on its height.
-    void paint(QPainter* p, const QRectF& box, int pixelSize, const QColor& color) const;
+    /// Draws text() in the screen's top left corner.
+    void paint(QPainter* p, const theme::Metrics& m, const QColor& color) const;
 
 private:
     void arm();

@@ -18,6 +18,17 @@
 namespace mithnah::tracker {
 
 namespace {
+// the screen's text sizes (design pixels of a 1920x1080 wall); the clock's is corner_clock.cpp's
+constexpr double kCountPx = theme::type::kHeading * 3.6;          ///< the rakah's ordinal: the largest thing on the screen
+constexpr double kDisplayTitlePx = theme::type::kHeading * 2.4;   ///< display only: the prayer
+constexpr double kDisplayImamPx = theme::type::kHeading * 1.1;    ///< display only: the imam
+constexpr double kTasbihCountPx = theme::type::kHeading * 1.6;
+constexpr double kPhrasePx = theme::type::kDuaText * 0.55;
+constexpr double kHadithPx = theme::type::kDuaText * 0.5;
+constexpr double kTitlePx = theme::type::kTitle;
+constexpr double kImamPx = theme::type::kBody;                    ///< and the height of the controls
+constexpr double kControlPx = theme::type::kSmall;                ///< buttons, the imam list, the hadith's source
+
 constexpr Prayer kPresetOrder[] = {Prayer::Fajr, Prayer::Dhuhr, Prayer::Jumuah, Prayer::Asr, Prayer::Maghrib, Prayer::Isha};
 
 void chevron(QPainter* p, const QRectF& box, bool pointsLeft, const QColor& c) {
@@ -220,7 +231,7 @@ void TrackerOverlay::refreshImam() {
 void TrackerOverlay::restyle() {
     const theme::Palette& pal = d_.theme->palette();
     const theme::Metrics m = d_.theme->metrics(size().isEmpty() ? QSize(1280, 720) : size());
-    const QFont f = text::makeFont(text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))));
+    const QFont f = text::makeFont(text::uiStyle(static_cast<int>(m.textPx(kControlPx))));
     imam_->setFont(f);
     imam_->view()->setFont(f);
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
@@ -310,13 +321,13 @@ TrackerOverlay::Layout TrackerOverlay::layout() const {
     Layout l;
     const int margin = static_cast<int>(m.px(64));
     const int gap = static_cast<int>(m.px(14));
-    const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
-    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int bodyPx = static_cast<int>(m.textPx(kImamPx));
+    const int smallPx = static_cast<int>(m.textPx(kControlPx));
     const int ctl = static_cast<int>(std::lround(bodyPx * 1.9));
     const int ctlS = static_cast<int>(std::lround(smallPx * 1.9));
     const int inner = width() - 2 * margin;
     int y = static_cast<int>(m.px(28));
-    const int titleH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle) * 1.9));
+    const int titleH = static_cast<int>(std::lround(m.textPx(kTitlePx) * 1.9));
     l.title = QRect(margin, y, inner, titleH);
     y += titleH;
     l.imamLine = QRect(margin, y, inner, ctl);
@@ -356,8 +367,8 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(rect(), pal.bgBase);
 
-    const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
-    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int bodyPx = static_cast<int>(m.textPx(kImamPx));
+    const int smallPx = static_cast<int>(m.textPx(kControlPx));
     auto centred = [&](const QString& s2, const QRectF& r, text::TextStyle st) {
         st.align = Qt::AlignHCenter;
         const text::LaidText t = text::layoutText(s2, st, r.width(), 1);
@@ -365,14 +376,14 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     };
     auto fitted = [&](const QString& s2, const QRectF& r, int minPx, int maxPx, const QColor& c, bool reading, int maxLines, bool bold = false) {
         text::TextStyle st = reading ? text::readingStyle(maxPx, c) : text::uiStyle(maxPx, c);
-        if (bold) st.weight = QFont::Bold;
+        if (bold) st.weight = text::kStrong;
         const text::FitResult fr = text::fitToBox(s2, st, r.size(), minPx, maxPx, maxLines);
         st.pixelSize = fr.pixelSize;
         const text::LaidText t = text::layoutText(s2, st, r.width(), maxLines);
         t.paint(&p, QPointF(r.left(), r.top() + std::max(0.0, (r.height() - t.height()) / 2)));
     };
 
-    clock_.paint(&p, QRectF(m.px(40), 0, m.px(340), m.px(168)), static_cast<int>(m.px(100)), pal.textPrimary);
+    clock_.paint(&p, m, pal.textPrimary);
 
     const Screen sc = screen();
     const QString imam = currentImam();
@@ -380,13 +391,13 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
         // the hall sees the prayer and the imam, large
         QRectF area = QRectF(l.hero);
         const double imamH = imam.isEmpty() ? 0 : area.height() * 0.3;
-        fitted(strings::prayerTitle(s), QRectF(area.left(), area.top(), area.width(), area.height() - imamH), 40, static_cast<int>(m.textPx(theme::type::kHeading * 2.4)),
+        fitted(strings::prayerTitle(s), QRectF(area.left(), area.top(), area.width(), area.height() - imamH), 40, static_cast<int>(m.textPx(kDisplayTitlePx)),
                pal.textPrimary, false, 1, true);
         if (!imam.isEmpty())
-            fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.1)),
+            fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(kDisplayImamPx)),
                    pal.textSecondary, false, 1);
     } else {
-        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary));
+        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(kTitlePx)), pal.textPrimary));
         if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.textSecondary));
 
         if (sc == Screen::Rakah) {
@@ -394,7 +405,7 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             const double dotsH = dotD * 1.6;
             const QRectF heroText(l.hero.left(), l.hero.top(), l.hero.width(), l.hero.height() - dotsH);
             // the count is the largest thing on the screen, and is written once: the ordinal; the dots show how many there are
-            fitted(headline(), heroText, 40, static_cast<int>(m.textPx(theme::type::kHeading * 3.6)), pal.accentText, false, 1, true);
+            fitted(headline(), heroText, 40, static_cast<int>(m.textPx(kCountPx)), pal.accentText, false, 1, true);
             const int n = s.rakahs;
             const double gapD = dotD * 0.6;
             const double total = n * dotD + (n - 1) * gapD;
@@ -417,16 +428,16 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             for (int i = 0; i < nt; ++i) {
                 const QRectF r(l.hero.right() - (i + 1) * tw - i * tgap, l.hero.top(), tw, tilesH);   // first phrase at the right
                 const QRectF countR(r.left() + 8, r.top() + 8, r.width() - 16, r.height() * 0.5 - 8);
-                fitted(strings::times(tiles[i].count), countR, 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.6)), pal.accentText, false, 1, true);
+                fitted(strings::times(tiles[i].count), countR, 24, static_cast<int>(m.textPx(kTasbihCountPx)), pal.accentText, false, 1, true);
                 const QRectF phraseR(r.left() + 12, r.top() + r.height() * 0.5, r.width() - 24, r.height() * 0.5 - 8);
-                fitted(tiles[i].phrase, phraseR, 20, static_cast<int>(m.textPx(theme::type::kDuaText * 0.55)), pal.textPrimary, true, 2);
+                fitted(tiles[i].phrase, phraseR, 20, static_cast<int>(m.textPx(kPhrasePx)), pal.textPrimary, true, 2);
             }
             if (hasHadith) {
                 const double top = l.hero.top() + tilesH + m.px(16);
                 const QRectF hr(l.hero.left(), top, l.hero.width(), l.hero.bottom() - top);
                 const double srcH = smallPx * 1.9;
                 const QRectF textR(hr.left(), hr.top(), hr.width(), hr.height() - srcH);
-                fitted(hadithText(), textR, 18, static_cast<int>(m.textPx(theme::type::kDuaText * 0.5)), pal.textSecondary, true, 4);
+                fitted(hadithText(), textR, 18, static_cast<int>(m.textPx(kHadithPx)), pal.textSecondary, true, 4);
                 const QString src = hadithSource();
                 centred(src, QRectF(hr.left(), hr.bottom() - srcH, hr.width(), srcH), text::uiStyle(smallPx, pal.textMuted));
             }
@@ -437,7 +448,7 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int px, int leftPad = 0, int rightPad = 0) {
         // words on the plain ground, no box: the chosen one is highlighted and bold, one that does nothing now is faint
         text::TextStyle st = text::uiStyle(px, !enabled ? pal.textFaint : active ? pal.accentText : pal.textPrimary);
-        if (active) st.weight = QFont::Bold;
+        if (active) st.weight = text::kStrong;
         centred(label, QRectF(r.adjusted(leftPad, 0, -rightPad, 0)), st);
     };
     const QVector<Prayer> shown = shownPresets();

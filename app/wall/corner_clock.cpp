@@ -13,6 +13,12 @@
 
 namespace mithnah::wall {
 
+namespace {
+// design sizes (1920x1080); the clock follows the screen, not the text-size setting, so that it stays inside the band above the pages
+constexpr double kClockPx = 100;
+constexpr double kClockLeft = 40, kClockWidth = 340, kClockHeight = 168;
+}  // namespace
+
 CornerClock::CornerClock(std::function<void()> tick) : tick_(std::move(tick)) {
     timer_.setSingleShot(true);
     timer_.setTimerType(Qt::PreciseTimer);
@@ -43,14 +49,14 @@ QString CornerClock::text() const {
     return wallTimeText(now.hour, now.minute, twelveHour_ && twelveHour_());
 }
 
-void CornerClock::paint(QPainter* p, const QRectF& box, int pixelSize, const QColor& color) const {
+void CornerClock::paint(QPainter* p, const theme::Metrics& m, const QColor& color) const {
     const QString now = text();
     if (now.isEmpty()) return;
-    text::TextStyle st = text::uiStyle(pixelSize, color);
-    st.weight = QFont::Bold;
+    text::TextStyle st = text::uiStyle(static_cast<int>(m.px(kClockPx)), color);
+    st.weight = text::kStrong;
     st.align = Qt::AlignLeft;
-    const text::LaidText t = text::layoutText(now, st, box.width(), 1);
-    t.paint(p, QPointF(box.left(), box.center().y() - t.height() / 2));
+    const text::LaidText t = text::layoutText(now, st, m.px(kClockWidth), 1);
+    t.paint(p, QPointF(m.px(kClockLeft), (m.px(kClockHeight) - t.height()) / 2));
 }
 
 }  // namespace mithnah::wall

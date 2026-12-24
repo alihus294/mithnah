@@ -63,8 +63,7 @@ private slots:
                 QVERIFY2(ratio(fg, bg) >= 7.0, qPrintable(QStringLiteral("look %1: %2 on %3 is %4").arg(QLatin1String(occasionName(o)), fg.name(), bg.name()).arg(ratio(fg, bg))));
             };
             for (const QColor& bg : {p.bgBase, p.bgAlt, p.bgInset, p.bgSurface, p.bgRaised, p.primaryDeep, p.primaryDim})
-                for (const QColor& fg : {p.textPrimary, p.textSecondary, p.textMuted, p.accent, p.noticeText, p.dangerText}) check(fg, bg);
-            for (const QColor& bg : {p.bgBase, p.bgAlt, p.bgInset, p.bgSurface, p.bgRaised}) check(p.textFaint, bg);
+                for (const QColor& fg : {p.textPrimary, p.textSecondary, p.textMuted, p.textFaint, p.accent, p.noticeText, p.dangerText}) check(fg, bg);
             check(p.textPrimary, p.danger);                                      // the word on a danger button
             check(p.bgInset, p.accent);                                          // the toast's count on its disc
             const QColor band = over(p.noticeFill, 0.28, p.bgBase);              // the notice row's band

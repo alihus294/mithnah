@@ -30,8 +30,8 @@ struct Temperature {
     const char* highlight;
 };
 
-constexpr Temperature kDay{"#032218", "#07291d", "#021a12", "#0d3325", "#113829", "#143a2a", "#153e2d", "#fbf4e4", "#cfdccd", "#b4c4b6", "#ffdf9c"};
-constexpr Temperature kMourning{"#101010", "#151515", "#0a0a0a", "#1b1b1b", "#222222", "#262626", "#2c2c2c", "#dedbd4", "#bcb9b2", "#b0ada6", "#fffaf0"};
+constexpr Temperature kDay{"#032218", "#07291d", "#021a12", "#0d3325", "#113829", "#143a2a", "#153e2d", "#fbf4e4", "#cfdccd", "#bbcbbd", "#ffdf9c"};
+constexpr Temperature kMourning{"#101010", "#151515", "#0a0a0a", "#1b1b1b", "#222222", "#262626", "#2c2c2c", "#dedbd4", "#bcb9b2", "#bbb8b1", "#fffaf0"};
 
 QColor hex(const char* value) { return QColor(QLatin1String(value)); }
 QColor faded(const QColor& c, double a) { return rgba(c.red(), c.green(), c.blue(), a); }
