@@ -5041,12 +5041,15 @@ private slots:
     void aDoubleClickOnThePanelsButtonConfirmsNothingOnTheTabBeneath() {
         QFETCH(bool, expiry);
         // the case only exists where the panel's button lies over the tab's «وقت الشاشة صحيح»: the sizes below are tried in turn, the first where they overlap
-        // runs it, and a run where none does fails instead of skipping the case for ever
+        // runs it (at the default text size, then the others), and a run where none does fails instead of skipping the case for ever
         bool ran = false;
+        for (const char* textSize : {"large", "x-large", "normal"}) {
         for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480)}) {
+            if (ran) break;
             SettingsFixture f;
             f.guardRuns = true;
             f.startSettings();
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
             f.win().resize(size);
             FakePort port;
             port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
@@ -5080,6 +5083,7 @@ private slots:
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(under).center());
             QCOMPARE(expiry ? port.windows : port.acks, 1);
             break;
+        }
         }
         QVERIFY2(ran, "at no tried window size does the panel's button lie over a button of the tab: the case cannot be built");
     }
