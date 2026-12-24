@@ -41,6 +41,8 @@
 //                        battery the date before the build is said first; a clock that was only behind may have passed the build meanwhile.
 //                        The same happens within the run when somebody sets Windows' clock (endPerRun()), and is written at once.
 //   a day or more        the correction is used, with the question, at every start.
+//   tied, 2 minutes or more from Windows    used; the first reading asks after a start of Windows (TimeSource::onlyTheAppRestarted()), written at once.
+//                        Nothing new is kept for it: the stamp is what tells the two starts apart.
 //   an old file          a correction in it is used as that app used it, with the question, until it is answered.
 //
 // load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed

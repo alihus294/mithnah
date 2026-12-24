@@ -108,6 +108,14 @@ bool TimeSource::windowsZoneMoved(UtcMs before, int osOffsetBefore, const ClockR
     return windows != 0 && windows != zone_.offsetSecondsAt(r.utc) - zone_.offsetSecondsAt(before);
 }
 
+bool TimeSource::onlyTheAppRestarted(UtcMs shown) const {
+    const std::optional<UtcMs> seen = storedLastSeen();
+    if (!seen) return false;
+    const std::int64_t sinceSeen = common::diffMs(shown, *seen);
+    const std::int64_t closed = sinceSeen - (lastRead_->monotonicMs - firstReadMs_);
+    return sinceSeen <= lastRead_->sinceBootMs && sinceSeen > -kIgnoreBelowMs && closed <= kAppRestartMs;
+}
+
 void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     if (clockSet) {
         beforeChangeKnown_ = false;
@@ -126,17 +134,20 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     if (!first && !changed && !s.fromLastRun) return;
     const bool start = s.fromLastRun;
     s.fromLastRun = false;
+    bool asks = false;
     if (s.tiedMs) {
         s.zoneDiffMs = diff;
         s.correctionMs = *s.tiedMs - diff;
-        if (changed && start) s.unconfirmed = true;
+        const bool differs = s.correctionMs >= kIgnoreBelowMs || s.correctionMs <= -kIgnoreBelowMs;
+        asks = start && !s.unconfirmed && clock_.judgesJumps() && differs && !onlyTheAppRestarted(shownUtc(s, r));
+        if ((changed && start) || asks) s.unconfirmed = true;
         else if (changed && windowsZoneChanged_) s.askNextStart = true;
     } else if (changed && diff == 0) {
         s.unconfirmed = true;   // zoneDiffMs keeps what it was before the change
     } else {
         s.zoneDiffMs = diff;
     }
-    store_.keep(s, changed);
+    store_.keep(s, changed || asks);
 }
 
 ClockReading TimeSource::readClock() {
@@ -145,6 +156,7 @@ ClockReading TimeSource::readClock() {
     const std::int64_t sinceBootMs = clock_.sinceBootMs();
     bool clockSet = false;
     std::int64_t moved = 0;
+    if (!lastRead_) firstReadMs_ = monotonicMs;
     if (lastRead_) {
         moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
         clockSet = moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs;
@@ -274,10 +286,11 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
 
 TimeReading TimeSource::read() {
     const TimeReading out = evaluate(readClock());
-    // Never let a suspect clock move the stamp, a zone mismatch included (it may run hours ahead, and the right time would look "too early"
-    // once the zone is fixed); otherwise advance it, throttled to limit writes.
+    // Never let a suspect clock move the stamp, a zone mismatch under a plain time included (it may run hours ahead, and the right time would look "too
+    // early" once the zone is fixed); otherwise advance it, throttled to limit writes. A kept time is right whatever Windows' zone says, and its stamp must
+    // not stand still: onlyTheAppRestarted() would take every restart of the app for a PC that was off.
     const std::optional<UtcMs> seen = storedLastSeen();
-    if (trustOf(out.warnings) == TimeTrust::Trusted && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
+    if (countsDown(trustOf(out.warnings), out.tied) && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
         (void)store_.setLastSeen(out.utc);  // best effort: a failed write only weakens the next check
     }
     return out;

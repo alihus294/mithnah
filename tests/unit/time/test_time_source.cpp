@@ -1480,14 +1480,14 @@ private slots:
         QVERIFY(!store.saved().askNextStart);
     }
 
-    // A mosque in London, in autumn. Windows follows: never a question. Windows never switches: a phone's time stays right and is asked about only
-    // when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
+    // A mosque in London, in autumn. Windows follows: the switch is never a question (a phone's time 5 h from Windows' is asked about after
+    // the two days off, switch or not). Windows never switches: a phone's time stays right and is asked about only when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
     void theSwitchOfSummerTimeAsksOnlyWhereWindowsDoesNotFollow() {
         const common::UtcMs summer = at(2027, 10, 30, 12, 0), winter = at(2027, 11, 1, 12, 0);
         struct Row { const char* name; int offset, offsetAfter; std::int64_t windowsOff; bool phone; TimeQuestion running, closed; std::int64_t wrongBy; };
         const std::int64_t h = common::kMsPerHour;
         const TimeQuestion none = TimeQuestion::None;
-        for (const Row& row : {Row{"follows, plain", 3600, 0, 0, false, none, none, 0}, Row{"follows, phone", 3600, 0, -5 * h, true, none, none, 0},
+        for (const Row& row : {Row{"follows, plain", 3600, 0, 0, false, none, none, 0}, Row{"follows, phone", 3600, 0, -5 * h, true, none, TimeQuestion::Confirm, 0},
                                Row{"stays on summer time, phone", 3600, 3600, -5 * h, true, none, TimeQuestion::Confirm, 0},
                                Row{"never on summer time, phone", 0, 0, 0, true, none, TimeQuestion::Confirm, 0},
                                Row{"never on summer time, clock set by hand", 0, 0, h, false, TimeQuestion::ZoneChanged, TimeQuestion::ZoneChanged, h}}) {
@@ -2011,12 +2011,11 @@ private slots:
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
             store.put(tied(correction));
-            const bool asked = correction == 3 * common::kMsPerDay;
-            store.reload();   // a correction of days is asked about, the small ones are not: Windows' time is given either way
+            const bool differ = correction >= limit || correction <= -limit;
+            store.reload();   // no stamp beside it: nothing says that Windows was not started since, so whatever differs is asked about
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
             const TimeReading r = ts.read();
-            QVERIFY(r.question == (asked ? TimeQuestion::Confirm : TimeQuestion::None));
-            const bool differ = correction >= limit || correction <= -limit;
+            QVERIFY(r.question == (differ ? TimeQuestion::Confirm : TimeQuestion::None));
             QCOMPARE(r.windowsWall.has_value(), differ);
             if (!differ) continue;
             QVERIFY(*r.windowsWall != r.wall);
@@ -2250,8 +2249,8 @@ private slots:
     // Ruling 854: the time service or the operator repairing a dead battery's date is not a jump; the result is exactly 1.0.3's. The tied form too
     // (M-J plan 2.3): a kept tie with Windows before the build is read after a dead battery, and in Doubt already.
     void leavingUnsetIsNotAJump() {
-        // the wall: plain; a tie of a day or more (afterReload asks about it, ruling 378); a small tie (5 minutes: not asked, Unset while Windows is
-        // before the build, and Windows plus the tie, Trusted, once Windows is repaired, as in 1.0.3)
+        // the wall: plain; a tie of a day or more (afterReload asks about it, ruling 378); a small tie (5 minutes: Unset while Windows is
+        // before the build, and Windows plus the tie, asked about, once Windows is repaired: the PC was started since the tie was confirmed)
         enum class Wall { Plain, LargeTie, SmallTie };
         for (const Wall wall : {Wall::Plain, Wall::LargeTie, Wall::SmallTie}) {
             common::FakeClock clock(at(2010, 1, 1, 0, 5), 10800);
@@ -2269,7 +2268,7 @@ private slots:
             clock.setUtc(at(2027, 3, 1, 12, 0));
             const TimeReading r = ts.read();
             QVERIFY(!ts.lastJump());
-            QVERIFY(trustOf(r.warnings) == (wall == Wall::LargeTie ? TimeTrust::Doubt : TimeTrust::Trusted));
+            QVERIFY(trustOf(r.warnings) == (wall == Wall::Plain ? TimeTrust::Trusted : TimeTrust::Doubt));
             QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms + tie);
             if (wall != Wall::Plain) QCOMPARE(store.saved().tiedMs.value_or(0), tie);
         }

@@ -20,6 +20,12 @@ about there too, without a question in the run. What the restart did to Windows'
 more will be asked. An answer at a later start of the app ends it, until Windows' zone changes again. That start is not always a restart of Windows: an
 answer after the app alone has restarted, for an update, ends it as well (ruling 677). `lostAtRestart` stays false for it: the time is kept, only the question comes.
 
+**After Windows has started**, a kept time (a phone's, or one typed at the wall) that differs from Windows' time by 2 minutes or more is asked about with
+`Confirm`, once for each start of Windows, until it is answered: somebody may have put Windows' clock right while the app was closed, and the difference
+would then be added to a right clock. A start of the app alone (an update, the weekly restart, a crash) asks nothing. The last-seen stamp tells the two
+apart, and when it cannot (the app was closed for more than 90 minutes, or the wall went back by 2 minutes or more) the wall asks. So a mosque whose Windows
+clock is always wrong is asked at every start of Windows, and the countdown waits for the answer; setting Windows right and taking its time ends that.
+
 ## Which times
 
 - **`windowsWall` is set: the wall and Windows differ by 2 minutes or more.** Show both, large, each with its own button: `wall` with
