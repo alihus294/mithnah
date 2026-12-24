@@ -268,13 +268,13 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
             y += qRound(look.px(4) * k);
             if (!st.addresses.isEmpty()) {
                 const int lh = kit::linePitch(look, theme::type::kBody * k);
-                line(QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, theme::type::kSmall * k, look.pal.textMuted, Qt::AlignRight));
+                line(QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, kit::kRowText * k, look.pal.textMuted, Qt::AlignRight));
                 line(QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, theme::type::kBody * k, look.pal.accentBright, Qt::AlignLeft));
                 y += lh + qRound(look.px(10) * k);
             }
             if (!st.code.isEmpty()) {
                 const int lh = kit::linePitch(look, theme::type::kHeading * k);
-                line(QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, theme::type::kSmall * k, look.pal.textMuted, Qt::AlignRight));
+                line(QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, kit::kRowText * k, look.pal.textMuted, Qt::AlignRight));
                 // The code reads left to right like on the phone keyboard. Bidi puts the space between two Arabic-Indic digit groups at the
                 // right-to-left level (UAX 9 N1), which swaps the groups; so each group of three is drawn on its own, left to right.
                 text::TextStyle codeStyle = kit::style(look, theme::type::kHeading * k, look.pal.accentBright, Qt::AlignLeft);
@@ -286,12 +286,12 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
                 if (!g2.isEmpty()) line(QRect(text.left() + w1, y, text.width() - w1, lh), g2, codeStyle);
                 y += lh + qRound(look.px(10) * k);
             }
-            if (st.codeBlockedForMs > 0) para(str(Str::CodeLocked), theme::type::kSmall, look.pal.dangerText);
-            else if (st.attemptsLeft > 0 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), theme::type::kSmall, look.pal.textMuted);
+            if (st.codeBlockedForMs > 0) para(str(Str::CodeLocked), kit::kNoteText, look.pal.dangerText);
+            else if (st.attemptsLeft > 0 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), kit::kNoteText, look.pal.textMuted);
             if (!st.lastPairedDevice.isEmpty()) para(str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
-            para(str(Str::CodeNote), theme::type::kSmall, look.pal.textFaint);
-            if (hub_->firewallStatus() == FirewallStatus::Blocked) para(str(Str::FirewallBlocked), theme::type::kSmall, look.pal.dangerText);
-            if (!error_.isEmpty()) para(error_, theme::type::kSmall, look.pal.dangerText);
+            para(str(Str::CodeNote), kit::kNoteText, look.pal.textFaint);
+            if (hub_->firewallStatus() == FirewallStatus::Blocked) para(str(Str::FirewallBlocked), kit::kNoteText, look.pal.dangerText);
+            if (!error_.isEmpty()) para(error_, kit::kNoteText, look.pal.dangerText);
             return y - qRound(look.px(10) * k);   // without the gap under the last line
         };
         double k = 1.0;
@@ -305,7 +305,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         } else if (!st.pairingUrl.isEmpty()) {
             QRect r = qrArea;
             int yy = r.top();
-            block(&r, &yy, str(Str::QrTooLong), theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter);
+            block(&r, &yy, str(Str::QrTooLong), kit::kNoteText, look.pal.dangerText, Qt::AlignHCenter);
         }
     } else if (st.network == N::Offline) {
         QRect text = content;
@@ -314,9 +314,9 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         for (const QString& s : offlineParagraphs()) {
             const bool note = s == str(Str::HotspotNote);
             const bool firewall = s == str(Str::OfflineFirewall);
-            block(&text, &y, s, note ? theme::type::kSmall : theme::type::kBody, note ? look.pal.textFaint : firewall ? look.pal.textMuted : look.pal.textSecondary);
+            block(&text, &y, s, note ? kit::kNoteText : theme::type::kBody, note ? look.pal.textFaint : firewall ? look.pal.textMuted : look.pal.textSecondary);
         }
-        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+        if (!error_.isEmpty()) block(&text, &y, error_, kit::kNoteText, look.pal.dangerText);
         if (hotspotOffered())
             kit::drawButton(&p, look, QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH), str(Str::HotspotButton), kit::ButtonKind::Primary, true);
     } else {
@@ -324,7 +324,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         int y = text.top();
         block(&text, &y, str(Str::StoppedTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
         block(&text, &y, str(Str::StoppedText), theme::type::kBody, look.pal.textSecondary);
-        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+        if (!error_.isEmpty()) block(&text, &y, error_, kit::kNoteText, look.pal.dangerText);
     }
     kit::drawButton(&p, look, closeBtn, str(Str::Close), kit::ButtonKind::Normal, false);
 }

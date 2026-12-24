@@ -66,7 +66,7 @@ constexpr double kCalloutNotePx = 30;   ///< design px of the callout's second l
 /// the other, each in its own cap, and the cap column is as wide as the longest single name needs (at most half the page).
 QStringList keyNames(const QString& keys) { return HelpOverlay::keyCaps(keys); }
 
-int oneCapHeight(const kit::Look& look) { return kit::linePitch(look, 32) + look.px(12); }
+int oneCapHeight(const kit::Look& look) { return kit::linePitch(look, kit::kRowText) + look.px(12); }
 int capGap(const kit::Look& look) { return look.px(6); }
 int capHeight(const QString& keys, const kit::Look& look) {
     const int n = std::max<int>(1, keyNames(keys).size());
@@ -77,7 +77,7 @@ int capColumnWidth(const QVector<KeyRow>& rows, int width, const kit::Look& look
     double widest = 0;
     for (const KeyRow& r : rows)
         for (const QString& k : keyNames(r.keys)) {
-            const text::LaidText t = text::layoutText(k, kit::style(look, 32, look.pal.accentBright), 100000);
+            const text::LaidText t = text::layoutText(k, kit::style(look, kit::kRowText, look.pal.accentBright), 100000);
             if (t.lineCount() > 0) widest = std::max(widest, t.lineWidth(0));   // the shaped width of the name, not the block's
         }
     return std::clamp(static_cast<int>(widest) + look.px(40), width * 28 / 100, width / 2);
@@ -112,27 +112,27 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
         out.push_back(l);
     };
     add(Line::Kind::Title, str(Str::Title), str(Str::Subtitle),
-        kit::linePitch(look, theme::type::kTitle) + kit::blockHeight(str(Str::Subtitle), kit::style(look, theme::type::kSmall, look.pal.textMuted), width) + look.px(10));
+        kit::linePitch(look, theme::type::kTitle) + kit::blockHeight(str(Str::Subtitle), kit::style(look, kit::kNoteText, look.pal.textMuted), width) + look.px(10));
     bool othersHeader = false;
     for (const Section& s : content_.sections) {
         if (s.collapsed) {   // closed screens: one line each under one heading (ruling 107); their keys are on their own screen's F1
-            if (!othersHeader) add(Line::Kind::Section, str(Str::SectionOthers), QString(), kit::linePitch(look, 34) + look.px(20));
+            if (!othersHeader) add(Line::Kind::Section, str(Str::SectionOthers), QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
             othersHeader = true;
-            add(Line::Kind::Closed, s.title, str(Str::CollapsedHint), kit::linePitch(look, 34) + look.px(10));
+            add(Line::Kind::Closed, s.title, str(Str::CollapsedHint), kit::linePitch(look, kit::kRowText) + look.px(10));
             continue;
         }
-        add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, 34) + look.px(20));
+        add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
         for (const KeyRow& r : s.rows) {
-            const int dh = kit::blockHeight(r.description, kit::style(look, 34, look.pal.textPrimary), width - keyW - gap);
+            const int dh = kit::blockHeight(r.description, kit::style(look, kit::kRowText, look.pal.textPrimary), width - keyW - gap);
             add(Line::Kind::Key, r.keys, r.description, std::max(dh, capHeight(r.keys, look)) + look.px(10));
         }
     }
-    add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, 34) + look.px(20));
-    for (const InfoRow& r : content_.config) add(Line::Kind::Info, r.label, r.value, kit::linePitch(look, 34) + look.px(10));
+    add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
+    for (const InfoRow& r : content_.config) add(Line::Kind::Info, r.label, r.value, kit::linePitch(look, kit::kRowText) + look.px(10));
     const QString support = supportText(content_.supportContact), note = supportNote(content_.supportContact);
     const int innerW = width - 4 * look.px(16);
     add(Line::Kind::Callout, support, note,
-        kit::blockHeight(support, kit::style(look, 36, look.pal.textPrimary, Qt::AlignHCenter), innerW) +
+        kit::blockHeight(support, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignHCenter), innerW) +
             (note.isEmpty() ? 0 : look.px(10) + kit::blockHeight(note, kit::style(look, kCalloutNotePx, look.pal.textMuted, Qt::AlignHCenter), innerW)) + 4 * look.px(16));
     return out;
 }
@@ -161,10 +161,10 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
         switch (l.kind) {
             case Line::Kind::Title:
                 kit::drawLine(&p, QRect(x0, r.top(), W, kit::linePitch(look, theme::type::kTitle)), l.a, kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter));
-                kit::drawBlock(&p, QRect(x0, r.top() + kit::linePitch(look, theme::type::kTitle), W, l.height), l.b, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+                kit::drawBlock(&p, QRect(x0, r.top() + kit::linePitch(look, theme::type::kTitle), W, l.height), l.b, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
                 break;
             case Line::Kind::Section:
-                kit::drawLine(&p, r.adjusted(0, look.px(10), 0, 0), l.a, kit::style(look, 34, look.pal.accent, Qt::AlignRight));
+                kit::drawLine(&p, r.adjusted(0, look.px(10), 0, 0), l.a, kit::style(look, kit::kRowText, look.pal.accent, Qt::AlignRight));
                 p.setPen(QPen(look.pal.divider, 2));
                 p.drawLine(r.left(), r.bottom() - 2, r.right(), r.bottom() - 2);
                 break;
@@ -177,24 +177,24 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                     const QRect cap(r.right() - keyW, r.top() + k * (oneCapHeight(look) + capGap(look)), keyW, oneCapHeight(look));
                     p.setPen(QPen(look.pal.hairlineBright, 2));
                     p.drawRoundedRect(cap, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
-                    kit::drawLine(&p, cap.adjusted(look.px(8), look.px(6), -look.px(8), 0), names[k], kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+                    kit::drawLine(&p, cap.adjusted(look.px(8), look.px(6), -look.px(8), 0), names[k], kit::style(look, kit::kRowText, look.pal.accentBright, Qt::AlignHCenter));
                 }
-                kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
+                kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
                 break;
             }
             case Line::Kind::Closed:
-                kit::drawLine(&p, r, l.a, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
-                kit::drawLine(&p, r, l.b, kit::style(look, 34, look.pal.textMuted, Qt::AlignLeft));
+                kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
+                kit::drawLine(&p, r, l.b, kit::style(look, kit::kRowText, look.pal.textMuted, Qt::AlignLeft));
                 break;
             case Line::Kind::Info:
-                kit::drawLine(&p, r, l.a, kit::style(look, 34, look.pal.textMuted, Qt::AlignRight));
-                kit::drawLine(&p, r, l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignLeft));
+                kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textMuted, Qt::AlignRight));
+                kit::drawLine(&p, r, l.b, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignLeft));
                 break;
             case Line::Kind::Callout:
                 kit::drawCard(&p, look, r, false);
                 {
                     const QRect inner = r.adjusted(look.px(16) * 2, look.px(16) * 2, -look.px(16) * 2, 0);
-                    const int h1 = kit::drawBlock(&p, inner, l.a, kit::style(look, 36, look.pal.accentBright, Qt::AlignHCenter));
+                    const int h1 = kit::drawBlock(&p, inner, l.a, kit::style(look, kit::kRowText, look.pal.accentBright, Qt::AlignHCenter));
                     kit::drawBlock(&p, inner.adjusted(0, h1 + look.px(10), 0, 0), l.b, kit::style(look, kCalloutNotePx, look.pal.textMuted, Qt::AlignHCenter));   // line 2, quieter (ruling 559)
                 }
                 break;

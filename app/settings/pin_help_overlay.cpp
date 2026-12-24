@@ -105,7 +105,7 @@ PinHelpOverlay::Layout PinHelpOverlay::layoutFor(const QVector<Line>& lines, con
 
 PinHelpOverlay::Layout PinHelpOverlay::computeLayout() const {
     // The whole card must be on the screen at every size and text size: a wider card first, then tighter spacing, then smaller text.
-    static constexpr Step kSteps[] = {{1500, 1.0, 56, 40, 56, 30},  {1900, 0.75, 48, 38, 48, 30}, {2400, 0.5, 44, 36, 44, 28}, {2400, 0.25, 40, 32, 40, 26},
+    static constexpr Step kSteps[] = {{1500, 1.0, 56, 40, 56, 32}, {1500, 1.0, 56, 40, 56, 30},  {1900, 0.75, 48, 38, 48, 30}, {2400, 0.5, 44, 36, 44, 28}, {2400, 0.25, 40, 32, 40, 26},
                                       {2400, 0.25, 36, 30, 36, 25}, {2400, 0.2, 32, 26, 32, 23},  {2400, 0.2, 28, 22, 28, 20}};
     const QVector<Line> now = lines();
     Layout l;

@@ -4117,7 +4117,7 @@ private slots:
                     const theme::Metrics m = f.rt->host().theme.metrics(size);
                     // whole where there is no keypad; under a keypad the title with the attempts left always stays and the hint gives way last (ruling 814)
                     const QString shown = unavailable ? said : said.section(QLatin1Char('\n'), 0, 0);
-                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());   // the smaller of the panel's two note sizes
                     QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the message is in its box")));
                     QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->primaryButton().top(), qPrintable(where));
                     if (!unavailable) {
@@ -4177,7 +4177,7 @@ private slots:
                         const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
                         const QString where = QStringLiteral("%1 contact '%2' %3").arg(QLatin1String(code), contact, key);
                         const theme::Metrics m = f.rt->host().theme.metrics(size);
-                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                        const text::LaidText laid = text::layoutText(kept, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());   // the smaller of the panel's two note sizes
                         QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the title and the call line are in the box")));
                         const QRect card = panel->cardRect();
                         QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card), qPrintable(where));

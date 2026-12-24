@@ -128,22 +128,29 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     const bool entry = mode_ == Mode::Entry;
     Shown idle;
     idle.idle = true;
+    idle.large = false;
     const int idlePad = entry ? layoutWith(idle).pad.height() : 0;
     auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!entry || l.pad.height() >= idlePad); };
     Shown s;
-    Layout l = layoutWith(s);
-    if (fits(l)) return l;
+    Layout l;
+    // at every step the small lines at 32 first, then at 30 (1.0.5): they shrink before one more line gives way
+    auto fitted = [&] {
+        for (const bool large : {true, false}) {
+            s.large = large;
+            l = layoutWith(s);
+            if (fits(l)) return true;
+        }
+        return false;
+    };
+    if (fitted()) return l;
     s.digitsLine = false;
-    l = layoutWith(s);
-    if (fits(l)) return l;
+    if (fitted()) return l;
     s.body = false;
-    l = layoutWith(s);
-    if (fits(l) || !entry) return l;
+    if (fitted() || !entry) return l;
     // row 30 of 1.0.4: the paragraphs after the title go one at a time from the second on, so the line of whom to call is the last to go before the title alone
     const int after = shell::ErrorPresenter::panelParagraphsAfterTitle(message_);
     for (s.messageDropped = 1; s.messageDropped < after; ++s.messageDropped) {
-        l = layoutWith(s);
-        if (fits(l)) return l;
+        if (fitted()) return l;
     }
     s.messageDropped = std::max(1, after);
     return layoutWith(s);
@@ -152,6 +159,8 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
 PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     const kit::Look look(theme_, window()->size());
     Layout l;
+    l.large = shown.large;
+    const double note = shown.large ? kit::kNoteText : theme::type::kSmall;
     const int pad = look.px(theme::space::k6);
     const bool entry = mode_ == Mode::Entry;
     const bool help = helpOffered();   // three buttons need the wider card; the pad has no height to give at 720p
@@ -165,9 +174,9 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     };
     place(&l.title, title_, theme::type::kTitle);
     place(&l.body, shown.body ? text_ : QString(), theme::type::kBody);
-    place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), theme::type::kSmall);
+    place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), note);
     l.messageText = shown.idle ? QString() : shell::ErrorPresenter::panelTextGivingWay(message_, shown.messageDropped);
-    place(&l.message, l.messageText, theme::type::kSmall);
+    place(&l.message, l.messageText, note);
     y += pad / 2;
     const int bh = look.px(110);
     if (entry) {
@@ -208,8 +217,8 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     auto st = [&](double design, const QColor& c) { return kit::style(look, design, c, Qt::AlignHCenter); };
     kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
     if (!l.body.isEmpty()) kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
-    if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
-    kit::drawBlock(&p, l.message.translated(o), l.messageText, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
+    if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(l.large ? kit::kNoteText : theme::type::kSmall, look.pal.textMuted));
+    kit::drawBlock(&p, l.message.translated(o), l.messageText, st(l.large ? kit::kNoteText : theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
     const bool ready = !checking_ && ((mode_ == Mode::Unavailable && !helpSelected()) || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     if (helpOffered()) {

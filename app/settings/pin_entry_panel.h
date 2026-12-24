@@ -81,13 +81,14 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
+        bool large = true;     ///< the small lines at 32; false where that does not fit
         QString messageText;   ///< what is drawn in `message`: all of it, or what is left when its paragraphs give way (shell::ErrorPresenter::panelTextGivingWay)
     };
     /// What stays and what gives way, in the order of ruling 814: `digitsLine` is «٤ إلى ٨ أرقام», `body` the prompt, `messageDropped` how many paragraphs of the
     /// message after the first have gone (from the second on, so the line of whom to call goes last: row 30 of 1.0.4); `idle` lays the panel out with no message at
     /// all (the keypad's height the pictures were approved with).
     struct Shown {
-        bool digitsLine = true, body = true, idle = false;
+        bool digitsLine = true, body = true, idle = false, large = true;
         int messageDropped = 0;
     };
     Layout computeLayout() const;
