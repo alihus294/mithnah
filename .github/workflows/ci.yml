@@ -126,6 +126,7 @@ jobs:
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
             tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/check_link_cycles.py tools/ci/glossary_lint.py
           sh -n tools/ci/ctest-tz.sh
+          bash -n tools/ci/wait_installer.sh
           python3 -m py_compile tools/ci/failed_test_lines.py tools/ci/check_test_shards.py
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
