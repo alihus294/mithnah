@@ -23,7 +23,12 @@ answer after the app alone has restarted, for an update, ends it as well (ruling
 **After Windows has started**, a kept time (a phone's, or one typed at the wall) that differs from Windows' time by 2 minutes or more is asked about with
 `Confirm`, once for each start of Windows, until it is answered: somebody may have put Windows' clock right while the app was closed, and the difference
 would then be added to a right clock. A start of the app alone (an update, the weekly restart, a crash) asks nothing. The last-seen stamp tells the two
-apart, and when it cannot (the app was closed for more than 90 minutes, or the wall went back by 2 minutes or more) the wall asks. So a mosque whose Windows
+apart, and when it cannot (the app was closed for more than 90 minutes, or the wall went back by 2 minutes or more) the wall asks. And
+when Windows' clock was set by 2 minutes or more while the app alone was closed, for minutes even, the wall asks as well: the file keeps when Windows
+started by its own clock, and a set clock moves that (`SavedTime::windowsStartMs`). It is never a reason to stay silent. Not seen: a set of under 2
+minutes, a set with the app closed for a plain time or one less than 2 minutes from Windows' (the wall follows Windows then), and a file that an
+older version wrote last. What may ask needlessly: a sleep with the app closed on a PC whose time since boot does not count it (Windows says it counts;
+nobody has measured it here). So a mosque whose Windows
 clock is always wrong is asked at every start of Windows, and the countdown waits for the answer; setting Windows right and taking its time ends that.
 
 ## Which times
