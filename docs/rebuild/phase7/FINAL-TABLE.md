@@ -1340,5 +1340,5 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - Windows 10 trials (2026-12-24, setup of ci 51611149250): clean install; the time typed by keyboard with the side arrow; Windows' clock set while the app runs and while it is closed (asks), a restart of the app alone (silent), a full restart of Windows with a kept difference (asks); a forced end: PASS.
 - A run with `update_goldens=true` ended red as it must (51618296572; the rest of it was cancelled).
 - Ci run 51611149250: green, 19 of 19 jobs, attempt 1. Start gates and clock-set MEASURED, PASS on this SHA.
-- Soak run 51611193093 (A and B, 5 h): PENDING.
-- The signed update 1.0.6 to 1.0.7: PENDING.
+- Soak run 51611193093: A and B (5 h) green; memory +0.43 MB, 4784 phone commands of 4784, no restart.
+- The signed update 1.0.6 to 1.0.7 from a USB stick, without a network: the wall was away about 6 s and came back whole, F3 without a click, the installed program equals the one in the signed package, and one forced end after it: PASS. Published 2026-12-24 23:46 (release run 51660509293); the public files equal the signed ones.
