@@ -33,8 +33,9 @@ struct BannerFrame {
 struct AnnouncementLines {
     QStringList lines;
     int px = 0;
-    int perPage() const { return lines.size() > 1 ? 2 : 1; }
-    int pages() const { return (lines.size() + 1) / 2; }   ///< 1 for one or two lines
+    int maxLines = 2;              ///< of one page: 2, or 1 beside several notices
+    int perPage() const { return maxLines; }
+    int pages() const { return (lines.size() + maxLines - 1) / maxLines; }
 };
 
 /// The bottom line of a state (wall_turns.h bottomLineFor); the widget needs it too, for the close mark's clicks.
@@ -62,7 +63,7 @@ public:
     void invalidate();
 
     /// `text` in lines `width` wide: one line at `linePx` if it fits, else lines at the two-line size.
-    AnnouncementLines announcement(const QString& text, double width, double linePx);
+    AnnouncementLines announcement(const QString& text, double width, double linePx, int maxLines);
     /// The layout of a wall with this input and announcement: the one place that decides how many lines the announcement takes.
     WallLayout layoutFor(LayoutInput in, const QString& announcement);
 

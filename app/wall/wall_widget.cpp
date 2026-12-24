@@ -94,7 +94,7 @@ int WallWidget::announcementPages() {
     LayoutInput in = input_;
     in.announcementLines = 1;
     const Slot line = computeLayout(in).bottomLine;
-    return painter_.announcement(banner_.text(), line.box.width(), line.px).pages();
+    return painter_.announcement(banner_.text(), line.box.width(), line.px, in.announcementMaxLines()).pages();
 }
 
 void WallWidget::resizeEvent(QResizeEvent*) {

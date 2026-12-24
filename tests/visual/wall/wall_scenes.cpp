@@ -93,7 +93,7 @@ QVector<Scene> extraScenes() {
         config::Config c = withAnnouncement(factory, threePages());
         c.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
         c.clockFormat = QStringLiteral("24");
-        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 18, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
+        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
         s.textScale = 1.5;
         s.banner = s.logo = true;
         s.state.secondTurn = false;

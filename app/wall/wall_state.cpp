@@ -40,7 +40,9 @@ bool isMartyrdom(const EventLine& e) { return e.today && e.kind == strings::even
 
 QString eventLineText(const EventLine& e) {
     if (!e.today) return e.daysLabel + QStringLiteral(": ") + e.title;
-    return e.kind.isEmpty() || e.title.contains(e.kind) ? e.title : e.kind + QStringLiteral(": ") + e.title;
+    // "ولادة: مولد ..." would say it twice as well
+    const bool said = e.title.contains(e.kind) || (e.kind == QStringLiteral("ولادة") && e.title.contains(QStringLiteral("مولد")));
+    return e.kind.isEmpty() || said ? e.title : e.kind + QStringLiteral(": ") + e.title;
 }
 
 unsigned changedGroups(const WallState& a, const WallState& b) {

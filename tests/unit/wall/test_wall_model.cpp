@@ -544,6 +544,10 @@ private slots:
         e.kind = strings::eventKindEid();
         e.title = QStringLiteral("يوم الغدير");
         QCOMPARE(eventLineText(e), QStringLiteral("عيد: يوم الغدير"));
+        EventLine birth = e;   // "ولادة: مولد ..." would say it twice
+        birth.kind = QStringLiteral("ولادة");
+        birth.title = QStringLiteral("مولد أبي الفضل العباس عليه السلام");
+        QCOMPARE(eventLineText(birth), birth.title);
         QVERIFY(!isMartyrdom(e));
         e.today = false;
         e.daysLabel = daysLabel(33);

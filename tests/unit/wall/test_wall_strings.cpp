@@ -58,6 +58,20 @@ private slots:
         QCOMPARE(wall::strings::weekdayName(5), QStringLiteral("الجمعة"));   // the weekday is the wall's own list, not a prayer's name
     }
 
+    /// The bold file has no Latin letter, dash or bracket: text::layoutText takes those from the regular file, and what is left is the bundled family alone.
+    void everyStringHasItsGlyphsInBoldToo() {
+        text::TextStyle bold = text::uiStyle(40);
+        bold.weight = QFont::Bold;
+        QStringList samples = wall::strings::all();
+        samples << QStringLiteral("مسجد الإمام علي (ع) — Al-Ahsa 2026!") << QStringLiteral("٣٣:٣٣");
+        const QSet<QString> family = text::layoutText(QStringLiteral("الظهر"), bold, 100000.0, 1).stats().families;
+        for (const QString& s : samples) {
+            const text::GlyphStats st = text::layoutText(s, bold, 100000.0, 1).stats();
+            QVERIFY2(st.missing == 0, qPrintable(s));
+            QVERIFY2(st.families == family, qPrintable(s));
+        }
+    }
+
     void formattedValuesHaveTheirGlyphsToo() {
         QStringList samples;
         for (int h = 0; h < 24; ++h)

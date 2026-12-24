@@ -50,9 +50,14 @@ WallLayout computeLayout(const LayoutInput& in) {
     }
     const double nameTop = 8 + dy, nameH = 196;
     L.mosque = slot(sideLeft, nameTop, nameW, nameH, baseIn(44, 96, kMosque) + dy + (k - 1) * 20, kMosque * k);
-    const double nameUpper = baseIn(30, 66, kMosqueLong) + dy + (k - 1) * 35;
-    L.mosqueTop = slot(sideLeft, nameTop, nameW, nameH, nameUpper, kMosqueLong * k);
-    L.mosqueLow = slot(sideLeft, nameTop, nameW, nameH, nameUpper + 66 * k, kMosqueLong * k);
+    auto nameLines = [&](int n, double px, double pitch, double first) {
+        QVector<Slot> out;
+        for (int i = 0; i < n; ++i) out.push_back(slot(sideLeft, nameTop, nameW, nameH, first + dy + i * pitch * k, px * k));
+        return out;
+    };
+    L.mosqueTwo = nameLines(2, kMosqueLong, 66, baseIn(30, 66, kMosqueLong) + (k - 1) * 35);
+    L.mosqueThree = nameLines(3, kMosqueLongest, 56, 50 + (k - 1) * 20);
+    L.announcementMaxLines = in.announcementMaxLines();
     L.date = slot(sideLeft, 206 + dy, sideW, 112, baseIn(212, 100, kDate) + dy + (k - 1) * 15, kDate * k);
     L.gregorian = slot(sideLeft, 320 + dy, sideW, 110, baseIn(316, 76, kGregorian) + dy + (k - 1) * 30, kGregorian * k);
 
@@ -64,7 +69,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     const bool bottomUsed = in.eventToday || in.announcement || notices == 0;
     const double kb = notices >= 2 ? std::min(k, 1.0) : k;            // several notices do not grow with the text size: the prayers need the room
     const double pitch = 62 * kb;                                     // between an announcement's two lines
-    const bool two = in.announcement && in.announcementLines > 1;
+    const bool two = in.announcement && in.announcementLines > 1 && L.announcementMaxLines > 1;
     const double lineTop = H - 148, lineBottom = H - 8;
     double stackTop = lineTop;                                        // where the prayers must end
     if (bottomUsed) {

@@ -1,9 +1,12 @@
 #include "text/text_layout.h"
 
+#include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QPainter>
 #include <QRawFont>
+#include <QTextLayout>
 #include <QTextOption>
+#include <QVector>
 
 #include <algorithm>
 
@@ -96,6 +99,34 @@ void LaidText::paintLine(QPainter* painter, const QPointF& topLeft, int line) co
     painter->restore();
 }
 
+namespace {
+/// The bold file is Arabic only: no Latin letter, dash or bracket. Those characters come from the regular file, each run with its whole font said (a layout with
+/// formats takes nothing from its own font). Nothing for a text the font has whole, which is every Arabic one.
+QVector<QTextLayout::FormatRange> runsWithTheirFont(const QString& text, const TextStyle& style, const QFont& font) {
+    QVector<QTextLayout::FormatRange> out;
+    if (style.weight == QFont::Normal) return out;
+    const QFontMetricsF metrics(font);
+    TextStyle plain = style;
+    plain.weight = QFont::Normal;
+    bool any = false;
+    for (int i = 0; i < text.size(); ++i) {
+        const bool lacks = !text.at(i).isSpace() && text.at(i).isPrint() && !metrics.inFont(text.at(i));
+        any = any || lacks;
+        if (!out.isEmpty() && out.last().format.fontWeight() == (lacks ? int(QFont::Normal) : int(style.weight))) {
+            ++out.last().length;
+            continue;
+        }
+        QTextLayout::FormatRange r;
+        r.start = i;
+        r.length = 1;
+        r.format.setFont(lacks ? makeFont(plain) : font);
+        out.append(r);
+    }
+    if (!any) out.clear();
+    return out;
+}
+}  // namespace
+
 LaidText layoutText(const QStringList& paragraphs, const TextStyle& style, double width, int maxLines) {
     LaidText out;
     out.style_ = style;
@@ -122,6 +153,8 @@ LaidText layoutText(const QStringList& paragraphs, const TextStyle& style, doubl
         para.layout.reset(new QTextLayout(text, font));
         para.layout->setCacheEnabled(true);
         para.layout->setTextOption(option);
+        const QVector<QTextLayout::FormatRange> runs = runsWithTheirFont(text, style, font);
+        if (!runs.isEmpty()) para.layout->setFormats(runs);
         para.layout->beginLayout();
         const int paraIndex = static_cast<int>(out.paras_.size());
         int indexInPara = 0;

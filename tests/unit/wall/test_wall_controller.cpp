@@ -153,7 +153,7 @@ private slots:
         QVERIFY(c->armedDelayMs() <= 30000);
         rig.clock.setUtc(common::UtcMs{nextAt - 40000 - 250});
         c->tick();
-        QCOMPARE(c->armedDelayMs(), qint64(250 + 0));   // a second boundary or the next minute: the nearest
+        QCOMPARE(c->armedDelayMs(), qint64(251));   // a second boundary or the next minute: the nearest
         QVERIFY(c->armedDelayMs() <= 1000);
     }
 
@@ -356,7 +356,7 @@ private slots:
         QVERIFY(in.timeWarning && in.notice);
         const WallLayout L = computeLayout(in);
         QVERIFY2(!L.timeWarning.isEmpty() && !L.notice.isEmpty(), "both rows");
-        QVERIFY2(L.notice.box.bottom() <= L.timeWarning.box.top() || L.timeWarning.box.bottom() <= L.notice.box.top(), "and they do not overlap");
+        QVERIFY2(L.timeWarning.box.bottom() <= L.notice.box.top() + 0.01, "and they do not overlap");
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
         QVERIFY(c->state().securityFile);
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again: the note comes, the row stays

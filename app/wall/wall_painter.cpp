@@ -47,7 +47,7 @@ void triangle(QPainter* p, const QRectF& box, const QColor& color, const QColor&
 
 /// The circled ع the wall used to draw beside an imam's name, as the plain "(ع)" of print, and only where the title does not say it in words already.
 QString withHonorific(const EventLine& e, const QString& text) {
-    const bool said = text.contains(QStringLiteral("السلام")) || text.contains(QChar(0xFDFA)) || text.contains(QStringLiteral("صلى"));
+    const bool said = text.contains(QStringLiteral("السلام")) || text.contains(QChar(0xFDFA)) || text.contains(QStringLiteral("صلى")) || text.contains(QStringLiteral("فرجه"));
     return e.honorific && !said ? text + QStringLiteral(" (ع)") : text;
 }
 
@@ -152,7 +152,7 @@ QVector<QRectF> WallPainter::drawTime(QPainter* p, const QString& s, const Slot&
     if (s.isEmpty() || slot.isEmpty()) return out;
     const int colon = s.indexOf(QLatin1Char(':'));
     if (colon <= 0 || s == strings::noTime()) {
-        drawLine(p, s, true, slot, px, color, role, true);
+        drawLine(p, s, true, slot, std::min(px, fitPx(s, true, slot)), color, role, true);
         return out;
     }
     pxDrawn_[static_cast<int>(role)].append(px);
@@ -173,11 +173,12 @@ QVector<QRectF> WallPainter::drawTime(QPainter* p, const QString& s, const Slot&
 
 // ---- the announcement -------------------------------------------------------------------------------------------------------
 
-AnnouncementLines WallPainter::announcement(const QString& text, double width, double linePx) {
+AnnouncementLines WallPainter::announcement(const QString& text, double width, double linePx, int maxLines) {
     const int one = std::max(6, static_cast<int>(std::lround(linePx)));
-    const QString key = QStringLiteral("%1|%2|%3").arg(width, 0, 'f', 1).arg(one).arg(text);
+    const QString key = QStringLiteral("%1|%2|%3|%4").arg(width, 0, 'f', 1).arg(one).arg(maxLines).arg(text);
     if (key == announcementKey_) return announcement_;
     AnnouncementLines out;
+    out.maxLines = maxLines;
     const QString plain = text.simplified();
     const Run whole = shape(plain, false, one, Qt::white);
     if (std::max(whole.w, whole.ink.width()) <= width) {
@@ -199,7 +200,7 @@ AnnouncementLines WallPainter::announcement(const QString& text, double width, d
 WallLayout WallPainter::layoutFor(LayoutInput in, const QString& text) {
     in.announcementLines = 1;
     const WallLayout one = computeLayout(in);
-    if (!in.announcement || announcement(text, one.bottomLine.box.width(), one.bottomLine.px).lines.size() < 2) return one;
+    if (!in.announcement || in.announcementMaxLines() < 2 || announcement(text, one.bottomLine.box.width(), one.bottomLine.px, 2).lines.size() < 2) return one;
     in.announcementLines = 2;
     return computeLayout(in);
 }
@@ -210,21 +211,27 @@ void WallPainter::paintName(QPainter* p, const WallState& s, const WallLayout& L
     if (s.mosqueName.isEmpty() || !dirtyRect(p).intersects(L.mosque.box)) return;
     const int px = fitPx(s.mosqueName, true, L.mosque);
     if (px >= kOneLineNameShare * L.mosque.px) return drawLine(p, s.mosqueName, true, L.mosque, px, ink, TextRole::MosqueName, false);
-    // two lines: the largest size at which the words take no more than two and stay in the box
-    text::TextStyle st = text::uiStyle(wholePx(L.mosqueTop.px), ink);
-    st.weight = QFont::Bold;
-    QStringList lines;
-    for (;; --st.pixelSize) {
-        const text::LaidText laid = text::layoutText(s.mosqueName.simplified(), st, L.mosqueTop.box.width(), 2);
-        lines.clear();
-        for (int i = 0; i < laid.lineCount(); ++i) lines << laid.lineText(i).trimmed();
-        if (!laid.truncated() || st.pixelSize <= 8) break;
-    }
-    const Slot* slots2[] = {&L.mosqueTop, &L.mosqueLow};
+    // two lines, or three for a name that two would make small: the largest size at which the words take no more lines and stay in the box
+    const QString name = s.mosqueName.simplified();
+    auto lay = [&](const QVector<Slot>& at, QStringList* lines) {
+        text::TextStyle st = text::uiStyle(wholePx(at.first().px), ink);
+        st.weight = QFont::Bold;
+        for (;; --st.pixelSize) {
+            const text::LaidText laid = text::layoutText(name, st, at.first().box.width(), at.size());
+            lines->clear();
+            for (int i = 0; i < laid.lineCount(); ++i) *lines << laid.lineText(i).trimmed();
+            if (!laid.truncated() || st.pixelSize <= 8) break;
+        }
+        int size = st.pixelSize;
+        for (int i = 0; i < lines->size(); ++i) size = std::min(size, fitPx(lines->at(i), true, at[i]));
+        return size;
+    };
+    QStringList two, three;
+    const int px2 = lay(L.mosqueTwo, &two), px3 = lay(L.mosqueThree, &three);
+    const bool third = three.size() == 3 && px3 > px2;
+    const QStringList& lines = third ? three : two;
     if (lines.size() < 2) return drawLine(p, s.mosqueName, true, L.mosque, px, ink, TextRole::MosqueName, false);
-    int size = st.pixelSize;
-    for (int i = 0; i < 2; ++i) size = std::min(size, fitPx(lines[i], true, *slots2[i]));
-    for (int i = 0; i < 2; ++i) drawLine(p, lines[i], true, *slots2[i], size, ink, TextRole::MosqueName, false);
+    for (int i = 0; i < lines.size(); ++i) drawLine(p, lines[i], true, third ? L.mosqueThree[i] : L.mosqueTwo[i], third ? px3 : px2, ink, TextRole::MosqueName, false);
 }
 
 void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal) {
@@ -318,9 +325,9 @@ void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout&
         }
         case BottomLine::Salawat: line(strings::salawat(), false, L.bottomLine, fitPx(strings::salawat(), false, L.bottomLine), pal.ink); break;
         case BottomLine::Announcement: {
-            const AnnouncementLines a = announcement(banner.text, L.bottomLine.box.width(), linePx);
-            const int first = 2 * std::max(0, std::min(banner.page, a.pages() - 1));
-            const QStringList page = a.lines.mid(first, 2);
+            const AnnouncementLines a = announcement(banner.text, L.bottomLine.box.width(), linePx, L.announcementMaxLines);
+            const int first = a.perPage() * std::max(0, std::min(banner.page, a.pages() - 1));
+            const QStringList page = a.lines.mid(first, a.perPage());
             // a page of one line stands on the lower baseline, like every other text here
             const Slot* at[] = {page.size() > 1 ? &L.bottomUpper : &L.bottomLine, &L.bottomLine};
             for (int i = 0; i < page.size(); ++i) line(page[i], false, *at[i], std::min(a.px, fitPx(page[i], false, *at[i])), pal.ink);

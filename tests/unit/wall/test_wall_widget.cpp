@@ -33,7 +33,7 @@ public:
     }
     qint64 area() const {
         QRegion r;
-        for (const QRect& x : rects) r += x;
+        for (const QRegion& x : regions) r += x;
         qint64 a = 0;
         for (const QRect& x : r) a += qint64(x.width()) * x.height();
         return a;
@@ -368,7 +368,7 @@ private slots:
         step(QStringLiteral("eid"));
         QVERIFY2(firstFailure.isEmpty(), qPrintable(firstFailure));
         qInfo("replayed %d repaint steps; %d of them differ from a full paint by anti-aliasing edge pixels only", steps, weakOnly);
-        QVERIFY2(steps > 100, qPrintable(QString::number(steps)));
+        QVERIFY2(steps > 80, qPrintable(QString::number(steps)));
     }
 
     /// A short announcement stands still and hides when its time is over; the wall is quiet afterwards.

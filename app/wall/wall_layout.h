@@ -19,7 +19,7 @@ enum class TextRole { MosqueName, Date, Gregorian, Clock, CellName, CellTime, Ne
 /// The approved sizes, in design px at the text size "large" (the default).
 namespace design {
 inline constexpr double kClock = 350;
-inline constexpr double kMosque = 72, kMosqueLong = 48;
+inline constexpr double kMosque = 72, kMosqueLong = 48, kMosqueLongest = 40;
 inline constexpr double kDate = 72, kGregorian = 54;
 inline constexpr double kCellName = 68, kCellTime = 104;
 inline constexpr double kNextName = 88, kNextTime = 144, kRemaining = 74;
@@ -48,6 +48,8 @@ struct LayoutInput {
     bool prayersAvailable = true;    ///< false: a sentence takes the prayers' place
     int cells = 5;
     int next = -1;                   ///< which cell is the next prayer, or -1 (the time is not certain): five equal columns then
+    /// Beside two notices or three an announcement shows one line at a time: the prayers come before it.
+    int announcementMaxLines() const { return int(timeWarning) + int(notice) + int(defaultLocationWarning) >= 2 ? 1 : 2; }
     bool operator==(const LayoutInput& o) const {
         return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && timeWarning == o.timeWarning && notice == o.notice &&
                defaultLocationWarning == o.defaultLocationWarning && eventToday == o.eventToday && announcement == o.announcement &&
@@ -73,7 +75,9 @@ struct WallLayout {
 
     QRectF logo;
     Slot clock;                       ///< its box holds the burn-in drift too
-    Slot mosque, mosqueTop, mosqueLow;   ///< the name in one line, or in two
+    Slot mosque;                      ///< the name in one line
+    QVector<Slot> mosqueTwo, mosqueThree;   ///< or in two, or in three
+    int announcementMaxLines = 2;
     Slot date, gregorian;
     struct Cell {
         QRectF box;

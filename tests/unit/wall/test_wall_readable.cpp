@@ -132,8 +132,14 @@ private slots:
                 WallState s = ordinary();
                 const WallLayout L = computeLayout(layoutInputFor(s, size, 1.5, false, false));
                 const WallPalette pal = wallPalette(look);
-                QVector<QPair<QRectF, QColor>> parts = {{L.clock.box, pal.ink}, {L.mosque.box, pal.ink}, {L.date.box, pal.ink}, {L.gregorian.box, pal.soft}, {L.prayerRow, pal.soft},
-                                                        {L.bottom, pal.soft}, {L.bottom, pal.highlight}, {L.prayerRow, pal.highlight}, {L.menu, pal.soft}};
+                // where letters stand: from the top of the tall ones to the depth of the marks, within the slot
+                auto text = [](const Slot& at) { return QRectF(at.box.left(), at.base - 0.95 * at.px, at.box.width(), 1.4 * at.px).intersected(at.box); };
+                QVector<QPair<QRectF, QColor>> parts = {{text(L.clock), pal.ink}, {text(L.mosque), pal.ink}, {text(L.date), pal.ink}, {text(L.gregorian), pal.soft}, {text(L.remaining), pal.ink},
+                                                        {text(L.bottomLine), pal.ink}, {text(L.bottomLarge), pal.highlight}, {L.menu, pal.soft}};
+                for (const WallLayout::Cell& c : L.cells) {
+                    parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.soft);
+                    parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
+                }
                 for (const auto& part : parts) {
                     const double text = luminance(part.second.rgb());
                     const QRect r = part.first.toAlignedRect().intersected(plate.rect());
@@ -236,7 +242,7 @@ private slots:
         for (const QSize& size : kSizes) {
             const WallState s = ordinary();
             const Shot shot = paint(&painter, s, size, 1.25, text);
-            const AnnouncementLines a = painter.announcement(text, shot.layout.bottomLine.box.width(), shot.layout.bottomLine.px * design::kBottom / design::kBottomTwoLines);
+            const AnnouncementLines a = painter.announcement(text, shot.layout.bottomLine.box.width(), shot.layout.bottomLine.px * design::kBottom / design::kBottomTwoLines, 2);
             QVERIFY(a.pages() >= 2);
             QCOMPARE(a.lines.join(QLatin1Char(' ')).simplified(), text.simplified());
             QCOMPARE(painter.bottomTexts(), a.lines.mid(0, 2));
