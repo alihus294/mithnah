@@ -24,7 +24,10 @@ std::int64_t guardNowMs() { return guard::nowMs(); }
 
 void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guard::setClock(std::move(clock)); }
 
-bool TimeConfirmPanel::applyGuarded() const { return guardNowMs() - shownAtMs_ < kClickGuardMs; }
+bool TimeConfirmPanel::applyGuarded() const {
+    const std::int64_t now = guardNowMs();
+    return now - shownAtMs_ < kClickGuardMs || (refusedAtMs_ >= 0 && now - refusedAtMs_ < kClickGuardMs);
+}
 bool TimeConfirmPanel::declineGuarded() const { return (replaced_ || woken_) && guardNowMs() - shownAtMs_ < kClickGuardMs; }
 
 void TimeConfirmPanel::aboutToOpen() {
@@ -158,7 +161,7 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
 common::Status TimeConfirmPanel::apply() {
     if (answered_ || !backend_) return common::Status::failure("time.no_pending_proposal", "panel without proposal");
     if (applyGuarded()) {   // not an answer: nothing is shown or closed
-        shownAtMs_ = guardNowMs();   // and the second press of the same double click is none either (ruling 890)
+        refusedAtMs_ = guardNowMs();   // and the second press of the same double click is none either (ruling 890)
         return common::Status::failure("time.too_soon", "answer within the click guard");
     }
     answered_ = true;

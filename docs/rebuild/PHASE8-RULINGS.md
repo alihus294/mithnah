@@ -2342,5 +2342,6 @@ Open:
      - A title that says its kind twice is said once.
      - The times of the prayers keep at least 90% of the approved size at the default text size; about 75% is the floor, and only where a warning about the time, another notice and an event or announcement come together. Less than that comes back with its numbers.
 890. **A press on «نعم» that the click guard refuses starts the guard again** (review of the last fixes of 1.0.6, 2026-12-24; it makes 435, 734 and 735 stricter).
-     - The time tab, the card of a time a phone proposed, and the card of a place: a double click that began just inside the second no longer answers with its second press. On the time tab the steps under the answers wait as well.
+     - Everywhere a «نعم» saves a time or a place (the time tab, the review of a typed time, the card of a time a phone proposed, the card of a place, the first-run and settings place screens): a double click that began just inside the second no longer answers with its second press. On the time tab the steps under the answers wait as well.
+     - «لا», «رجوع» and Esc wait no longer than before. Somebody who presses «نعم» more often than once a second is not answered until they pause a second.
      - The USB card of an update stays as 435 has it: it confirms no time and no place.

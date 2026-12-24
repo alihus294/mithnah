@@ -96,6 +96,7 @@ private:
     bool answered_ = false;
     bool applyFocused_ = false;   // opens on «لا»
     std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
+    std::int64_t refusedAtMs_ = -1;   // when a press on «نعم» was refused (ruling 890): «نعم» alone waits from then too; -1 = never
     bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
     bool woken_ = false;           // the window became active again: both answers wait kClickGuardMs from then (ruling 735); Esc stays free
     QPointer<QWidget> watched_;    // the window whose activation is watched, and whose toasts and cards are

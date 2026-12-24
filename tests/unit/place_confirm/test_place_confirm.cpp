@@ -186,6 +186,7 @@ private slots:
 
     void theSecondClickOfADoubleClickThatBeganTooSoonIsNoAnswer() {   // ruling 890
         std::int64_t now = 50000;
+        struct Restore { ~Restore() { settings::guard::setClock(nullptr); } } restore;   // also when a check fails
         settings::guard::setClock([&now] { return now; });
         {
             testutil::ShellFixture f;
@@ -203,7 +204,6 @@ private slots:
             QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
             QCOMPARE(yes.count(), 1);
         }
-        settings::guard::setClock(nullptr);
     }
 
     void aCardWithNoNameIsPaintedAndAnswersAsAnyOther() {   // it threw while painting (run 51493992378), which ends the program

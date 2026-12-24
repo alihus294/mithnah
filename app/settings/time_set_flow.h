@@ -75,6 +75,9 @@ private:
     bool saved_ = false;
     bool painted_ = false;
     std::int64_t sinceMs_ = 0;
+    bool refused(Item item);   ///< a press on `item` comes too soon; a refused «نعم» waits a whole guard again, «رجوع» does not
+    bool yesRefused_ = false;
+    std::int64_t refusedYesAtMs_ = 0;
 };
 
 }  // namespace mithnah::settings

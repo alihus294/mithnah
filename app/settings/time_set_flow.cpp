@@ -26,9 +26,21 @@ void TimeSetFlow::hold() {
 
 bool TimeSetFlow::guarded() const { return !painted_ || port_.nowMs() - sinceMs_ < kGuardMs; }
 
+bool TimeSetFlow::refused(Item item) {
+    const bool saves = step_ == Step::Review && item == Item::Yes;
+    const bool again = saves && yesRefused_ && port_.nowMs() - refusedYesAtMs_ < kGuardMs;
+    if (!guarded() && !again) return false;
+    if (saves) {   // the second press of the same double click saves no time either (ruling 890)
+        yesRefused_ = true;
+        refusedYesAtMs_ = port_.nowMs();
+    }
+    return true;
+}
+
 void TimeSetFlow::go(Step step, Item focus) {
     step_ = step;
     painted_ = false;
+    yesRefused_ = false;
     setFocus(focus);
 }
 
@@ -79,13 +91,13 @@ void TimeSetFlow::backspace() {
 }
 
 void TimeSetFlow::enter() {
-    if (guarded()) return;
+    if (refused(focus_)) return;
     if (step_ == Step::Entry && isBox(focus_)) move(1);
     else press(focus_);
 }
 
 void TimeSetFlow::press(Item item) {
-    if (guarded()) return;
+    if (refused(item)) return;
     if (step_ == Step::Entry) {
         if (isBox(item)) setFocus(item);
         else if (item == Item::Next) next();

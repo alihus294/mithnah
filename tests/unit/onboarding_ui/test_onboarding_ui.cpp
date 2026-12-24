@@ -160,6 +160,34 @@ private slots:
         QVERIFY(f.cfg().config().onboardingCompleted);
     }
 
+    /// Ruling 890: a double click that begins just inside the guard saves no place with its second press; «لا» waits no longer than before.
+    void theSecondHalfOfARefusedYesSavesNoPlace() {
+        for (const bool mouse : {true, false}) {
+            OnboardingFixture f;
+            f.guardRuns = true;
+            f.keepRegionQuestion = true;
+            f.startAll();
+            ChangeLog log(f.cfg());
+            LocationOverlay* o = f.firstRun();
+            QVERIFY(o);
+            const auto yes = [&] {
+                o->repaint();
+                if (mouse) QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->buttonRect(0).center());
+                else f.key(Qt::Key_Return);
+            };
+            o->repaint();
+            f.guardNowMs += settings::kClickGuardMs - 100;
+            yes();
+            f.guardNowMs += 200;
+            yes();
+            QVERIFY(log.changes.isEmpty());
+            QCOMPARE(o->stage(), Stage::Region);
+            f.guardNowMs += settings::kClickGuardMs;   // a whole second without a press
+            yes();
+            QVERIFY(f.cfg().config().onboardingCompleted);
+        }
+    }
+
     void theFirstRunQuestionsSayHowToAnswerWithTheKeys() {
         OnboardingFixture f;
         f.keepRegionQuestion = true;

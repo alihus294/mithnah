@@ -390,6 +390,35 @@ private slots:
         QCOMPARE(port.acks + port.windows, 0);
     }
 
+    /// Ruling 890: a double click on «نعم» that begins just inside the guard saves nothing with its second press; «رجوع» waits no longer than before.
+    void theSecondHalfOfARefusedYesSavesNoTime() {
+        for (const bool back : {false, true}) {
+            FakePort port;
+            port.reading = doubt();
+            port.afterAnswer = trusted();
+            SettingsFixture f;
+            f.startSettings();
+            TimeSetDialog* d = openOn(f, &port);
+            QVERIFY(d);
+            typeTime(f, d);
+            f.guardRuns = true;
+            f.guardNowMs += TimeSetFlow::kGuardMs;
+            click(d, Item::Next);
+            QCOMPARE(n(d->flow().step()), n(Step::Review));
+            paint(d);
+            f.guardNowMs += TimeSetFlow::kGuardMs - 100;
+            click(d, Item::Yes);
+            f.guardNowMs += 200;
+            click(d, back ? Item::Back : Item::Yes);
+            QCOMPARE(port.saved.size(), 0);
+            QCOMPARE(n(d->flow().step()), n(back ? Step::Entry : Step::Review));
+            if (back) continue;
+            f.guardNowMs += TimeSetFlow::kGuardMs;   // a whole second without a press
+            click(d, Item::Yes);
+            QCOMPARE(port.saved.size(), 1);
+        }
+    }
+
     void closingTheSettingsClosesItAndSavesNothing() {
         FakePort port;
         port.reading = doubt();

@@ -89,7 +89,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
     for (QLineEdit* e : {static_cast<QLineEdit*>(query_), lat_, lng_, name_}) {
         e->setFrame(false);
         e->setLayoutDirection(Qt::RightToLeft);
-        e->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        e->setAlignment(Qt::AlignLeading | Qt::AlignVCenter);   // leading is the right side here; AlignRight is mirrored for the hint text, which then stands at the left
     }
     name_->setMaxLength(config::kMaxLocationName + 20);  // longer is refused with a message, not silently cut
     query_->setMaxLength(60);
@@ -104,7 +104,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
         rebuildItems();
         update();
     });
-    connect(query_, &QLineEdit::returnPressed, this, [this] { if (!answersHeld()) activate(); });
+    connect(query_, &QLineEdit::returnPressed, this, [this] { if (!pressRefused(button_)) activate(); });
     connect(query_, &QueryEdit::moveRequested, this, [this](int d) { moveSelection(d); });
     connect(query_, &QueryEdit::sideRequested, this, [this](int dir) { queueSide(dir); });
     for (QLineEdit* e : {lat_, lng_}) connect(e, &QLineEdit::textEdited, this, [e](const QString& t) {
@@ -439,7 +439,7 @@ bool LocationOverlay::onAction(const QString& a) {
     if (a == QLatin1String("up")) moveSelection(-1);
     else if (a == QLatin1String("down")) moveSelection(1);
     else if (a == QLatin1String("activate")) {
-        if (!answersHeld()) activate();
+        if (!pressRefused(button_)) activate();
     }
     else if (a == QLatin1String("switch")) {
         if (stage_ == Stage::Search) {
@@ -453,6 +453,14 @@ bool LocationOverlay::onAction(const QString& a) {
 }
 
 bool LocationOverlay::answersHeld() const { return !painted_ || settings::guard::nowMs() - paintedAtMs_ < settings::kClickGuardMs; }
+
+bool LocationOverlay::pressRefused(int button) {
+    const bool saves = button != 1 && (stage_ == Stage::Region || stage_ == Stage::Confirm);
+    const bool again = saves && refusedYesAtMs_ >= 0 && settings::guard::nowMs() - refusedYesAtMs_ < settings::kClickGuardMs;
+    if (!answersHeld() && !again) return false;
+    if (saves) refusedYesAtMs_ = settings::guard::nowMs();   // the second press of the same double click saves no place either (ruling 890)
+    return true;
+}
 
 // ---- stage actions ---------------------------------------------------------------------------------------------------------------
 
@@ -860,14 +868,15 @@ void LocationOverlay::drawTiles(QPainter& p, const kit::Look& look, const Layout
 }
 
 void LocationOverlay::mousePressEvent(QMouseEvent* e) {
-    if (answersHeld()) return;   // also the double-click event, which Qt hands on to here
     const Layout l = computeLayout();
     for (int i = 0; i < 2; ++i) {
         if (!l.buttons[i].contains(e->pos())) continue;
+        if (pressRefused(i)) return;   // also the double-click event, which Qt hands on to here
         button_ = i;
         activate();
         return;
     }
+    if (answersHeld()) return;
     if (stage_ == Stage::Search && tiles_) {
         const int idx = tileAt(e->pos(), l);
         if (idx >= 0) {

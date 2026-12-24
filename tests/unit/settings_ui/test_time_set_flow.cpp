@@ -234,6 +234,9 @@ private slots:
         QCOMPARE(n(f.step()), n(Step::Review));
         QCOMPARE(static_cast<int>(r.saved.size()), 0);
         r.now += 1;
+        f.press(Item::Yes);   // the second half of a double click that began inside the guard (ruling 890)
+        QCOMPARE(static_cast<int>(r.saved.size()), 0);
+        r.now += TimeSetFlow::kGuardMs;   // a whole second without a press
         f.press(Item::Yes);
         QCOMPARE(static_cast<int>(r.saved.size()), 1);
         TimeSetFlow g = r.review();

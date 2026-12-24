@@ -230,7 +230,7 @@ private:
     QString focusId_;
     std::int64_t timeChangedAtMs_ = 0;   ///< when the time tab last found the time moved or its screen changed shape (click_guard.h)
     bool timeChanged_ = false;
-    qint64 stepsHeldAtMs_ = -1;   ///< when «لا» was pressed (guard clock), -1 = never: the steps to mend the time wait as long as the guard, from that press only
+    qint64 stepsHeldAtMs_ = -1;   ///< when «لا» was pressed or a «نعم» was refused (guard clock), -1 = never: the steps to mend the time wait as long as the guard
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
     int heldScroll_ = -1;          ///< where the list stays, past its end, after a message left the foot of the window; -1: no hold (the next focus move or wheel, or a list of another height, ends it)
