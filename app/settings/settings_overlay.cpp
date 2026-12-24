@@ -447,6 +447,7 @@ SettingsOverlay::View SettingsOverlay::currentView(const kit::Look& look) const 
     const Fit form = fit();   // once: fit() lays the whole tab out up to ten times
     v.rows = rowsAt(form.level);
     v.l = computeLayout(v.rows, look, form);
+    v.listHeight = v.l.viewport.height();
     // A message at the foot of the window would cut the key line in half and cover the last row: while it is up the line is not drawn and the list ends
     // above it, so the focused row is scrolled clear of it. Only here: the fit (sizes and spacing) does not change under a message.
     if (const shell::ToastHost& toast = host_.toasts(); toast.isShowing()) {
@@ -1324,7 +1325,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
     // The one exception is the update panel (advanced tab): its status line and the line about what it waits for grow and shrink under a focus that stays on the
     // button (or on the line that stands in the button's place), and the list follows them again when they, or the viewport's height, changed, so that they stay in
-    // view at every text size. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
+    // view at every text size. The viewport here is the list's own: a message over its foot comes and goes without counting (`covered` below is its rule), so
+    // the «saved, undo?» message that a row's first change raises never pulls a list the wheel had moved. A paint that finds them as they were leaves the scroll where the wheel put it. Nothing there is a question whose answer is under the
     // finger, and no time reading reaches that tab (ruling 691 is about the time tab).
     const bool onUpdate = focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install");
     const QRect shape = onUpdate ? followedShape(l, rows) : QRect();
@@ -1333,9 +1335,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     const bool messageLeft = seenMessage_ && !messageUp;
     seenMessage_ = messageUp;
     if (messageLeft && l.viewport.height() > seenViewportHeight_) heldScroll_ = scroll_;
-    const bool updateMoved = onUpdate && (shape != followedShape_ || (l.viewport.height() != followedViewportHeight_ && !messageLeft));
+    const bool updateMoved = onUpdate && (shape != followedShape_ || view.listHeight != followedViewportHeight_);
     followedShape_ = shape;
-    followedViewportHeight_ = onUpdate ? l.viewport.height() : -1;
+    followedViewportHeight_ = onUpdate ? view.listHeight : -1;
     // a message that came up over the foot of the list: a focused row that was seen whole is scrolled out from under it
     bool covered = false;
     if (l.viewport.height() < seenViewportHeight_) {

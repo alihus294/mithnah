@@ -155,6 +155,7 @@ private:
     struct View {
         QVector<Row> rows;
         Layout l;
+        int listHeight = 0;   ///< the list's viewport before a message over its foot ends it higher up
     };
     View currentView(const kit::Look& look) const;
     QRect listClip(const View& view, const kit::Look& look) const;
