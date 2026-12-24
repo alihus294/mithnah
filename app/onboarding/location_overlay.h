@@ -20,6 +20,7 @@
 #include "place_confirm/place_card.h"
 #include "onboarding/hub.h"
 #include "onboarding/location_logic.h"
+#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "shell/feature_host.h"
 #include "shell/overlay.h"
@@ -149,8 +150,7 @@ private:
     void setStage(Stage s);
     /// UX-A7: what is on the screen changed. No Enter, Space or click answers it before kClickGuardMs from its first paint, so the second press of
     /// a double press answers nothing. Esc and the arrows are never held.
-    void holdAnswers() { painted_ = false; }
-    bool answersHeld() const;
+    void holdAnswers() { guard_.renew(); }
     /// A press on button `button` (0 = «نعم») comes too soon. A refused «نعم» that saves a place starts the wait again, for «نعم» alone (ruling 890).
     bool pressRefused(int button);
     void rebuildKeys();
@@ -187,9 +187,7 @@ private:
     std::optional<City> pending_;
     QString error_;
     bool done_ = false;
-    bool painted_ = false;
-    std::int64_t paintedAtMs_ = 0;
-    std::int64_t refusedYesAtMs_ = -1;   ///< when a press on a «نعم» that saves a place was refused; -1: never
+    settings::ClickGuard guard_{{settings::ClickGuard::Counts::FromPaint, settings::ClickGuard::SafeAnswer::Waits, settings::ClickGuard::Refusal::StartsAgain}};
     shell::KeyMap keys_;
     QueryEdit* query_;
     QLineEdit* lat_;

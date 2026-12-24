@@ -13,7 +13,6 @@
 #include <limits>
 
 #include "errors/catalogue.h"
-#include "settings/click_guard.h"
 #include "settings/file_chooser.h"
 #include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
@@ -180,25 +179,20 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     host_.window.installEventFilter(this);
     // Every card that closes (the phone's time panel, the USB card, a PIN prompt ...) may have closed under a press whose second half now falls on the tab: the
     // tab holds its buttons back whatever closed (review S1; one rule for every card, nobody has to know the tab is beneath).
-    connect(&host_.overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { startTimeGuard(); });
+    connect(&host_.overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { timeGuard_.hold(); });
     // A toast lies above everything, closes on one press and is no overlay (review T1: the stick's «update is ready», the guard's own refusal): its second press
     // falls on the tab as well, so its dismissal holds the buttons back too.
-    connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { startTimeGuard(); });
+    connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { timeGuard_.hold(); });
     // the list and the key line make room for a message while it is up (currentView)
     connect(&host_.toasts(), &shell::ToastHost::changed, this, [this] { update(); });
 
     applyGate(gate_.probe(host_.config.config().supportContact));
 }
 
-void SettingsOverlay::startTimeGuard() {
-    timeChanged_ = true;
-    timeChangedAtMs_ = guard::nowMs();
-}
-
 // A proposal that came, was answered or ended: the panel that covered the tab may have closed under a press, and the next press of the same click (the second of a
 // double click) falls on the button beneath. The tab holds its buttons back every time, whether or not the reading changed (review R1, ruling 735).
 void SettingsOverlay::onProposalsChanged() {
-    startTimeGuard();
+    timeGuard_.hold();
     refreshClock();
 }
 
@@ -213,7 +207,7 @@ bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
     // Every activation of the window holds the buttons back: a click or key that only wakes the window never answers a time question, whatever the re-read finds
     // (ruling 735: the operator comes back from Windows' own dialog, behind which the minute reading may already have caught the new time)
     if (event->type() == QEvent::WindowActivate && watched == &host_.window) {
-        startTimeGuard();
+        timeGuard_.hold();
         refreshClock();
     }
     return shell::Overlay::eventFilter(watched, event);
@@ -229,7 +223,7 @@ void SettingsOverlay::applyGate(const GateStatus& s) {
         // While the clock is not set the wall shows no prayer times, and «الوقت» is the one tab that mends it: settings opens there (1.0.6, E-1a). Only Unset:
         // a doubt is asked about on the wall and leaves the times up. The focus is never on a button that confirms a time (ensureFocus).
         if (model_.clockIsUnset()) {
-            startTimeGuard();   // the second press of a double click on «الإعدادات» falls on this tab, where Windows' time may be offered
+            timeGuard_.hold();   // the second press of a double click on «الإعدادات» falls on this tab, where Windows' time may be offered
             setTab(Tab::Time);
         }
     } else {
@@ -524,9 +518,6 @@ void SettingsOverlay::moveFocus(int delta) {
     update();
 }
 
-bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::nowMs() - timeChangedAtMs_ < kClickGuardMs; }
-bool SettingsOverlay::stepsHeld() const { return stepsHeldAtMs_ >= 0 && guard::nowMs() - stepsHeldAtMs_ < kClickGuardMs; }
-
 bool SettingsOverlay::scrolledToFocus() {
     if (!open_) return false;
     const kit::Look look(&host_.theme, window()->size());
@@ -605,7 +596,7 @@ void SettingsOverlay::refreshClock() {
         // A tab that already had a reading and found it changed (the window active again after Windows' dialog, a proposal that ended, the minute reading)
         // refuses the buttons that confirm a time for a moment: the click that woke the window must not land on a time nobody has read. The first reading
         // of a tab and an ordinary running minute start nothing.
-        if (shape != -1) startTimeGuard();
+        if (shape != -1) timeGuard_.hold();
         focusId_.clear();
         ensureFocus(currentRows());
         focusSeen_ = focusId_;   // the screen under the operator's eyes does not jump to the control that has the focus now
@@ -958,12 +949,11 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
     // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
-    if (stepsHeld() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
+    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
-    if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
+    if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeGuard_.refused(true)) {
         // The second press of a double click that began inside the guard is no answer either, nor does it press a step the list brought under it (ruling 890).
-        startTimeGuard();
-        stepsHeldAtMs_ = guard::nowMs();
+        stepsGuard_.hold();
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
         return;
     }
@@ -1020,8 +1010,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         });
     } else if (rowId == QLatin1String("time.no")) {
         model_.showClockFix();   // nothing is confirmed
-        startTimeGuard();        // the list moves under the pointer and the focus with it: the second press of this one answers nothing
-        stepsHeldAtMs_ = guard::nowMs();
+        timeGuard_.hold();        // the list moves under the pointer and the focus with it: the second press of this one answers nothing
+        stepsGuard_.hold();
         goToFirstStep();
     } else if (rowId == QLatin1String("time.confirm")) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
@@ -1109,7 +1099,7 @@ void SettingsOverlay::answerTime(const common::Status& s) {
         focusId_.clear();
         ensureFocus(currentRows());
         // the model read again inside the call, so the screen now shows the new time: a second click at once would confirm a time nobody has read
-        startTimeGuard();
+        timeGuard_.hold();
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
     }
     else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
@@ -1488,7 +1478,7 @@ void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
         if (!g.rect.contains(pt)) continue;
         const Row& row = rows[g.index];
         if (!row.focusable()) return;
-        if (!stepsHeld()) focusId_ = row.id;   // the second press of the one on «لا» may land on «نعم»: the focus stays on the first step
+        if (!stepsGuard_.held()) focusId_ = row.id;   // the second press of the one on «لا» may land on «نعم»: the focus stays on the first step
         if (row.kind == RowKind::Stepper) {
             if (g.plus.contains(pt)) adjustRow(row.id, +1);
             else if (g.minus.contains(pt)) adjustRow(row.id, -1);

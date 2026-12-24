@@ -18,11 +18,12 @@
 // the buttons say what the keys do at that moment. Every other question has the focus on «نعم» all the time, and the arrows do nothing.
 #pragma once
 
-#include <QElapsedTimer>
 #include <QRect>
 
 #include <functional>
+#include <utility>
 
+#include "settings/click_guard.h"
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
 
@@ -36,7 +37,7 @@ public:
     static constexpr qint64 kCloseAfterMs = 5LL * 60 * 1000;
     /// A click on «نعم», or an Enter press, this soon after the card appeared is not an answer to it (as the place confirmation, ruling 202;
     /// ruling 435).
-    static constexpr int kClickGuardMs = 1000;
+    static constexpr int kClickGuardMs = settings::kClickGuardMs;
 
     enum class Focus { Yes, No };   ///< the button that has the focus when the question opens
 
@@ -60,7 +61,7 @@ public:
     /// The card: title, text, the closing line, both buttons and the key names under them.
     QRect cardRect() const { return computeLayout().card; }
     /// Tests: the clock of the one-second guard (milliseconds, monotonic); the guard counts again from now. Default: a steady clock.
-    void setGuardClock(std::function<qint64()> nowMs);
+    void setGuardClock(std::function<qint64()> nowMs) { guard_.setClock(std::move(nowMs)); }
 
 signals:
     /// Exactly once per question: true only from Enter with the focus on «نعم», or the «نعم» button.
@@ -89,10 +90,8 @@ private:
     const Focus opensOn_;
     Focus focus_;
     bool answered_ = false;
-    qint64 nowMs() const { return clock_ ? clock_() : steady_.elapsed(); }
-    std::function<qint64()> clock_;
-    QElapsedTimer steady_;
-    qint64 shownAtMs_ = 0;   ///< when the card came on the screen (the guard counts from here)
+    /// Counted from when the card came on the screen; the button «لا» and Esc never wait. A refused click changes nothing (ruling 890 is not applied here).
+    settings::ClickGuard guard_{{settings::ClickGuard::Counts::FromOpening, settings::ClickGuard::SafeAnswer::Free, settings::ClickGuard::Refusal::ChangesNothing}};
     bool enterDown_ = false;  ///< Enter was pressed for this card, after the guard: its release answers the focused button
 };
 

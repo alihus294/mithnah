@@ -28,14 +28,7 @@ QString keyName(int key) {
 UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body, Focus opensOn, QWidget* parent)
     : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)), opensOn_(opensOn), focus_(opensOn) {
     setMouseTracking(true);   // a mouse movement over the card is input for the idle time too (the manager's application filter sees it)
-    steady_.start();
-    shownAtMs_ = nowMs();
     qApp->installEventFilter(this);   // removed with this object
-}
-
-void UsbPrompt::setGuardClock(std::function<qint64()> nowMs) {
-    clock_ = std::move(nowMs);
-    shownAtMs_ = this->nowMs();
 }
 
 QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(static_cast<int>(kCloseAfterMs / 60000)); }
@@ -58,7 +51,7 @@ bool UsbPrompt::handleKey(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
         // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never comes here:
         // the key router keeps it (ruling 701).
-        if (nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
+        if (!guard_.held()) enterDown_ = true;
         return true;
     }
     if (opensOn_ == Focus::No) {   // ruling 763; «نعم» is drawn at the right, so the right arrow goes to it and the left one to «لا»
@@ -71,7 +64,7 @@ bool UsbPrompt::handleKey(QKeyEvent* e) {
         }
         // As with Enter, only a fresh press after the guard counts: a key meant for the screen before this one, or held since then, does not bring
         // the focus to «نعم».
-        if (to != focus_ && !e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) {
+        if (to != focus_ && !e->isAutoRepeat() && !guard_.held()) {
             focus_ = to;
             enterDown_ = false;   // an Enter pressed on one button does not answer the other
             update();
@@ -101,14 +94,14 @@ bool UsbPrompt::requestClose() {
     return true;
 }
 
-void UsbPrompt::showEvent(QShowEvent*) { shownAtMs_ = nowMs(); }
+void UsbPrompt::showEvent(QShowEvent*) { guard_.hold(); }
 
 void UsbPrompt::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     if (l.no.contains(e->pos())) {
         answerNo();
     } else if (l.yes.contains(e->pos())) {
-        if (nowMs() - shownAtMs_ < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
+        if (guard_.refused(true)) return;   // too soon after the card appeared: not an answer to this card
         answerYes();
     }
 }

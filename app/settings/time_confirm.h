@@ -85,8 +85,6 @@ private:
     Layout computeLayout() const;
     void gone();
     bool declining_ = false;   ///< «لا» or Esc was pressed: the panel is on its way out
-    bool applyGuarded() const;     // «نعم» is ignored: the content is newer than kClickGuardMs
-    bool declineGuarded() const;   // «لا» is ignored: a replacement is newer than kClickGuardMs
 
     QPointer<TimeProposalBackend> backend_;
     theme::ThemeController* theme_;
@@ -95,12 +93,9 @@ private:
     shell::KeyMap keys_;
     bool answered_ = false;
     bool applyFocused_ = false;   // opens on «لا»
-    std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
-    std::int64_t refusedAtMs_ = -1;   // when a press on «نعم» was refused (ruling 890): «نعم» alone waits from then too; -1 = never
-    bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
-    bool woken_ = false;           // the window became active again: both answers wait kClickGuardMs from then (ruling 735); Esc stays free
+    /// Counted from the opening; a replacement, the window's activation, a toast or a card that closed over it hold both answers (ruling 735). Esc stays free.
+    ClickGuard guard_{{ClickGuard::Counts::FromOpening, ClickGuard::SafeAnswer::WaitsAfterHold, ClickGuard::Refusal::StartsAgain}};
     QPointer<QWidget> watched_;    // the window whose activation is watched, and whose toasts and cards are
-    void hold();                   // both answers wait kClickGuardMs from now
     void unwatch();
     // The difference line: from the two times on screen, but held still against the jitter of two reads taken a few milliseconds apart (the proposed time and
     // the wall's are read one after the other, so near a half minute the line would flip between two lengths): a new value is taken only when it differs from

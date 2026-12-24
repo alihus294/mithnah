@@ -14,7 +14,6 @@
 #include "text/arabic_digits.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
-#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "shell/error_presenter.h"
 #include "shell/place_text.h"
@@ -452,15 +451,7 @@ bool LocationOverlay::onAction(const QString& a) {
     return true;
 }
 
-bool LocationOverlay::answersHeld() const { return !painted_ || settings::guard::nowMs() - paintedAtMs_ < settings::kClickGuardMs; }
-
-bool LocationOverlay::pressRefused(int button) {
-    const bool saves = button != 1 && (stage_ == Stage::Region || stage_ == Stage::Confirm);
-    const bool again = saves && refusedYesAtMs_ >= 0 && settings::guard::nowMs() - refusedYesAtMs_ < settings::kClickGuardMs;
-    if (!answersHeld() && !again) return false;
-    if (saves) refusedYesAtMs_ = settings::guard::nowMs();   // the second press of the same double click saves no place either (ruling 890)
-    return true;
-}
+bool LocationOverlay::pressRefused(int button) { return guard_.refused(button != 1 && (stage_ == Stage::Region || stage_ == Stage::Confirm)); }
 
 // ---- stage actions ---------------------------------------------------------------------------------------------------------------
 
@@ -748,10 +739,7 @@ void LocationOverlay::showEvent(QShowEvent*) {
 }
 
 void LocationOverlay::paintEvent(QPaintEvent*) {
-    if (!painted_) {   // counted from the first paint, not from the change: a slow PC draws it late
-        painted_ = true;
-        paintedAtMs_ = settings::guard::nowMs();
-    }
+    guard_.painted();
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = computeLayout();
     QPainter p(this);
@@ -876,7 +864,7 @@ void LocationOverlay::mousePressEvent(QMouseEvent* e) {
         activate();
         return;
     }
-    if (answersHeld()) return;
+    if (guard_.held()) return;
     if (stage_ == Stage::Search && tiles_) {
         const int idx = tileAt(e->pos(), l);
         if (idx >= 0) {

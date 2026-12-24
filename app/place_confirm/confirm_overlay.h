@@ -15,6 +15,7 @@
 #include <cstdint>
 
 #include "place_confirm/place_card.h"
+#include "settings/click_guard.h"
 #include "shell/feature_host.h"
 #include "shell/overlay.h"
 
@@ -36,7 +37,7 @@ public:
     int button() const { return button_; }
     bool decided() const { return decided_; }
     /// How long after a card appears a click on «نعم» is ignored.
-    static constexpr int kClickGuardMs = 1000;
+    static constexpr int kClickGuardMs = settings::kClickGuardMs;
 
     /// A newer proposal replaces the one on screen: new card, focus back to the default.
     void setCard(const Card& card, DefaultFocus focus);
@@ -76,7 +77,8 @@ private:
     Card card_;
     int button_ = 0;
     bool decided_ = false;
-    std::int64_t shownAtMs_ = 0;   // when the card on screen was set, or a click on «نعم» came too soon (settings/click_guard.h's clock)
+    /// For the mouse only, and «لا» never waits.
+    settings::ClickGuard guard_{{settings::ClickGuard::Counts::FromOpening, settings::ClickGuard::SafeAnswer::Free, settings::ClickGuard::Refusal::StartsAgain}};
     shell::KeyMap keys_;
 };
 

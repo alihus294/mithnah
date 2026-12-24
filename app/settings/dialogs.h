@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 
+#include "settings/click_guard.h"
 #include "settings/pin_entry_panel.h"
 #include "settings/pin_flow.h"
 #include "shell/overlay.h"
@@ -91,8 +92,8 @@ private:
     int selected_ = 0;
     int first_ = 0;
     bool chosen_ = false;
-    bool painted_ = false;             ///< the list has been drawn at least once
-    std::int64_t paintedAtMs_ = 0;     ///< when it was first drawn (guard::nowMs)
+    /// A row waits for the first paint of the list and a second after it; «إلغاء» and the keys never wait.
+    ClickGuard guard_{{ClickGuard::Counts::FromPaint, ClickGuard::SafeAnswer::Waits, ClickGuard::Refusal::ChangesNothing}};
     shell::KeyMap keys_;
 };
 

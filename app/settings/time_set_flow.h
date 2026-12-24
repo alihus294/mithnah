@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "common/result.h"
+#include "settings/click_guard.h"
 #include "settings/time_set_form.h"
 #include "time/time_source.h"
 
@@ -14,7 +15,7 @@ namespace mithnah::settings {
 
 class TimeSetFlow {
 public:
-    static constexpr std::int64_t kGuardMs = 1000;
+    static constexpr std::int64_t kGuardMs = kClickGuardMs;
     enum class Step { Entry, Review, Closed };
     /// What has the focus; the boxes are in the order of TimeSetForm::Box.
     enum class Item { Day, Month, Year, Hour, Minute, Meridiem, Next, Back, Yes };
@@ -41,9 +42,9 @@ public:
     std::optional<common::Error> takeError();
     bool saved() const { return saved_; }
 
-    void painted();   ///< the step is on the screen: the guard counts from the first call of each step
+    void painted() { guard_.painted(); }   ///< the step is on the screen: the guard counts from the first call of each step
     void hold();      ///< a card, a toast or the window's activation: the guard again, and the review is back on «رجوع»
-    bool guarded() const;
+    bool guarded() const { return guard_.held(); }
 
     void move(int delta);             ///< +1 to the next control (the left arrow), -1 back; it does not go round
     void vertical(bool up);           ///< a box: + or −; a button of the entry step: up goes back to the boxes; the review: to the other button
@@ -73,11 +74,9 @@ private:
     std::optional<time::WallEntry> entry_;
     std::optional<common::Error> error_;
     bool saved_ = false;
-    bool painted_ = false;
-    std::int64_t sinceMs_ = 0;
-    bool refused(Item item);   ///< a press on `item` comes too soon; a refused «نعم» waits a whole guard again, «رجوع» does not
-    bool yesRefused_ = false;
-    std::int64_t refusedYesAtMs_ = 0;
+    ClickGuard guard_;
+    /// A press on `item` comes too soon; a refused «نعم» waits a whole guard again, «رجوع» does not (ruling 890).
+    bool refused(Item item) { return guard_.refused(step_ == Step::Review && item == Item::Yes); }
 };
 
 }  // namespace mithnah::settings

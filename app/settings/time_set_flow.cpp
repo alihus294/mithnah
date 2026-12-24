@@ -5,7 +5,7 @@
 
 namespace mithnah::settings {
 
-TimeSetFlow::TimeSetFlow(TimeSetForm form, Port port) : form_(std::move(form)), port_(std::move(port)) {}
+TimeSetFlow::TimeSetFlow(TimeSetForm form, Port port) : form_(std::move(form)), port_(std::move(port)), guard_({ClickGuard::Counts::FromPaint, ClickGuard::SafeAnswer::Waits, ClickGuard::Refusal::StartsAgain}, port_.nowMs) {}
 
 std::optional<common::Error> TimeSetFlow::takeError() {
     std::optional<common::Error> e;
@@ -13,34 +13,14 @@ std::optional<common::Error> TimeSetFlow::takeError() {
     return e;
 }
 
-void TimeSetFlow::painted() {
-    if (painted_) return;
-    painted_ = true;
-    sinceMs_ = port_.nowMs();
-}
-
 void TimeSetFlow::hold() {
-    if (painted_) sinceMs_ = port_.nowMs();
+    guard_.hold();
     if (step_ == Step::Review) focus_ = Item::Back;
-}
-
-bool TimeSetFlow::guarded() const { return !painted_ || port_.nowMs() - sinceMs_ < kGuardMs; }
-
-bool TimeSetFlow::refused(Item item) {
-    const bool saves = step_ == Step::Review && item == Item::Yes;
-    const bool again = saves && yesRefused_ && port_.nowMs() - refusedYesAtMs_ < kGuardMs;
-    if (!guarded() && !again) return false;
-    if (saves) {   // the second press of the same double click saves no time either (ruling 890)
-        yesRefused_ = true;
-        refusedYesAtMs_ = port_.nowMs();
-    }
-    return true;
 }
 
 void TimeSetFlow::go(Step step, Item focus) {
     step_ = step;
-    painted_ = false;
-    yesRefused_ = false;
+    guard_.renew();
     setFocus(focus);
 }
 
@@ -109,7 +89,7 @@ void TimeSetFlow::press(Item item) {
 }
 
 void TimeSetFlow::pressStep(TimeSetForm::Box box, bool up) {
-    if (guarded() || step_ != Step::Entry || !form_.has(box)) return;
+    if (guard_.held() || step_ != Step::Entry || !form_.has(box)) return;
     note_ = Note::None;
     setFocus(static_cast<Item>(box));
     form_.step(box, up);

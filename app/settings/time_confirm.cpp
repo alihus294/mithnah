@@ -18,17 +18,9 @@ const QString& moveHint() {
     static const QString s = QString::fromUtf8("التنقل بين «نعم» و«لا»");
     return s;
 }
-
-std::int64_t guardNowMs() { return guard::nowMs(); }
 }  // namespace
 
 void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guard::setClock(std::move(clock)); }
-
-bool TimeConfirmPanel::applyGuarded() const {
-    const std::int64_t now = guardNowMs();
-    return now - shownAtMs_ < kClickGuardMs || (refusedAtMs_ >= 0 && now - refusedAtMs_ < kClickGuardMs);
-}
-bool TimeConfirmPanel::declineGuarded() const { return (replaced_ || woken_) && guardNowMs() - shownAtMs_ < kClickGuardMs; }
 
 void TimeConfirmPanel::aboutToOpen() {
     unwatch();
@@ -36,16 +28,11 @@ void TimeConfirmPanel::aboutToOpen() {
     if (!watched_ || watched_ == this) return;
     watched_->installEventFilter(this);
     // A toast or another card that closes under a press leaves its second press to this panel when it lies over a button (T1, 735's rule): both answers wait.
-    if (auto* toasts = watched_->findChild<shell::ToastHost*>()) connect(toasts, &shell::ToastHost::dismissed, this, [this] { hold(); });
+    if (auto* toasts = watched_->findChild<shell::ToastHost*>()) connect(toasts, &shell::ToastHost::dismissed, this, [this] { guard_.hold(); });
     if (auto* overlays = watched_->findChild<shell::OverlayManager*>())
         connect(overlays, &shell::OverlayManager::closed, this, [this](const QString& id) {
-            if (id != overlayId()) hold();
+            if (id != overlayId()) guard_.hold();
         });
-}
-
-void TimeConfirmPanel::hold() {
-    woken_ = true;
-    shownAtMs_ = guardNowMs();
 }
 
 void TimeConfirmPanel::aboutToClose() { unwatch(); }
@@ -64,7 +51,7 @@ void TimeConfirmPanel::unwatch() {
 
 // The operator comes back from Windows' own dialog (or any other window) and the first click only wakes this one: it answers nothing, «لا» included.
 bool TimeConfirmPanel::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::WindowActivate && watched == watched_.data()) hold();
+    if (event->type() == QEvent::WindowActivate && watched == watched_.data()) guard_.hold();
     return shell::Overlay::eventFilter(watched, event);
 }
 QRect TimeConfirmPanel::applyButtonRect() const {
@@ -82,7 +69,6 @@ TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeCon
       backend_(backend),
       theme_(theme),
       format_(std::move(format)) {
-    shownAtMs_ = guardNowMs();
     if (backend_) {
         if (const auto cur = backend_->current()) info_ = *cur;
         updateDifference(true);
@@ -126,8 +112,7 @@ void TimeConfirmPanel::refresh() {
         // A newer proposal took the place of the one this panel shows (the server keeps one): the panel takes it over, back on the safe answer, and
         // is not closed (closing it here let the first panel's closing hide the second proposal, which was then never seen).
         applyFocused_ = false;
-        shownAtMs_ = guardNowMs();   // the new content counts from when it is on screen
-        replaced_ = true;
+        guard_.hold();   // the new content counts from when it is on screen
         update();
     } else {
         update(oldCard.united(computeLayout().card));   // the card only, old and new: the scrim behind it does not change
@@ -160,10 +145,7 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
 
 common::Status TimeConfirmPanel::apply() {
     if (answered_ || !backend_) return common::Status::failure("time.no_pending_proposal", "panel without proposal");
-    if (applyGuarded()) {   // not an answer: nothing is shown or closed
-        refusedAtMs_ = guardNowMs();   // and the second press of the same double click is none either (ruling 890)
-        return common::Status::failure("time.too_soon", "answer within the click guard");
-    }
+    if (guard_.refused(true)) return common::Status::failure("time.too_soon", "answer within the click guard");   // not an answer: nothing is shown or closed
     answered_ = true;
     const common::Status s = backend_->confirm(info_.id);
     // The proposal is over when it was applied or when core says it is gone (expired, replaced, nothing pending: ruling 597). A failed save leaves it
@@ -192,7 +174,7 @@ bool TimeConfirmPanel::onAction(const QString& action) {
         update();
     } else if (action == QLatin1String("answer")) {
         if (applyFocused_) apply();
-        else if (!declineGuarded()) decline();
+        else if (!guard_.refused(false)) decline();
     }
     return true;  // modal: swallow everything else
 }
@@ -281,7 +263,7 @@ void TimeConfirmPanel::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     const QPoint pt = e->pos() - l.card.topLeft();
     if (l.decline.contains(pt)) {
-        if (!declineGuarded()) decline();
+        if (!guard_.refused(false)) decline();
     } else if (l.apply.contains(pt)) {
         apply();
     }

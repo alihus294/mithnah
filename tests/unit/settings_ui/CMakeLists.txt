@@ -9,6 +9,7 @@ set_property(TEST test_settings_ui APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=sup
 mithnah_add_unit_test(test_typing_hint LIBRARIES mithnah_app_settings)
 
 # The boxes of «ضبط التاريخ والوقت» without the screen (1.0.6, E-1b).
+mithnah_add_unit_test(test_click_guard LIBRARIES mithnah_app_settings)   # the one click guard, with the options of every screen that uses it
 mithnah_add_unit_test(test_time_set_form LIBRARIES mithnah_app_settings)
 mithnah_add_unit_test(test_time_set_flow LIBRARIES mithnah_app_settings)
 set_property(TEST test_time_set_flow APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
