@@ -176,7 +176,8 @@ PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
         *r = QRect(pad, y, inner, h);
         y += h;
     };
-    place(&l.title, title_, theme::type::kTitle);
+    l.title = QRect(pad, y, inner, kit::blockHeight(title_, kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary), inner));
+    y += l.title.height();
     place(&l.body, shown.body ? text_ : QString(), theme::type::kBody);
     place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), note);
     l.messageText = shown.idle ? QString() : shell::ErrorPresenter::panelTextGivingWay(message_, shown.messageDropped);
@@ -222,7 +223,7 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     kit::drawCard(&p, look, l.card);
     const QPoint o = l.card.topLeft();
     auto st = [&](double design, const QColor& c) { return kit::style(look, design, c, Qt::AlignHCenter); };
-    kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
+    kit::drawBlock(&p, l.title.translated(o), title_, kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary));
     if (!l.body.isEmpty()) kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
     if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(l.large ? kit::kNoteText : theme::type::kSmall, look.pal.textMuted));
     kit::drawBlock(&p, l.message.translated(o), l.messageText, st(l.large ? kit::kNoteText : theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));

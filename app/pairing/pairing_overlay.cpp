@@ -226,9 +226,10 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     const int btnH = kit::linePitch(look, theme::type::kBody) + look.px(26);
     const QRect content(margin, margin, width() - 2 * margin, height() - 3 * margin - btnH);
     const QRect closeBtn(margin, height() - margin - btnH, look.px(300), btnH);
-    auto block = [&](QRect* r, int* y, const QString& s, double px, const QColor& c, Qt::Alignment a = Qt::AlignRight) {
-        const int h = kit::blockHeight(s, kit::style(look, px, c, a), r->width());
-        kit::drawBlock(&p, QRect(r->left(), *y, r->width(), h), s, kit::style(look, px, c, a));
+    auto block = [&](QRect* r, int* y, const QString& s, double px, const QColor& c, Qt::Alignment a = Qt::AlignRight, bool head = false) {
+        const text::TextStyle style = head ? kit::titleStyle(look, px, c, a) : kit::style(look, px, c, a);
+        const int h = kit::blockHeight(s, style, r->width());
+        kit::drawBlock(&p, QRect(r->left(), *y, r->width(), h), s, style);
         *y += h + look.px(10);
     };
 
@@ -238,7 +239,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         QRect text = content;
         int y = text.top();
         const bool asking = hub_->firewallStatus() == FirewallStatus::Asking;
-        block(&text, &y, str(asking ? Str::FirewallAskingTitle : Str::FirewallMissingTitle), theme::type::kHeading, look.pal.textPrimary);
+        block(&text, &y, str(asking ? Str::FirewallAskingTitle : Str::FirewallMissingTitle), theme::type::kHeading, look.pal.textPrimary, Qt::AlignRight, true);
         block(&text, &y, str(asking ? Str::FirewallAskingText : Str::FirewallMissingText), theme::type::kBody * 1.25, look.pal.textSecondary);
         if (!asking) {
             block(&text, &y, str(Str::FirewallMissingNote), theme::type::kBody * 0.9, look.pal.textMuted);
@@ -253,8 +254,8 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         const QRect text(content.left() + qrSide + gap, content.top(), content.width() - qrSide - gap, textLimit() - content.top());
         auto column = [&](double k, bool draw) {
             int y = text.top();
-            auto para = [&](const QString& s, double px, const QColor& c) {
-                const text::TextStyle style = kit::style(look, px * k, c, Qt::AlignRight);
+            auto para = [&](const QString& s, double px, const QColor& c, bool head = false) {
+                const text::TextStyle style = head ? kit::titleStyle(look, px * k, c, Qt::AlignRight) : kit::style(look, px * k, c, Qt::AlignRight);
                 const int h = kit::blockHeight(s, style, text.width());
                 if (draw) kit::drawBlock(&p, QRect(text.left(), y, text.width(), h), s, style);
                 y += h + qRound(look.px(10) * k);
@@ -262,7 +263,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
             auto line = [&](const QRect& r, const QString& s, const text::TextStyle& style) {
                 if (draw) kit::drawLine(&p, r, s, style);
             };
-            para(str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary);
+            para(str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary, true);
             para(str(Str::StepScan), theme::type::kBody * 0.8, look.pal.textSecondary);
             para(str(Str::StepType), theme::type::kBody * 0.8, look.pal.textSecondary);
             y += qRound(look.px(4) * k);
@@ -310,7 +311,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     } else if (st.network == N::Offline) {
         QRect text = content;
         int y = text.top();
-        block(&text, &y, str(Str::OfflineTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
+        block(&text, &y, str(Str::OfflineTitle), theme::type::kHeading * 0.8, look.pal.textPrimary, Qt::AlignRight, true);
         for (const QString& s : offlineParagraphs()) {
             const bool note = s == str(Str::HotspotNote);
             const bool firewall = s == str(Str::OfflineFirewall);
@@ -322,7 +323,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     } else {
         QRect text = content;
         int y = text.top();
-        block(&text, &y, str(Str::StoppedTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
+        block(&text, &y, str(Str::StoppedTitle), theme::type::kHeading * 0.8, look.pal.textPrimary, Qt::AlignRight, true);
         block(&text, &y, str(Str::StoppedText), theme::type::kBody, look.pal.textSecondary);
         if (!error_.isEmpty()) block(&text, &y, error_, kit::kNoteText, look.pal.dangerText);
     }

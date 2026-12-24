@@ -203,11 +203,7 @@ bool TimeConfirmPanel::requestClose() {
 namespace {
 // The sizes of this panel (design px at 1920x1080): the small lines are the shared 32; where that does not fit, 30 (1.0.5) before the title is given up.
 double smallSize(bool large) { return large ? kit::kNoteText : theme::type::kSmall; }
-text::TextStyle headStyle(const kit::Look& look, bool large) {
-    text::TextStyle st = kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter);
-    if (large) st.weight = text::kStrong;
-    return st;
-}
+text::TextStyle headStyle(const kit::Look& look) { return kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary); }
 }  // namespace
 
 TimeConfirmPanel::Layout TimeConfirmPanel::computeLayout() const {
@@ -235,7 +231,7 @@ TimeConfirmPanel::Layout TimeConfirmPanel::computeLayout() const {
             y += h;
         };
         if (form.title && !t.title.isEmpty()) {
-            const int h = kit::blockHeight(t.title, headStyle(look, form.large), inner);
+            const int h = kit::blockHeight(t.title, headStyle(look), inner);
             l.title = QRect(pad, y, inner, h);
             y += h;
         }
@@ -265,7 +261,7 @@ void TimeConfirmPanel::paintEvent(QPaintEvent*) {
     const QPoint o = l.card.topLeft();
     auto st = [&](double d, const QColor& c) { return kit::style(look, d, c, Qt::AlignHCenter); };
     const Texts t = texts();
-    if (!l.title.isEmpty()) kit::drawBlock(&p, l.title.translated(o), t.title, headStyle(look, l.large));
+    if (!l.title.isEmpty()) kit::drawBlock(&p, l.title.translated(o), t.title, headStyle(look));
     kit::drawBlock(&p, l.body.translated(o), t.body, st(theme::type::kBody, look.pal.textSecondary));
     kit::drawBlock(&p, l.now.translated(o), t.now, st(theme::type::kBody, look.pal.textPrimary));
     if (!l.proposed.isEmpty()) kit::drawBlock(&p, l.proposed.translated(o), t.proposed, st(theme::type::kBody, look.pal.accentBright));

@@ -34,6 +34,8 @@ struct Look {
 
 /// A style for one line or block. `align` is physical (Qt::AlignRight is where Arabic starts).
 text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt::Alignment align = Qt::AlignRight);
+/// A screen's or a dialog's title: the strong weight. Measure it with this too.
+text::TextStyle titleStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align = Qt::AlignHCenter);
 /// Height of one line of a UI text of design size `designPx` (the policy pitch).
 int linePitch(const Look& look, double designPx);
 

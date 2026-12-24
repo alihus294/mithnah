@@ -86,7 +86,8 @@ PinHelpOverlay::Layout PinHelpOverlay::layoutFor(const QVector<Line>& lines, con
         if (line.part == Part::Title) design = step.title;
         else if (line.part == Part::Name) design = step.name;
         else if (line.part == Part::Stick || line.part == Part::Contact) design = step.small;
-        const int h = kit::blockHeight(line.text, kit::style(look, design, look.pal.textPrimary), inner);
+        const text::TextStyle measured = line.part == Part::Title ? kit::titleStyle(look, design, look.pal.textPrimary) : kit::style(look, design, look.pal.textPrimary);
+        const int h = kit::blockHeight(line.text, measured, inner);
         l.lines.push_back({line, QRect(pad, y, inner, h), design});
         y += h;
         if (line.part == Part::Title || line.part == Part::Step2) y += pad / 2;
@@ -131,7 +132,8 @@ void PinHelpOverlay::paintEvent(QPaintEvent*) {
             case Part::Stick: case Part::Contact: color = look.pal.textSecondary; break;
             case Part::Step1: case Part::Step2: case Part::Removes: break;
         }
-        kit::drawBlock(&p, placed.rect, placed.line.text, kit::style(look, placed.design, color, align));
+        const bool head = placed.line.part == Part::Title;
+        kit::drawBlock(&p, placed.rect, placed.line.text, head ? kit::titleStyle(look, placed.design, color, align) : kit::style(look, placed.design, color, align));
     }
     kit::drawButton(&p, look, l.back, str(Str::Back), kit::ButtonKind::Primary, true);
 }

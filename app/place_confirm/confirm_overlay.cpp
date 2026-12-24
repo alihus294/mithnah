@@ -74,7 +74,7 @@ ConfirmOverlay::Layout ConfirmOverlay::computeLayout() const {
     const int W = std::min(width() - 2 * margin, look.px(1500));
     const int x0 = (width() - W) / 2;
     int y = margin;
-    const int th = kit::blockHeight(str(Str::Title), kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter), W);
+    const int th = kit::blockHeight(str(Str::Title), kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary), W);
     l.title = QRect(x0, y, W, th);
     y += th;
     y += kit::blockHeight(QString(), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W) + look.px(theme::space::k3);
@@ -102,7 +102,7 @@ void ConfirmOverlay::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.fillRect(rect(), look.pal.bgBase);
     p.setRenderHint(QPainter::Antialiasing);
-    kit::drawBlock(&p, l.title, str(Str::Title), kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.title, str(Str::Title), kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary));
     paintCard(&p, look, l.card, card_);
     for (int i = 0; i < 2; ++i)
         kit::drawButton(&p, look, l.buttons[i], str(i == 0 ? Str::Yes : Str::No), i == 0 ? kit::ButtonKind::Primary : kit::ButtonKind::Normal, button_ == i, true,

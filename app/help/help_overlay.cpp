@@ -160,7 +160,7 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
         if (r.bottom() < 0 || r.top() > height()) continue;
         switch (l.kind) {
             case Line::Kind::Title:
-                kit::drawLine(&p, QRect(x0, r.top(), W, kit::linePitch(look, theme::type::kTitle)), l.a, kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter));
+                kit::drawLine(&p, QRect(x0, r.top(), W, kit::linePitch(look, theme::type::kTitle)), l.a, kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary));
                 kit::drawBlock(&p, QRect(x0, r.top() + kit::linePitch(look, theme::type::kTitle), W, l.height), l.b, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
                 break;
             case Line::Kind::Section:

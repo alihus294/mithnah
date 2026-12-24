@@ -19,6 +19,12 @@ text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt
     return s;
 }
 
+text::TextStyle titleStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align) {
+    text::TextStyle st = style(look, designPx, color, align);
+    st.weight = text::kStrong;
+    return st;
+}
+
 int linePitch(const Look& look, double designPx) {
     static QHash<int, int> cache;  // pitch by pixel size: a pure function of the bundled font, so caching is safe
     const int px = look.textPx(designPx);

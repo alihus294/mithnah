@@ -25,11 +25,7 @@ constexpr int kRepeatMs = 120;
 // The sizes of this dialog (design px at 1920x1080). A note is the shared 32; where that does not fit, 30 (1.0.5) before the title is given up.
 constexpr double kNoteClose = theme::type::kSmall;
 double noteSize(bool large) { return large ? kit::kNoteText : kNoteClose; }
-text::TextStyle headStyle(const kit::Look& look, const QColor& c, bool large) {
-    text::TextStyle st = kit::style(look, theme::type::kTitle, c, Qt::AlignHCenter);
-    if (large) st.weight = text::kStrong;
-    return st;
-}
+text::TextStyle headStyle(const kit::Look& look, const QColor& c) { return kit::titleStyle(look, theme::type::kTitle, c); }
 constexpr Str kNotes[] = {Str::TimeSetEmpty, Str::TimeSetNoDate, Str::TimeSetNoHour, Str::TimeSetBeforeBuild, Str::TimeSetVoid};
 constexpr Str kCaptions[] = {Str::TimeSetDay, Str::TimeSetMonth, Str::TimeSetYear, Str::TimeSetHour, Str::TimeSetMinute};
 
@@ -271,7 +267,7 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
         };
         auto head = [&](QRect* r, const QString& s) {
             if (s.isEmpty()) return;
-            const int h = kit::blockHeight(s, headStyle(look, look.pal.textPrimary, form.large), inner);
+            const int h = kit::blockHeight(s, headStyle(look, look.pal.textPrimary), inner);
             *r = QRect(pad, y, inner, h);
             y += h;
         };
@@ -344,7 +340,7 @@ void TimeSetDialog::paintEvent(QPaintEvent*) {
         if (!r.isNull()) kit::drawButton(&p, look, r, str(label), kind, flow_.focus() == item);
     };
     auto head = [&](const QRect& r, const QString& s, const QColor& c) {
-        if (!r.isNull() && !s.isEmpty()) kit::drawBlock(&p, r, s, headStyle(look, c, l.large));
+        if (!r.isNull() && !s.isEmpty()) kit::drawBlock(&p, r, s, headStyle(look, c));
     };
     const double note = noteSize(l.large);
     head(l.title, t.title, look.pal.textPrimary);

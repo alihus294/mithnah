@@ -254,7 +254,10 @@ QuitDialog::Layout QuitDialog::layoutWith(const Shown& shown) const {
         *r = QRect(pad, y, inner, h);
         y += h;
     };
-    place(&l.title, title, theme::type::kTitle, pal.textPrimary);
+    text::TextStyle head = st(theme::type::kTitle, pal.textPrimary);
+    head.weight = text::kStrong;
+    l.title = QRect(pad, y, inner, static_cast<int>(measureTextBlock(title, head, inner)));
+    y += l.title.height();
     place(&l.body, body, theme::type::kBody, pal.textSecondary);
     place(&l.hint, pin && shown.digitsLine ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
     l.messageText = shown.idle ? QString() : shell::ErrorPresenter::panelTextGivingWay(message_, shown.messageDropped);
@@ -310,7 +313,9 @@ void QuitDialog::paintEvent(QPaintEvent*) {
     const QPoint o = l.card.topLeft();
     const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
     const QString body = mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
-    drawTextBlock(&p, title, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title).translated(o));
+    text::TextStyle head = st(theme::type::kTitle, pal.textPrimary);
+    head.weight = text::kStrong;
+    drawTextBlock(&p, title, head, QRectF(l.title).translated(o));
     if (!l.body.isEmpty()) drawTextBlock(&p, body, st(theme::type::kBody, pal.textSecondary), QRectF(l.body).translated(o));
     if (!l.hint.isEmpty()) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
     drawTextBlock(&p, l.messageText, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));

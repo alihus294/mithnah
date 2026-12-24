@@ -143,7 +143,10 @@ UsbPrompt::Layout UsbPrompt::layoutFor(int cardDesignW, double spacing) const {
         *r = QRect(pad, y, inner, h);
         y += h + after;
     };
-    place(&l.title, title_, theme::type::kTitle, pal.textPrimary, pad);
+    text::TextStyle head = st(theme::type::kTitle, pal.textPrimary);
+    head.weight = text::kStrong;
+    l.title = QRect(pad, y, inner, static_cast<int>(shell::measureTextBlock(title_, head, inner)));
+    y += l.title.height() + pad;
     place(&l.body, body_, theme::type::kBody, pal.textSecondary, pad / 2);
     place(&l.notice, closingNotice(), theme::type::kBody, pal.textSecondary, pad);   // ruling 434: body size, not muted
     const int bh = static_cast<int>(m.px(110));
@@ -192,7 +195,9 @@ void UsbPrompt::paintEvent(QPaintEvent*) {
         s.align = Qt::AlignHCenter;
         return s;
     };
-    shell::drawTextBlock(&p, title_, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title));
+    text::TextStyle head = st(theme::type::kTitle, pal.textPrimary);
+    head.weight = text::kStrong;
+    shell::drawTextBlock(&p, title_, head, QRectF(l.title));
     shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(l.body));
     shell::drawTextBlock(&p, closingNotice(), st(theme::type::kBody, pal.textSecondary), QRectF(l.notice));
     auto button = [&](const QRect& r, const QString& label, bool primary, bool focused) {

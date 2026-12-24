@@ -400,7 +400,9 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
             fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(kDisplayImamPx)),
                    pal.textSecondary, false, 1);
     } else {
-        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(kTitlePx)), pal.textPrimary));
+        text::TextStyle head = text::uiStyle(static_cast<int>(m.textPx(kTitlePx)), pal.textPrimary);
+        head.weight = text::kStrong;
+        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), head);
         if (!imam.isEmpty() && !imam_->isVisible())   // the list in the bar says the same name while the controls are shown
             centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.textSecondary));
 
