@@ -1339,6 +1339,6 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - Reviews (four, independent, the last on `400c94c1`): APPROVED. Left for later, a minor from before this version: with «صباحاً / مساءً» empty, a HELD up arrow from «التالي» or «رجوع» chooses «صباحاً»; the box and the review show it before «نعم».
 - Windows 10 trials (2026-12-24, setup of ci 51611149250): clean install; the time typed by keyboard with the side arrow; Windows' clock set while the app runs and while it is closed (asks), a restart of the app alone (silent), a full restart of Windows with a kept difference (asks); a forced end: PASS.
 - A run with `update_goldens=true` ended red as it must (51618296572; the rest of it was cancelled).
-- Ci run 51611149250: PENDING.
+- Ci run 51611149250: green, 19 of 19 jobs, attempt 1. Start gates and clock-set MEASURED, PASS on this SHA.
 - Soak run 51611193093 (A and B, 5 h): PENDING.
 - The signed update 1.0.6 to 1.0.7: PENDING.
