@@ -313,6 +313,20 @@ private slots:
         g.enter();
         QCOMPARE(n(g.step()), n(Step::Closed));   // locked beneath it
     }
+    void theSideArrowsChooseBetweenMorningAndEveningOnceAndThenMoveOn() {
+        for (const bool left : {true, false}) {
+            Rig r;
+            TimeSetFlow f = r.flow();
+            while (f.focus() != Item::Meridiem) f.horizontal(true);   // elsewhere they move
+            QVERIFY(!f.form().value(TimeSetForm::Box::Meridiem));
+            f.horizontal(left);
+            QCOMPARE(n(f.focus()), n(Item::Meridiem));
+            QCOMPARE(*f.form().value(TimeSetForm::Box::Meridiem), left ? TimeSetForm::kPm : TimeSetForm::kAm);
+            f.horizontal(left);                                       // chosen: they move on and change nothing
+            QCOMPARE(n(f.focus()), n(left ? Item::Next : Item::Minute));
+            QCOMPARE(*f.form().value(TimeSetForm::Box::Meridiem), left ? TimeSetForm::kPm : TimeSetForm::kAm);
+        }
+    }
     void theBoxesOfA24HourWallHaveNoMeridiem() {
         Rig r;
         TimeSetFlow f = r.flow(true);

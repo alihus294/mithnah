@@ -47,6 +47,9 @@ public:
     bool guarded() const { return guard_.held(); }
 
     void move(int delta);             ///< +1 to the next control (the left arrow), -1 back; it does not go round
+    /// The arrows ← and →: as move(); but while neither صباحاً nor مساءً is chosen they choose the one on their side, for the two stand side by side
+    /// (seen on Windows 10: ← went past both). What is chosen is never changed by them.
+    void horizontal(bool left);
     void vertical(bool up);           ///< a box: + or −; a button of the entry step: up goes back to the boxes; the review: to the other button
     void digit(int d);
     void backspace();

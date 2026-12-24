@@ -49,6 +49,12 @@ void TimeSetFlow::move(int delta) {
     setFocus(static_cast<Item>(to));
 }
 
+void TimeSetFlow::horizontal(bool left) {
+    if (step_ != Step::Entry || focus_ != Item::Meridiem || form_.value(TimeSetForm::Box::Meridiem)) return move(left ? 1 : -1);
+    note_ = Note::None;
+    form_.step(TimeSetForm::Box::Meridiem, !left);   // صباحاً stands at the right
+}
+
 void TimeSetFlow::vertical(bool up) {
     if (step_ == Step::Review) {
         focus_ = focus_ == Item::Yes ? Item::Back : Item::Yes;
