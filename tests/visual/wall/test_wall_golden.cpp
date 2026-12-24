@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 
+#include "config/region_profile.h"
 #include "fonts/font_set.h"
 #include "wall/wall_layout.h"
 #include "wall_scenes.h"
@@ -63,8 +64,10 @@ private slots:
         QVERIFY(wall::isMartyrdom(by["mourning"].event) && !wall::isMartyrdom(by["eid"].event));
         QVERIFY2(by["day"].hasEvent && !by["day"].event.today, "an ordinary day shows a coming event");
         QCOMPARE(by["day"].wallClock, QStringLiteral("١٠:٢٤"));
-        QCOMPARE(by["day"].countdown, QStringLiteral("بعد ساعة و ٢٧ دقيقة"));
-        QCOMPARE(by["maghrib"].countdown, QStringLiteral("بعد ٣٤ دقيقة"));
+        if (config::buildRegion().cityId == 109571) {   // the times are Al-Ahsa's; the najaf profile's build has its own, and compares no pictures
+            QCOMPARE(by["day"].countdown, QStringLiteral("بعد ساعة و ٢٧ دقيقة"));
+            QCOMPARE(by["maghrib"].countdown, QStringLiteral("بعد ٣٤ دقيقة"));
+        }
         const QPair<const char*, const char*> next[] = {{"day", "dhuhr"}, {"maghrib", "maghrib"}, {"night", "midnight"}, {"next-sunrise", "sunrise"}, {"next-midnight", "midnight"}, {"next-fajr", "fajr"}};
         for (const auto& n : next) {
             QCOMPARE(by[n.first].cells.size(), 5);

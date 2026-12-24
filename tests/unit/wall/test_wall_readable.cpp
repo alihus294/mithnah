@@ -10,6 +10,7 @@
 #include <cstdlib>
 
 #include "fonts/font_set.h"
+#include "theme/tokens.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_model.h"
 #include "wall/wall_painter.h"
@@ -53,6 +54,9 @@ double luminance(QRgb c) {
     return 0.2126 * f(qRed(c)) + 0.7152 * f(qGreen(c)) + 0.0722 * f(qBlue(c));
 }
 double ratio(double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); }
+
+/// Row 25: one warning colour in every look.
+QColor warningColour() { return theme::paletteFor(theme::Occasion::Normal).noticeText; }
 
 int pixelsOfColour(const QImage& img, const QRectF& box, const QColor& c, int tol = 3) {
     int n = 0;
@@ -103,9 +107,16 @@ private slots:
                                      : row == NoticeRow::RestoreWarning  ? strings::restoreWarning()    : row == NoticeRow::RolledBack   ? strings::updateRolledBack()
                                                                                                                                          : strings::updateDone());
                         }
-                        if (bits & 4) {
+                        if (bits & 4) {   // it shares the line above: alone it has it, else in its turn
                             s.defaultLocation = true;
-                            want << strings::defaultLocationWarning();
+                            const bool news = row == NoticeRow::RolledBack || row == NoticeRow::Updated;
+                            if (bits & 2) want.removeLast();
+                            for (bool minor : {true, false}) {
+                                s.minorNoticeTurn = minor;
+                                QCOMPARE(visibleNotice(s) == NoticeRow::DefaultLocation, !(bits & 2) || news != minor);
+                            }
+                            if (!(bits & 2) || news) want << strings::defaultLocationWarning();
+                            else want << (row == NoticeRow::RestoreIncomplete ? strings::restoreIncomplete() : row == NoticeRow::SecurityFile ? strings::securityFile() : strings::restoreWarning());
                         }
                         const Shot shot = paint(&painter, s, QSize(1280, 720), scale, announcement);
                         QCOMPARE(painter.warningTexts(), want);
@@ -116,8 +127,11 @@ private slots:
                             QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("scale %1 notices %2 role %3: %4 px").arg(scale).arg(bits).arg(int(r)).arg(px)));
                         }
                         const WallPalette pal = wallPalette(s.look);
-                        for (const Slot& slot : {shot.layout.timeWarning, shot.layout.notice, shot.layout.defaultWarning})
-                            if (!slot.isEmpty()) QVERIFY(pixelsOfColour(shot.image, slot.box, pal.highlight) >= 20);
+                        for (const Slot& slot : {shot.layout.timeWarning, shot.layout.notice}) {
+                            const NoticeRow shown = visibleNotice(s);
+                            const bool news = slot.base == shot.layout.notice.base && (shown == NoticeRow::RolledBack || shown == NoticeRow::Updated);
+                            if (!slot.isEmpty()) QVERIFY(pixelsOfColour(shot.image, slot.box, news ? pal.ink : warningColour()) >= 20);
+                        }
                     }
         qInfo("smallest text at 1280x720: %d px", smallest);
     }
@@ -140,6 +154,7 @@ private slots:
                     parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.soft);
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
                 }
+                parts << qMakePair(text(L.bottomLine), warningColour());
                 for (const auto& part : parts) {
                     const double text = luminance(part.second.rgb());
                     const QRect r = part.first.toAlignedRect().intersected(plate.rect());
@@ -160,7 +175,7 @@ private slots:
         for (Look look : kLooks) {
             WallState s = ordinary();
             s.look = look;
-            const WallPalette pal = wallPalette(look);
+            const QColor pal = warningColour();
             for (bool warning : {true, false}) {
                 s.securityFile = warning;
                 s.updateNote = warning ? UpdateNote::None : UpdateNote::RolledBack;
@@ -172,8 +187,8 @@ private slots:
                 int solid = 0, dark = 0;
                 for (int y = static_cast<int>(slot.base - side * 0.88); y < static_cast<int>(slot.base + side * 0.12); ++y) {
                     const QRgb p = shot.image.pixel(x, y);
-                    if (std::abs(qRed(p) - pal.highlight.red()) <= 6 && std::abs(qBlue(p) - pal.highlight.blue()) <= 6) ++solid;
-                    if (ratio(luminance(p), luminance(pal.highlight.rgb())) >= 7) ++dark;
+                    if (std::abs(qRed(p) - pal.red()) <= 6 && std::abs(qBlue(p) - pal.blue()) <= 6) ++solid;
+                    if (ratio(luminance(p), luminance(pal.rgb())) >= 7) ++dark;
                 }
                 if (warning) QVERIFY2(solid >= 6 && dark >= 8, qPrintable(QStringLiteral("look %1: %2 solid, %3 dark").arg(int(look)).arg(solid).arg(dark)));
             }

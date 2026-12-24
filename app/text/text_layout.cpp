@@ -110,7 +110,10 @@ QVector<QTextLayout::FormatRange> runsWithTheirFont(const QString& text, const T
     plain.weight = QFont::Normal;
     bool any = false;
     for (int i = 0; i < text.size(); ++i) {
-        const bool lacks = !text.at(i).isSpace() && text.at(i).isPrint() && !metrics.inFont(text.at(i));
+        // the bold file has the digits of "F3" but not the letter: Latin letters and digits go together, so that a key's name has one weight
+        const ushort u = text.at(i).unicode();
+        const bool latin = u < 0x80 && text.at(i).isLetterOrNumber();
+        const bool lacks = latin || (!text.at(i).isSpace() && text.at(i).isPrint() && !metrics.inFont(text.at(i)));
         any = any || lacks;
         if (!out.isEmpty() && out.last().format.fontWeight() == (lacks ? int(QFont::Normal) : int(style.weight))) {
             ++out.last().length;

@@ -19,8 +19,8 @@ const double kScales[] = {1.0, 1.25, 1.5};
 bool isNear(double a, double b, double tol = 1.0) { return std::abs(a - b) <= tol; }
 
 QString nameOf(const LayoutInput& in) {
-    return QStringLiteral("%1x%2 scale %3 next %4 notices %5%6%7 today %8 announcement %9")
-        .arg(in.size.width()).arg(in.size.height()).arg(in.textScale).arg(in.next).arg(int(in.timeWarning)).arg(int(in.notice)).arg(int(in.defaultLocationWarning))
+    return QStringLiteral("%1x%2 scale %3 next %4 notices %5%6 today %7 announcement %8")
+        .arg(in.size.width()).arg(in.size.height()).arg(in.textScale).arg(in.next).arg(int(in.timeWarning)).arg(int(in.notice))
         .arg(int(in.eventToday)).arg(in.announcement ? in.announcementLines : 0);
 }
 
@@ -30,7 +30,7 @@ void everyWall(Check check) {
     for (const QSize& size : kSizes)
         for (double scale : kScales)
             for (int next = -1; next < 5; ++next)
-                for (int bits = 0; bits < 32; ++bits)
+                for (int bits = 0; bits < 32; bits += (bits & 3) == 3 ? 5 : 1)
                     for (int lines = 0; lines < 3; ++lines) {
                         LayoutInput in;
                         in.size = size;
@@ -38,7 +38,7 @@ void everyWall(Check check) {
                         in.next = next;
                         in.timeWarning = bits & 1;
                         in.notice = bits & 2;
-                        in.defaultLocationWarning = bits & 4;
+                        in.cells = 5;
                         in.eventToday = bits & 8;
                         in.hasLogo = bits & 16;
                         in.logoAspect = next == 0 ? 3.0 : 1.0;
@@ -140,8 +140,14 @@ private slots:
         double least = 1e9;
         everyWall([&](const LayoutInput& in, const WallLayout& L) {
             if (L.clock.px < 349 * L.unit || L.clock.px < kClockMinDesignPx * L.unit) bad = nameOf(in) + QStringLiteral(": the clock yielded");
-            const double floorPx = 30 * L.unit;
-            for (const Slot& s : {L.timeWarning, L.notice, L.defaultWarning, L.date, L.gregorian, L.bottomLine})
+            const double floorPx = 38 * L.unit;
+            for (const Slot& s : {L.timeWarning, L.notice})
+                if (!s.isEmpty() && s.px < 39.9 * L.unit) bad = nameOf(in) + QStringLiteral(": a notice of %1 px").arg(s.px);
+            // At the default text size the times keep nine tenths of their approved size. One case takes more: the time's warning (817: never pushed out), another
+            // notice and what stays on the bottom line (887), all at once; then three quarters.
+            const bool all = in.timeWarning && in.notice && (in.eventToday || in.announcement);
+            if (in.textScale == 1.25 && in.prayersAvailable && L.content < (all ? 0.75 : 0.90)) bad = nameOf(in) + QStringLiteral(": the prayers at %1 of their size").arg(L.content);
+            for (const Slot& s : {L.timeWarning, L.notice, L.date, L.gregorian, L.bottomLine})
                 if (!s.isEmpty() && s.px < floorPx) bad = nameOf(in) + QStringLiteral(": a text of %1 px").arg(s.px);
             for (const WallLayout::Cell& c : L.cells) {
                 least = std::min(least, c.name.px / L.unit);
@@ -156,9 +162,9 @@ private slots:
     void theNoticesAreAllThereAndInOrder() {
         QString bad;
         everyWall([&](const LayoutInput& in, const WallLayout& L) {
-            if (L.timeWarning.isEmpty() == in.timeWarning || L.notice.isEmpty() == in.notice || L.defaultWarning.isEmpty() == in.defaultLocationWarning) bad = nameOf(in) + QStringLiteral(": a notice has no row");
+            if (L.timeWarning.isEmpty() == in.timeWarning || L.notice.isEmpty() == in.notice) bad = nameOf(in) + QStringLiteral(": a notice has no row");
             double y = 0;
-            for (const Slot& s : {L.timeWarning, L.notice, L.defaultWarning, L.bottomUpper, L.bottomLine}) {
+            for (const Slot& s : {L.timeWarning, L.notice, L.bottomUpper, L.bottomLine}) {
                 if (s.isEmpty()) continue;
                 if (s.base <= y) bad = nameOf(in) + QStringLiteral(": the order of the lines");
                 y = s.base;
@@ -182,7 +188,7 @@ private slots:
         LayoutInput in;
         in.size = QSize(1280, 720);
         in.prayersAvailable = false;
-        in.timeWarning = in.notice = in.defaultLocationWarning = in.eventToday = true;
+        in.timeWarning = in.notice = in.eventToday = true;
         in.textScale = 1.5;
         const WallLayout L = computeLayout(in);
         QVERIFY(L.cells.isEmpty() && L.remaining.isEmpty());

@@ -113,6 +113,7 @@ struct WallState {
     // event strip
     bool hasEvent = false;
     EventLine event;
+    bool minorNoticeTurn = false;   ///< the less serious of two notices has the shared line now (wall_turns.h, visibleNotice)
     bool secondTurn = false;      ///< whose minute it is on the bottom line (wall_turns.h bottomLineFor)
 
     // look
@@ -146,8 +147,12 @@ unsigned changedGroups(const WallState& before, const WallState& after);
 /// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, a security file
 /// that cannot be read (ruling 817), an older backup, then the last update (a rollback before a success, as it is the one that happened last when both
 /// are there). None: the row does not exist.
-enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, RolledBack, Updated };
+enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, RolledBack, Updated, DefaultLocation };
 NoticeRow noticeRowFor(const WallState& state);
+/// What the one shared line says at this minute: noticeRowFor or the default location. When both are due they take turns, so neither is dropped and the prayers
+/// keep their room: the more serious one (the location is wrong before an update's news, right after a fault) has two minutes of three. A warning about the
+/// time is not among them: it has a line of its own, always (rulings 817, 887).
+NoticeRow visibleNotice(const WallState& state);
 
 /// Which optional rows a state needs: the one place that turns a WallState into a LayoutInput (the widget and the golden tests use it).
 LayoutInput layoutInputFor(const WallState& state, const QSize& size, double textScale, bool bannerVisible, bool hasLogo);

@@ -415,6 +415,32 @@ private slots:
         QVERIFY(f.widget->layout().bottomUpper.isEmpty());
     }
 
+    /// Its time counts only while it is on the wall: an event of the day has the line in the even minutes.
+    void theTimeOfAnAnnouncementStandsStillWhileTheEventIsShown() {
+        Fixture f(baghdadUtc(2027, 1, 3, 10, 0, 0), bannerConfig(30));   // a martyrdom, an even minute
+        QVERIFY(!f.controller->state().secondTurn && f.widget->banner().visible());
+        QVERIFY(f.widget->banner().paused());
+        QCOMPARE(f.widget->autoHideDelayMs(), -1);
+        f.rig.clock.setUtc(baghdadUtc(2027, 1, 3, 10, 1, 0));
+        f.controller->tick();
+        QVERIFY(!f.widget->banner().paused());
+        QVERIFY(f.widget->autoHideDelayMs() > 29000);
+    }
+
+    /// A notice that comes takes a line from a two-line announcement: its second line becomes a page of its own at once, and goes back with the notice.
+    void aNoticeTurnsTwoLinesIntoTwoPages() {
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء")));
+        QVERIFY(!f.widget->pagesTurning());
+        f.controller->setSecurityFile(true);
+        QVERIFY(f.widget->pagesTurning());
+        QTest::mouseMove(f.widget.get(), f.widget->layout().bottom.center().toPoint());   // the pointer holds the page, with no time to end it either
+        QTRY_VERIFY(!f.widget->pagesTurning());
+        QTest::mouseMove(f.widget.get(), QPoint(5, 5));
+        QTRY_VERIFY(f.widget->pagesTurning());
+        f.controller->setSecurityFile(false);
+        QVERIFY(!f.widget->pagesTurning());
+    }
+
     /// The day of an event changes no row but the bottom line's: the widget's layout is not yesterday's.
     void theLayoutFollowsTheDayOfAnEvent() {
         Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0));   // the day before a martyrdom (2027-01-03)
