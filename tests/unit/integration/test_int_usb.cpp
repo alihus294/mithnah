@@ -684,7 +684,9 @@ private slots:
         QVERIFY(QFile::remove(data.filePath(QStringLiteral("secrets.json"))));   // no file: an empty store, usable
         QTRY_VERIFY(!a.wall().state().securityFile);
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
-        QVERIFY(widget->layout().notice.isEmpty());
+        // the line is the default place's alone again, where the place was never set; else there is no line
+        QVERIFY(wall::visibleNotice(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None));
+        QCOMPARE(widget->layout().notice.isEmpty(), !a.wall().state().defaultLocation);
         QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
     }
 

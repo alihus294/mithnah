@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0f4c3a">
+<meta name="theme-color" content="#032218">
 <title>مئذنة - التحكم من الجوال</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/app.css">
@@ -13,7 +13,7 @@
 
 <!-- Pairing -->
 <main id="screen-pair" class="screen" hidden>
-  <div class="brand"><span class="brand__glyph" aria-hidden="true">م</span><span class="brand__name">مئذنة</span></div>
+  <div class="brand"><span class="brand__name">مئذنة</span></div>
   <section class="card">
     <h1 id="pair-title">إقران الجوال بالشاشة</h1>
     <p id="pair-help" class="muted">امسح الصورة المربعة (QR) الظاهرة على الشاشة بكاميرا الجوال، أو اكتب الرمز المكوّن من ستة أرقام.</p>
@@ -140,7 +140,7 @@
     <section id="panel-set" class="panel" role="tabpanel" aria-labelledby="tab-set" hidden>
       <div class="card">
         <h2>شريط الإعلان</h2>
-        <p class="muted small">النص الذي يمر أعلى الشاشة. أفرغ الحقل لإخفائه.</p>
+        <p class="muted small">النص الذي يظهر أسفل الشاشة. أفرغ الحقل لإخفائه.</p>
         <textarea id="ann-text" class="input input--area" rows="3" aria-label="نص الإعلان"></textarea>
         <div id="ann-count" class="muted small"></div>
         <label class="check"><input id="ann-enabled" type="checkbox"> <span>إظهار الإعلان على الشاشة</span></label>
@@ -205,7 +205,7 @@
 
       <div class="card">
         <h2>معلومات الاتصال</h2>
-        <div class="kv"><span>اسم المسجد</span><span id="set-mosque">—</span></div>
+        <div class="kv" hidden><span>اسم المسجد</span><span id="set-mosque">—</span></div>
         <div class="kv"><span>اسم الإمام</span><span id="set-imam">—</span></div>
         <div class="kv"><span>طريقة الحساب</span><span id="set-method">—</span></div>
         <div class="kv"><span>التقويم</span><span id="set-calendar">—</span></div>

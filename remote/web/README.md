@@ -11,7 +11,7 @@ The contract is `remote/protocol/README.md` + `remote-protocol.schema.json`; tes
 | `app.js` | UI, socket, commands | `/app.js` |
 
 `remote/server/CMakeLists.txt` embeds every `*.html *.css *.js` file here under its own name and serves it at `/<name>` (`index.html` at `/`). Asset URLs
-carry no query string (the server answers a query string with 400). Size: 136,940 bytes in total (gzip 44,015 bytes; `node tests/e2e/size-report.mjs`); budget 150 KB
+carry no query string (the server answers a query string with 400). Size: 149,401 bytes in total (gzip 48,035 bytes; `node tests/e2e/size-report.mjs`); budget 150 KB
 (a unit test fails above it).
 
 ## Rules the page keeps

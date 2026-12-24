@@ -23,11 +23,11 @@ constexpr double kDeckTitlePx = theme::type::kBody;
 constexpr double kSectionPx = theme::type::kTitle;
 constexpr double kSubtitlePx = theme::type::kHeading;
 constexpr double kLatinPx = theme::type::kBody;
-constexpr double kBadgePx = 30;
-constexpr double kSourcePx = 28;
+constexpr double kBadgePx = 34;
+constexpr double kSourcePx = 32;
 constexpr double kHintPx = 26;
 constexpr double kResumedPx = theme::type::kSmall;
-constexpr double kControlPx = theme::type::kSmall;
+constexpr double kControlPx = theme::type::kBody;   // a label that has no room for it shrinks to fit
 
 // chrome button indices
 enum Button { kClose = 0, kSmaller, kLarger, kPrev, kNext };
@@ -301,21 +301,28 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
             const text::LaidText t = text::layoutText(s, ss, source.width(), 1);
             t.paint(&p, source.topLeft());
         }
-        shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
+        // the keys: on the first page, for who opens the deck with a keyboard, and with the controls; not under every page
+        if (chromeVisible_ || snap.page == 0)
+            shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
     }
 
     // chrome: words and chevrons on the plain ground, no box or border; the ground is painted under each so that a page's words never run into them
     if (chromeVisible_) {
         auto button = [&](const QRect& r, const QString& label) {
             p.fillRect(r, pal.bgBase);
-            shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textPrimary), QRectF(r));
+            text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textPrimary);
+            st.pixelSize = text::fitToBox(label, st, QSizeF(r.size()), 14, st.pixelSize, 1).pixelSize;
+            shell::drawCentered(&p, label, st, QRectF(r));
         };
         button(closeButtonRect(), strings::close());
         const QRect lg = largerButtonRect(), sm = smallerButtonRect();
         button(lg, strings::fontLarger());
         button(sm, strings::fontSmaller());
-        shell::drawCentered(&p, strings::fontScaleLabel(settings_->fontScale()), text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textSecondary),
-                            QRectF(lg.right(), lg.top(), sm.left() - lg.right(), lg.height()));
+        const QRectF scaleBox(lg.right(), lg.top(), sm.left() - lg.right(), lg.height());
+        const QString scaleText = strings::fontScaleLabel(settings_->fontScale());
+        text::TextStyle scaleStyle = text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textSecondary);
+        scaleStyle.pixelSize = text::fitToBox(scaleText, scaleStyle, scaleBox.size(), 14, scaleStyle.pixelSize, 1).pixelSize;
+        shell::drawCentered(&p, scaleText, scaleStyle, scaleBox);
         const QRect pv = prevButtonRect(), nx = nextButtonRect();
         p.fillRect(pv, pal.bgBase);
         p.fillRect(nx, pal.bgBase);

@@ -719,7 +719,9 @@ private slots:
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
-            QVERIFY(widget->layout().notice.isEmpty());
+            // the line is the default place's alone again, where the place was never set; else there is no line
+            QVERIFY(wall::visibleNotice(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None));
+            QCOMPARE(widget->layout().notice.isEmpty(), !a.wall().state().defaultLocation);
         }
         {   // and the start after that one says nothing
             *wallOn = 0;
