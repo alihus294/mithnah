@@ -155,8 +155,9 @@ void SlideshowOverlay::showChrome() {
 
 void SlideshowOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
 
-QRect SlideshowOverlay::buttonRect(int index) const {
-    if (!chromeVisible_) return QRect();
+QRect SlideshowOverlay::buttonRect(int index) const { return chromeVisible_ ? buttonPlace(index) : QRect(); }
+
+QRect SlideshowOverlay::buttonPlace(int index) const {
     const theme::Metrics m = theme_->metrics(size());
     const int h = static_cast<int>(m.px(84));
     const int margin = static_cast<int>(m.px(36));
@@ -187,6 +188,19 @@ QRect SlideshowOverlay::smallerButtonRect() const { return buttonRect(kSmaller);
 QRect SlideshowOverlay::largerButtonRect() const { return buttonRect(kLarger); }
 QRect SlideshowOverlay::prevButtonRect() const { return buttonRect(kPrev); }
 QRect SlideshowOverlay::nextButtonRect() const { return buttonRect(kNext); }
+
+QRect SlideshowOverlay::deckTitleRect() const {
+    const theme::Metrics m = theme_->metrics(size());
+    // clear of both corners' buttons, shown or not, so that the name neither moves nor changes size when they hide; as much on each side, so it stays centred
+    const int side = std::max(buttonPlace(kClose).right() + 1, width() - buttonPlace(kLarger).left()) + static_cast<int>(m.px(24));
+    return QRect(side, static_cast<int>(m.px(24)), width() - 2 * side, static_cast<int>(m.px(120)));
+}
+
+text::FitResult SlideshowOverlay::deckTitleFit(const QString& title) const {
+    const theme::Metrics m = theme_->metrics(size());
+    const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kDeckTitlePx)), theme_->palette().textSecondary);
+    return text::fitToBox(title, st, QSizeF(deckTitleRect().size()), 14, st.pixelSize, 2);   // a long name: two lines, and smaller if it must be
+}
 
 void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
     const bool wasVisible = chromeVisible_;
@@ -236,15 +250,11 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     // the clock, in the top corner; «إغلاق» takes that corner while the controls are shown
     if (!chromeVisible_) clock_.paint(&p, m, pal.textPrimary);
 
-    // the deck's name, once: not over a title page or a heading that already says exactly it. It keeps clear of the corners.
+    // the deck's name, once: not over a title page or a heading that already says exactly it. It keeps clear of the corners and their buttons.
     const QString said = !page ? QString() : isTitle ? page->lines.join(QLatin1Char(' ')).simplified() : page->heading.simplified();
     if (said != snap.deck.title.simplified()) {
-        const double corner = std::max(0.0, m.px(400) - g.stage.left());   // the clock's place on the left, and as much on the right
-        const QRectF band(g.stage.left() + corner, m.px(24), g.stage.width() - 2 * corner, m.px(120));
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kDeckTitlePx)), pal.textSecondary);
-        const text::FitResult one = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 1);
-        const text::FitResult two = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 2);   // a long name: two lines when they are larger
-        st.pixelSize = std::max(one.pixelSize, two.pixelSize);
+        const QRectF band(deckTitleRect());
+        text::TextStyle st = text::uiStyle(deckTitleFit(snap.deck.title).pixelSize, pal.textSecondary);
         const text::LaidText t = text::layoutText(snap.deck.title, st, band.width(), 2);
         t.paint(&p, QPointF(band.left(), band.top() + (band.height() - t.height()) / 2));
     }

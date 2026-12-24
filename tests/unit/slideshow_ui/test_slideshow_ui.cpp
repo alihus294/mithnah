@@ -1,5 +1,8 @@
 // The slideshow screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router),
 // never into the overlay directly.
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QTest>
 
@@ -372,6 +375,37 @@ private slots:
         QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->closeButtonRect().center());
         QVERIFY(!st().slideshow().active());
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+
+    void theDecksNameStaysClearOfEveryButtonAndDoesNotMove() {
+        QFile file(QStringLiteral(MITHNAH_CONTENT_DIR "/decks/dream-ziarat-masoom.json"));   // a long real name
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString title = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("title")).toString();
+        QVERIFY(title.size() > 30);
+        startWall();
+        content::Deck deck = makeDeck(QStringLiteral("a"), 3);
+        deck.title = title;
+        QVERIFY(st().openDeck(deck).applied());
+        f.key(Qt::Key_End);
+        for (const char* size : {"normal", "large", "x-large"}) {
+            QVERIFY(f.rt->config().update([size](config::Config& c) { c.textSize = QString::fromLatin1(size); }).ok());
+            auto* o = ov();
+            for (const QSize& window : {QSize(1280, 720), QSize(1024, 768), QSize(1920, 1080)}) {
+                o->resize(window);
+                o->chromeTimedOut();
+                const QRect hidden = o->deckTitleRect();
+                QTest::mouseMove(o, QPoint(200, 200));
+                QTest::mouseMove(o, QPoint(210, 210));
+                QVERIFY(o->chromeVisible());
+                const QRect name = o->deckTitleRect();
+                QCOMPARE(name, hidden);
+                for (const QRect& button : {o->closeButtonRect(), o->smallerButtonRect(), o->largerButtonRect(), o->prevButtonRect(), o->nextButtonRect()}) {
+                    QVERIFY(!button.isNull());
+                    QVERIFY2(!name.intersects(button), qPrintable(QStringLiteral("%1 %2").arg(QString::fromLatin1(size)).arg(window.width())));
+                }
+                QVERIFY2(o->deckTitleFit(title).fits, qPrintable(QStringLiteral("%1 %2").arg(QString::fromLatin1(size)).arg(window.width())));
+            }
+        }
     }
 
     // --- font scale --------------------------------------------------------------------------------------------------------------------

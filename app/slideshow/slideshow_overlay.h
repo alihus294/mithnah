@@ -20,6 +20,7 @@
 #include "shell/overlay.h"
 #include "slideshow/reading_settings.h"
 #include "slideshow/resumed_deck.h"
+#include "text/fit.h"
 #include "theme/theme_controller.h"
 #include "wall/corner_clock.h"
 
@@ -64,6 +65,10 @@ public:
     QRect largerButtonRect() const;
     QRect prevButtonRect() const;
     QRect nextButtonRect() const;
+    /// The box of the deck's name over the page: between the close button and the font buttons, and the same whether the controls show or not.
+    QRect deckTitleRect() const;
+    /// The size the deck's name is drawn at in that box, on two lines at most.
+    text::FitResult deckTitleFit(const QString& title) const;
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -75,6 +80,7 @@ private:
     void showChrome();
     void changeFont(int direction);
     QRect buttonRect(int index) const;
+    QRect buttonPlace(int index) const;   ///< where the button stands, shown or not
 
     appstate::AppState* state_;
     theme::ThemeController* theme_;
