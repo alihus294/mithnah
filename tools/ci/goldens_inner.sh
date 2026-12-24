@@ -28,7 +28,7 @@ if [ "$update" = 1 ]; then
 fi
 cmake -S "$src" -B "$build" -G Ninja
 # shellcheck disable=SC2086
-cmake --build "$build" -j "${GOLDENS_JOBS:-4}" --target $names
+cmake --build "$build" -j "${GOLDENS_JOBS:-4}" --target $names -- -k 0   # every compile error in one run
 re="^($(echo $names | tr ' ' '|'))\$"
 rc=0
 ctest --test-dir "$build" -R "$re" --output-on-failure || rc=$?

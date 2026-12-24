@@ -204,7 +204,7 @@ jobs:
         run: python3 tools/ci/check_link_cycles.py build/graph/deps.dot --source-root .
 
       - name: Build (Release)
-        run: cmake --build build -j 4
+        run: cmake --build build -j 4 -- -k 0
 
       - name: 'The phone server library does not depend on the secrets or the PIN (ruling 150) - ninja -t deps over every object of mithnah_remote_server'
         run: python3 tools/ci/check_remote_deps.py build --target mithnah_remote_server

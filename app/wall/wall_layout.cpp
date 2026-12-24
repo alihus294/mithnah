@@ -127,8 +127,10 @@ WallLayout computeLayout(const LayoutInput& in) {
     }
     const double share = shared > 0 ? (inner - fixed) / shared : 0;
     double x = W - kColumnsMargin;                                    // from the right
+    L.cells.resize(in.cells);                                         // not push_back: gcc 11 warns falsely inside QVector there
+    WallLayout::Cell* cells = L.cells.data();
     for (int i = 0; i < in.cells; ++i) {
-        WallLayout::Cell c;
+        WallLayout::Cell& c = cells[i];
         c.next = hasNext && i == in.next;
         const double w = c.next ? kNextColumn : i == last ? kMidnightColumn : share;
         x -= w;
@@ -145,7 +147,6 @@ WallLayout computeLayout(const LayoutInput& in) {
             c.name = line(62, 180, baseIn(76, 100, kCellName), kCellName);
             c.time = line(182, 310, baseIn(176, 130, kCellTime), kCellTime);
         }
-        L.cells.push_back(c);
     }
     return L;
 }
