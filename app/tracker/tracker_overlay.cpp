@@ -238,9 +238,9 @@ void TrackerOverlay::restyle() {
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
     imam_->setStyleSheet(QStringLiteral("QComboBox { background: %1; color: %2; border: none; border-bottom: 2px solid %3; padding: 2px 14px; }"
                                         "QComboBox::drop-down { border: none; width: 0px; }"
-                                        "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %2; "
+                                        "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %1; "
                                         "border: 2px solid %3; outline: 0; }")
-                             .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.primaryDim)));
+                             .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent)));
 }
 
 // ---- chrome ------------------------------------------------------------------------------------------------------------------------------
@@ -465,12 +465,14 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, 0, 0, presetPx);
     const bool tracking = !s.displayOnly;
     button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking, true);
-    const int chevW = static_cast<int>(l.next.height() * 0.7) + 8;
-    button(l.next, strings::next(), false, tracking, chevW, 0);   // the chevron sits at the left edge
-    button(l.prev, strings::prev(), false, tracking, 0, chevW);   // and at the right edge
-    button(l.reset, strings::reset(), false, tracking);
-    chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, tracking ? pal.textPrimary : pal.textFaint);
-    chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, tracking ? pal.textPrimary : pal.textFaint);
+    if (tracking) {   // display only counts nothing: these three would do nothing, so they are not there
+        const int chevW = static_cast<int>(l.next.height() * 0.7) + 8;
+        button(l.next, strings::next(), false, true, chevW, 0);   // the chevron sits at the left edge
+        button(l.prev, strings::prev(), false, true, 0, chevW);   // and at the right edge
+        button(l.reset, strings::reset(), false, true);
+        chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, pal.textPrimary);
+        chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, pal.textPrimary);
+    }
     button(l.close, strings::close(), false, true);
     if (imamEmpty_) {
         fitted(strings::imamEmptyHint(), QRectF(l.imam), 14, controlPx, pal.textMuted, false, 2);

@@ -239,11 +239,14 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     // the deck's name, once: not over a title page or a heading that already says exactly it. It keeps clear of the corners.
     const QString said = !page ? QString() : isTitle ? page->lines.join(QLatin1Char(' ')).simplified() : page->heading.simplified();
     if (said != snap.deck.title.simplified()) {
-        const QRectF band(g.stage.left() + m.px(480), m.px(36), g.stage.width() - m.px(960), m.px(96));
+        const double corner = std::max(0.0, m.px(400) - g.stage.left());   // the clock's place on the left, and as much on the right
+        const QRectF band(g.stage.left() + corner, m.px(24), g.stage.width() - 2 * corner, m.px(120));
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kDeckTitlePx)), pal.textSecondary);
-        const text::FitResult fr = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 1);
-        st.pixelSize = fr.pixelSize;
-        shell::drawCentered(&p, snap.deck.title, st, band);
+        const text::FitResult one = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 1);
+        const text::FitResult two = text::fitToBox(snap.deck.title, st, band.size(), 14, st.pixelSize, 2);   // a long name: two lines when they are larger
+        st.pixelSize = std::max(one.pixelSize, two.pixelSize);
+        const text::LaidText t = text::layoutText(snap.deck.title, st, band.width(), 2);
+        t.paint(&p, QPointF(band.left(), band.top() + (band.height() - t.height()) / 2));
     }
 
     // the page

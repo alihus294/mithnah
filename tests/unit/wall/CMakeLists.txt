@@ -7,6 +7,7 @@ mithnah_add_unit_test(test_wall_model LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_controller LIBRARIES mithnah_app_wall TIMEOUT 300)
 mithnah_add_unit_test(test_wall_widget LIBRARIES mithnah_app_wall TIMEOUT 300)
 mithnah_add_unit_test(test_wall_strings LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_corner_clock LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_readable LIBRARIES mithnah_app_wall)
 mithnah_add_unit_test(test_wall_logo_refresh LIBRARIES mithnah_app_wall)
 target_include_directories(test_wall_logo_refresh PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/app_shell")
@@ -15,7 +16,7 @@ target_include_directories(test_wall_feature PRIVATE "${PROJECT_SOURCE_DIR}/test
 
 # Widget tests build a QApplication with real widgets and offscreen painting: LeakSanitizer reports Qt's own one-time allocations, silenced by the
 # shell tests' suppression file (as every widget test of app_shell does).
-foreach(t test_wall_widget test_wall_strings test_wall_readable test_wall_logo_refresh test_wall_feature)
+foreach(t test_corner_clock test_wall_widget test_wall_strings test_wall_readable test_wall_logo_refresh test_wall_feature)
   set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT
     "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()

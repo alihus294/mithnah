@@ -455,7 +455,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.mayExit = [this, wallUncovered] { return launcher_->underLauncher() && !options_.besideAnotherWall && wallUncovered(); };
     // Ruling 815: the note after an update counts its day only while its row is drawn: the wall's shared row says the update's words (not another warning's, and
     // not hidden while the time or the prayer times are in doubt: the model knows, noticeRowFor) and nothing covers the wall. A screen switched off by hand
-    // cannot be seen from here and counts as drawn; the app itself keeps the display awake (ES_DISPLAY_REQUIRED).
+    // cannot be seen from here and counts as drawn. Beside the default place the row is drawn in its turns (visibleNotice): the day counts through them; the app itself keeps the display awake (ES_DISPLAY_REQUIRED).
     d.noteDrawn = [this, wallUncovered] {
         if (!controller_ || !wallUncovered()) return false;
         const wall::NoticeRow row = wall::noticeRowFor(controller_->state());

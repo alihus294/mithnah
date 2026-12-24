@@ -372,8 +372,8 @@ void TextDialog::placeEdit() {
     QPalette pal = edit_->palette();
     pal.setColor(QPalette::Base, look.pal.bgInset);
     pal.setColor(QPalette::Text, look.pal.textPrimary);
-    pal.setColor(QPalette::Highlight, look.pal.primaryDim);
-    pal.setColor(QPalette::HighlightedText, look.pal.textPrimary);
+    pal.setColor(QPalette::Highlight, look.pal.accent);
+    pal.setColor(QPalette::HighlightedText, look.pal.bgBase);
     edit_->setPalette(pal);
     edit_->setGeometry(l.field.translated(l.card.topLeft()).adjusted(look.px(10), look.px(4), -look.px(10), -look.px(4)));
 }

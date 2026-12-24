@@ -39,7 +39,8 @@ WallLayout computeLayout(const LayoutInput& in) {
 
     // ---- now: above the channel. The block of 490 stands in the middle of a taller zone ----
     const double dy = std::max(0.0, (channel - 500) / 2);
-    // centred on 830 with room for the drift. The star ends before it, but on a very wide or a tall window the plate, and the star, are larger
+    // centred on 830 with room for the drift. The star ends before it, but on a very wide or a tall window the plate, and the star, are larger.
+    // In a tall window (portrait, which no mosque screen of ours is) the clock keeps its size and lies over the star's edge.
     const double star = 290 * std::max(in.size.width() / 1920.0, in.size.height() / 1080.0) / u;
     const double clockLeft = std::max(415.0, std::min(star, 427 + (W - 1920))), clockRight = clockLeft + 827;
     L.clock = slot(clockLeft, 40 + dy, clockRight - clockLeft, 390, baseIn(78, 370, kClock) + dy, kClock);

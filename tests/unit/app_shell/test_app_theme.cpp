@@ -66,6 +66,8 @@ private slots:
                 for (const QColor& fg : {p.textPrimary, p.textSecondary, p.textMuted, p.textFaint, p.accent, p.noticeText, p.dangerText}) check(fg, bg);
             check(p.textPrimary, p.danger);                                      // the word on a danger button
             check(p.bgInset, p.accent);                                          // the toast's count on its disc
+            check(p.bgBase, p.accent);                                           // the chosen words in a list or a field, and a switch that is on
+            for (const QColor& bg : {p.bgBase, p.bgInset, p.bgRaised}) QVERIFY(ratio(p.accent, bg) >= 3.0);   // and their ground is told from the one around it
             const QColor band = over(p.noticeFill, 0.28, p.bgBase);              // the notice row's band
             check(p.textPrimary, band);
             check(p.noticeText, band);

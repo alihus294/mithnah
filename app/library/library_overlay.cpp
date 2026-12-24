@@ -123,9 +123,9 @@ void LibraryOverlay::restyleSearch() {
     search_->setFont(text::makeFont(text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)))));
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
     search_->setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid %3; border-radius: 14px; padding: 4px 18px; "
-                                          "selection-background-color: %4; selection-color: %2; }"
+                                          "selection-background-color: %4; selection-color: %1; }"
                                           "QLineEdit:focus { border: 3px solid %5; }")
-                               .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairline), css(pal.primaryDim), css(pal.accentBright)));
+                               .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairline), css(pal.accent), css(pal.accentBright)));
 }
 
 // ---- layout -----------------------------------------------------------------------------------------------------------------------------

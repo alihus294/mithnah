@@ -92,8 +92,8 @@ void styleLineEdit(QLineEdit* edit, const Look& look, double designPx) {
     QPalette pal = edit->palette();
     pal.setColor(QPalette::Base, look.pal.bgInset);
     pal.setColor(QPalette::Text, look.pal.textPrimary);
-    pal.setColor(QPalette::Highlight, look.pal.primaryDim);
-    pal.setColor(QPalette::HighlightedText, look.pal.textPrimary);
+    pal.setColor(QPalette::Highlight, look.pal.accent);
+    pal.setColor(QPalette::HighlightedText, look.pal.bgBase);
     edit->setPalette(pal);
 }
 
@@ -137,11 +137,12 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     QColor fill = look.pal.bgSurface;
     if (kind == ButtonKind::Primary) fill = look.pal.primaryDeep;
     if (kind == ButtonKind::Danger) fill = look.pal.danger;
-    p->setBrush(fill);
+    // one that does nothing now has no ground and no lower edge: its words stay readable, so their colour cannot say it
+    p->setBrush(enabled ? QBrush(fill) : QBrush(Qt::NoBrush));
     p->setPen(focused ? QPen(look.pal.accentBright, std::max(4, look.px(7))) : QPen(look.pal.hairline, 1));
     const int in = focused ? std::max(2, look.px(4)) : 1;
     p->drawRoundedRect(r.adjusted(in, in, -in, -in), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
-    if (!focused) drawLip(p, look, r);
+    if (!focused && enabled) drawLip(p, look, r);
     drawFit(p, look, r.adjusted(look.px(12), 0, -look.px(12), 0), label, designPx, std::min(designPx, kButtonMinText),
             enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter, focused);
     p->restore();
@@ -151,15 +152,15 @@ void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool foc
     p->save();
     p->setRenderHint(QPainter::Antialiasing);
     const double rad = r.height() / 2.0;
-    p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
-    p->setBrush(on ? look.pal.primaryDim : look.pal.bgInset);
+    p->setPen(QPen(!focused ? look.pal.hairlineBright : on ? look.pal.textPrimary : look.pal.accentBright, focused ? std::max(3, look.px(4)) : 2));
+    p->setBrush(!on ? look.pal.bgInset : enabled ? look.pal.accent : look.pal.primaryDim);   // on is seen from afar, not only by where the thumb stands
     p->drawRoundedRect(r, rad, rad);
     const int d = r.height() - look.px(12);
     const int pad = (r.height() - d) / 2;
     // on = thumb at the left end (the end of an RTL row), off = at the right end
     const QRect thumb(on ? r.left() + pad : r.right() - pad - d + 1, r.top() + pad, d, d);
     p->setPen(Qt::NoPen);
-    p->setBrush(enabled ? look.pal.textPrimary : look.pal.textFaint);
+    p->setBrush(!enabled ? look.pal.textFaint : on ? look.pal.bgBase : look.pal.textPrimary);
     p->drawEllipse(thumb);
     p->restore();
 }

@@ -185,11 +185,11 @@ void CustomEditorOverlay::style() {
         w->setFont(f);
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
     setStyleSheet(QStringLiteral("QLineEdit, QPlainTextEdit { background: %1; color: %2; border: 2px solid %3; border-radius: 12px; padding: 6px 14px; "
-                                 "selection-background-color: %4; selection-color: %2; }"
+                                 "selection-background-color: %4; selection-color: %1; }"
                                  "QPushButton { background: %5; color: %2; border: 2px solid %3; border-radius: 12px; padding: 6px 24px; }"
                                  "QPushButton:focus { border: 4px solid %6; }"
-                                 "QPushButton:disabled { color: %7; }")
-                      .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairlineBright), css(pal.primaryDim), css(pal.bgSurface), css(pal.accentBright),
+                                 "QPushButton:disabled { color: %7; background: transparent; }")
+                      .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairlineBright), css(pal.accent), css(pal.bgSurface), css(pal.accentBright),
                            css(pal.textFaint)));
 }
 

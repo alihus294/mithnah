@@ -52,6 +52,26 @@ private slots:
         f.ov().close(QStringLiteral("screen"));
         QVERIFY(wall->hasLogo());
     }
+
+    /// The announcement's own time stands still while another screen covers the wall: a dua longer than it must not use it up unseen.
+    void anAnnouncementWaitsUnderAnotherScreen() {
+        ShellFixture f;
+        f.start({{"wall", &mithnah::app::registerFeature_wall}});
+        auto* wall = f.win().findChild<wall::WallWidget*>();
+        QVERIFY(wall);
+        QVERIFY(f.rt->config().update([](config::Config& c) {
+                    c.features.announcementBanner = true;
+                    c.announcementText = QStringLiteral("الدعوة عامة");
+                    c.announcementAutoHideSeconds = 600;
+                }).ok());
+        QTRY_VERIFY(wall->banner().visible());
+        const bool shown = !wall->banner().paused();   // an event of the day may have the line in this minute
+        QVERIFY(f.ov().open(new Screen(&f.win())));
+        QVERIFY(wall->banner().paused());
+        QCOMPARE(wall->autoHideDelayMs(), -1);
+        f.ov().close(QStringLiteral("screen"));
+        QCOMPARE(!wall->banner().paused(), shown);
+    }
 };
 
 QTEST_MAIN(TestWallLogoRefresh)
