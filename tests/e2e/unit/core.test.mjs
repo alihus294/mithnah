@@ -85,7 +85,7 @@ test('RevTracker: per topic, one counter (README 2)', () => {
 });
 
 test('formatLocal', () => {
-  assert.equal(C.formatLocal('05:50', '24'), '٠٥:٥٠');
+  assert.equal(C.formatLocal('05:50', '24'), '٥:٥٠');
   assert.equal(C.formatLocal('05:50', '12'), '٥:٥٠ ص');
   assert.equal(C.formatLocal('12:45', '12'), '١٢:٤٥ م');
   assert.equal(C.formatLocal('00:05', '12'), '١٢:٠٥ ص');

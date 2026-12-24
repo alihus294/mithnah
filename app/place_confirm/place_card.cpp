@@ -35,7 +35,7 @@ constexpr double kCardLine = 40;    // the card's lines (design px at 1920x1080)
 constexpr double kCardNote = 34;    // the heading of the times
 QString clockWords(int hour, int minute, bool twelve) {
     const int h = twelve ? (hour % 12 == 0 ? 12 : hour % 12) : hour;
-    QString t = text::arabicIndicPadded(h, 2) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2);
+    QString t = text::toArabicIndic(text::hourMinute(h, minute));
     if (twelve) t += QLatin1Char(' ') + str(hour < 12 ? Str::Am : Str::Pm);
     return t;
 }

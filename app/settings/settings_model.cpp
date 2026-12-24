@@ -464,18 +464,17 @@ QString SettingsModel::clockDateText(const common::CivilDateTime& t) const {
 }
 
 QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const {
-    const QString mm = QStringLiteral("%1").arg(t.minute, 2, 10, QLatin1Char('0'));
     if (env_.config->config().clockFormat == QLatin1String("24"))
-        return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(t.hour, 2, 10, QLatin1Char('0')).arg(mm)));
+        return text::ltrIsolate(text::toArabicIndic(text::hourMinute(t.hour, t.minute)));
     const int h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(h12).arg(mm))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
+    return text::ltrIsolate(text::toArabicIndic(text::hourMinute(h12, t.minute))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
 }
 
 QString wallStamp(const common::CivilDateTime& t, bool withTime) {
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
-    if (withTime) s += QStringLiteral(" %1:%2").arg(two(t.hour)).arg(two(t.minute));
-    // its own isolate and order (not free text, ruling 630): the date, then the time, left to right as «٢٠٢٦/١٢/٢٠ ٠٩:٣٠»; the space between two
+    if (withTime) s += QLatin1Char(' ') + text::hourMinute(t.hour, t.minute);
+    // its own isolate and order (not free text, ruling 630): the date, then the time, left to right as «٢٠٢٦/١٢/٢٠ ٩:٣٠»; the space between two
     // numbers of Arabic-Indic digits would swap them in a right-to-left run
     const QString arabic = text::toArabicIndic(s);
     return withTime ? text::ltrIsolate(QString(QChar(0x202D)) + arabic + QString(QChar(0x202C))) : text::ltrIsolate(arabic);

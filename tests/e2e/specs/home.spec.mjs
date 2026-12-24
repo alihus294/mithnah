@@ -28,7 +28,7 @@ test('clock format 12/24 follows the wall and is shown in Arabic-Indic digits', 
   await pairedPage(page, wall);
   await expect(page.locator('#next-time')).toHaveText(/^[٠-٩]{1,2}:[٠-٩]{2} [صم]$/);
   wall.mock.setDashboard({ clockFormat: '24' });
-  await expect(page.locator('#next-time')).toHaveText(/^[٠-٩]{2}:[٠-٩]{2}$/);
+  await expect(page.locator('#next-time')).toHaveText(/^[٠-٩]{1,2}:[٠-٩]{2}$/);
 });
 
 test('clock warnings show a banner that leads to the time settings', async ({ page, wall }) => {

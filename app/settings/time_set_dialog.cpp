@@ -229,12 +229,11 @@ TimeSetDialog::Texts TimeSetDialog::texts() const {
     if (flow_.step() != Step::Review || !flow_.entry()) return t;
     const time::WallEntry& e = *flow_.entry();   // what core holds, never the boxes
     t.date = dateText_(e.wall);
-    const QString mm = QStringLiteral("%1").arg(e.wall.minute, 2, 10, QLatin1Char('0'));
     if (h24_) {
-        t.time = text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(e.wall.hour, 2, 10, QLatin1Char('0')).arg(mm)));
+        t.time = text::ltrIsolate(text::toArabicIndic(text::hourMinute(e.wall.hour, e.wall.minute)));
     } else {
         const int h12 = e.wall.hour % 12 == 0 ? 12 : e.wall.hour % 12;
-        t.time = text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(h12).arg(mm))) + QLatin1Char(' ') + str(e.wall.hour < 12 ? Str::TimeSetAm : Str::TimeSetPm);
+        t.time = text::ltrIsolate(text::toArabicIndic(text::hourMinute(h12, e.wall.minute))) + QLatin1Char(' ') + str(e.wall.hour < 12 ? Str::TimeSetAm : Str::TimeSetPm);
     }
     t.question = str(Str::TimeQuestionSuspect);
     if (e.olderThanLastSeen) t.older = str(Str::TimeSetOlder);

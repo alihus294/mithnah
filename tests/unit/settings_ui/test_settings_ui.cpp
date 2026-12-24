@@ -2553,7 +2553,7 @@ private slots:
     /// and the digits of each group run left to right, as laid out by the product's own text layout.
     void theWallStampKeepsTheDateLeftOfTheTime() {
         const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
-        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٠٩:٣٠\u202c\u2069"));
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٩:٣٠\u202c\u2069"));
         QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
         const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
         const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});

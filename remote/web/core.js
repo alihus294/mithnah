@@ -582,7 +582,7 @@
     var m = /^([0-9]{2}):([0-9]{2})$/.exec(hhmm || '');
     if (!m) return '—';
     var h = parseInt(m[1], 10);
-    if (clockFormat === '24') return toArabicDigits(m[1] + ':' + m[2]);
+    if (clockFormat === '24') return toArabicDigits(h + ':' + m[2]); // no leading zero on the hour, as on the wall's screens
     var suffix = h < 12 ? 'ص' : 'م';
     var h12 = h % 12;
     if (h12 === 0) h12 = 12;

@@ -14,6 +14,8 @@ QString toArabicIndic(const QString& text);
 QString arabicIndicNumber(std::int64_t value);
 /// "٣ من ١٢"-style helpers are built by callers from these; this one pads to at least `width` digits with leading zeros ("٠٥").
 QString arabicIndicPadded(std::int64_t value, int width);
+/// A time of day as it is shown, "4:05": the hour without a leading zero, the minute on two digits. Latin digits: toArabicIndic for the screen.
+inline QString hourMinute(int hour, int minute) { return QStringLiteral("%1:%2").arg(hour).arg(minute, 2, 10, QLatin1Char('0')); }
 
 /// Wraps text in a left-to-right isolate (U+2066 .. U+2069) so Latin digits and letters keep their order inside right-to-left text
 /// (the support code "1004" in the error panel).
