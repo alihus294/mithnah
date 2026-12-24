@@ -52,7 +52,7 @@ unsigned changedGroups(const WallState& a, const WallState& b) {
         g |= kGroupMasthead;
     if (a.hijri != b.hijri || a.gregorian != b.gregorian || a.wallDate != b.wallDate || a.wallGregorian != b.wallGregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix || a.wallClock != b.wallClock) g |= kGroupClock;
-    if (a.drift != b.drift) g |= kGroupClock | kGroupNextBlock | kGroupCountdown;   // the whole clock zone moves
+    if (a.drift != b.drift) g |= kGroupClock;   // only the clock moves
     if (a.hasNext != b.hasNext || a.nextLabel != b.nextLabel || a.nextName != b.nextName || a.nextTime != b.nextTime) g |= kGroupNextBlock;
     if (a.countdown != b.countdown) g |= kGroupCountdown;
     if (a.prayers != b.prayers || a.cells != b.cells) g |= kGroupRow;
