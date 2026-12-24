@@ -27,7 +27,7 @@ constexpr double kBadgePx = 34;
 constexpr double kSourcePx = 32;
 constexpr double kHintPx = 26;
 constexpr double kResumedPx = theme::type::kSmall;
-constexpr double kControlPx = theme::type::kSmall;
+constexpr double kControlPx = theme::type::kBody;   // a label that has no room for it shrinks to fit
 
 // chrome button indices
 enum Button { kClose = 0, kSmaller, kLarger, kPrev, kNext };
@@ -310,14 +310,19 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
     if (chromeVisible_) {
         auto button = [&](const QRect& r, const QString& label) {
             p.fillRect(r, pal.bgBase);
-            shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textPrimary), QRectF(r));
+            text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textPrimary);
+            st.pixelSize = text::fitToBox(label, st, QSizeF(r.size()), 14, st.pixelSize, 1).pixelSize;
+            shell::drawCentered(&p, label, st, QRectF(r));
         };
         button(closeButtonRect(), strings::close());
         const QRect lg = largerButtonRect(), sm = smallerButtonRect();
         button(lg, strings::fontLarger());
         button(sm, strings::fontSmaller());
-        shell::drawCentered(&p, strings::fontScaleLabel(settings_->fontScale()), text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textSecondary),
-                            QRectF(lg.right(), lg.top(), sm.left() - lg.right(), lg.height()));
+        const QRectF scaleBox(lg.right(), lg.top(), sm.left() - lg.right(), lg.height());
+        const QString scaleText = strings::fontScaleLabel(settings_->fontScale());
+        text::TextStyle scaleStyle = text::uiStyle(static_cast<int>(m.textPx(kControlPx)), pal.textSecondary);
+        scaleStyle.pixelSize = text::fitToBox(scaleText, scaleStyle, scaleBox.size(), 14, scaleStyle.pixelSize, 1).pixelSize;
+        shell::drawCentered(&p, scaleText, scaleStyle, scaleBox);
         const QRect pv = prevButtonRect(), nx = nextButtonRect();
         p.fillRect(pv, pal.bgBase);
         p.fillRect(nx, pal.bgBase);
