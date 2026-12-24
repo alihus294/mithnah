@@ -5,7 +5,6 @@
 #include <QtTest>
 
 #include "fonts/font_set.h"
-#include "theme/theme_controller.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_model.h"
 #include "wall/wall_painter.h"
@@ -13,10 +12,6 @@
 
 using namespace mithnah;
 using namespace mithnah::wall;
-
-namespace {
-double luminance(const QColor& c) { return 0.3 * c.redF() + 0.59 * c.greenF() + 0.11 * c.blueF(); }
-}  // namespace
 
 class TestWallPrayerOrder : public QObject {
     Q_OBJECT
@@ -33,7 +28,6 @@ private slots:
     void fajrIsOnTheRightAndTheNightOnTheLeft() {
         QFETCH(QSize, size);
         const int cells = 5;   // B11: five cards at every width
-        theme::ThemeController theme;
         const WallContext ctx = walltest::contextFor(walltest::najafConfig());
         const WallState s = computeWall(ctx, walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;   // before dhuhr
         const WallLayout L = computeLayout(layoutInputFor(s, size, 1.25, false, false));
@@ -45,28 +39,28 @@ private slots:
         QCOMPARE(shown.last().key, QStringLiteral("midnight"));
         QCOMPARE(shown[1].key, QStringLiteral("sunrise"));
         // geometry: x decreases with the cell index
-        for (int i = 0; i + 1 < cells; ++i) QVERIFY(L.cells[i].center().x() > L.cells[i + 1].center().x());
+        for (int i = 0; i + 1 < cells; ++i) QVERIFY(L.cells[i].box.center().x() > L.cells[i + 1].box.center().x());
 
-        // the picture: the highlighted card (a brighter border) is the one of the next prayer, wherever it now sits
+        // the picture: the column drawn in the highlight colour is the one of the next prayer, wherever it now sits
         WallPainter painter;
         QImage img(size, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::black);
         QPainter p(&img);
-        painter.paint(&p, s, L, theme.palette(), 1.25, BannerFrame());
+        painter.paint(&p, s, L, BannerFrame());
         p.end();
         int nextIndex = -1;
         for (int i = 0; i < shown.size(); ++i)
             if (shown[i].next) nextIndex = i;
         QVERIFY(nextIndex > 0);
-        int brightest = -1;
-        double best = -1;
+        int brightest = -1, best = 0;
+        const QRgb highlight = wallPalette(s.look).highlight.rgb();
         for (int i = 0; i < cells; ++i) {
-            // the left border line of the card, mid height (the card's own pen colour, not the glow beyond it)
-            const QRectF c = L.cells[i];
-            double sum = 0;
-            for (int dx = -2; dx <= 2; ++dx) sum += luminance(img.pixelColor(static_cast<int>(c.left()) + dx, static_cast<int>(c.center().y())));
-            if (sum > best) {
-                best = sum;
+            const QRect box = L.cells[i].time.box.toAlignedRect();
+            int n = 0;
+            for (int y = box.top(); y <= box.bottom(); ++y)
+                for (int x = box.left(); x <= box.right(); ++x) n += (img.pixel(x, y) & 0xffffff) == (highlight & 0xffffff);
+            if (n > best) {
+                best = n;
                 brightest = i;
             }
         }

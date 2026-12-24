@@ -290,7 +290,7 @@ private slots:
         QCOMPARE(int(groups.size()), 1);
         QCOMPARE(groups[0], kGroupMasthead);
         QVERIFY(c->state().restoreWarning && !c->state().restoreIncomplete);
-        QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).restoreIncomplete);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
     }
 
     /// UX-B6 (ruling 817): the unreadable security file is an input of the wall. Off at first; a change repaints the masthead rows only; the same value does nothing;
@@ -304,7 +304,7 @@ private slots:
         c->start();
         QVERIFY(!c->state().securityFile && !c->securityFile());
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
-        QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).securityFile);
+        QVERIFY(noticeRowFor(c->state()) != NoticeRow::SecurityFile);
         groups.clear();
         const int ticks = c->tickCount();
         c->setSecurityFile(false);   // no change: no work
@@ -437,7 +437,7 @@ private slots:
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again
         QCOMPARE(c->state().timeWarning, TimeWarning::None);
         QVERIFY(c->state().updateNote == UpdateNote::RolledBack);
-        QVERIFY(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).updateNotice);
+        QVERIFY(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).notice);
     }
 
     void aClockBeforeTheBuildIsAWarning() {

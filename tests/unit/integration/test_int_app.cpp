@@ -704,7 +704,7 @@ private slots:
             QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::Updated));
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
-            QVERIFY2(!widget->layout().restoreWarning.isEmpty(), "the row is in the layout that is painted");
+            QVERIFY2(!widget->layout().notice.isEmpty(), "the row is in the layout that is painted");
         }
         {   // a power cut during the day: the same note, not a new one, and the day is over only after a whole day of the wall being on
             *wallOn = 0;
@@ -719,7 +719,7 @@ private slots:
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
-            QVERIFY(widget->layout().restoreWarning.isEmpty());
+            QVERIFY(widget->layout().notice.isEmpty());
         }
         {   // and the start after that one says nothing
             *wallOn = 0;

@@ -5,6 +5,7 @@
 #include "common/civil_date.h"
 #include "shell/floating_menu.h"
 #include "time/time_source.h"
+#include "wall/wall_format.h"
 #include "wall/wall_model.h"
 #include "../../unit/wall/wall_test_support.h"
 

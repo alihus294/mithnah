@@ -677,14 +677,14 @@ private slots:
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
         auto* widget = a.win().findChild<wall::WallWidget*>();
         QVERIFY(widget);
-        QVERIFY2(!widget->layout().restoreWarning.isEmpty(), "the row is in the layout that is painted");
+        QVERIFY2(!widget->layout().notice.isEmpty(), "the row is in the layout that is painted");
         QTRY_VERIFY(logOf(data.path()).contains("security file: unreadable, said on the wall"));
         f3AsksForThePinAndOffersTheHelp(a);
         QVERIFY(a.wall().state().securityFile);   // the prompt's own tries do not mend a damaged file
         QVERIFY(QFile::remove(data.filePath(QStringLiteral("secrets.json"))));   // no file: an empty store, usable
         QTRY_VERIFY(!a.wall().state().securityFile);
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
-        QVERIFY(widget->layout().restoreWarning.isEmpty());
+        QVERIFY(widget->layout().notice.isEmpty());
         QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
     }
 
