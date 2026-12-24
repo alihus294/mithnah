@@ -1653,14 +1653,15 @@ private slots:
             for (const bool setWhileClosed : {true, false}) {
                 Rig r;
                 std::int64_t started = kT0;   // the FakeClock's time since boot is 0 at kT0
+                r.clock.advanceMs(5 * 3600000);
                 {
                     FileTimeStore store(r.df, kPath);
                     QVERIFY(store.load().ok());
                     TimeSource source(r.clock, r.zone(), kBuild, store);
                     source.read();
-                    QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 3 * 3600000}).id).ok());
+                    QVERIFY(source.confirmProposal(source.proposeFromPhone(common::plusMs(r.clock.nowUtc(), 3 * 3600000)).id).ok());
                     if (file == File::Absorbed) {
-                        r.clock.setUtc(common::UtcMs{kT0 + 3600000});
+                        r.clock.setUtc(common::plusMs(r.clock.nowUtc(), 3600000));
                         started += 3600000;
                         QVERIFY(source.read().question == TimeQuestion::None);
                     }
