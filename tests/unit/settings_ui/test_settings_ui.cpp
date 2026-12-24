@@ -5114,7 +5114,9 @@ private slots:
     }
 
     // T1: a toast lies above the tab, closes on one press and is no overlay (the stick's «update is ready», the guard's own refusal): the tab holds its buttons back
-    // on the toast's dismissal as well. The case is chosen by measuring where the toast lies over one of the tab's answers; none overlapping is a failure.
+    // on the toast's dismissal as well. While it is up the list ends above it, so it lies over no row (held at every tried size); once it leaves, the list is back
+    // under the pointer and the second press falls on what stands there. The case is chosen by measuring where the toast lay over one of the tab's answers in
+    // that list; none overlapping is a failure.
     void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab_data() {
         QTest::addColumn<QString>("id");
         QTest::newRow("«وقت ويندوز صحيح»") << QStringLiteral("time.windows");
@@ -5126,7 +5128,6 @@ private slots:
         for (const char* textSize : {"x-large", "large", "normal"}) {
             for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
                 {
-                    if (ran) break;
                     SettingsFixture f;
                     f.guardRuns = true;
                     f.startSettings();
@@ -5138,18 +5139,22 @@ private slots:
                     s->model()->setTimePort(&port);
                     s->setTab(Tab::Time);
                     s->grab();
+                    const QRect list = s->listClip();   // as it is with no message, and again once this one has left
                     shell::ToastSpec t;
                     t.key = QStringLiteral("test.toast");
                     t.title = QStringLiteral("تحديث جاهز للتثبيت من العصا");
                     t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
                     t.durationMs = 0;
                     f.win().toasts()->post(t);
-                    const QRect hit = f.win().toasts()->geometry().intersected(s->rowRect(id)).intersected(s->rowsViewport());
-                    if (hit.isEmpty()) continue;
+                    const QRect toast = f.win().toasts()->geometry();
+                    QVERIFY2(!toast.intersects(s->rowsViewport()), qPrintable(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height())));
+                    const QRect hit = toast.intersected(s->rowRect(id)).intersected(list);
+                    if (ran || hit.isEmpty()) continue;
                     ran = true;
                     f.guardNowMs += 5000;   // the tab's own guard has long run out
                     QTest::mouseClick(f.win().toasts(), Qt::LeftButton, Qt::NoModifier, f.win().toasts()->mapFromParent(hit.center()));   // dismisses the toast
                     QVERIFY(!f.win().toasts()->current());
+                    QVERIFY(s->listClip().contains(hit.center()));   // the second press does fall on the answer: only the guard stands between it and a confirmation
                     QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
                     QCOMPARE(port.acks + port.windows, 0);
                     f.guardNowMs += kClickGuardMs;
