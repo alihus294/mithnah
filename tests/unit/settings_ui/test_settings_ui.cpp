@@ -5074,6 +5074,8 @@ private slots:
             QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
             QCOMPARE(port.acks + port.windows, 0);
+            s->grab();   // the frame a person sees before pressing again: the pressed button is scrolled clear of the message now at the foot
+            QVERIFY(s->listClip().contains(s->rowRect(under).center()));
             f.guardNowMs += kClickGuardMs;
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(under).center());
             QCOMPARE(expiry ? port.windows : port.acks, 1);
@@ -5309,6 +5311,8 @@ private slots:
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
         QCOMPARE(port.acks, 0);
         QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+        s->grab();   // the frame a person sees before pressing again: the pressed button is scrolled clear of the message now at the foot
+        QVERIFY(s->listClip().contains(s->rowRect(QStringLiteral("time.confirm")).center()));
         f.guardNowMs += kClickGuardMs;
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
         QCOMPARE(port.acks, 1);
