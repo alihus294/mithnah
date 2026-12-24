@@ -184,7 +184,7 @@ class RebuildDoesNotReadTheElectronTrees(unittest.TestCase):
         import yaml
         with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as fh:
             jobs = yaml.safe_load(fh)["jobs"]
-        for name in ("linux", "linux-asan", "linux-najaf", "goldens", "content", "windows"):
+        for name in ("linux", "linux-asan", "linux-asan-heavy", "goldens", "content", "windows-build", "windows-tests", "windows-gates"):
             steps = jobs[name]["steps"]
             idx = [i for i, st in enumerate(steps) if "rm -rf src build-output" in st.get("run", "")]
             self.assertEqual(len(idx), 1, name + ": no step deleting src/ and build-output/")

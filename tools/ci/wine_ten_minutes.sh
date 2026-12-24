@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ruling 160: the REAL installer, the REAL installed pair (launcher.exe + the real app\ tree) under Wine in Windows 7 mode for 10 minutes: the only run-time evidence
-# for Windows 7 we have. mithnah-wine style: the same image and prefix as tools/ci/wine_installer_test.sh (docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env).
+# for Windows 7 we have. mithnah-wine style: the same image and prefix as tools/ci/wine_installer_test.sh (docker build -f tools/env/Dockerfile.wine -t mithnah-wine tools/env).
 #
 #   tools/ci/wine_ten_minutes.sh --installer Mithnah-setup.exe --tools <folder with launcher_fake_app.exe and launcher_stop_helper.exe> [--minutes 10] [--outdir out/wine-ten]
 #
