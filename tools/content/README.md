@@ -62,7 +62,7 @@ Note: a re-run of `migrate.py` regenerates `yeh-review.tsv`, so a filled-in `dec
 See the module docstring: 32-byte header, per-deck blobs in id order, compressed JSON index at the end. A blob is `qCompress()`
 format (4-byte big-endian length + zlib), so QtCore reads it with `qUncompress()`. Lazy load = read header, read the index, then
 seek to one deck. Deterministic: sorted, no timestamps. The bytes depend on the zlib build; `contentSha256` in the index does not.
-No text transform exists (ruling 1: waqf_transform, the pack flag and test_waqf.py were removed; the spike evidence stays under spikes/arabic). The pack header `flags` is 0 and a reader must reject anything else; the index carries `foldVersion` 2 and, per deck, the effective `hidden` flag and `hiddenReason` (`incomplete`, `missing-glyph` (a file-hidden deck whose text has a character without a glyph in the display font, phase 4-6 ruling 13: samat) or `pending-quran-text-review`). Deck blobs are the verbatim file bytes.
+No text transform exists (ruling 1: waqf_transform, the pack flag and test_waqf.py were removed; the spike evidence is in the git history, under spikes/arabic). The pack header `flags` is 0 and a reader must reject anything else; the index carries `foldVersion` 2 and, per deck, the effective `hidden` flag and `hiddenReason` (`incomplete`, `missing-glyph` (a file-hidden deck whose text has a character without a glyph in the display font, phase 4-6 ruling 13: samat) or `pending-quran-text-review`). Deck blobs are the verbatim file bytes.
 
 ## Commands
 ```

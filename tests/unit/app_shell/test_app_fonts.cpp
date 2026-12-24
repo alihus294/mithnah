@@ -14,7 +14,7 @@ class TestFonts : public QObject {
     Q_OBJECT
 private slots:
     void embeddedFontsAreTheRecordedUpstreamFiles() {
-        // app/fonts/README.md: SHA-256 of the unmodified upstream TTFs (also spikes/arabic/fonts/SHA256SUMS)
+        // app/fonts/README.md: SHA-256 of the unmodified upstream TTFs (the list those files were checked against)
         QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(fonts::resourceBytes(QStringLiteral("ScheherazadeNew-Regular.ttf")), QCryptographicHash::Sha256).toHex()),
                  QStringLiteral("794bac8dc9e83d1d620bc471ea694f5f31d0965ce8006490a79dfc51a2d283b3"));
         QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(fonts::resourceBytes(QStringLiteral("NotoNaskhArabic-Regular.ttf")), QCryptographicHash::Sha256).toHex()),

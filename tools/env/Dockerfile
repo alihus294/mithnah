@@ -1,5 +1,5 @@
 # mithnah-qt-dev: Linux build/test image with official Qt 5.15.2 (gcc_64) from download.qt.io via aqtinstall. Used for local builds,
-# the ASan+UBSan run and the PE audit. Same toolchain content as the Phase 0 spikes/env image (Docker reuses its layers).
+# the ASan+UBSan run and the PE audit. Same toolchain content as the Phase 0 spike image (Docker reuses its layers).
 # Build:  docker build -t mithnah-qt-dev tools/env
 # Use:    docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src mithnah-qt-dev bash -c \
 #           'cmake -S /src -B /tmp/b -G Ninja && cmake --build /tmp/b && ctest --test-dir /tmp/b --output-on-failure'
