@@ -1336,7 +1336,7 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 ## 1.0.7: record
 
 - SHA of record `400c94c1` (branch `simplify`, after `v1.0.6`): 1.0.6 made simpler inside. Removed: the import of the old Electron app, the spikes, the Najaf job; one click guard and one reader of digits. New for the operator: the question about the time after a start of Windows and after a clock set while the app is closed; the side arrows choose «صباحاً / مساءً».
-- Reviews (three, independent): APPROVED; their minors are fixed. The last fix (a held arrow, `400c94c1`) has a test and was not reviewed again.
+- Reviews (four, independent, the last on `400c94c1`): APPROVED. Left for later, a minor from before this version: with «صباحاً / مساءً» empty, a HELD up arrow from «التالي» or «رجوع» chooses «صباحاً»; the box and the review show it before «نعم».
 - Windows 10 trials (2026-12-24, setup of ci 51611149250): clean install; the time typed by keyboard with the side arrow; Windows' clock set while the app runs and while it is closed (asks), a restart of the app alone (silent), a full restart of Windows with a kept difference (asks); a forced end: PASS.
 - A run with `update_goldens=true` ended red as it must (51618296572; the rest of it was cancelled).
 - Ci run 51611149250: PENDING.
