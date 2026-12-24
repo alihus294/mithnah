@@ -15,7 +15,7 @@ Never synthesise bold: a synthetic bold changes the ink bounds the line-box poli
 The bold is version 2.004 while the Regular is 2.021: it is the file the approved pictures were drawn with. The bold of the 2.021 release has not
 been compared with it.
 
-Provenance of the two Regular files: copied byte for byte from `spikes/arabic/fonts/` (Phase 0a) after `sha256sum -c SHA256SUMS`. The upstream archives were downloaded
+Provenance of the two Regular files: copied byte for byte from `spikes/arabic/fonts/` (Phase 0a, now only in the git history) after `sha256sum -c SHA256SUMS`. The upstream archives were downloaded
 there on 2026-12-11; upstream publishes no checksum for the Noto zip (trust on first use over HTTPS). They were NOT downloaded again for 4-1.
 `tests/unit/app_shell/test_fonts.cpp` recomputes the TTF SHA-256 of the embedded resources and compares it with the table above.
 

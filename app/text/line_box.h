@@ -1,4 +1,4 @@
-// The line-box policy (Phase 0a: spikes/arabic/line-box-policy.json, verified there by compare.py G2 on Linux and Windows).
+// The line-box policy (tests/fixtures/arabic/line-box-policy.json, verified in Phase 0a on Linux and Windows).
 //
 // Qt's own line box (hhea ascent + descent) is too small for full tashkeel: stacked marks leave it above and below. The policy says how
 // much extra room, in em of the font's pixel size, the app must reserve above, below and beside the native line box so that the ink of

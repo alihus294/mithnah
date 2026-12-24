@@ -73,5 +73,5 @@ add_executable(mithnah WIN32 main.cpp "${CMAKE_CURRENT_BINARY_DIR}/feature_table
 target_include_directories(mithnah PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}")   # the repository root: launcher/client/exit_codes.h
 target_link_libraries(mithnah PRIVATE mithnah_core Qt5::Widgets ${MITHNAH_APP_MODULES})
 mithnah_target_defaults(mithnah)
-# Runtime: the exe shares the single libgcc/libstdc++/libwinpthread copy that the Qt DLLs already import (rationale: spikes/README.md).
+# Runtime: the exe shares the single libgcc/libstdc++/libwinpthread copy that the Qt DLLs already import (rationale: docs/rebuild/CONVENTIONS.md).
 # Linux install rule is not needed; the Windows layout is staged by CI (windeployqt) and packaged by packaging/nsis/mithnah.nsi.

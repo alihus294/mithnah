@@ -45,6 +45,9 @@ done
 echo "installer from ci run $id (commit $sha)"
 gh run download "$id" --repo "$repo" -n mithnah-installer -D inst || die "the installer of ci run $id could not be downloaded"
 ls -l inst
+# windows-build logs the same value: a re-run of the ci run may have made another installer of this commit
+hash="$(cd inst && sha256sum -- * 2>/dev/null)"
+echo "SHA-256: $hash"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  { echo "### Soak B"; echo "installer of ci run $id, commit $sha"; } >> "$GITHUB_STEP_SUMMARY"
+  { echo "### Soak B"; echo "installer of ci run $id, commit $sha"; echo "SHA-256: $hash"; } >> "$GITHUB_STEP_SUMMARY"
 fi
