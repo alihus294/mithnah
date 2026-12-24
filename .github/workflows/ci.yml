@@ -165,7 +165,7 @@ jobs:
           python3 -m unittest discover -s tests/acceptance -p 'test_*.py'
           python3 -m py_compile tests/acceptance/acceptance.py tests/soak/soak_a.py tests/soak/soak_b.py
           python3 tools/ci/licences.py verify --repo .
-          python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/release.yml')]; print('ci.yml and release.yml parse')"
+          python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/fast.yml', '.github/workflows/release.yml', '.github/workflows/soak.yml')]; print('the workflows parse')"
 
       - name: 'Package rules - the published packages 1.0.0 to 1.0.2 (pinned by SHA-256) still pass them, and every path they hold is in the shared vectors (ruling 447)'
         # docs/rebuild/UPDATE-PACKAGE-RULES.md. Read from the published releases, the way release.yml reads the base of a delta; nothing is published here.
@@ -1475,7 +1475,8 @@ jobs:
     # is NOT MEASURED, which is not a pass. The clock and the time service are put back in `finally`. tools/ci/check_clock_set.py judges.
     # Never in the rehearsal (ruling 259): rehearsal.yml has no such job, and must not get one. No continue-on-error.
     runs-on: windows-2022
-    needs: windows-build
+    # after windows-gates, whatever its result: release.yml takes both verdicts only from the run's current attempt, so a re-run of the gates must re-run this
+    needs: [windows-build, windows-gates]
     if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
     timeout-minutes: 10
     env:

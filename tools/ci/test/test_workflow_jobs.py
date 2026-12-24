@@ -88,5 +88,46 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("continue-on-error", last)
 
 
+    def test_a_rerun_of_the_gates_reruns_the_clock_set_too(self):
+        # release.yml takes a verdict only from the run's current attempt: clock-set must be re-run whenever the start gates are re-run
+        self.assertIn("windows-gates", needs(JOBS["clock-set"]))
+
+
+def load(name):
+    with open(os.path.join(REPO, ".github", "workflows", name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class FastLane(unittest.TestCase):
+    TEXT = load("fast.yml")
+    FAST = yaml.safe_load(TEXT)
+
+    def runs(self, jobs):
+        return [s["run"] for j in jobs.values() for s in j["steps"] if "run" in s]
+
+    def test_it_never_runs_on_the_branches_ci_and_releases_use_and_a_newer_push_cancels(self):
+        on = self.FAST.get("on", self.FAST.get(True))
+        self.assertEqual(on, {"push": {"branches-ignore": ["main", "rebuild"]}})
+        self.assertEqual(self.FAST["concurrency"], {"group": "fast-${{ github.ref }}", "cancel-in-progress": True})
+        self.assertEqual(self.FAST["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets.", self.TEXT)
+        self.assertNotIn("github.token", self.TEXT)
+
+    def test_its_steps_are_the_ones_of_ci(self):
+        ci = self.runs(JOBS)
+        own = [r for r in self.runs(self.FAST["jobs"]) if r not in ci]
+        self.assertEqual(sorted(r.split()[0] for r in own), ["mkdir", "sudo"], own)
+
+    def test_the_compile_cache_stays_out_of_what_releases(self):
+        for name in ("ci.yml", "release.yml"):
+            self.assertNotRegex(load(name), r"ccache|actions/cache@|COMPILER_LAUNCHER", name)
+
+    def test_release_reads_ci_and_nothing_of_this_workflow(self):
+        self.assertIn("--workflow ci.yml", load("release.yml"))
+        self.assertNotIn("fast.yml", load("release.yml"))
+        for job in self.FAST["jobs"].values():
+            self.assertFalse({"start-gates-verdict", "clock-set-verdict", "mithnah-installer"} & set(artifacts(job, "upload")))
+
+
 if __name__ == "__main__":
     unittest.main()
