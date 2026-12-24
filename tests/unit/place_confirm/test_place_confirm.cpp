@@ -155,6 +155,34 @@ private slots:
         }
     }
 
+    /// A card a little higher than its room gives up only as much spacing as it must, and with room to spare nothing is closer than normal. The name
+    /// keeps its margin under the card's edge in every form.
+    void theCardTakesTheLoosestSpacingThatFits() {
+        testutil::ShellFixture f;
+        f.start();
+        Card card = najafCard();
+        card.coordinates = QStringLiteral("العرض ٣٢٫٠٢٥٦، الطول ٤٤٫٣٢٦٩");
+        card.nearLine = QStringLiteral("قرب: النجف الأشرف، ١٫٨ كم");
+        const settings::kit::Look look(&f.rt->host().theme, QSize(1280, 720));
+        QRect room(140, 132, 1000, 2000);
+        const CardLayout normal = layoutCard(look, room, card);
+        QCOMPARE(normal.spacing, 1.0);
+        room.setHeight(normal.card.height());
+        QCOMPARE(layoutCard(look, room, card).spacing, 1.0);
+        for (const int less : {1, 20, 60}) {
+            room.setHeight(normal.card.height() - less);
+            const CardLayout l = layoutCard(look, room, card);
+            const QString at = QStringLiteral("%1 less: spacing %2, room %3, card %4").arg(less).arg(l.spacing).arg(room.height()).arg(l.card.height());
+            QVERIFY2(l.spacing > 0.0 && l.spacing < 1.0 && l.lineScale == 1.0, qPrintable(at));
+            QVERIFY2(l.card.height() <= room.height() && room.height() - l.card.height() <= 8, qPrintable(at));
+            QVERIFY2(l.name.top() - l.card.top() >= look.px(14), qPrintable(at));
+        }
+        room.setHeight(normal.card.height() / 2);
+        const CardLayout closest = layoutCard(look, room, card);
+        QCOMPARE(closest.spacing, 0.0);
+        QVERIFY(closest.name.top() - closest.card.top() >= look.px(14));
+    }
+
     void aPhonesProposalStartsOnNoSoEnterDeclines() {
         testutil::ShellFixture f;
         f.start();

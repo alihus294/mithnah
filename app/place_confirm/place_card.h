@@ -72,15 +72,15 @@ inline constexpr double kTimeNameDesignPx = 40;
 struct CardLayout {
     QRect card;   ///< as high as its content; taller than the room only when nothing is left to shrink (a test holds that this does not happen)
     QRect name, coords, nearLine, heading, names, values, note;
-    settings::kit::InkSpan nameInk, coordsInk, nearInk, headingInk, namesInk, valuesInk;   ///< the ink around the baseline; used when `tight`
-    bool tight = false;     ///< the spacing has given way: rows are as high as their ink
+    settings::kit::InkSpan nameInk, coordsInk, nearInk, headingInk, namesInk, valuesInk;   ///< the ink around the baseline
+    double spacing = 1;     ///< 1 the normal spacing; less where it has given way, down to 0 (rows as high as their ink)
     double lineScale = 1;   ///< the design size of every line but the times is multiplied by this
     double timeScale = 1;   ///< the times' own: never below 28 px on the screen (ruling 203)
     int contentBottom = 0;  ///< the y below the last line
 };
 
 /// The card in `room` (its top and width are kept), with `note` (the region question's sentence) under the times. Where the content at the normal
-/// sizes is higher than the room, the spacing gives way first, then the sizes of the lines; no line is dropped or cut.
+/// sizes is higher than the room, the spacing gives way first and only as far as it must, then the sizes of the lines; no line is dropped or cut.
 CardLayout layoutCard(const settings::kit::Look& look, const QRect& room, const Card& card, const QString& note = QString());
 
 /// Paints the card at the top of `room` (a card background, then the lines of layoutCard). The same pixels wherever it is used.

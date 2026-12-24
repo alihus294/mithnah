@@ -80,27 +80,25 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
 
 namespace {
 
-CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note, bool tight, double lineScale, double timeScale) {
+CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note, double spacing, double lineScale, double timeScale) {
     CardLayout l;
-    l.tight = tight;
+    l.spacing = spacing;
     l.lineScale = lineScale;
     l.timeScale = timeScale;
     const int pad = look.px(14);
-    const int padY = tight ? look.px(6) : pad;
+    // between the closest spacing (spacing 0) and the normal one (1)
+    const auto eased = [spacing](int close, int normal) { return close + qRound((normal - close) * spacing); };
     const int left = room.left() + pad * 2;
     const int width = room.width() - pad * 4;
-    int y = room.top() + padY;
+    int y = room.top() + pad;   // in every form: the name never meets the edge
     l.contentBottom = y;
-    // one row: at the normal spacing as high as `loose`, tight as high as the ink of its own words
+    // one row: at the normal spacing as high as `loose`, at the closest as high as the ink of its own words
     const auto row = [&](QRect& out, kit::InkSpan& ink, double design, const QStringList& words, int loose, int gapAfter) {
-        int h = loose;
-        if (tight) {
-            ink = kit::inkSpan(look, design, words);
-            h = ink.height();
-        }
+        ink = kit::inkSpan(look, design, words);
+        const int h = eased(ink.height(), loose);
         out = QRect(left, y, width, h);
         l.contentBottom = y + h;
-        y += h + (tight ? look.px(4) : gapAfter);
+        y += h + eased(look.px(4), gapAfter);
     };
     const double title = theme::type::kTitle * lineScale;
     const double line = kCardLine * lineScale;
@@ -109,8 +107,8 @@ CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& car
         row(l.coords, l.coordsInk, line, {str(Str::Coords), card.coordinates}, kit::linePitch(look, line) + look.px(4), 0);
     if (!card.nearLine.isEmpty()) row(l.nearLine, l.nearInk, line, {card.nearLine}, kit::linePitch(look, line) + look.px(4), 0);
     if (!card.times.isEmpty() || card.clockUnset) {
-        if (!tight) y += look.px(8);
-        // tight rows: the pitch of a line allows for tall marks that none of these words has
+        y += eased(0, look.px(8));
+        // close rows: the pitch of a line allows for tall marks that none of these words has
         const int headingH = look.textPx(56 * lineScale);
         if (card.clockUnset) {
             row(l.heading, l.headingInk, line, {str(Str::ClockUnset)}, headingH, 0);
@@ -126,25 +124,43 @@ CardLayout measureCard(const kit::Look& look, const QRect& room, const Card& car
         }
     }
     if (!note.isEmpty()) {
-        y = l.contentBottom + look.px(tight ? 4 : 12);
+        y = l.contentBottom + eased(look.px(4), look.px(12));
         const int h = kit::blockHeight(note, kit::style(look, theme::type::kBody * lineScale, look.pal.textSecondary, Qt::AlignHCenter), width);
         l.note = QRect(left, y, width, h);
         l.contentBottom = y + h;
     }
-    l.card = QRect(room.left(), room.top(), room.width(), l.contentBottom + padY - room.top());
+    l.card = QRect(room.left(), room.top(), room.width(), l.contentBottom + eased(look.px(6), pad) - room.top());
     return l;
 }
 
 }  // namespace
 
 CardLayout layoutCard(const kit::Look& look, const QRect& room, const Card& card, const QString& note) {
-    CardLayout l = measureCard(look, room, card, note, false, 1, 1);
+    CardLayout l = measureCard(look, room, card, note, 1, 1, 1);
+    if (l.card.height() <= room.height()) return l;
     // ruling 203: the times are not shrunk under 28 px on the screen
     // the small addition: textPx truncates, and 40 * (28.0 / 40) may come out as 27.999...
     const double timeFloor = std::min(1.0, (28.0 + 1e-6) / look.textPx(kTimeValueDesignPx));
-    for (int step = 0; step <= 10 && l.card.height() > room.height(); ++step) {
+    l = measureCard(look, room, card, note, 0, 1, 1);
+    if (l.card.height() <= room.height()) {
+        // the loosest spacing that fits (the height grows with the spacing): `low` fits, `high` does not
+        double low = 0, high = 1;
+        for (int i = 0; i < 10; ++i) {
+            const double mid = (low + high) / 2;
+            const CardLayout at = measureCard(look, room, card, note, mid, 1, 1);
+            if (at.card.height() <= room.height()) {
+                low = mid;
+                l = at;
+            } else {
+                high = mid;
+            }
+        }
+        return l;
+    }
+    // too high even with the closest rows: the sizes of the lines give way
+    for (int step = 1; step <= 10 && l.card.height() > room.height(); ++step) {
         const double scale = 1.0 - 0.05 * step;
-        l = measureCard(look, room, card, note, true, scale, std::max(scale, timeFloor));
+        l = measureCard(look, room, card, note, 0, scale, std::max(scale, timeFloor));
     }
     return l;
 }
@@ -153,8 +169,8 @@ void paintCard(QPainter* p, const kit::Look& look, const QRect& room, const Card
     const CardLayout l = layoutCard(look, room, card, note);
     kit::drawCard(p, look, l.card);
     const auto line = [&](const QRect& r, const kit::InkSpan& ink, const QString& s, const text::TextStyle& st) {
-        if (l.tight)
-            kit::drawInkLine(p, r, s, st, ink);
+        if (l.spacing < 1)   // closer than normal: the ink of the words stands in the middle of its row
+            kit::drawInkLine(p, r.translated(0, (r.height() - ink.height()) / 2), s, st, ink);
         else
             kit::drawLine(p, r, s, st);
     };
