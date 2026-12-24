@@ -73,6 +73,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.clockSuffix = clk.suffix;
     s.wallClock = wallTimeText(now.wall.hour, now.wall.minute, s.twelveHour);
     s.secondTurn = secondTurn(now.utc);
+    s.minorNoticeTurn = minorNoticeTurn(now.utc);
     s.drift = burnInDrift(now.utc);
     // typed free text: a telephone number in it keeps its typed order (text::keepPhoneNumbers, ruling 629); any other text is unchanged
     s.mosqueName = text::keepPhoneNumbers(cfg.mosqueName);

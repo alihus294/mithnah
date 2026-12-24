@@ -48,7 +48,7 @@ QString eventLineText(const EventLine& e) {
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;
     if (a.mosqueName != b.mosqueName || a.locationName != b.locationName || a.defaultLocation != b.defaultLocation || a.timeWarning != b.timeWarning ||
-        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.updateNote != b.updateNote || a.securityFile != b.securityFile)
+        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.updateNote != b.updateNote || a.securityFile != b.securityFile || visibleNotice(a) != visibleNotice(b))
         g |= kGroupMasthead;
     if (a.hijri != b.hijri || a.gregorian != b.gregorian || a.wallDate != b.wallDate || a.wallGregorian != b.wallGregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix || a.wallClock != b.wallClock) g |= kGroupClock;
@@ -73,6 +73,14 @@ NoticeRow noticeRowFor(const WallState& s) {
     return NoticeRow::None;
 }
 
+NoticeRow visibleNotice(const WallState& s) {
+    const NoticeRow row = noticeRowFor(s);
+    if (!s.defaultLocation) return row;
+    if (row == NoticeRow::None) return NoticeRow::DefaultLocation;
+    const bool news = row == NoticeRow::RolledBack || row == NoticeRow::Updated;
+    return news != s.minorNoticeTurn ? NoticeRow::DefaultLocation : row;
+}
+
 LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textScale, bool bannerVisible, bool hasLogo) {
     LayoutInput in;
     in.size = size;
@@ -80,8 +88,7 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.announcement = bannerVisible;
     in.hasLogo = hasLogo;
     in.timeWarning = s.timeWarning != TimeWarning::None;
-    in.notice = noticeRowFor(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
-    in.defaultLocationWarning = s.defaultLocation;
+    in.notice = visibleNotice(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
     in.eventToday = s.hasEvent && s.event.today;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.cells = s.cells.isEmpty() ? 5 : s.cells.size();

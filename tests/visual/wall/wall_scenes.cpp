@@ -81,12 +81,14 @@ QVector<Scene> extraScenes() {
     {   // the settings were restored from a backup: with the warning about the time and the default location, the three rows
         Scene s = scene(QStringLiteral("restored"), factory, baghdadUtc(2027, 1, 23, 9, 15), usual, time::kTimeWarningBeforeLastSeen);
         s.state.restoreWarning = true;
+        s.state.minorNoticeTurn = false;
         s.logo = true;
         out << s;
     }
     {   // a restore was cut off (ruling 110): the row says that instead
         Scene s = scene(QStringLiteral("restore-incomplete"), factory, baghdadUtc(2027, 1, 23, 9, 15), {k720}, time::kTimeWarningBeforeLastSeen);
         s.state.restoreWarning = s.state.restoreIncomplete = true;
+        s.state.minorNoticeTurn = false;
         out << s;
     }
     {   // everything at once, at the largest text: the three notices, a martyrdom, an announcement of more than two lines, the logo, a long name
@@ -96,10 +98,10 @@ QVector<Scene> extraScenes() {
         Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
         s.textScale = 1.5;
         s.banner = s.logo = true;
-        s.state.secondTurn = false;
+        s.state.secondTurn = s.state.minorNoticeTurn = false;
         out << s;
         s.name = QStringLiteral("crowded-second-turn");
-        s.state.secondTurn = true;
+        s.state.secondTurn = s.state.minorNoticeTurn = true;
         s.sizes = {k1080};
         out << s;
     }

@@ -104,7 +104,10 @@ void WallWidget::resizeEvent(QResizeEvent*) {
 }
 
 void WallWidget::syncBannerTimers() {
-    if (!banner_.paused()) {   // the pointer on a page holds it
+    // its time counts only while it is on the wall: an event of the day has every other minute of the line, and the pointer on it holds it
+    const bool held = hoverBanner_ || !announcementShown();
+    banner_.setPaused(held, mono_());
+    if (!held) {
         if (announcementPages() > 1) {
             if (!pageTimer_.isActive()) pageTimer_.start();
         } else {
@@ -122,10 +125,15 @@ void WallWidget::syncBannerTimers() {
 void WallWidget::turnPage() {
     const int pages = announcementPages();
     page_ = pages > 1 ? (page_ + 1) % pages : 0;
+    if (page_ == 0) allPagesShown_ = true;
     if (!layout_.bottom.isEmpty()) update(layout_.bottom.toAlignedRect());
 }
 
 void WallWidget::onHideDue() {
+    if (!allPagesShown_ && announcementPages() > 1) {   // it does not end before its last page was read
+        hideTimer_.start(static_cast<int>(kAnnouncementPageMs));
+        return;
+    }
     if (banner_.onTime(mono_())) {
         const QString text = banner_.text();   // a copy: the change that follows comes back through onState() at once
         relayout();
@@ -143,11 +151,12 @@ void WallWidget::onState(unsigned groups) {
     if (groups & kGroupBanner) {
         banner_.configure(s.bannerEnabled, s.announcement, s.announcementHideSeconds, mono_());
         page_ = 0;
+        allPagesShown_ = false;
     }
     if (groups & kGroupLook) styleMenu();
     const bool relayoutNeeded = (groups & kGroupBanner) || layoutInput() != input_;
     if (relayoutNeeded) relayout();
-    if (bannerBefore != banner_.visible() || (groups & kGroupBanner)) syncBannerTimers();
+    if (relayoutNeeded || bannerBefore != banner_.visible() || (groups & kGroupEvent)) syncBannerTimers();
     if (relayoutNeeded || (groups & (kGroupLook | kGroupBanner))) {
         update();
         return;
@@ -160,7 +169,6 @@ void WallWidget::onState(unsigned groups) {
         add(layout_.mosque.box);
         add(layout_.timeWarning.box);
         add(layout_.notice.box);
-        add(layout_.defaultWarning.box);
     }
     if (groups & kGroupDates) add(layout_.date.box.united(layout_.gregorian.box));
     if (groups & kGroupClock) add(layout_.clock.box);   // its box holds the drift
@@ -181,7 +189,6 @@ void WallWidget::paintEvent(QPaintEvent* event) {
 void WallWidget::setHover(bool inside, bool onClose) {
     if (inside != hoverBanner_) {
         hoverBanner_ = inside;
-        banner_.setPaused(inside, mono_());
         syncBannerTimers();
     }
     if (onClose != hoverClose_) {

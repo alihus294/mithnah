@@ -2,12 +2,14 @@
 
 #include <QPainter>
 #include <QPolygonF>
+#include <QRegion>
 
 #include <algorithm>
 #include <cmath>
 
 #include "text/text_layout.h"
 #include "text/text_style.h"
+#include "theme/tokens.h"
 #include "wall/wall_format.h"
 #include "wall/wall_plates.h"
 #include "wall/wall_strings.h"
@@ -20,11 +22,8 @@ namespace {
 constexpr double kColonRaiseEm = 0.07;       ///< the approved pages raise the colon between hours and minutes by this much
 constexpr double kOneLineNameShare = 0.78;   ///< a mosque's name stays on one line while it keeps this share of its size; below it, two lines
 
-/// The area being repainted. QPainter::clipBoundingRect() is empty when nothing is clipped (an offscreen image), which is "everything".
-QRectF dirtyRect(const QPainter* p) {
-    const QRectF c = p->clipBoundingRect();
-    return c.isEmpty() ? QRectF(p->window()) : c;
-}
+/// Whether any of `r` is being repainted. The region itself is asked, not the box around it: a minute's change is three small rectangles far apart.
+bool dirty(const QPainter* p, const QRectF& r) { return !p->hasClipping() || p->clipRegion().intersects(r.adjusted(-1, -1, 1, 1).toAlignedRect()); }
 
 QString rectKey(const QRectF& r) {
     return QStringLiteral("%1,%2,%3,%4").arg(r.x(), 0, 'f', 1).arg(r.y(), 0, 'f', 1).arg(r.width(), 0, 'f', 1).arg(r.height(), 0, 'f', 1);
@@ -54,7 +53,7 @@ QString withHonorific(const EventLine& e, const QString& text) {
 }  // namespace
 
 BottomLine bottomLineOf(const WallState& s, bool announcement) {
-    const bool notices = s.timeWarning != TimeWarning::None || noticeRowFor(s) != NoticeRow::None || s.defaultLocation;
+    const bool notices = s.timeWarning != TimeWarning::None || visibleNotice(s) != NoticeRow::None;
     return bottomLineFor(s.hasEvent && s.event.today, announcement, s.hasEvent && !s.event.today, notices, s.secondTurn);
 }
 
@@ -208,7 +207,7 @@ WallLayout WallPainter::layoutFor(LayoutInput in, const QString& text) {
 // ---- parts ------------------------------------------------------------------------------------------------------------------
 
 void WallPainter::paintName(QPainter* p, const WallState& s, const WallLayout& L, const QColor& ink) {
-    if (s.mosqueName.isEmpty() || !dirtyRect(p).intersects(L.mosque.box)) return;
+    if (s.mosqueName.isEmpty() || !dirty(p, L.mosque.box)) return;
     const int px = fitPx(s.mosqueName, true, L.mosque);
     if (px >= kOneLineNameShare * L.mosque.px) return drawLine(p, s.mosqueName, true, L.mosque, px, ink, TextRole::MosqueName, false);
     // two lines, or three for a name that two would make small: the largest size at which the words take no more lines and stay in the box
@@ -235,7 +234,7 @@ void WallPainter::paintName(QPainter* p, const WallState& s, const WallLayout& L
 }
 
 void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal) {
-    if (!dirtyRect(p).intersects(L.prayerRow)) return;
+    if (!dirty(p, L.prayerRow)) return;
     if (!L.unavailable.isEmpty()) {
         const QString text = prayersMissingText(s.prayers);
         const QRectF box = L.unavailable;
@@ -275,35 +274,36 @@ void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout
 }
 
 void WallPainter::paintNotice(QPainter* p, const Slot& slot, const QString& text, bool marked, const WallPalette& pal) {
-    if (slot.isEmpty() || text.isEmpty() || !dirtyRect(p).intersects(slot.box)) return;
+    if (slot.isEmpty() || text.isEmpty() || !dirty(p, slot.box)) return;
     warningTexts_ << text;
     Slot words = slot;
+    const QColor warning = theme::paletteFor(theme::Occasion::Normal).noticeText;   // the one warning colour, the same in every look (M-G2 row 25)
     if (marked) {
         const double side = slot.px * 0.95;
         // it stands on the baseline, at the start of the line (the right)
-        triangle(p, QRectF(slot.box.right() - side, slot.base - side * 0.88, side, side), pal.highlight, QColor(0x10, 0x10, 0x10));
+        triangle(p, QRectF(slot.box.right() - side, slot.base - side * 0.88, side, side), warning, QColor(0x10, 0x10, 0x10));
         words.box.setRight(slot.box.right() - side * 1.4);
     }
-    drawLine(p, text, true, words, fitPx(text, true, words), pal.highlight, TextRole::Notice, false);
+    drawLine(p, text, true, words, fitPx(text, true, words), marked ? warning : pal.ink, TextRole::Notice, false);
 }
 
 void WallPainter::paintNotices(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal) {
-    // the order of the rows is the layout's (ruling 834): the time's first, then the one shared row, then the default location
+    // the order of the rows is the layout's (ruling 834): the time's first, then the one shared line
     paintNotice(p, L.timeWarning, timeWarningText(s.timeWarning), true, pal);
-    switch (noticeRowFor(s)) {
+    switch (visibleNotice(s)) {
         case NoticeRow::RestoreIncomplete: paintNotice(p, L.notice, strings::restoreIncomplete(), true, pal); break;
         case NoticeRow::SecurityFile: paintNotice(p, L.notice, strings::securityFile(), true, pal); break;
         case NoticeRow::RestoreWarning: paintNotice(p, L.notice, strings::restoreWarning(), true, pal); break;
         // the last update: nothing is wrong, so no triangle
         case NoticeRow::RolledBack: paintNotice(p, L.notice, strings::updateRolledBack(), false, pal); break;
         case NoticeRow::Updated: paintNotice(p, L.notice, strings::updateDone(), false, pal); break;
+        case NoticeRow::DefaultLocation: paintNotice(p, L.notice, strings::defaultLocationWarning(), true, pal); break;
         case NoticeRow::None: break;
     }
-    paintNotice(p, L.defaultWarning, strings::defaultLocationWarning(), true, pal);
 }
 
 void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal, const BannerFrame& banner) {
-    if (L.bottom.isEmpty() || !dirtyRect(p).intersects(L.bottom)) return;
+    if (L.bottom.isEmpty() || !dirty(p, L.bottom)) return;
     auto line = [&](const QString& text, bool bold, const Slot& slot, int px, const QColor& color) {
         bottomTexts_ << text;
         drawLine(p, text, bold, slot, px, color, TextRole::Bottom, false);
@@ -346,7 +346,7 @@ void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout&
 }
 
 void WallPainter::paintLogo(QPainter* p, const WallLayout& L) {
-    if (L.logo.isEmpty() || logo_.isNull() || !dirtyRect(p).intersects(L.logo)) return;
+    if (L.logo.isEmpty() || logo_.isNull() || !dirty(p, L.logo)) return;
     const QSize target = L.logo.size().toSize();
     if (logoScaled_.isNull() || (logoScaled_.width() != target.width() && logoScaled_.height() != target.height()))
         logoScaled_ = logo_.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -370,12 +370,15 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
         plateLook_ = state.look;
     }
     const WallPalette pal = wallPalette(state.look);
-    const QRect dirty = dirtyRect(p).toAlignedRect().intersected(QRect(QPoint(0, 0), L.size));
-    p->drawPixmap(dirty.topLeft(), plate_, dirty);
+    const QRect window(QPoint(0, 0), L.size);
+    for (const QRect& r : p->hasClipping() ? p->clipRegion() : QRegion(window)) {
+        const QRect part = r.intersected(window);
+        if (!part.isEmpty()) p->drawPixmap(part.topLeft(), plate_, part);
+    }
     p->setRenderHint(QPainter::Antialiasing, true);
 
     const QPointF drift(state.drift.x() * L.unit, state.drift.y() * L.unit);
-    if (dirtyRect(p).intersects(L.clock.box)) {
+    if (dirty(p, L.clock.box)) {
         const int px = timePx(L.clock.box.width() - 2 * kDriftAmplitude * L.unit, L.clock.px);
         p->save();
         p->translate(drift);
@@ -384,9 +387,9 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
     }
     paintLogo(p, L);
     paintName(p, state, L, pal.ink);
-    if (dirtyRect(p).intersects(L.date.box) && !state.wallDate.isEmpty())
+    if (dirty(p, L.date.box) && !state.wallDate.isEmpty())
         drawLine(p, state.wallDate, true, L.date, fitPx(state.wallDate, true, L.date), pal.ink, TextRole::Date, false);
-    if (dirtyRect(p).intersects(L.gregorian.box) && !state.wallGregorian.isEmpty())
+    if (dirty(p, L.gregorian.box) && !state.wallGregorian.isEmpty())
         drawLine(p, state.wallGregorian, false, L.gregorian, fitPx(state.wallGregorian, false, L.gregorian), pal.soft, TextRole::Gregorian, false);
     paintPrayers(p, state, L, pal);
     paintNotices(p, state, L, pal);

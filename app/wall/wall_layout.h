@@ -40,19 +40,18 @@ struct LayoutInput {
     bool hasLogo = false;
     double logoAspect = 1;           ///< width / height of the logo
     bool timeWarning = false;
-    bool notice = false;             ///< the one shared notice row (noticeRowFor): restore, security file, the last update
-    bool defaultLocationWarning = false;
+    bool notice = false;             ///< the one shared notice line (visibleNotice)
     bool eventToday = false;
     bool announcement = false;       ///< an announcement is on the wall
     int announcementLines = 1;       ///< 1 or 2: the lines one page of it takes (WallPainter::announcement)
     bool prayersAvailable = true;    ///< false: a sentence takes the prayers' place
     int cells = 5;
     int next = -1;                   ///< which cell is the next prayer, or -1 (the time is not certain): five equal columns then
-    /// Beside two notices or three an announcement shows one line at a time: the prayers come before it.
-    int announcementMaxLines() const { return int(timeWarning) + int(notice) + int(defaultLocationWarning) >= 2 ? 1 : 2; }
+    /// Beside a notice an announcement shows one line at a time: the prayers come before it.
+    int announcementMaxLines() const { return timeWarning || notice ? 1 : 2; }
     bool operator==(const LayoutInput& o) const {
         return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && timeWarning == o.timeWarning && notice == o.notice &&
-               defaultLocationWarning == o.defaultLocationWarning && eventToday == o.eventToday && announcement == o.announcement &&
+               eventToday == o.eventToday && announcement == o.announcement &&
                announcementLines == o.announcementLines && prayersAvailable == o.prayersAvailable && cells == o.cells && next == o.next;
     }
     bool operator!=(const LayoutInput& o) const { return !(*this == o); }
@@ -89,7 +88,7 @@ struct WallLayout {
     QRectF prayerRow;                 ///< everything under the channel and above the notices
     QRectF unavailable;               ///< the sentence in the prayers' place
     double unavailablePx = 0;
-    Slot timeWarning, notice, defaultWarning;   ///< in this order, from the top
+    Slot timeWarning, notice;   ///< in this order, from the top
     QRectF bottom;                    ///< the bottom line's whole area, both lines of an announcement
     Slot bottomLine, bottomUpper;     ///< its line, and the line above it for an announcement in two
     Slot bottomLarge;                 ///< a martyrdom

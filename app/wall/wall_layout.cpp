@@ -17,7 +17,7 @@ double baseIn(double top, double lineHeight, double px) { return top + lineHeigh
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
-    for (const QRectF& r : {logo, clock.box, mosque.box, date.box, gregorian.box, prayerRow, timeWarning.box, notice.box, defaultWarning.box, bottom, menu})
+    for (const QRectF& r : {logo, clock.box, mosque.box, date.box, gregorian.box, prayerRow, timeWarning.box, notice.box, bottom, menu})
         if (!r.isEmpty()) out.push_back(r);
     return out;
 }
@@ -39,7 +39,9 @@ WallLayout computeLayout(const LayoutInput& in) {
 
     // ---- now: above the channel. The block of 490 stands in the middle of a taller zone ----
     const double dy = std::max(0.0, (channel - 500) / 2);
-    const double clockLeft = 415, clockRight = 1242;                  // centred on 830 with room for the drift; the star ends before it
+    // centred on 830 with room for the drift. The star ends before it, but on a very wide or a tall window the plate, and the star, are larger
+    const double star = 290 * std::max(in.size.width() / 1920.0, in.size.height() / 1080.0) / u;
+    const double clockLeft = std::max(415.0, std::min(star, 427 + (W - 1920))), clockRight = clockLeft + 827;
     L.clock = slot(clockLeft, 40 + dy, clockRight - clockLeft, 390, baseIn(78, 370, kClock) + dy, kClock);
     const double right = W - kMargin, sideLeft = 1254 + (W - 1920), sideW = right - sideLeft;
     double nameW = sideW;
@@ -65,7 +67,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     L.menu = QRectF(shell::menuPillRect(in.size));
     const double textLeft = L.menu.right() / u + 24, textW = right - textLeft;
     const double lastBase = H - 1080 + baseIn(962, 70, kBottom);
-    const int notices = int(in.timeWarning) + int(in.notice) + int(in.defaultLocationWarning);
+    const int notices = int(in.timeWarning) + int(in.notice);
     const bool bottomUsed = in.eventToday || in.announcement || notices == 0;
     const double kb = notices >= 2 ? std::min(k, 1.0) : k;            // several notices do not grow with the text size: the prayers need the room
     const double pitch = 62 * kb;                                     // between an announcement's two lines
@@ -90,18 +92,19 @@ WallLayout computeLayout(const LayoutInput& in) {
         stackTop = top;
     }
     if (notices > 0) {
-        const double rowH = (notices == 3 ? 58 : 62) * kb;
+        const double rowH = std::max(54.0, 62 * kb);
+        const double noticePx = std::max(40.0, kNotice * kb);         // a warning is read from across the hall at every text size
         const int above = bottomUsed ? notices : notices - 1;         // with nothing to say, the bottom line's place is the lowest notice's
         double y = stackTop - above * rowH;
         stackTop = y;
         int left = above;
-        for (auto item : {std::make_pair(in.timeWarning, &L.timeWarning), std::make_pair(in.notice, &L.notice), std::make_pair(in.defaultLocationWarning, &L.defaultWarning)}) {
+        for (auto item : {std::make_pair(in.timeWarning, &L.timeWarning), std::make_pair(in.notice, &L.notice)}) {
             if (!item.first) continue;
             if (left-- > 0) {
-                *item.second = slot(kMargin, y, W - 2 * kMargin, rowH, baseIn(y, rowH, kNotice * kb), kNotice * kb);
+                *item.second = slot(kMargin, y, W - 2 * kMargin, rowH, baseIn(y, rowH, noticePx), noticePx);
                 y += rowH;
             } else {
-                *item.second = slot(textLeft, lineTop, textW, lineBottom - lineTop, lastBase, kNotice * kb);
+                *item.second = slot(textLeft, lineTop, textW, lineBottom - lineTop, lastBase, noticePx);
             }
         }
     }

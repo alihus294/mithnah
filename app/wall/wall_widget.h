@@ -86,6 +86,7 @@ private:
     QTimer hideTimer_;
     std::function<qint64()> mono_;
     int page_ = 0;
+    bool allPagesShown_ = false;
     bool hoverBanner_ = false;
     bool hoverClose_ = false;
     bool overlaysWatched_ = false;
