@@ -5157,6 +5157,7 @@ private slots:
                     QVERIFY(s->listClip().contains(hit.center()));   // the second press does fall on the answer: only the guard stands between it and a confirmation
                     QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
                     QCOMPARE(port.acks + port.windows, 0);
+                    f.win().toasts()->dismissCurrent();   // the refusal's own message leaves (on a small screen it is over the whole list); that holds them back too
                     f.guardNowMs += kClickGuardMs;
                     QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());
                     QCOMPARE(port.acks + port.windows, 1);
