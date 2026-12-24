@@ -100,8 +100,8 @@ if [ -d remote ]; then
 fi
 
 # 6. No region in the code (phase 7 ruling 184): the place name and coordinates of every profile in content/profiles/ appear in app/ and
-#    core/ only through the generated header (config::buildRegion()). Exempt: core/legacy_import (the old app's own defaults, needed for
-#    import fidelity); tests, the profiles and the generated header live outside app/ and core/ sources. Comments count: an example
+#    core/ only through the generated header (config::buildRegion()).
+#    Tests, the profiles and the generated header live outside app/ and core/ sources. Comments count: an example
 #    place in a comment is written with neutral values. Coordinates are matched as written in the profile and in Arabic-Indic digits.
 #    A method label (a line with a method id of content/data/methods.json in quotes) may name a region.
 if [ -d content/profiles ]; then
@@ -117,7 +117,7 @@ if [ -d content/profiles ]; then
     done
   done | grep -v '^$' > "$needles"
   if [ -s "$needles" ]; then
-    hits=$(for d in app core; do [ -d "$d" ] && echo "$d"; done | xargs -r grep -rnIF -f "$needles" | grep -v '^core/legacy_import/')
+    hits=$(for d in app core; do [ -d "$d" ] && echo "$d"; done | xargs -r grep -rnIF -f "$needles")
     # A method label is not a default: a line holding a method id of content/data/methods.json as a string literal is skipped
     # ({"JafariWide", "الجعفري — تقويم ..."}).
     ids=$(sed -n 's/^[[:space:]]*"id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_]*\)".*/\1/p' content/data/methods.json 2>/dev/null | paste -sd'|' -)

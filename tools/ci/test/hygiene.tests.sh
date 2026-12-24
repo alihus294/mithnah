@@ -130,7 +130,7 @@ expect "app may name setPin in a comment" 0 app/a.cpp '// setPin(new, current) g
 echo "ruling 184: no region in the code"
 # region <name> <0|1> <file> <line>: as expect, with a profile in the tree
 region() {
-  mk; mkdir -p "$tmp/t/content/profiles" "$tmp/t/content/data" "$tmp/t/core/legacy_import" "$tmp/t/core/config"
+  mk; mkdir -p "$tmp/t/content/profiles" "$tmp/t/content/data" "$tmp/t/core/config"
   printf '%s\n' '{ "methods": [' '    {' '      "id": "Auto",' '      "en": "x"' '    },' '    {' '      "id": "JafariWide",' '      "en": "y"' '    }' '] }' > "$tmp/t/content/data/methods.json"
   printf '%s\n' '{ "id": "zz", "place": { "cityId": 1, "nameAr": "الزاوية", "lat": 25.36467, "lng": -49.5 }, "zone": "Asia/Riyadh" }' \
     > "$tmp/t/content/profiles/zz.json"
@@ -144,7 +144,6 @@ region "the place name in a core comment fails" 1 core/config/a.h '// defaults: 
 region "the latitude fails" 1 core/config/a.cpp 'double lat = 25.36467;'
 region "a negative longitude fails" 1 app/a.cpp 'f(-49.5);'
 region "the latitude in Arabic-Indic digits fails" 1 app/a.h '// «العرض ٢٥٫٣٦٤٦٧»'
-region "core/legacy_import may keep the old app's facts" 0 core/legacy_import/a.cpp 'double lat = 25.36467; QString n = QStringLiteral("الزاوية");'
 region "buildRegion() is fine" 0 app/a.cpp 'const QString n = config::buildRegion().placeNameAr;'
 region "a method label naming the place is fine" 0 app/a.cpp '    {"JafariWide", "الجعفري — تقويم الزاوية والقطيف"},'
 region "a non-method key naming the place fails" 1 app/a.cpp '    {"Skip", "تقويم الزاوية"},'

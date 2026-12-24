@@ -127,7 +127,9 @@ $r = Run-Scenario '' 'app'
 Assert ($r.code -eq 0 -and @($r.json.routes).Count -eq 1) 'route app alone'
 
 Write-Host 'the workflow'
-$ci = Get-Content (Join-Path $here '..\..\..\.github\workflows\ci.yml') -Raw
+$all = Get-Content (Join-Path $here '..\..\..\.github\workflows\ci.yml') -Raw
+# the job that measures and uploads this evidence: other jobs have uploads of their own
+$ci = [regex]::Match($all, '(?ms)^  windows-gates:.*?(?=^  \S|\z)').Value
 # anchored on commands and artifact names, not on the titles of other lanes' steps
 $iGate = $ci.IndexOf('coldstart.ps1 -Gate -OutDir out-ci\coldstart')
 $iStep = $ci.IndexOf('timedate_front.ps1 -AppDir stage\app')
