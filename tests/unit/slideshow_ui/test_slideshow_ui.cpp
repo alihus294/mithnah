@@ -457,6 +457,8 @@ private slots:
 
     void aTextSizeChangeInTheConfigRepaginatesWithoutMovingTheReader() {
         startWall();
+        // the data folder is shared by the tests of this file: the size this one starts from is set here, not left by the tests before it
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.textSize = QStringLiteral("large"); }).ok());
         QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
         f.key(Qt::Key_End);
         const int count = st().slideshow().pageCount();
