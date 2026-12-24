@@ -233,7 +233,8 @@ private:
     qint64 stepsHeldAtMs_ = -1;   ///< when «لا» was pressed (guard clock), -1 = never: the steps to mend the time wait as long as the guard, from that press only
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
-    int heldScroll_ = -1;          ///< where the list stays, past its end, after a message left the foot of the window; -1: no hold (the next focus move or wheel ends it)
+    int heldScroll_ = -1;          ///< where the list stays, past its end, after a message left the foot of the window; -1: no hold (the next focus move or wheel, or a list of another height, ends it)
+    int heldContentHeight_ = -1;   ///< the height of the list the hold was taken for
     bool seenMessage_ = false;     ///< a message stood over the foot of the window at the last paint
     QRect followedShape_;          ///< the update's lines the list last followed, by their height and their top from the status line (paintEvent): the list follows them again only when they, or the viewport, changed
     int followedViewportHeight_ = -1;

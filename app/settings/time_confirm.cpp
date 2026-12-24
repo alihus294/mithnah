@@ -157,7 +157,10 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
 
 common::Status TimeConfirmPanel::apply() {
     if (answered_ || !backend_) return common::Status::failure("time.no_pending_proposal", "panel without proposal");
-    if (applyGuarded()) return common::Status::failure("time.too_soon", "answer within the click guard");   // not an answer: nothing is shown or closed
+    if (applyGuarded()) {   // not an answer: nothing is shown or closed
+        shownAtMs_ = guardNowMs();   // and the second press of the same double click is none either (ruling 890)
+        return common::Status::failure("time.too_soon", "answer within the click guard");
+    }
     answered_ = true;
     const common::Status s = backend_->confirm(info_.id);
     // The proposal is over when it was applied or when core says it is gone (expired, replaced, nothing pending: ruling 597). A failed save leaves it

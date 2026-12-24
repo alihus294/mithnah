@@ -148,7 +148,7 @@ PinEntryPanel::Layout PinEntryPanel::givingWay(Shown s, int minPad) const {
     };
     if (fitted()) return l;
     // consultation 5 of 1.0.6: while an error is shown the line that says how long the number is stays longer than the prompt
-    const bool error = !s.idle && !message_.isEmpty();
+    const bool error = !s.idle && !checking_ && !message_.isEmpty();   // «checking» is no error
     (error ? s.body : s.digitsLine) = false;
     if (fitted()) return l;
     (error ? s.digitsLine : s.body) = false;

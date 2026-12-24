@@ -962,6 +962,9 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     if (stepsHeld() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
+        // The second press of a double click that began inside the guard is no answer either, nor does it press a step the list brought under it (ruling 890).
+        startTimeGuard();
+        stepsHeldAtMs_ = guard::nowMs();
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
         return;
     }
@@ -1334,7 +1337,11 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     const bool messageUp = host_.toasts().isShowing();
     const bool messageLeft = seenMessage_ && !messageUp;
     seenMessage_ = messageUp;
-    if (messageLeft && l.viewport.height() > seenViewportHeight_) heldScroll_ = scroll_;
+    if (l.contentHeight != heldContentHeight_) heldScroll_ = -1;   // other rows than the ones that were held
+    if (messageLeft && l.viewport.height() > seenViewportHeight_) {
+        heldScroll_ = scroll_;
+        heldContentHeight_ = l.contentHeight;
+    }
     const bool updateMoved = onUpdate && (shape != followedShape_ || view.listHeight != followedViewportHeight_);
     followedShape_ = shape;
     followedViewportHeight_ = onUpdate ? view.listHeight : -1;

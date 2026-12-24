@@ -6,17 +6,19 @@
 #include <algorithm>
 
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "theme/tokens.h"
 
 namespace mithnah::place_confirm {
 
 namespace kit = mithnah::settings::kit;
+namespace guard = mithnah::settings::guard;
 
 ConfirmOverlay::ConfirmOverlay(shell::FeatureHost& host, const Card& card, DefaultFocus focus, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(ids::kPlaceConfirm), shell::level::kModal, parent), host_(host), card_(card) {
     setFocusPolicy(Qt::StrongFocus);
     button_ = focus == DefaultFocus::Yes ? 0 : 1;
-    shownFor_.start();
+    shownAtMs_ = guard::nowMs();
     keys_.add({Qt::Key_Left, Qt::Key_Right}, QStringLiteral("switch"), str(Str::KeySwitch));
     keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), str(Str::KeyChoose));
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
@@ -26,7 +28,7 @@ void ConfirmOverlay::setCard(const Card& card, DefaultFocus focus) {
     card_ = card;
     button_ = focus == DefaultFocus::Yes ? 0 : 1;
     decided_ = false;
-    shownFor_.restart();
+    shownAtMs_ = guard::nowMs();
     update();
 }
 
@@ -113,7 +115,10 @@ void ConfirmOverlay::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     for (int i = 0; i < 2; ++i) {
         if (!l.buttons[i].contains(e->pos())) continue;
-        if (i == 0 && shownFor_.elapsed() < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
+        if (i == 0 && guard::nowMs() - shownAtMs_ < kClickGuardMs) {   // too soon after the card appeared: not an answer to this card
+            shownAtMs_ = guard::nowMs();   // nor is the second press of the same double click (ruling 890)
+            return;
+        }
         button_ = i;
         activate();
         return;
@@ -121,7 +126,7 @@ void ConfirmOverlay::mousePressEvent(QMouseEvent* e) {
 }
 
 void ConfirmOverlay::showEvent(QShowEvent*) {
-    shownFor_.restart();   // the guard counts from the moment the card is on screen
+    shownAtMs_ = guard::nowMs();   // the guard counts from the moment the card is on screen
     setFocus(Qt::OtherFocusReason);
 }
 

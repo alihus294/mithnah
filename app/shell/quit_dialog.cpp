@@ -222,7 +222,7 @@ QuitDialog::Layout QuitDialog::givingWay(Shown s, int minPad) const {
     Layout l = layoutWith(s);
     if (fits(l)) return l;
     // as in the settings' panel (ruling 888): while an error is shown the prompt gives way before the line that says how long the number is
-    const bool error = !s.idle && !message_.isEmpty();
+    const bool error = !s.idle && !checking_ && !message_.isEmpty();   // «checking» is no error
     (error ? s.body : s.digitsLine) = false;
     l = layoutWith(s);
     if (fits(l)) return l;

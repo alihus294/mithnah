@@ -3108,7 +3108,10 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(fake.confirmed, 0);
         QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "ignored, not closed");
-        f.guardNowMs += 1;   // the guard has passed
+        f.guardNowMs += TimeConfirmPanel::kClickGuardMs - 1;   // a refused «نعم» starts the guard again (ruling 890)
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QCOMPARE(fake.confirmed, 0);
+        f.guardNowMs += TimeConfirmPanel::kClickGuardMs;   // a whole second without a press
         QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
         QCOMPARE(fake.confirmed, 3);
     }
@@ -5010,7 +5013,10 @@ private slots:
         QCOMPARE(port.acks, 0);
         f.key(Qt::Key_Return);   // the keys are held back the same way
         QCOMPARE(port.acks, 0);
-        f.guardNowMs += 1;       // the guard has passed: the time on the tab is the time that was read
+        f.guardNowMs += kClickGuardMs - 1;   // a refused press starts the guard again: the second press of a double click that straddles it answers nothing (ruling 890)
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;       // a whole second without a press: the time on the tab is the time that was read
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
         QCOMPARE(port.acks, 1);
     }

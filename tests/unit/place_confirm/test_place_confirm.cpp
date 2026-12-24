@@ -9,6 +9,7 @@
 #include "place_confirm/confirm_overlay.h"
 #include "place_confirm/place_card.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/click_guard.h"
 #include "settings/kit.h"
 #include "prayer/regions.h"
 #include "shell_fixture.h"
@@ -181,6 +182,28 @@ private slots:
         const CardLayout closest = layoutCard(look, room, card);
         QCOMPARE(closest.spacing, 0.0);
         QVERIFY(closest.name.top() - closest.card.top() >= look.px(14));
+    }
+
+    void theSecondClickOfADoubleClickThatBeganTooSoonIsNoAnswer() {   // ruling 890
+        std::int64_t now = 50000;
+        settings::guard::setClock([&now] { return now; });
+        {
+            testutil::ShellFixture f;
+            f.start();
+            auto* o = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::No);
+            QSignalSpy yes(o, &ConfirmOverlay::accepted);
+            QVERIFY(f.ov().open(o));
+            const QPoint at = o->buttonRect(0).center();
+            now += ConfirmOverlay::kClickGuardMs - 100;
+            QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
+            now += 200;
+            QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
+            QCOMPARE(yes.count(), 0);
+            now += ConfirmOverlay::kClickGuardMs;   // a whole second without a click
+            QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
+            QCOMPARE(yes.count(), 1);
+        }
+        settings::guard::setClock(nullptr);
     }
 
     void aCardWithNoNameIsPaintedAndAnswersAsAnyOther() {   // it threw while painting (run 51493992378), which ends the program
