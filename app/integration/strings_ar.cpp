@@ -6,8 +6,6 @@
 
 namespace mithnah::integration::strings {
 
-QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من التطبيق القديم"); }
-QString importedHintAllFine() { return QStringLiteral("يمكنك مراجعتها من الإعدادات."); }
 QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي إقران الجوال «%1»").arg(deviceName); }
 QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخداماً. يمكن إقرانه من جديد."); }
 
@@ -53,7 +51,7 @@ QString phoneLocationName() { return QStringLiteral("موقع من الجوال"
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
+    return {evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
             usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(UsbStaged::AtOnce), usbStagedHint(UsbStaged::ClockLost), usbStagedHint(UsbStaged::TimeNotKept),
             usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(true), resetDoneHint(false), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved(),
             usbUpdateBody(false, update::ClockHold::None, false), usbUpdateBody(true, update::ClockHold::None, false), usbStagedHint(UsbStaged::NotHere)};

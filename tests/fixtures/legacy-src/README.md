@@ -10,7 +10,7 @@ Copied from `src/` at the tag `legacy-electron` (commit 1cb9ce9; 561 files besid
 | Here | Used by |
 |---|---|
 | `main/shia-content/` (`data/*.json` 542 decks, `ziyarat.js`, `taqibat.js`, `tasbih.js`, `hijri-events.js`, `duas.js`, `index.js`, `chunker.js`) | `tools/content/migrate.py` (`--check`, `tests/content`), `tools/content/extract-legacy.mjs`, `tests/data/legacy-compare.test.mjs` |
-| `main/prayer-times/`, `main/hijri/calendars.js`, `main/location/{cities,timezone-table}.js`, `main/marja/index.js`, `main/auto-content.js` | `tools/content/extract-legacy.mjs`, `tools/golden/gen-*.mjs` (via `gen-prayer.mjs`), `tests/data/legacy-compare.test.mjs`, `tests/fixtures/legacy/oracle.js`, `tests/unit/config/test_config_undo.cpp` (the old Arabic labels in `main/prayer-times/index.js`) |
+| `main/prayer-times/`, `main/hijri/calendars.js`, `main/location/{cities,timezone-table}.js`, `main/marja/index.js`, `main/auto-content.js` | `tools/content/extract-legacy.mjs`, `tools/golden/gen-*.mjs` (via `gen-prayer.mjs`), `tests/data/legacy-compare.test.mjs`, `tests/unit/config/test_config_undo.cpp` (the old Arabic labels in `main/prayer-times/index.js`) |
 | `renderer/components/SettingsOverlay.jsx` | `tools/content/extract-legacy.mjs` (the 16 city presets) |
 
 The `ipc.js` files, `hijri/index.js`, `location/index.js` and everything that needs Electron are NOT copied (nothing reads them).

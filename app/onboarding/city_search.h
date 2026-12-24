@@ -7,7 +7,7 @@
 // then the rest, each in the file's order (the largest cities first).
 //
 // NOTE for the director (open item): remote/server/city_directory.h (5A) has the same rule over the same file for the phone. core/
-// legacy_import::CityIndex only has nearest(). Three copies of one rule is one too many; unifying them is a core change (not in 4-4).
+// geo::CityIndex only has nearest(). Three copies of one rule is one too many; unifying them is a core change (not in 4-4).
 #pragma once
 
 #include <QByteArray>

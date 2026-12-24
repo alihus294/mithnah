@@ -25,7 +25,7 @@ namespace {
 const QString kPath = QStringLiteral("/data/custom-content.json");
 
 QByteArray fixture(const char* name) {
-    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/custom/") + QLatin1String(name));
+    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/custom-items/") + QLatin1String(name));
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 

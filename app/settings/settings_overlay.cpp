@@ -698,7 +698,6 @@ shell::ToastSpec SettingsOverlay::errorToast(const common::Error& e, const QStri
         {codes::kImamListFull, Str::ImamListFull, Str::kCount, false},   // the title says what to do
         {codes::kUnknownRow, Str::ErrSave, Str::ErrSaveHint, true},
         {codes::kClockUnavailable, Str::ErrClock, Str::ErrClockHint, true},
-        {codes::kImportNoTables, Str::ImportNoTables, Str::ImportNoTablesHint, true},
         {codes::kImportMarker, Str::ImportWriteFirst, Str::ImportWriteFirstHint, true},
     };
     for (const Local& l : local) {
@@ -1010,7 +1009,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         pickFile(str(Str::FcTitleImport), {QStringLiteral("json")}, [this](const QString& f) {
             confirm(str(Str::ImportTitle), str(Str::ImportText), str(Str::ImportYes), true, [this, f] {
                 const common::Status s = model_.importConfig(f);
-                report(s, model_.lastImportNotices().isEmpty() ? str(Str::ImportDone) : str(Str::ImportDoneNotes));
+                report(s, str(Str::ImportDone));
             });
         });
     } else if (rowId == QLatin1String("diag.export")) {

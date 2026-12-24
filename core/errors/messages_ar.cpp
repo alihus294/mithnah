@@ -27,7 +27,7 @@ std::vector<Entry> buildEntries() {
     // surface adds the support code and the contact line. The installer leaves %APPDATA%\Mithnah alone (tools/ci/installer_lifecycle.ps1: "user data untouched").
     const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
     // Ruling 858 point 2 (closes ruling 812's second condition): the four *.read_failed entries (zone 2012, regions 4107, events 5002, autocontent 5011) and
-    // legacy_import.city_table are raised when the shipped file could not be OPENED, which is a missing or damaged file only sometimes: a locked file (antivirus, a
+    // geo.city_table are raised when the shipped file could not be OPENED, which is a missing or damaged file only sometimes: a locked file (antivirus, a
     // sharing violation) is the likelier cause. The files are read at a start, so the person has nothing to try again with: restart first, reinstall if it repeats.
     const QString fileBusy = QStringLiteral("قد يكون الملف مشغولاً. أعد تشغيل التطبيق، وإن تكرّر ذلك فأعد تثبيته بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
 
@@ -126,6 +126,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("انسخ الإحداثيات أو رابط الموقع من تطبيق الخرائط، أو اختر القرية من القائمة."));
     add("geo.too_long", 4206, QStringLiteral("النص الملصق طويل جداً"),
         QStringLiteral("انسخ الإحداثيات أو رابط الموقع وحده، بلا كلام قبله أو بعده."));
+    add("geo.city_table", 4207, QStringLiteral("ملف المدن تالف"), fileBusy);
     add("geo.out_of_range", 4205, QStringLiteral("الإحداثيات خارج حدود الأرض"),
         QStringLiteral("قد يكون النسخ ناقصاً أو فيه رقم زائد. انسخ الإحداثيات من جديد."));
     const QString regionsTitle = QStringLiteral("ملف المناطق وطرق الحساب تالف");
@@ -193,43 +194,7 @@ std::vector<Entry> buildEntries() {
     add("session.invalid", 7020, QStringLiteral("تعذّر حفظ موضع العرض الحالي"),
         QStringLiteral("لن يُستأنف العرض من هذا الموضع بعد إعادة التشغيل. ابدأ العرض من جديد."));
 
-    // ---- 8xxx legacy import and custom content (core/legacy_import, core/content, work order 3C) ----
-    const QString legacyHint = QStringLiteral("لم تُستورد الإعدادات القديمة، ولم يُغيَّر الملف القديم. اضبط الإعدادات من جديد.");
-    add("legacy_import.too_large", 8001, QStringLiteral("ملف إعدادات التطبيق القديم كبير جداً"), legacyHint);
-    add("legacy_import.corrupt", 8002, QStringLiteral("ملف إعدادات التطبيق القديم تالف"), legacyHint);
-    add("legacy_import.future_schema", 8003, QStringLiteral("ملف إعدادات التطبيق القديم من إصدار أحدث"), legacyHint);
-    add("legacy_import.transient", 8004, QStringLiteral("ملف إعدادات التطبيق القديم مشغول مؤقتاً"),
-        QStringLiteral("أعد تشغيل التطبيق بعد دقيقة ليحاول الاستيراد مرة أخرى."));
-    add("legacy_import.io", 8005, QStringLiteral("تعذّرت قراءة ملف إعدادات التطبيق القديم"), legacyHint);
-    add("legacy_import.city_table", 8006, QStringLiteral("ملف المدن تالف"), fileBusy);
-    // Notices: the import worked, but something did not come over unchanged (the wall tells the operator once).
-    add("legacy_import.pin_dropped", 8010, QStringLiteral("لم يُنقل الرقم السري القديم"),
-        QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
-    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل الشاشة لأن الرقم السري لم يُنقل"),
-        QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
-    add("legacy_import.hijri_offset_dropped", 8012, QStringLiteral("لم يُنقل تعديل التقويم الهجري القديم"),
-        QStringLiteral("إن كان تاريخ الشهر الحالي غير صحيح فصحّحه من إعدادات التقويم."));
-    add("legacy_import.calendar_remapped", 8013, QStringLiteral("استُبدل نوع التقويم الهجري بما يعادله"),
-        QStringLiteral("اليوم المعروض كما هو."));
-    add("legacy_import.calendar_day_shift", 8014, QStringLiteral("تغيّر حساب التقويم الهجري وقد يظهر اليوم أقل بيوم واحد"),
-        QStringLiteral("راجع التاريخ الهجري، وصحّحه من الإعدادات إن لزم."));
-    add("legacy_import.location_invalid", 8015, QStringLiteral("موقع المسجد في إعدادات التطبيق القديم غير صالح"),
-        QStringLiteral("اختر مدينتك من جديد."));
-    add("legacy_import.location_name_replaced", 8016, QStringLiteral("استُبدل اسم الموقع باسم أقرب مدينة"),
-        QStringLiteral("يمكنك تغيير الاسم من الإعدادات."));
-    add("legacy_import.zone_from_nearest_city", 8017, QStringLiteral("حُدّدت المنطقة الزمنية من أقرب مدينة"),
-        QStringLiteral("تأكّد من صحتها في الإعدادات."));
-    add("legacy_import.adjustment_reset", 8018, QStringLiteral("أُعيد تعديل وقت صلاة إلى الصفر لأنه خارج الحد المسموح"),
-        QStringLiteral("اضبط التعديل من جديد داخل الحد المسموح."));
-    add("legacy_import.text_cleaned", 8019, QStringLiteral("أُزيلت رموز غير قابلة للعرض من بعض النصوص"),
-        QStringLiteral("راجع نصوصك في الإعدادات."));
-    add("legacy_import.text_dropped", 8020, QStringLiteral("لم يبقَ في بعض النصوص ما يمكن عرضه"),
-        QStringLiteral("أعد كتابتها من الإعدادات."));
-    add("legacy_import.marja_unknown", 8021, QStringLiteral("المرجعية المحفوظة غير معروفة في هذا الإصدار"),
-        QStringLiteral("اختر المرجعية من الإعدادات."));
-    add("legacy_import.gps_provenance_dropped", 8022, QStringLiteral("لم تُنقل بيانات دقة الموقع القديمة"),
-        QStringLiteral("تأكّد من الموقع في الإعدادات."));
-
+    // ---- 8xxx custom content (core/content, work order 3C). 8001-8006 and 8010-8022 were the import of the old app: never used again ----
     add("content.id_invalid", 8101, QStringLiteral("معرّف المحتوى غير صالح"), contactSupport);
     add("content.title_empty", 8102, QStringLiteral("العنوان فارغ"), QStringLiteral("اكتب عنواناً ثم احفظ."));
     add("content.title_too_long", 8103, QStringLiteral("العنوان طويل جداً"),

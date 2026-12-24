@@ -5,7 +5,7 @@
 #include <QTest>
 
 #include "fonts/font_set.h"
-#include "legacy_import/city_index.h"
+#include "geo/city_index.h"
 #include "place_confirm/confirm_overlay.h"
 #include "place_confirm/place_card.h"
 #include "place_confirm/strings_ar.h"
@@ -77,7 +77,7 @@ private slots:
     }
 
     void theCardHasTheNearLineOnlyForAPointAndFiveTimesInArabicDigits() {
-        const auto cities = legacy_import::CityIndex::fromJson(contentFile("data/cities.json"));
+        const auto cities = geo::CityIndex::fromJson(contentFile("data/cities.json"));
         QVERIFY(cities.ok());
         auto regions = prayer::RegionTable::fromJson(contentFile("data/regions.json"));
         QVERIFY(regions.ok());

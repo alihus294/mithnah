@@ -1,29 +1,19 @@
-#include "legacy_import/city_index.h"
+#include "geo/city_index.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 
-#include <algorithm>
 #include <cmath>
 
-#include "legacy_import/errors.h"
+#include "geo/nearest_place.h"
 
-namespace mithnah::legacy_import {
+namespace mithnah::geo {
 
 namespace {
 
 common::Error tableError(const std::string& what) { return common::Error{kErrCityTable, "cities.json: " + what}; }
-
-double haversineKm(double lat1, double lng1, double lat2, double lng2) {
-    constexpr double kDeg = 3.14159265358979323846 / 180.0;
-    const double dLat = (lat2 - lat1) * kDeg;
-    const double dLng = (lng2 - lng1) * kDeg;
-    const double a = std::sin(dLat / 2) * std::sin(dLat / 2)
-                     + std::cos(lat1 * kDeg) * std::cos(lat2 * kDeg) * std::sin(dLng / 2) * std::sin(dLng / 2);
-    return 2 * 6371.0 * std::asin(std::sqrt(std::min(1.0, a)));
-}
 
 }  // namespace
 
@@ -65,9 +55,9 @@ common::Result<CityIndex> CityIndex::fromJson(const QByteArray& json) {
 std::optional<NearestCity> CityIndex::nearest(double lat, double lng) const {
     if (!std::isfinite(lat) || !std::isfinite(lng) || rows_.empty()) return std::nullopt;
     std::size_t best = 0;
-    double bestKm = haversineKm(lat, lng, rows_[0].lat, rows_[0].lng);
+    double bestKm = distanceKm(lat, lng, rows_[0].lat, rows_[0].lng);
     for (std::size_t i = 1; i < rows_.size(); ++i) {
-        const double km = haversineKm(lat, lng, rows_[i].lat, rows_[i].lng);
+        const double km = distanceKm(lat, lng, rows_[i].lat, rows_[i].lng);
         if (km < bestKm) {
             bestKm = km;
             best = i;
@@ -77,4 +67,4 @@ std::optional<NearestCity> CityIndex::nearest(double lat, double lng) const {
     return NearestCity{r.id, r.name, r.nameAr, zones_[static_cast<std::size_t>(r.zone)], bestKm};
 }
 
-}  // namespace mithnah::legacy_import
+}  // namespace mithnah::geo

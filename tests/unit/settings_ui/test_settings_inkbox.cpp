@@ -20,9 +20,6 @@
 #include <cstdlib>
 
 #include "config/diff.h"
-#include "legacy_import/city_index.h"
-#include "legacy_import/config_v3.h"
-#include "legacy_import/errors.h"
 #include "library/library_service.h"
 #include "shell/secrets_status.h"
 #include "shell/strings_ar.h"

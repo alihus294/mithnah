@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Writes the old custom-content export fixtures (custom/*.json) in the shape DuaPicker.jsx exportCustomDuas() produced
+"""Writes the old custom-content export fixtures (*.json) in the shape DuaPicker.jsx exportCustomDuas() produced
 (JSON.stringify(payload, null, 2)). Deterministic; run with python3 -I. Expected results live in tests/unit/content (hand-written)."""
 import json
 import os
 
-HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "custom")
+HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = "مضاف من القائم"
 
 

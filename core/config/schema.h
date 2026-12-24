@@ -137,7 +137,7 @@ const QStringList& textSizes();
 /// The fresh-install config: defaultConfigFor(buildRegion()).
 Config defaultConfig();
 /// The fresh-install config for `region`: its place (name = placeNameAr), zone, method and calendar; madhab Shafi, fiqh shia, text
-/// size large, clock 12 h. Only a true first run gets it; a legacy import and an existing config keep their own values (ruling 173).
+/// size large, clock 12 h. Only a true first run gets it; an existing config keeps its own values (ruling 173).
 Config defaultConfigFor(const RegionProfile& region);
 
 struct ParseOutcome {

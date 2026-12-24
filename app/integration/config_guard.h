@@ -29,7 +29,7 @@ public:
 
     /// ConfigStoreOptions::beforeForeignSave; may come before start(). Does not call the config store.
     void beforeForeignSave();
-    /// After ConfigStore::load() (and the legacy import). Writes the flag at once when this start was a restore: a power cut a moment later
+    /// After ConfigStore::load(). Writes the flag at once when this start was a restore: a power cut a moment later
     /// must not lose the warning. Otherwise it touches no file.
     void start();
     /// After the first paint: looks for the flag of an earlier run.

@@ -1,5 +1,5 @@
 // Nearest city with its IANA zone, from content/data/cities.json (schema "mithnah-cities/1"; rows [id, name, ar, cc, lat, lng,
-// zone index, pop]). The legacy importer uses it to give an imported location the zone the old file never stored.
+// zone index, pop]). It names the nearest city of a saved or proposed place.
 #pragma once
 
 #include <QByteArray>
@@ -10,7 +10,10 @@
 
 #include "common/result.h"
 
-namespace mithnah::legacy_import {
+namespace mithnah::geo {
+
+/// cities.json could not be parsed (a packaging error; the caller goes on without the table).
+inline constexpr const char kErrCityTable[] = "geo.city_table";
 
 struct NearestCity {
     qint64 id = 0;
@@ -46,4 +49,4 @@ private:
     std::vector<QString> zones_;
 };
 
-}  // namespace mithnah::legacy_import
+}  // namespace mithnah::geo

@@ -3,4 +3,4 @@
 # proposes opens ConfirmOverlay (default focus «لا», ruling 166). Links mithnah_app_settings for the painted controls (kit) only.
 mithnah_add_app_module(place_confirm
   SOURCES strings_ar.cpp place_card.cpp confirm_overlay.cpp
-  LIBRARIES mithnah_app_settings mithnah_app_shell mithnah_app_text mithnah_app_theme mithnah_geo mithnah_legacy_import)
+  LIBRARIES mithnah_app_settings mithnah_app_shell mithnah_app_text mithnah_app_theme mithnah_geo)

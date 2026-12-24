@@ -39,7 +39,7 @@ const QString kTzDir = QStringLiteral(MITHNAH_CONTENT_DIR "/tz");
 // Two places closer than this are one place listed twice (rulings 191, 198), unless both carry "distinct": true.
 constexpr double kMinPlaceGapKm = 0.5;
 
-/// Great-circle distance, the same formula and radius as the bundled-data nearest search (legacy_import/city_index.cpp, geo/).
+/// Great-circle distance, the same formula and radius as the bundled-data nearest search (geo/city_index.cpp, geo/).
 double haversineKm(double lat1, double lng1, double lat2, double lng2) {
     const double rad = 3.14159265358979323846 / 180.0;
     const double dLat = (lat2 - lat1) * rad;

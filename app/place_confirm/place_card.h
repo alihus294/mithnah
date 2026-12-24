@@ -15,7 +15,7 @@
 #include "common/clock.h"
 #include "config/schema.h"
 #include "geo/nearest_place.h"
-#include "legacy_import/city_index.h"
+#include "geo/city_index.h"
 #include "prayer/regions.h"
 #include "settings/kit.h"
 #include "time/time_source.h"
@@ -48,7 +48,7 @@ struct PointInput {
 };
 
 struct Sources {
-    const legacy_import::CityIndex* cities = nullptr;   ///< for the «قرب» line (the profile's own places are always considered)
+    const geo::CityIndex* cities = nullptr;   ///< for the «قرب» line (the profile's own places are always considered)
     const prayer::RegionTable* regions = nullptr;
     QString tzDir;                                      ///< shell::place::defaultTzDir() when empty
 };

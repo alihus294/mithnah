@@ -1520,18 +1520,6 @@ private slots:
         for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(true), strings::usbResetBody(false), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
     }
 
-    void theOldAppsSettingsAreOnTheFirstFrame() {
-        QTemporaryDir data;
-        QVERIFY(QFile::copy(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/prayer-config/typical-v2.input.json"), data.filePath(QStringLiteral("prayer-config.json"))));
-        App a(full_.path(), data.path());
-        auto* controller = a.win().findChild<wall::WallController*>();
-        QCOMPARE(controller->state().mosqueName, QStringLiteral("حسينية الإمام الحسن"));   // before any event loop ran
-        QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, 20000);
-        QTRY_COMPARE(a.win().toasts()->currentKey(), QStringLiteral("legacy-import"));
-        QVERIFY(!a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
-        QVERIFY(!readAll(data.filePath(QStringLiteral("prayer-config.json"))).contains("settingsPinHash"));
-    }
-
     void anIdleWallDoesNotRepaint() {
         QTemporaryDir data;
         seedConfig(data.path());

@@ -13,8 +13,7 @@ configure_file(src/version_config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/ve
 
 add_subdirectory(common)  # mithnah_common: CivilDate, UtcMs, Result, Clock
 
-# Every core/<dir> with a CMakeLists.txt is a module and must define the library target mithnah_<dir> (legacy_import ->
-# mithnah_legacy_import). Not modules: common (added above), include and src (the version unit), third_party (vendored code, listed
+# Every core/<dir> with a CMakeLists.txt is a module and must define the library target mithnah_<dir> (geo -> mithnah_geo). Not modules: common (added above), include and src (the version unit), third_party (vendored code, listed
 # explicitly below with its own target name). Sorted so the configure output is stable; the order does not matter for linking
 # (target links are resolved after all directories are read). CONFIGURE_DEPENDS re-runs the glob when a module directory appears.
 set(_mithnah_modules "")

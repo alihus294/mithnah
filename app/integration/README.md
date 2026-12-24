@@ -10,9 +10,9 @@ Owner: 7-INT, three commits. This text describes commits 1 and 2; commit 3 adds 
 | before `QApplication` | foreign Qt variables removed, plugins only from the exe's own folder | `environment.*` |
 | after the command line | one wall per data folder | `instance_guard.*` |
 | `RuntimeOptions::beforeForeignSave` (inside `ConfigStore::load()`, a retry or a later change) | the restore warning is written to `session.json` before a backup or the defaults replace the main file; taken back if that write failed (ruling 94). The store must not be called from here | `config_guard.*` |
-| `RuntimeOptions::onConfigLoaded` | import of the old app's settings; then the config guard (retry timer, restore warning) | `legacy_migration.*`, `config_guard.*` |
+| `RuntimeOptions::onConfigLoaded` | the config guard (retry timer, restore warning) | `config_guard.*` |
 | `RuntimeOptions::onFeaturesReady` | `time.json` read, the ONE time source made, the wall built with it; heartbeat and quit watch started | `time_hub.*`, `launcher_link.*` |
-| first paint + one event-loop turn | flag of an earlier restore read, content checked, old PIN hash and temp files removed, import retries | `integration.cpp` `afterFirstPaint` |
+| first paint + one event-loop turn | flag of an earlier restore read, content checked | `integration.cpp` `afterFirstPaint` |
 | the same turn | crash log path set (folder made if the data folder exists), installer's firewall result read | `integration.cpp`, `install_info.*` |
 | library loaded + one turn | the phone remote: server, pairing and time backends | `phone_remote.*`, `phone_dashboard.*`, `city_table.*` |
 | when nothing is missing | healthy, once | `health_monitor.*`, `content_check.*` |
@@ -25,8 +25,8 @@ Owner: 7-INT, three commits. This text describes commits 1 and 2; commit 3 adds 
 Measured on the Linux build (offscreen, 60 runs each): the first paint moves from 79 to 84 ms, nearly all of it in the section that takes
 the lock file of `instance_guard.cpp`; Windows uses a kernel mutex there instead. Not measured on Windows.
 
-Cost before the first paint on a normal start: the environment scan, one kernel object, one `exists()` for the old config, one small file
-(`time.json`). Everything else runs after it. The 2 MB city table is read before the first paint only on the one start that imports.
+Cost before the first paint on a normal start: the environment scan, one kernel object, one small file
+(`time.json`). Everything else runs after it.
 
 ## Exit codes
 

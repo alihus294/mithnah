@@ -24,7 +24,6 @@
 #include "integration/config_guard.h"
 #include "integration/health_monitor.h"
 #include "integration/launcher_link.h"
-#include "integration/legacy_migration.h"
 #include "integration/phone_remote.h"
 #include "integration/time_hub.h"
 #include "integration/update_controller.h"
@@ -110,7 +109,6 @@ public:
     /// How many times the wall has looked at the security file (lookAtSecurityFile), by the timer or when asked to: for a test that the timer keeps ONE chain.
     int securityLooks() const { return securityLooks_; }
     ConfigGuard* configGuard() { return guard_; }
-    LegacyMigration* legacy() { return legacy_; }
     /// Null until the library is loaded (after the first paint), without zone rules, beside another wall, and after the shutdown began.
     PhoneRemote* phone() { return phone_.get(); }
     /// Null until the healthy signal, and beside another wall.
@@ -165,7 +163,6 @@ private:
     void askNext();
     void writePairingCode();
     void prepareCrashLog(shell::FeatureHost& host);
-    void tellAboutImport(shell::FeatureHost& host);
     void watchSettings(shell::FeatureHost& host);
     QStringList missingForHealth(shell::FeatureHost& host) const;
 
@@ -202,7 +199,6 @@ private:
     std::optional<UsbRefusalToSay> usbRefusal_;   ///< waits until no question and no toast that must be read is in its way; dropped when its drive goes
     QString usbRefusalToast_;                     ///< key of the last refusal shown: a good package takes it away
     // children of the window or of the runtime; gone with them, hence QPointer
-    QPointer<LegacyMigration> legacy_;
     QPointer<ConfigGuard> guard_;
     QPointer<HealthMonitor> health_;
     QPointer<wall::WallController> controller_;

@@ -1,6 +1,6 @@
 // Schema migrations of config.json: an ordered chain of steps vN -> vN+1 on the raw JSON object, ending at kSchemaVersion.
-// Schema v3 is the first version this file has (the numbering continues the old prayer-config.json, whose v1/v2 are imported by
-// the legacy importer, work order 3C, not migrated here), so the production chain is EMPTY today. The mechanism, the pre-migration
+// Schema v3 is the first version this file has (the numbering continues the old prayer-config.json, whose v1/v2 are not read
+// any more), so the production chain is EMPTY today. The mechanism, the pre-migration
 // backup and the "backup durable before the migrated file is written" rule are tested with synthetic chains (tests/unit/config).
 #pragma once
 

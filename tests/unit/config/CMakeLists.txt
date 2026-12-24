@@ -10,4 +10,4 @@ set_property(TEST test_config_power_cut test_config_stale_mark_power_cut APPEND 
 # The region profile gate (phase 7 ruling 182): every content/profiles/*.json against the bundled data; the build's profile is the one named.
 mithnah_add_unit_test(test_config_profiles)
 target_compile_definitions(test_config_profiles PRIVATE "MITHNAH_REGION_PROFILE_NAME=\"${MITHNAH_REGION_PROFILE}\"")
-mithnah_add_unit_test(test_config_region_keep)   # ruling 173: imports and existing configs keep their place; only a first run takes the region
+mithnah_add_unit_test(test_config_region_keep)   # ruling 173: existing configs keep their place; only a first run takes the region

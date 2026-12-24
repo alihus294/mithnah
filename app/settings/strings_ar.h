@@ -35,7 +35,7 @@ enum class Str {
     PinSetAction, PinChangeAction, PinClearAction, PinHint, SupportContact, DevicesHeader, DevicesNone, DeviceConnected, DeviceLastSeen,
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoToastHint, UndoDone,
     BackupHeader, BackupOffNote, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportCutShort, ImportNewer, ImportOld,
-    ImportTooBig, ImportNoTables, ImportDoneNotes, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
+    ImportTooBig, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
     UpdDownloading, UpdReady, UpdReadyAsked, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdHeldAutoOff, UpdFailed, UpdOffline, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
     // PIN flow
     FlowCurrentTitle, FlowCurrentText, FlowNewTitle, FlowNewText, FlowConfirmTitle, FlowConfirmText, FlowMismatch, FlowSetDone,
@@ -64,7 +64,7 @@ enum class Str {
     ErrLocked, ErrSave, ErrTooLong, ErrFile, ErrClock,
     // UX-D1: what to do about each of the settings' own errors that has no entry in the catalogue (the toast says the title, then this)
     ErrLockedHint, ErrSaveHint, ErrFileHint, ErrClockHint, ImportInvalidHint, ImportCutShortHint, ImportNewerHint, ImportOldHint, ImportTooBigHint, LogoNotPngHint,
-    ImportNoTablesHint, ImportWriteFirstHint,
+    ImportWriteFirstHint,
     // key descriptions (the help screen reads them from the key map)
     KeyUp, KeyDown, KeyMore, KeyLess, KeyActivate, KeyNextTab, KeyPrevTab, KeyFirst, KeyLast,
     // typing a text (UX-D9, rulings 645 and 662): the layout hint, the announcement's phone line by the phone's real state, and what is said when a text is refused

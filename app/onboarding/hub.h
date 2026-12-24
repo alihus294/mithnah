@@ -11,7 +11,7 @@
 #include <functional>
 #include <memory>
 
-#include "legacy_import/city_index.h"
+#include "geo/city_index.h"
 #include "onboarding/city_search.h"
 #include "prayer/regions.h"
 
@@ -34,7 +34,7 @@ public:
     CitySearch* cities();
     const prayer::RegionTable* regions();
     /// The same city file as a CityIndex (what core/geo's nearestPlace wants), parsed on the first confirmation that needs a name near a point.
-    const legacy_import::CityIndex* cityIndex();
+    const geo::CityIndex* cityIndex();
     QString lastError() const { return lastError_; }
     /// Drops the loaded data (tests, and a memory release after the first run if the owner wants it).
     void unload();
@@ -42,7 +42,7 @@ public:
 private:
     std::unique_ptr<CitySearch> cities_;
     std::unique_ptr<prayer::RegionTable> regions_;
-    std::unique_ptr<legacy_import::CityIndex> cityIndex_;
+    std::unique_ptr<geo::CityIndex> cityIndex_;
     QString lastError_;
 };
 

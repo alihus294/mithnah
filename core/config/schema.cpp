@@ -153,7 +153,8 @@ QJsonValue optString(const std::optional<QString>& s) { return s ? QJsonValue(*s
 }  // namespace
 
 const QStringList& locationSources() {
-    // Old app: gps, phone-gps, manual, timezone. New app: city (offline list), phone (picked on the phone), import (legacy importer).
+    // Old app: gps, phone-gps, manual, timezone. New app: city (offline list), phone (picked on the phone), import (written by 1.0.0 to 1.0.6
+    // for a place taken from the old app: such a config stays valid).
     static const QStringList v = {QStringLiteral("gps"),  QStringLiteral("phone-gps"), QStringLiteral("manual"),
                                   QStringLiteral("timezone"), QStringLiteral("city"), QStringLiteral("phone"),
                                   QStringLiteral("import")};

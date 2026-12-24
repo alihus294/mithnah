@@ -3,7 +3,7 @@
 # the features.
 mithnah_add_app_module(integration
   SOURCES
-    environment.cpp launcher_link.cpp instance_guard.cpp health_monitor.cpp content_check.cpp legacy_migration.cpp config_guard.cpp
+    environment.cpp launcher_link.cpp instance_guard.cpp health_monitor.cpp content_check.cpp config_guard.cpp
     time_hub.cpp phone_dashboard.cpp city_table.cpp install_info.cpp phone_remote.cpp read_only_file_ops.cpp strings_ar.cpp integration.cpp
     update_ledger.cpp update_controller.cpp firewall_step.cpp usb_watch.cpp usb_prompt.cpp device_store_adapter.cpp
   LIBRARIES mithnah_remote_server mithnah_app_pairing mithnah_app_shell mithnah_app_wall mithnah_app_library mithnah_app_settings mithnah_app_text mithnah_app_theme mithnah_update

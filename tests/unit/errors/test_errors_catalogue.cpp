@@ -323,7 +323,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
             {QStringLiteral("storage"), 1}, {QStringLiteral("store"), 1}, {QStringLiteral("time"), 2}, {QStringLiteral("zone"), 2},
             {QStringLiteral("tzif"), 2}, {QStringLiteral("posixtz"), 2}, {QStringLiteral("hijri"), 3}, {QStringLiteral("prayer"), 4},
             {QStringLiteral("regions"), 4}, {QStringLiteral("events"), 5}, {QStringLiteral("autocontent"), 5}, {QStringLiteral("config"), 6},
-            {QStringLiteral("security"), 7}, {QStringLiteral("session"), 7}, {QStringLiteral("legacy_import"), 8}, {QStringLiteral("content"), 8},
+            {QStringLiteral("security"), 7}, {QStringLiteral("session"), 7}, {QStringLiteral("content"), 8},
             {QStringLiteral("log"), 9}, {QStringLiteral("diagnostics"), 9},
             {QStringLiteral("slideshow"), 8}, {QStringLiteral("tracker"), 8}, {QStringLiteral("update"), 9},
             {QStringLiteral("geo"), 4}};
@@ -412,6 +412,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"geo.no_coordinates", 4204},
         {"geo.out_of_range", 4205},
         {"geo.too_long", 4206},
+        {"geo.city_table", 4207},
         {"events.json_invalid", 5001},
         {"events.read_failed", 5002},
         {"events.field_invalid", 5003},
@@ -442,25 +443,6 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"security.pin_check_stale", 7014},
         {"security.pin_check_busy", 7015},
         {"session.invalid", 7020},
-        {"legacy_import.too_large", 8001},
-        {"legacy_import.corrupt", 8002},
-        {"legacy_import.future_schema", 8003},
-        {"legacy_import.transient", 8004},
-        {"legacy_import.io", 8005},
-        {"legacy_import.city_table", 8006},
-        {"legacy_import.pin_dropped", 8010},
-        {"legacy_import.kiosk_lock_off", 8011},
-        {"legacy_import.hijri_offset_dropped", 8012},
-        {"legacy_import.calendar_remapped", 8013},
-        {"legacy_import.calendar_day_shift", 8014},
-        {"legacy_import.location_invalid", 8015},
-        {"legacy_import.location_name_replaced", 8016},
-        {"legacy_import.zone_from_nearest_city", 8017},
-        {"legacy_import.adjustment_reset", 8018},
-        {"legacy_import.text_cleaned", 8019},
-        {"legacy_import.text_dropped", 8020},
-        {"legacy_import.marja_unknown", 8021},
-        {"legacy_import.gps_provenance_dropped", 8022},
         {"content.id_invalid", 8101},
         {"content.title_empty", 8102},
         {"content.title_too_long", 8103},
@@ -623,7 +605,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
     /// (a locked file is the likelier cause), so these five say that first, then restart, then reinstall if it repeats, and what is kept. No support in the hint.
     void theFilesThatCouldNotBeOpenedSayItMayBeBusyAndAskForARestartFirst() {
         const QString busy = QStringLiteral("قد يكون الملف مشغولاً. أعد تشغيل التطبيق، وإن تكرّر ذلك فأعد تثبيته بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
-        for (const char* code : {"zone.read_failed", "regions.read_failed", "events.read_failed", "autocontent.read_failed", "legacy_import.city_table"}) {
+        for (const char* code : {"zone.read_failed", "regions.read_failed", "events.read_failed", "autocontent.read_failed", "geo.city_table"}) {
             const QString hint = errors::describe(code).hint;
             QCOMPARE(hint, busy);
             QVERIFY2(!hint.contains(QStringLiteral("ملف من ملفات التطبيق تالف")), code);   // not the shared «damaged file» sentence

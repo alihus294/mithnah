@@ -15,9 +15,6 @@
 #include "diagnostics/export.h"
 #include "errors/catalogue.h"
 #include "hijri/hijri_calendar.h"
-#include "legacy_import/city_index.h"
-#include "legacy_import/config_v3.h"
-#include "legacy_import/errors.h"
 #include "library/atomic_write.h"
 #include "library/content_paths.h"
 #include "library/library_service.h"
@@ -1109,21 +1106,6 @@ common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
 
 namespace {
 
-QByteArray readContentFile(const QString& path) {
-    QFile f(path);
-    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-}
-
-QStringList marjaIdsOf(const QByteArray& json) {
-    QStringList ids;
-    const QJsonArray rows = QJsonDocument::fromJson(json).object().value(QStringLiteral("marjas")).toArray();
-    for (const QJsonValue& row : rows) {
-        const QString id = row.toObject().value(QStringLiteral("id")).toString();
-        if (!id.isEmpty()) ids << id;
-    }
-    return ids;
-}
-
 /// How far from the end of the bytes a parse error may lie and still be «the input ended here» (Qt reports an unterminated string or object at the end, a cut
 /// literal or number a few bytes before it).
 constexpr qint64 kCutEndSlack = 16;
@@ -1153,7 +1135,6 @@ bool opensWithTheConfigMember(const QByteArray& bytes) {
 }  // namespace
 
 common::Status SettingsModel::importConfig(const QString& file) {
-    lastNotices_.clear();
     if (const common::Status l = locked(); !l.ok()) return l;
     if (const QFileInfo info(file); info.exists() && info.size() > kMaxBackupBytes) return fail(codes::kImportTooBig, "import file too large");   // before it is read
     auto read = ops().readAll(file);   // the file is only ever read
@@ -1182,25 +1163,7 @@ common::Status SettingsModel::importConfig(const QString& file) {
     const QString format = cfg.value(QStringLiteral("format")).toString();
     std::optional<library::LibraryService::BackupData> libraryData;
     Config next;
-    if (format.isEmpty() && !cfg.contains(QStringLiteral("format"))) {
-        // A settings file of the old app has no marker of its own; a bare config of this app has schema 3 and no location/method pair.
-        if (legacy_import::isLegacyExport(cfg)) {   // a string schemaVersion included (core, ruling 109)
-            const library::ContentPaths paths = env_.library ? env_.library->paths() : library::defaultContentPaths();
-            const auto cities = legacy_import::CityIndex::fromJson(readContentFile(paths.data(QStringLiteral("cities.json"))));
-            const QStringList marjas = marjaIdsOf(readContentFile(paths.data(QStringLiteral("marjas.json"))));
-            if (!cities.ok() || marjas.isEmpty()) return fail(codes::kImportNoTables, "the city or marja table is missing");
-            const auto mapped = legacy_import::importLegacyExport(bytes, {cities.value(), marjas}, env_.config->config());
-            if (!mapped.ok()) {
-                const std::string& code = mapped.error().code;
-                if (code == legacy_import::kErrTooLarge) return fail(codes::kImportTooBig, "import file too large");
-                if (code == legacy_import::kErrFutureSchema) return fail(codes::kImportNewer, "written by a newer version");
-                return fail(codes::kImportInvalid, "not a settings file this app can read");
-            }
-            next = mapped.value().config;
-            for (const legacy_import::Notice& n : mapped.value().notices) lastNotices_ << n.code;
-            return finishImport(std::move(next), std::nullopt);
-        }
-    } else {
+    if (cfg.contains(QStringLiteral("format"))) {   // else a bare config of this app; a settings file of the old app has a schema this one refuses
         if (format != QLatin1String("mithnah.config-export") && format != QLatin1String("mithnah.config-backup")) return fail(codes::kImportInvalid, "unknown format");
         if (!cfg.value(QStringLiteral("config")).isObject()) return fail(codes::kImportInvalid, "no config member");
         const int fileVersion = cfg.value(QStringLiteral("formatVersion")).toInt(1);

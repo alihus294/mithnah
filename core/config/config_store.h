@@ -9,9 +9,8 @@
 // A slot connected to `changed` may call update() again: the outer change is complete when the signal fires.
 //
 // load() outcomes (LoadState), never an exception and never a silent reset after a transient error (old defect 9):
-//   FirstRun              no config file, no last-good and no daily backup: defaults in memory, nothing written until the first change
-//                         (the legacy importer, 3C, keys on this state and calls replaceAll()). With any daily backup in the folder it
-//                         is a loss, not a first run (phase 7 ruling 61): RestoredFromBackup, or the states below when none is usable.
+//   FirstRun              no config file, no last-good and no daily backup: defaults in memory, nothing written until the first change.
+//                         With any daily backup in the folder it is a loss, not a first run (phase 7 ruling 61): RestoredFromBackup, or the states below when none is usable.
 //                         Whoever wants to start over deletes the whole folder.
 //   Loaded                main file read (fields that broke a rule got their default and are listed in LoadReport::issues).
 //   RestoredFromLastGood  main corrupt (copied aside by storage), the last-good copy was used.
@@ -159,7 +158,7 @@ public:
     /// The one mutation entry for callers that change fields (wall settings, phone). See the file comment for the order.
     /// Success with an empty `fields` means "nothing changed".
     common::Result<ConfigChange> update(const std::function<void(Config&)>& edit, Origin origin = Origin::Wall);
-    /// Replaces the whole config (legacy import on first run, config import from a backup file). Records no undo entry and clears
+    /// Replaces the whole config (config import from a backup file). Records no undo entry and clears
     /// the undo stack (older entries would mix the two configs). In FirstRun it always writes, even when equal to the defaults.
     common::Result<ConfigChange> replaceAll(const Config& config, Origin origin = Origin::Import);
     /// The time of the announcement `expectedText` is over (its auto-hide): features.announcementBanner goes off and is saved, so that a restart does not

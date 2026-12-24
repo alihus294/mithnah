@@ -9,11 +9,11 @@ using Place = config::RegionProfile::Place;
 
 namespace {
 
-const legacy_import::CityIndex& cities() {
-    static const legacy_import::CityIndex c = [] {
+const geo::CityIndex& cities() {
+    static const geo::CityIndex c = [] {
         QFile f(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json"));
         (void)f.open(QIODevice::ReadOnly);  // a missing table fails fromJson below
-        return legacy_import::CityIndex::fromJson(f.readAll()).value();
+        return geo::CityIndex::fromJson(f.readAll()).value();
     }();
     return c;
 }
@@ -83,6 +83,22 @@ private slots:
         QVERIFY(!geo::nearestPlace(std::nan(""), 49, &cities(), {}).has_value());
         const auto onlyProfile = geo::nearestPlace(25.0, 49.0, nullptr, {place("س", 25.0, 49.0)});
         QVERIFY(onlyProfile.has_value() && onlyProfile->fromProfile);
+    }
+
+    void cityIndexRejectsBadTables() {
+        QVERIFY(!geo::CityIndex::fromJson("").ok());
+        QVERIFY(!geo::CityIndex::fromJson("{\"schema\":\"mithnah-cities/2\",\"zones\":[],\"cities\":[]}").ok());
+        QVERIFY(!geo::CityIndex::fromJson("{\"schema\":\"mithnah-cities/1\",\"zones\":[\"UTC\"],\"cities\":[[1,\"a\",null,\"XX\",1,2,1,0]]}").ok());
+        common::Result<geo::CityIndex> ok = geo::CityIndex::fromJson(
+            "{\"schema\":\"mithnah-cities/1\",\"zones\":[\"Pacific/Fiji\",\"Pacific/Tongatapu\"],"
+            "\"cities\":[[1,\"West\",null,\"FJ\",-18,178,0,0],[2,\"East\",\"شرق\",\"TO\",-18,-175,1,0]]}");
+        QVERIFY(ok.ok());
+        // 179.5 E is 1.5 deg from West and 5.5 deg (across the antimeridian) from East.
+        QCOMPARE(ok.value().nearest(-18, 179.5)->id, qint64(1));
+        // -179.5 is 1.5 deg from 178 E? No: 2.5 deg; from -175 it is 4.5 deg. West wins across the antimeridian.
+        QCOMPARE(ok.value().nearest(-18, -179.5)->id, qint64(1));
+        QCOMPARE(ok.value().nearest(-18, -176)->displayName(), QStringLiteral("شرق"));
+        QVERIFY(!ok.value().nearest(qQNaN(), 0));
     }
 };
 

@@ -45,7 +45,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def km(lat1, lng1, lat2, lng2):
-    """Great-circle distance, the same formula and radius as core (legacy_import/city_index.cpp, geo/nearest_place.cpp)."""
+    """Great-circle distance, the same formula and radius as core (geo/city_index.cpp, geo/nearest_place.cpp)."""
     r = math.radians
     a = math.sin(r(lat2 - lat1) / 2) ** 2 + math.cos(r(lat1)) * math.cos(r(lat2)) * math.sin(r(lng2 - lng1) / 2) ** 2
     return 2 * 6371.0 * math.asin(math.sqrt(min(1.0, a)))

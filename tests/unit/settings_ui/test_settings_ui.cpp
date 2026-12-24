@@ -23,9 +23,6 @@
 #include <cstdlib>
 
 #include "config/diff.h"
-#include "legacy_import/city_index.h"
-#include "legacy_import/config_v3.h"
-#include "legacy_import/errors.h"
 #include "library/library_dialogs.h"
 #include "library/library_service.h"
 #include "errors/catalogue.h"
@@ -135,7 +132,6 @@ library::ContentPaths repoContent() {
     return p;
 }
 
-QString legacyFixture(const char* name) { return QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/prayer-config/") + QString::fromLatin1(name); }
 
 time::Zone baghdad() {
     common::Result<time::Zone> z = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
@@ -3942,7 +3938,6 @@ private slots:
             {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},
             {codes::kUnknownRow, Str::ErrSave, Str::ErrSaveHint, true},
             {codes::kClockUnavailable, Str::ErrClock, Str::ErrClockHint, true},
-            {codes::kImportNoTables, Str::ImportNoTables, Str::ImportNoTablesHint, true},
             {codes::kImportMarker, Str::ImportWriteFirst, Str::ImportWriteFirstHint, true},
         };
         for (const Case& c : cases) {
@@ -3976,11 +3971,10 @@ private slots:
     /// full (title, hint, then the support code and whom to call, rulings 651, 753). The class is the place's, written here; the text is produced by the real code and
     /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
     /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
-    /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Three more places live in modules this test does not link, and are
+    /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Two more places live in modules this test does not link, and are
     /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a one-line text in its panel (the title and «حاول مرة أخرى», UX-A14) beside the full toast of ErrorPresenter::show (the row
     /// above); the USB refusals are full toasts, the one good-news refusal (not newer) an Info toast of title and hint with no support lines (pinned in test_int_usb,
-    /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot); the notes of an old-app import (legacy_import.*) are one Info toast of the first note's title and hint, a report of
-    /// what was done and no error, so no support lines.
+    /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot).
     void everyPlaceThatShowsAnErrorHasItsClass() {
         enum class Class { TitleOnly, OnTheSpot, Full };
         auto classOfText = [](const QString& t) {
@@ -4040,7 +4034,7 @@ private slots:
             const char* code;
             Class expected;
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
-                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
+                      {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot}, {codes::kImportCutShort, Class::OnTheSpot},
                       {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
                       {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {codes::kImamListFull, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {
@@ -6451,101 +6445,22 @@ private slots:
         QVERIFY(!configRow);
     }
 
-    // ---- decision 5, ruling 18: a settings file of the old app ----------------------------------------------------------------------------------
+    // ---- a settings file of the old (Electron) app is refused in words, and changes nothing -----------------------------------------------------
 
-    void oldAppSettingsFileImportsThroughTheFirstRunMappingAndIsNeverTouched() {
+    void aSettingsFileOfTheOldAppIsRefusedAndChangesNothing() {
         SettingsFixture f;
         f.startSettingsWithLibrary(repoContent());
         SettingsModel m(f.env());
         m.unlock();
         QTemporaryDir d;
-        const QByteArray src = readAll(legacyFixture("typical-v2.input.json"));
-        QVERIFY(src.contains("settingsPinHash"));
+        const config::Config before = f.cfg().config();
+        const QByteArray src = QByteArrayLiteral("{\"schemaVersion\":2,\"location\":{\"lat\":32.0256,\"lng\":44.3269,\"name\":\"Najaf\"},\"method\":\"Jafari\"}");
         const QString file = writeFileAt(d.path() + QStringLiteral("/old.json"), src);
-        const QStringList listing = QDir(d.path()).entryList(QDir::Files);
-        const config::Config before = f.cfg().config();
-        QVERIFY(m.importConfig(file).ok());
-        // what the first-run import makes of the same bytes
-        const auto cities = legacy_import::CityIndex::fromJson(readAll(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
-        QVERIFY(cities.ok());
-        QJsonArray marjaRows = QJsonDocument::fromJson(readAll(QStringLiteral(MITHNAH_CONTENT_DIR "/data/marjas.json"))).object().value(QStringLiteral("marjas")).toArray();
-        QStringList marjas;
-        for (const QJsonValue& v : marjaRows) marjas << v.toObject().value(QStringLiteral("id")).toString();
-        const auto expected = legacy_import::importLegacyExport(src, {cities.value(), marjas}, before);
-        QVERIFY(expected.ok());
-        const config::Config& got = f.cfg().config();
-        QCOMPARE(got.mosqueName, expected.value().config.mosqueName);
-        QCOMPARE(got.mosqueName, QStringLiteral("حسينية الإمام الحسن"));
-        QCOMPARE(got.adjustmentsMinutes, expected.value().config.adjustmentsMinutes);
-        QCOMPARE(got.method, expected.value().config.method);
-        QCOMPARE(got.updateAuto, before.updateAuto);   // unknown to the old app: this wall's choice stays
-        // the old app's PIN hash is nowhere: not in the config, the data folder, the logs, nor the notices
-        QVERIFY(!everythingUnder(f.dir.path()).contains("67d27b6b"));
-        QVERIFY(!everythingUnder(f.dir.path()).contains("settingsPinHash"));
-        QVERIFY(!f.secrets().authorize(QStringLiteral("0000")).granted() || f.secrets().pinState() == security::PinState::NotSet);
-        QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);   // the file's PIN did not become this wall's PIN
-        QVERIFY(m.lastImportNotices().contains(QString::fromLatin1(legacy_import::kNoticeKioskLockOff)));
-        for (const QString& n : m.lastImportNotices()) QVERIFY(!n.contains(QStringLiteral("67d27b6b")));
-        // the user's file: same bytes, nothing beside it
-        QCOMPARE(readAll(file), src);
-        QCOMPARE(QDir(d.path()).entryList(QDir::Files), listing);
-    }
-
-    void oldAppFileWithAStringSchemaVersionIsAccepted() {
-        SettingsFixture f;
-        f.startSettingsWithLibrary(repoContent());
-        SettingsModel m(f.env());
-        m.unlock();
-        QTemporaryDir d;
-        const QByteArray src = readAll(legacyFixture("schema-string.input.json"));
-        QVERIFY(QJsonDocument::fromJson(src).object().value(QStringLiteral("schemaVersion")).isString());
-        // core reads the string as the old app did (ruling 109): the screen passes the file as it is, with no copy of its own
-        QVERIFY(legacy_import::isLegacyExport(QJsonDocument::fromJson(src).object()));
-        const QString file = writeFileAt(d.path() + QStringLiteral("/s.json"), src);
         const common::Status st = m.importConfig(file);
-        QVERIFY2(st.ok(), st.ok() ? "" : st.error().code.c_str());
-        QCOMPARE(readAll(file), src);
-    }
-
-    void oldAppFileFromTheFutureOrWithoutTablesIsRefusedAndChangesNothing() {
-        SettingsFixture f;
-        f.startSettingsWithLibrary(repoContent());
-        SettingsModel m(f.env());
-        m.unlock();
-        QTemporaryDir d;
-        const config::Config before = f.cfg().config();
-        // an old-shaped file that claims a schema of the future (the fixture's own "3" is this app's schema, so it is made 99 here)
-        QJsonObject fromTheFuture = QJsonDocument::fromJson(readAll(legacyFixture("typical-v2.input.json"))).object();
-        fromTheFuture.insert(QStringLiteral("schemaVersion"), 99);
-        const QString future = writeFileAt(d.path() + QStringLiteral("/f.json"), QJsonDocument(fromTheFuture).toJson());
-        const common::Status st = m.importConfig(future);
         QVERIFY(!st.ok());
-        QCOMPARE(st.error().code, std::string(codes::kImportNewer));
+        QCOMPARE(st.error().code, std::string(codes::kImportOld));
         QCOMPARE(f.cfg().config(), before);
-        // an install without its city table cannot read an old file: said in its own words, nothing changes
-        SettingsFixture g;
-        library::ContentPaths none;
-        none.dir = d.path() + QStringLiteral("/no-content");
-        g.startSettingsWithLibrary(none);
-        SettingsModel m2(g.env());
-        m2.unlock();
-        const config::Config before2 = g.cfg().config();
-        const common::Status st2 = m2.importConfig(writeFileAt(d.path() + QStringLiteral("/o.json"), readAll(legacyFixture("typical-v2.input.json"))));
-        QVERIFY(!st2.ok());
-        QCOMPARE(st2.error().code, std::string(codes::kImportNoTables));
-        QCOMPARE(g.cfg().config(), before2);
-    }
-
-    void importOfAnOldFileSaysSoWhenSomeValuesDidNotComeOverUnchanged() {
-        SettingsFixture f;
-        f.startSettingsWithLibrary(repoContent());
-        SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
-        QTemporaryDir d;
-        const QString file = writeFileAt(d.path() + QStringLiteral("/old.json"), readAll(legacyFixture("typical-v2.input.json")));
-        QVERIFY(s->model()->importConfig(file).ok());
-        QVERIFY(!s->model()->lastImportNotices().isEmpty());
-        QVERIFY(!str(Str::ImportDoneNotes).isEmpty());
+        QCOMPARE(readAll(file), src);
     }
 
     // ---- decision 7: the backup is one file with the settings, the own items and the favourites -------------------------------------------------

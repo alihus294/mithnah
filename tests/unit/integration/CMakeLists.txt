@@ -6,7 +6,6 @@ mithnah_add_unit_test(test_int_time_store)
 mithnah_add_unit_test(test_int_launcher_link LIBRARIES mithnah_app_integration)
 target_include_directories(test_int_launcher_link PRIVATE "${PROJECT_SOURCE_DIR}")
 mithnah_add_unit_test(test_int_instance_guard LIBRARIES mithnah_app_integration)
-mithnah_add_unit_test(test_int_legacy_migration TIMEOUT 240 LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_config_guard LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_update LIBRARIES mithnah_app_integration)
 target_include_directories(test_int_update PRIVATE "${PROJECT_SOURCE_DIR}")   # launcher/client/exit_codes.h
@@ -61,7 +60,7 @@ foreach(_t ${_int_app_tests})
   endif()
 endforeach()
 
-foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int_remote test_int_usb)
+foreach(_t test_int_config_guard test_int_app test_int_remote test_int_usb)
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
     "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()

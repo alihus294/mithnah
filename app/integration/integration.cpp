@@ -108,15 +108,7 @@ void Integration::install(shell::RuntimeOptions& options) {
 }
 
 void Integration::onConfigLoaded(shell::AppRuntime& runtime) {
-    LegacyMigration::Deps d;
-    d.files = &runtime.fileOps();
-    d.config = &runtime.config();
-    d.logger = &runtime.logger();
-    d.dataDir = runtime.dataDir();
     dataDir_ = runtime.dataDir();
-    d.contentDir = options_.contentDir;
-    legacy_ = new LegacyMigration(d, &runtime);
-    legacy_->importNow();
     guardOf(runtime).start();
 }
 
@@ -949,21 +941,6 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         contentChecked_ = true;
         health_->recheck();
 
-        switch (legacy_->result()) {
-            case LegacyMigration::Result::Imported: tellAboutImport(*h); break;
-            case LegacyMigration::Result::Failed: h->errors().show(legacy_->errorCode().toStdString(), h->config.config().supportContact); break;
-            case LegacyMigration::Result::Retry:
-                connect(legacy_, &LegacyMigration::importedLate, &h->window, [this, h] {
-                    // the first-run screen was opened because there were no settings; now there are
-                    if (h->config.config().onboardingCompleted) h->overlays().forceClose(QString::fromLatin1(shell::ids::kOnboarding));
-                    tellAboutImport(*h);
-                    legacy_->cleanUp();
-                });
-                legacy_->scheduleRetries();
-                break;
-            case LegacyMigration::Result::NotNeeded: break;
-        }
-        legacy_->cleanUp();
         prepareCrashLog(*h);
         watchFirewall(*h);
         watchUsb();
@@ -977,21 +954,6 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
             else connect(library, &library::LibraryService::loaded, &h->window, later);
         }
     });
-}
-
-void Integration::tellAboutImport(shell::FeatureHost& host) {
-    shell::ToastSpec t;
-    t.key = QStringLiteral("legacy-import");
-    t.title = strings::importedTitle();
-    const QStringList codes = legacy_->noticeCodes();
-    if (codes.isEmpty()) {
-        t.hint = strings::importedHintAllFine();
-    } else {
-        const shell::ToastSpec first = shell::ErrorPresenter::specFor(codes.first().toStdString(), -1, QString());   // only the title and the hint are used here
-        t.hint = first.title + QStringLiteral(". ") + first.hint;
-    }
-    t.durationMs = 30000;   // one time only, and the reader may be slow
-    host.toasts().post(t);
 }
 
 void Integration::watchSettings(shell::FeatureHost& host) {

@@ -79,9 +79,7 @@ The earlier Electron/JavaScript version is no longer on this branch: it stays
 on `main` and under the tag `legacy-electron`.
 `tests/fixtures/legacy-src/` is a frozen copy of the old files that the
 content import tools, the golden generators and the comparison tests still
-need (its README lists them). The settings import (`app/integration/legacy_migration.cpp`)
-reads the old app's saved settings file on the computer, not any file of this
-repository.
+need (its README lists them).
 Do not use the old `npm run dist:win` or `MITHNAH_*` environment variables:
 they belong to that version.
 

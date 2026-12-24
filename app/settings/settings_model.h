@@ -136,7 +136,6 @@ inline constexpr char kLogoNotPng[] = "settings.logo_not_png";
 inline constexpr char kLogoTooBig[] = "settings.logo_too_big";
 inline constexpr char kImamListFull[] = "settings.imam_list_full";   ///< config::kMaxImamList names are there: one is deleted before another is added
 inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
-inline constexpr char kImportNoTables[] = "settings.import_no_tables";
 inline constexpr char kImportMarker[] = "settings.import_marker";   ///< the restore marker could not be written: nothing was changed (ruling 110)
 inline constexpr char kClockBeforeBuild[] = "time.clock_before_build";      ///< core/time: the time shown is before the build, «نعم» is refused
 inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time under the buttons is not the time that was read: nothing was answered
@@ -227,12 +226,9 @@ public:
     /// Writes mithnah-settings-<date>-<time>.json in `dir`: ONE file with the config, the own items and the favourites (decision 7). Never a
     /// secret: no PIN hash, no device token (they are not in the config nor in the library).
     common::Result<QString> exportConfig(const QString& dir) const;
-    /// Restores a backup file (this app's, any version of it) or a settings file exported by the old app (decision 5, ruling 18; read through
-    /// the same mapping as the first-run import, and "settingsPinHash" in it is ignored). A backup with the own items and favourites restores
+    /// Restores a backup file (this app's, any version of it). A backup with the own items and favourites restores
     /// all three or none (see library::LibraryService::restoreBackup); the file is only ever read. Needs unlock().
     common::Status importConfig(const QString& file);
-    /// What the last import of an old file could not carry over unchanged (legacy_import notice codes); empty after any other import.
-    const QStringList& lastImportNotices() const { return lastNotices_; }
 
     // the time tab (ruling 85; the screen of the question: core/time/README.md)
     struct ClockView {
@@ -314,7 +310,6 @@ private:
 private:
 
     ModelEnv env_;
-    QStringList lastNotices_;
     std::optional<ClockView> clock_;
     bool unlocked_ = false;
     mutable bool checkAsked_ = false;   ///< a check asked for by the button is not over yet (cleared once the status says up to date, downloading or ready)

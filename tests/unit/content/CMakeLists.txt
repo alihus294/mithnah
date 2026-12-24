@@ -1,4 +1,4 @@
-# Unit tests of core/content: custom store (work order 3C: limits, persistence, old export import; fixtures tests/fixtures/legacy/custom)
+# Unit tests of core/content: custom store (work order 3C: limits, persistence, old export import; fixtures tests/fixtures/custom-items)
 # and the library (work order 4-0: fold, pack reader, library index, deck builders, and the reader against the REAL pack).
 mithnah_add_unit_test(test_content_custom_store TIMEOUT 120)
 mithnah_add_unit_test(test_content_fold)

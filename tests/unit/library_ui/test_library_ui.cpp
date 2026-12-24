@@ -823,11 +823,11 @@ private slots:
     }
     void importsTheOldFixtures() {
         startWall();
-        const QString v2 = QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/legacy/custom/export-v2.json");
+        const QString v2 = QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/custom-items/export-v2.json");
         const auto r = svc().importFromFile(v2);
         QVERIFY(r.ok());
         QVERIFY(r.value().added() > 0);
-        const auto bad = svc().importFromFile(QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/legacy/custom/export-future.json"));
+        const auto bad = svc().importFromFile(QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/custom-items/export-future.json"));
         QVERIFY(!bad.ok());
         QCOMPARE(bad.error().code, std::string(content::kErrImportVersion));
         const auto missing = svc().importFromFile(dataPath(QStringLiteral("nope.json")));
