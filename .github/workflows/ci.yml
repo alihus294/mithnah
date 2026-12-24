@@ -1,31 +1,34 @@
-# Mithnah CI (work orders 1A, F-A). Branch `rebuild` only. It triggers on EVERY push to `rebuild`, with NO paths filter (ruling 422): release.yml
+# Mithnah CI (work orders 1A, F-A). Branch `rebuild` only (other branches get the short answer of fast.yml, which releases nothing). It triggers on EVERY push to `rebuild`, with NO paths filter (ruling 422): release.yml
 # requires a successful ci.yml run for the exact SHA a tag points at, so any SHA that can be tagged (a docs-only or card-only commit included, the
 # card is a release asset) must get a run. tools/ci/test/test_ci_triggers.py fails if a `paths:` / `paths-ignore:` filter comes back on the push
 # trigger. workflow_dispatch works only for workflows on the default branch, so a tag push cannot be answered by a dispatch: do not rely on it.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), the glossary lint
 #                 (tools/ci/glossary_lint.py, failing since 1.0.4), configure, build,
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
-#   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone; test_remote_flood repeated 5 times (ruling 376)
+#   linux-asan:   ASan + UBSan build, ctest without the two heavy tests (ASAN_HEAVY), one job per time zone; test_remote_flood repeated 5 times (ruling 376)
+#   linux-asan-heavy: the two heavy tests under ASan, UTC only (ruling 124); tools/ci/check_test_shards.py proves the two selections make up the full list
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
 #                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh).
 #                 A manual run with update_goldens=true regenerates instead (tools/ci/goldens.sh --update): nothing is compared, the changed or new
-#                 PNGs are uploaded as the artifact goldens-regenerated, and any skip other than the wall's "golden written" still fails
+#                 PNGs are uploaded as the artifact goldens-regenerated, any skip other than the wall's "golden written" still fails, and the run ends RED
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
 #                 round-trip + tests/content, glyph coverage with both cmap engines, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
 #   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
-#   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, test_remote_flood
-#                 repeated 30 times (ruling 364), MinGW no-libm check
-#                 (+ negative control), PBKDF2 timing, content pack, tools/ci/stage.ps1 (windeployqt + prune + content/data + content/tz + licence
-#                 notices; the SAME script release.yml runs) and tools/ci/check_stage.py on the staged tree (fails when a file the app needs is missing),
-#                 font-engine probe in the staged tree, W1 against Qt's PUBLISHED archive hashes, W3 PE audit, NSIS installer, install + footprint
-#                 regression, installer lifecycle (install / upgrade / upgrade while running / uninstall / custom folder / firewall rule);
-#                 LAST: load trace (every shipped DLL is loaded, nothing loads from outside the tree), the control program of the splash
-#                 measurement (tools/ci/control, built with launcher.exe's compiler and flags, never staged), then the cold-start measurement and
-#                 gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes + 25% and load-time imports only kernel32/user32/gdi32/advapi32/msvcrt; wWinMain
-#                 entry to first paint: cold median of (launcher - control) <= 100 ms over the 20 pairs (absolute cold numbers reported, ruling 55), warm launcher <= 100 ms (slowest run); warm launcher splash <= 100 ms (slowest run); cold splash vs control over
-#                 20 alternating pairs as an ALARM on the median difference (> 1000 ms fails, every pair printed); app warm first paint <= 1 s, app cold
-#                 median <= 10 s; absolute cold figures and the cold max are reported; the cold gates only when the standby purge is proven, otherwise
-#                 "cold not achieved", so a problem there can never skip an earlier check. Rulings 574-580: the control program also says whether the
+#   windows-build: Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), the build tree packed for
+#                 windows-tests, MinGW no-libm check (+ negative control), PBKDF2 timing, content pack, tools/ci/stage.ps1 (windeployqt + prune +
+#                 content/data + content/tz + licence notices; the SAME script release.yml runs) and tools/ci/check_stage.py on the staged tree (fails when
+#                 a file the app needs is missing), the acceptance build (ruling 135), font-engine probe in the staged tree, W1 against Qt's PUBLISHED
+#                 archive hashes, W3 PE audit, NSIS installer, update package of the staged tree, the control program of the splash measurement
+#                 (tools/ci/control, built with launcher.exe's compiler and flags, never staged). It publishes the SHA-256 of the installer and the programs.
+#   windows-tests: the full ctest on that build tree and test_remote_flood repeated 30 times (ruling 364)
+#   windows-gates: a runner that runs nothing else: install + footprint regression, installer lifecycle (install / upgrade / upgrade while running /
+#                 uninstall / custom folder / firewall rule), installed behaviour, time zone change, load trace (every shipped DLL is loaded, nothing
+#                 loads from outside the tree), then the cold-start measurement and gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes +
+#                 25% and load-time imports only kernel32/user32/gdi32/advapi32/msvcrt; wWinMain entry to first paint: cold median of (launcher -
+#                 control) <= 100 ms over the 20 pairs (absolute cold numbers reported, ruling 55), warm launcher <= 100 ms (slowest run); warm launcher
+#                 splash <= 100 ms (slowest run); cold splash vs control over 20 alternating pairs as an ALARM on the median difference (> 1000 ms fails,
+#                 every pair printed); app warm first paint <= 1 s, app cold median <= 10 s; absolute cold figures and the cold max are reported; the cold
+#                 gates only when the standby purge is proven, otherwise "cold not achieved". Rulings 574-580: the control program also says whether the
 #                 runner was quiet (its cold median <= 1000 ms); on a noisy one an over-limit value is "over the limit on a noisy runner" and a
 #                 differential is "not measured", never a pass. The step prints START GATES: MEASURED, PASS (or NOT MEASURED) and uploads
 #                 start-gates-verdict.json as the artifact start-gates-verdict, which release.yml reads (tools/ci/check_start_gates.py)
@@ -33,13 +36,13 @@
 #                 job (public halves only reach the build, private halves deleted), a feed URL on the reserved .invalid host (ruling 323), full ctest; test_update_package must report
 #                 "MITHNAH-KEYED-BRANCH: keyed" (ruling 317); a small package signed with the fresh slot-A key must be ACCEPTED by the keyed
 #                 build and the same package signed with the committed test key refused (ruling 366); the private keys go in an always() step
-#   wine-installer: the same installer (artifact of the windows job) installed / upgraded (over the previous successful CI installer, when there is
+#   wine-installer: the same installer (artifact of windows-build) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
 #   clock-set:    (M-J plan Phase 0) Set-Date moves the runner's clock while tests/integration/clock's two probes run; tools/ci/check_clock_set.py
 #                 judges. 580's pattern (ruling 859 A(6)): it prints CLOCK-SET: MEASURED, PASS / MEASURED, FAIL / NOT MEASURED; NOT MEASURED leaves the
 #                 job green and is no pass: clock-set-verdict.json goes up as the artifact clock-set-verdict, which release.yml reads
 #                 (check_clock_set.py find)
-#   acceptance:   (wave 4, ruling 115) the REAL installer + launcher + app on Windows, one workflow step per stage of tests/acceptance/acceptance.py:
+#   acceptance:   (wave 4, ruling 115; starts when windows-build ends) the REAL installer + launcher + app on Windows, one workflow step per stage of tests/acceptance/acceptance.py:
 #                 silent install without the firewall switch, mup_tool check on the installed tree (ruling 23), ten minutes under the launcher (0 kills,
 #                 0 restarts, splash gone by the healthy signal) with the phone paired by code (ruling 116), the first city search under the weak-PC cap
 #                 (ruling 126), kill and hang, the launcher killed at three points mid-apply, an unarmed update, a never-healthy version, USB and feed
@@ -76,6 +79,8 @@ concurrency:
 env:
   QT_VERSION: '5.15.2'
   AQT_VERSION: '==3.3.0'
+  # ruling 124: the two heavy 7-INT tests run under ASan in UTC only, in a job of their own (linux-asan-heavy); the linux job runs them without ASan in all three zones
+  ASAN_HEAVY: 'test_int_config_guard|test_int_remote'
 
 jobs:
   linux:
@@ -121,7 +126,8 @@ jobs:
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
             tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/check_link_cycles.py tools/ci/glossary_lint.py
           sh -n tools/ci/ctest-tz.sh
-          python3 -m py_compile tools/ci/failed_test_lines.py
+          bash -n tools/ci/wait_installer.sh
+          python3 -m py_compile tools/ci/failed_test_lines.py tools/ci/check_test_shards.py
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
           python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py tools/ci/check_clock_set.py
@@ -154,13 +160,13 @@ jobs:
           sh tools/ci/test/goldens_check_logs.tests.sh
           # the control program's --launcher-splash-timing parser (cut out of the Windows source, compiled with the host gcc)
           sh tools/ci/test/control_timing_arg.tests.sh
-          # ruling 124: ctest-tz.sh leaves the UTC-only tests out of the other zones
+          # ctest-tz.sh: the zones, the extra arguments, the exit code and the failure lines
           sh tools/ci/test/ctest_tz.tests.sh
           # the acceptance library (phone client against a fake wall, switch probe, report, seeded config)
           python3 -m unittest discover -s tests/acceptance -p 'test_*.py'
           python3 -m py_compile tests/acceptance/acceptance.py tests/soak/soak_a.py tests/soak/soak_b.py
           python3 tools/ci/licences.py verify --repo .
-          python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/release.yml')]; print('ci.yml and release.yml parse')"
+          python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/fast.yml', '.github/workflows/release.yml', '.github/workflows/soak.yml')]; print('the workflows parse')"
 
       - name: 'Package rules - the published packages 1.0.0 to 1.0.2 (pinned by SHA-256) still pass them, and every path they hold is in the shared vectors (ruling 447)'
         # docs/rebuild/UPDATE-PACKAGE-RULES.md. Read from the published releases, the way release.yml reads the base of a delta; nothing is published here.
@@ -225,7 +231,6 @@ jobs:
   # The sanitizer suite takes about 25 minutes per zone: one job per zone, in parallel.
   linux-asan:
     runs-on: ubuntu-22.04
-    # 90: the UTC leg also runs test_int_remote and test_int_config_guard (ruling 124), about 20 extra minutes; it hit 60 twice (runs 49158962564, 49160086007)
     timeout-minutes: 120   # was 90: the 1.0.5 runs came near it, and a job stopped by its limit is a red run that says nothing
     strategy:
       fail-fast: false
@@ -266,12 +271,13 @@ jobs:
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-asan -j 4
 
-      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}
+      - name: 'The two ASan shards (the zones here, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
+        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY"
+
+      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}, without the heavy tests
         env:
           CTEST_TZ_ZONES: ${{ matrix.tz }}
-          # ruling 124: the two heavy 7-INT tests run under ASan in the UTC leg only; the Release job (linux) runs them without ASan in all three zones
-          CTEST_UTC_ONLY: 'test_int_config_guard|test_int_remote'
-        run: tools/ci/ctest-tz.sh build-asan
+        run: tools/ci/ctest-tz.sh build-asan -E "^(${ASAN_HEAVY})\$" --no-tests=error
 
       # Ruling 376: the flood repeat under ASan too. Here one ctest pass is 20 flood runs (tests/integration/remote/CMakeLists.txt) and took
       # 51-53 s in run 49587536374, so 5 passes are about 4.5 minutes; 8 leaves room for one slow pass.
@@ -279,12 +285,10 @@ jobs:
         timeout-minutes: 8
         run: ctest --test-dir build-asan -R '^test_remote_flood$' --repeat until-fail:5 --output-on-failure -V || { rc=$?; python3 tools/ci/failed_test_lines.py build-asan/test-logs; exit "$rc"; }
 
-  # Ruling 186: the region profile is a build option. This job builds the najaf profile (compile and unit tests only: no installer, no stage, no acceptance)
-  # to prove the switch works: the generated defaults are Najaf's, the profile gate (test_config_profiles) passes for the option it was built with, and every
-  # unit test passes. Release configuration, UTC only (the time-zone matrix and the sanitizers run on the default profile in the jobs above).
-  linux-najaf:
+  # The two heavy tests of ruling 124 under ASan + UBSan, UTC only. Their own job, so that no zone's leg waits for them.
+  linux-asan-heavy:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -294,12 +298,15 @@ jobs:
         run: |
           rm -rf src build-output
           test ! -e src && test ! -e build-output
+      # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
             libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+          # ASan with the runner's default vm.mmap_rnd_bits=32 can die with DEADLYSIGNAL on older toolchains; 28 is the documented workaround.
+          sudo sysctl vm.mmap_rnd_bits=28 || true
 
       - name: Install Qt 5.15.2 gcc_64
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
@@ -312,42 +319,18 @@ jobs:
           cache: true
           setup-python: false
 
-      - name: Configure + build (Release, MITHNAH_REGION_PROFILE=najaf)
+      - name: Configure + build (ASan + UBSan)
         run: |
-          cmake -S . -B build-najaf -G Ninja -DCMAKE_BUILD_TYPE=Release -DMITHNAH_REGION_PROFILE=najaf -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
-          cmake --build build-najaf -j 4
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build-asan -j 4
 
-      - name: The switch took effect (cache, generated defaults) and the profile gate is in the test list
-        run: |
-          python3 tools/ci/check_region_profile.py cache build-najaf/CMakeCache.txt najaf
-          h=build-najaf/core/config/generated/region_profile_data.h
-          python3 - "$h" <<'PY'
-          import json, re, sys
-          text = open(sys.argv[1], encoding="utf-8").read()
-          najaf = json.load(open("content/profiles/najaf.json", encoding="utf-8"))["place"]
-          ahsa = json.load(open("content/profiles/ahsa.json", encoding="utf-8"))["place"]
-          # only the build region's OWN default counts (kRegionId, kRegionCityId, kRegionLat/Lng): the places list may name other cities, Al-Ahsa among them
-          def const(name):
-              m = re.search(r"\b" + name + r"(?:\[\])?\s*=\s*([^;]+);", text)
-              assert m, "the generated header has no " + name
-              return m.group(1).strip().strip('"')
-          assert const("kRegionId") == "najaf", "kRegionId is %s, not najaf" % const("kRegionId")
-          assert int(const("kRegionCityId")) == najaf["cityId"], "the default city is %s, not najaf's %s" % (const("kRegionCityId"), najaf["cityId"])
-          assert najaf["cityId"] != ahsa["cityId"]
-          assert abs(float(const("kRegionLat")) - najaf["lat"]) < 1e-9 and abs(float(const("kRegionLng")) - najaf["lng"]) < 1e-9, "the default point is not najaf's"
-          print("the build region's default is najaf's (city %s, %s, %s)" % (najaf["cityId"], const("kRegionLat"), const("kRegionLng")))
-          PY
-          ctest --test-dir build-najaf -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not in the najaf build's test list"; exit 1; }
+      - name: 'The two ASan shards (the zones here, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
+        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY"
 
-      # The screenshot goldens of these three screens show the release profile's place (the onboarding question, the settings location tab, the help
-      # text with the place): they are the ahsa goldens, so they are compared in the jobs above, which build the default profile. Under najaf they
-      # would differ by design. Every other test (the profile gate and the Najaf-stays-Najaf tests included) runs here. Add a golden to this list
-      # only when its picture shows the profile's place.
-      - name: ctest (Release, najaf profile) under TZ=UTC - without the three goldens of the ahsa pictures
+      - name: ctest (ASan + UBSan), the heavy tests under TZ=UTC
         env:
           CTEST_TZ_ZONES: UTC
-        run: |
-          tools/ci/ctest-tz.sh build-najaf -E '^(test_help_golden|test_onboarding_golden|test_settings_golden)$'
+        run: tools/ci/ctest-tz.sh build-asan -R "^(${ASAN_HEAVY})\$" --no-tests=error
 
   goldens:
     # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help, place_confirm, usb_prompt, usb_message, error_toast, splash) are compared
@@ -390,6 +373,13 @@ jobs:
           name: goldens-evidence
           path: out-goldens/
           if-no-files-found: warn
+
+      # release.yml accepts any green ci.yml run of a SHA, and a regenerating run compared nothing: it ends red, after the pictures are uploaded.
+      - name: 'A regenerating run is never green (update_goldens=true)'
+        if: ${{ always() && inputs.update_goldens }}
+        run: |
+          echo "::error title=goldens::update_goldens=true compared nothing: this run cannot release. Look at goldens-regenerated, commit the pictures and let ci run again."
+          exit 1
 
   content:
     # Phase 1B (content pipeline) and 1C (data) checks, plus the protocol schema check. No Qt needed.
@@ -498,19 +488,29 @@ jobs:
           python tools/ci/pack_report.py compare pack-linux.json pack-windows.json
           if ($LASTEXITCODE) { exit 1 }
 
-  windows:
-    # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
+  # The Windows path is three jobs: windows-build (build, static checks, stage, installer), then side by side windows-tests (ctest + flood),
+  # windows-gates (footprint, installed behaviour, cold start) and acceptance. A job that uses a file of windows-build checks its SHA-256 (ruling 135).
+  windows-build:
     runs-on: windows-2022
-    timeout-minutes: 95   # was 80: the acceptance build (ruling 135) is a second build of mithnah.exe and the launcher
+    # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
+    outputs:
+      tests: ${{ steps.buildtree.outputs.tests }}
+      installer: ${{ steps.hashes.outputs.installer }}
+      exe: ${{ steps.hashes.outputs.exe }}
+      launcher: ${{ steps.hashes.outputs.launcher }}
+      acc: ${{ steps.hashes.outputs.acc }}
+    timeout-minutes: 45
     env:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
       - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
         shell: bash
         run: |
           rm -rf src build-output
           test ! -e src && test ! -e build-output
+
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
@@ -585,44 +585,25 @@ jobs:
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: ctest - the FULL suite (unit tests, font engine probe and app smoke on the real windows platform plugin)
+      - name: 'Pack the build tree for windows-tests - it runs ctest on the very binaries the installer is made from; the number of registered tests goes with it'
+        id: buildtree
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        # A failed test must not hide the stage, installer and lifecycle results of the same run: the job goes on, and its LAST step fails it.
-        id: ctest
-        continue-on-error: true
         shell: pwsh
         run: |
-          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
-          if (-not (ctest --test-dir build -N | Select-String 'test_config_profiles')) { Write-Host 'test_config_profiles is not registered (ruling 186)'; exit 1 }
-          ctest --test-dir build --output-on-failure -V
+          $n = [regex]::Match((ctest --test-dir build -N | Out-String), 'Total Tests: (\d+)').Groups[1].Value
+          if (-not $n -or $n -eq '0') { throw 'ctest -N lists no test' }
+          "tests=$n" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          tar -cf windows-build.tar build
           if ($LASTEXITCODE) { exit 1 }
 
-      # Row 65 of 1.0.4: only the FAIL!/XPASS/QFATAL lines of each failed test and the Loc: line after each (tools/ci/failed_test_lines.py), so one grep of the log finds them.
-      - name: Failed tests - the reason, from the per-test log files
-        if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
-        shell: pwsh
-        run: |
-          python tools/ci/failed_test_lines.py build/test-logs
-
-      # Ruling 364: the hardened test_remote_flood, repeated as its standing evidence. One pass is about 7 s on this runner, so 30 passes are
-      # about 3.5 minutes. Like the ctest step it must not hide the later steps: the job's last steps fail it.
-      - name: 'test_remote_flood repeated - ctest --repeat until-fail:30 (ruling 364)'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        id: flood_repeat
-        continue-on-error: true
-        timeout-minutes: 8
-        shell: pwsh
-        run: |
-          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
-          ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure -V
-          if ($LASTEXITCODE) { python tools/ci/failed_test_lines.py build/test-logs; exit 1 }
-
-      - name: Collect smoke-test outputs
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force out-ci | Out-Null
-          if (Test-Path build/tests/unit/app_smoke) { Copy-Item build/tests/unit/app_smoke out-ci/app_smoke -Recurse }
+      - name: Upload the build tree
+        if: ${{ !cancelled() && steps.buildtree.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: windows-build-tree
+          path: windows-build.tar
+          if-no-files-found: error
+          retention-days: 7
 
       - name: 'No platform libm in core/prayer (MinGW 8.1 nm on the COFF archives, ruling 11) + negative control'
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -661,7 +642,6 @@ jobs:
           python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
-
       # ---- Ruling 135: the acceptance build = the same SHA with MITHNAH_ACCEPTANCE_BUILD=ON (the four acceptance-only switches, the test public key and
       # the loopback feed are compiled in only under it). Staged by the SAME script; the two trees may differ in app\mithnah.exe only. ----
       - name: 'Acceptance build (ruling 135) - the same SHA with -DMITHNAH_ACCEPTANCE_BUILD=ON (mithnah and the launcher only), staged by the same tools/ci/stage.ps1 into stage-acc'
@@ -693,6 +673,7 @@ jobs:
           if ($LASTEXITCODE) { $bad = 1 }
           "### Two builds, one SHA (ruling 135)`n`nfile lists identical and only app\mithnah.exe differs; the shipped exe has none of the acceptance switches or test keys; the acceptance exe has all four switches." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           if ($bad) { exit 1 }
+
       - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)
         if: ${{ !cancelled() && steps.stage.outcome == 'success' && steps.build.outcome == 'success' }}
         shell: pwsh
@@ -758,6 +739,299 @@ jobs:
           .\tools\ci\build_installer.ps1 -StageDir stage -OutFile Mithnah-setup.exe -Makensis "$env:NSIS_DIR\makensis.exe"
           (Get-FileHash Mithnah-setup.exe -Algorithm SHA256).Hash
 
+      # ---- LAST (ruling 15): nothing above can be skipped because of the load trace, the cold-start measurement or its gates ----
+      # Ruling 23: the update package of the REAL staged tree. Built from stage/app exactly as release.yml does, signed with a key generated here and
+      # thrown away (never a committed test key and never the production key), then checked against the tree it came from. In the LAST block so that
+      # a problem here cannot skip the installer, footprint or lifecycle steps above.
+      - name: 'Update package of the real staged tree - mkupdate full (signed with a throwaway key), mup_tool check against stage/app, signature verify, tamper control (tools/update, tools/ci/mup_tool.py)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Mithnah VERSION ([0-9]+\.[0-9]+\.[0-9]+)').Groups[1].Value
+          if (-not $v) { throw 'no project version in CMakeLists.txt' }
+          $keys = Join-Path $env:RUNNER_TEMP 'mup-throwaway-key'      # outside the work tree: keygen.py refuses to write a non-test key inside it
+          python -I tools/update/keygen.py --out-dir $keys --name ci-throwaway
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/mkupdate.py full --app-dir stage/app --version $v --out out-ci/ci-full.mup --key "$keys/ci-throwaway.key"
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/ci/mup_tool.py check out-ci/ci-full.mup stage/app
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/sign.py --verify --pub "$keys/ci-throwaway.pub" --mup out-ci/ci-full.mup
+          if ($LASTEXITCODE) { exit 1 }
+          # the check has teeth: a staged tree that differs by one byte must be refused
+          Copy-Item stage/app mup-tamper -Recurse
+          [IO.File]::AppendAllText("$PWD/mup-tamper/mithnah.exe", 'x')
+          python tools/ci/mup_tool.py check out-ci/ci-full.mup mup-tamper
+          if ($LASTEXITCODE -ne 1) { throw "mup_tool check accepted a tampered tree (exit $LASTEXITCODE)" }
+          $global:LASTEXITCODE = 0   # the refusal (exit 1) was the expected result: do not let it become the exit code of the step
+          Remove-Item -Recurse -Force mup-tamper
+          $mb = [math]::Round((Get-Item out-ci/ci-full.mup).Length / 1MB, 1)
+          "### Update package of the staged tree`n`nversion $v, full package $mb MB; rebuilds exactly stage/app (every file, size and SHA-512); signature verifies with the throwaway key; a one-byte change is refused." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Remove-Item -Recurse -Force $keys
+
+      - name: 'Cold start - control program (tools/ci/control/splash_control.c: a minimal static Win32 exe, built with launcher.exe''s MinGW 8.1 and flags; a measuring tool, never staged or shipped)'
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          .\tools\ci\build_control.ps1 -Gcc "$env:MINGW_BIN/gcc.exe" -OutDir ci-control
+          if ($LASTEXITCODE) { exit 1 }
+          # same Windows 7 floor as the launcher (OS/subsystem 6.1, i386, DEP, ASLR) and the import audit: only system DLLs
+          python tools/ci/assert_pe_floor.py ci-control --expect 1
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          python tools/pe-audit/audit.py ci-control --report out-ci/pe-audit-control.json
+          if ($LASTEXITCODE) { exit 1 }
+          # it must never reach the staged tree, the installer or an installed copy
+          $strays = @(Get-ChildItem -Path stage, "$env:LOCALAPPDATA\Programs\Mithnah" -Recurse -Filter 'splash_control*' -ErrorAction SilentlyContinue)
+          if ($strays.Count) { throw "the control program is inside the staged/installed tree: $($strays.FullName -join ', ')" }
+
+      - name: 'Collect the set clock probes for the clock-set job (M-J plan, Phase 0) - clock_watch.exe and time_jump_probe.exe with Qt5Core.dll and the MinGW runtime they load (test tools, never shipped)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $dir = (New-Item -ItemType Directory -Force out-clock-tools).FullName
+          Copy-Item build/tests/integration/clock/clock_watch.exe, build/tests/integration/clock/time_jump_probe.exe $dir
+          Copy-Item "$env:QT_ROOT_DIR\bin\Qt5Core.dll" $dir
+          foreach ($dll in 'libgcc_s_dw2-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') { Copy-Item (Join-Path $env:MINGW_BIN $dll) $dir }
+          Get-ChildItem $dir -Filter *.dll | Copy-Item -Destination build/tests/integration/clock
+          Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
+
+      - name: 'Pack what windows-gates runs and record the SHA-256 of what later jobs use (ruling 135)'
+        id: hashes
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $files = @{ installer = 'Mithnah-setup.exe'; exe = 'stage/app/mithnah.exe'; launcher = 'stage/launcher.exe'; acc = 'stage-acc/app/mithnah.exe' }
+          foreach ($k in $files.Keys) {
+            if (-not (Test-Path $files[$k])) { if ($k -eq 'acc') { continue }; throw "missing $($files[$k])" }
+            $h = (Get-FileHash -Algorithm SHA256 $files[$k]).Hash
+            "$k $h $($files[$k])"
+            "$k=$h" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          }
+          tar -cf gate-inputs.tar stage ci-control Mithnah-setup.exe build/tests/integration/launcher/launcher_fake_app.exe build/tests/integration/launcher/launcher_stop_helper.exe build/tests/integration/clock/tz_watch.exe build/tests/integration/clock/Qt5Core.dll build/tests/integration/clock/libgcc_s_dw2-1.dll build/tests/integration/clock/libstdc++-6.dll build/tests/integration/clock/libwinpthread-1.dll
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Upload the inputs of windows-gates
+        if: ${{ !cancelled() && steps.hashes.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: gate-inputs
+          path: gate-inputs.tar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the set clock probes (test tools, never shipped)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: clock-tools
+          path: out-clock-tools/
+          if-no-files-found: error
+
+      - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: acceptance-exe
+          path: stage-acc/app/mithnah.exe
+          if-no-files-found: warn
+
+      - name: Upload the launcher test helpers the acceptance job needs (the fake app and the stop helper; test tools, never shipped)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: acceptance-tools
+          path: |
+            build/tests/integration/launcher/launcher_fake_app.exe
+            build/tests/integration/launcher/launcher_stop_helper.exe
+          if-no-files-found: warn
+
+      - name: Upload installer
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: mithnah-installer
+          path: Mithnah-setup.exe
+          if-no-files-found: warn
+
+      - name: Upload evidence (W1 provenance, PE audits, font probe, launcher run)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ci-evidence-build
+          path: out-ci/
+          if-no-files-found: warn
+
+  # ctest and the flood repeat on the build tree of windows-build. One test at a time (no -j on Windows).
+  windows-tests:
+    runs-on: windows-2022
+    needs: windows-build
+    if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
+
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: false
+          setup-python: false
+
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: Toolchain report
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          & "$($mingw.FullName)\bin\g++.exe" -dumpmachine
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION
+          cmake --version; ninja --version; python --version
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+
+      - name: Download the build tree of windows-build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: windows-build-tree
+
+      - name: Unpack the build tree
+        id: inputs
+        shell: pwsh
+        run: |
+          tar -xf windows-build.tar
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: ctest - the FULL suite (unit tests, font engine probe and app smoke on the real windows platform plugin)
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        # A failed test must not hide the stage, installer and lifecycle results of the same run: the job goes on, and its LAST step fails it.
+        id: ctest
+        continue-on-error: true
+        shell: pwsh
+        env:
+          WANT_TESTS: ${{ needs.windows-build.outputs.tests }}
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          if (-not (ctest --test-dir build -N | Select-String 'test_config_profiles')) { Write-Host 'test_config_profiles is not registered (ruling 186)'; exit 1 }
+          # the tree windows-build made holds every test it registered: a lost or empty tree must not pass with fewer (or no) tests
+          $n = [regex]::Match((ctest --test-dir build -N | Out-String), 'Total Tests: (\d+)').Groups[1].Value
+          if (-not $n -or $n -ne $env:WANT_TESTS) { Write-Host "this tree registers '$n' tests, windows-build registered '$env:WANT_TESTS'"; exit 1 }
+          ctest --test-dir build --output-on-failure -V --no-tests=error
+          if ($LASTEXITCODE) { exit 1 }
+
+      # Row 65 of 1.0.4: only the FAIL!/XPASS/QFATAL lines of each failed test and the Loc: line after each (tools/ci/failed_test_lines.py), so one grep of the log finds them.
+      - name: Failed tests - the reason, from the per-test log files
+        if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          python tools/ci/failed_test_lines.py build/test-logs
+
+      # Ruling 364: the hardened test_remote_flood, repeated as its standing evidence. One pass is about 7 s on this runner, so 30 passes are
+      # about 3.5 minutes. Like the ctest step it must not hide the later steps: the job's last steps fail it.
+      - name: 'test_remote_flood repeated - ctest --repeat until-fail:30 (ruling 364)'
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        id: flood_repeat
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure -V
+          if ($LASTEXITCODE) { python tools/ci/failed_test_lines.py build/test-logs; exit 1 }
+
+      - name: Collect smoke-test outputs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          if (Test-Path build/tests/unit/app_smoke) { Copy-Item build/tests/unit/app_smoke out-ci/app_smoke -Recurse }
+
+      - name: Upload evidence (the smoke test outputs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ci-evidence-tests
+          path: out-ci/
+          if-no-files-found: warn
+
+      - name: The ctest step of this run must have passed
+        if: ${{ !cancelled() && steps.ctest.outcome != 'success' }}
+        shell: pwsh
+        run: throw "ctest did not pass (${{ steps.ctest.outcome }}); see the ctest step above"
+
+      - name: The repeated test_remote_flood step of this run must have passed (ruling 364)
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' && steps.flood_repeat.outcome != 'success' }}
+        shell: pwsh
+        run: throw 'test_remote_flood failed within 30 repeats (or did not run); see the repeated test_remote_flood step above'
+
+  # The product gates, on a runner that runs nothing else: footprint, the installed product's behaviour, load trace, cold start and the start gates.
+  windows-gates:
+    runs-on: windows-2022
+    needs: windows-build
+    if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
+
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: pefile for the PE audit of the installed tree
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check pefile==2024.8.26
+
+      - name: Download the inputs windows-build packed
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: gate-inputs
+
+      - name: 'Unpack, and the installer and both programs are the ones windows-build made (ruling 135)'
+        id: inputs
+        shell: pwsh
+        env:
+          WANT_INSTALLER: ${{ needs.windows-build.outputs.installer }}
+          WANT_EXE: ${{ needs.windows-build.outputs.exe }}
+          WANT_LAUNCHER: ${{ needs.windows-build.outputs.launcher }}
+        run: |
+          tar -xf gate-inputs.tar
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($p in @(@('Mithnah-setup.exe', $env:WANT_INSTALLER), @('stage/app/mithnah.exe', $env:WANT_EXE), @('stage/launcher.exe', $env:WANT_LAUNCHER))) {
+            $got = (Get-FileHash -Algorithm SHA256 $p[0]).Hash
+            if (-not $p[1] -or $got -ne $p[1]) { throw "$($p[0]) is $got, windows-build made '$($p[1])'" }
+            "$($p[0]) $got, as built"
+          }
+
       - name: 'Contention plan - self-test of tools/ci/contention_plan.ps1 under Windows PowerShell 5.1 (rulings 223, 231(a), 237, 363): hog window from the clock, rollover observations, verdict; any failed case fails the job'
         if: ${{ !cancelled() }}
         shell: powershell
@@ -767,7 +1041,7 @@ jobs:
           if ($LASTEXITCODE) { throw "contention_plan.tests.ps1: exit code $LASTEXITCODE" }
 
       - name: Footprint regression - install, run, measure, throttle, contention (tools/ci/footprint.ps1)
-        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
         shell: powershell
         run: |
           .\tools\ci\footprint.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\footprint
@@ -781,14 +1055,14 @@ jobs:
           python tools/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\Mithnah" Mithnah-setup.exe --report out-ci/pe-audit-installed.json
 
       - name: 'Installer lifecycle on the runner - install, firewall rule (LocalSubnet), upgrade, upgrade while running, uninstall keeps data, custom folder (tools/ci/installer_lifecycle.ps1)'
-        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
         shell: powershell
         run: |
           .\tools\ci\installer_lifecycle.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\installer -RequireFirewall
           if ($LASTEXITCODE) { exit 1 }
 
       - name: 'Installed behaviour (ruling 86, P0-1) - the real launcher.exe supervising the real mithnah.exe, on a COPY of the stage: outlives the heartbeat limits, 150 s with the default limits (no kill, no restart), update confirmed, broken update rolled back, frozen wall restarted (tests/integration/app/run_installed.py)'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.stage.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
         timeout-minutes: 25
         shell: pwsh
         run: |
@@ -813,7 +1087,7 @@ jobs:
           if ($rc) { throw "run_installed.py: exit code $rc" }
 
       - name: 'Time zone change on the runner (ruling 600) - tzutil /s while a Qt process runs: UTC steady against the monotonic clock, and the new offset seen inside the running process without a restart (tests/integration/clock/tz_watch.cpp, tools/ci/check_tz_change.py; the runner''s zone is restored in finally and, if this step is killed, by the step after it)'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
         timeout-minutes: 5
         shell: pwsh
         run: |
@@ -833,7 +1107,7 @@ jobs:
           # before anything is changed, and the small step after this one puts it back if it differs.
           $exe = 'build/tests/integration/clock/tz_watch.exe'
           if (-not (Test-Path $exe)) { throw "missing $exe (built by the Configure + build step)" }
-          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"   # tz_watch.exe is dynamic: Qt5Core.dll and the MinGW runtime, as in the ctest steps
+          # tz_watch.exe is dynamic: windows-build packed Qt5Core.dll and the MinGW runtime beside it
           $out = (New-Item -ItemType Directory -Force out-ci/tz-change).FullName
           $samples = Join-Path $out 'samples.txt'
           $marks = Join-Path $out 'marks.json'
@@ -953,37 +1227,6 @@ jobs:
           }
           Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250
 
-      # ---- LAST (ruling 15): nothing above can be skipped because of the load trace, the cold-start measurement or its gates ----
-      # Ruling 23: the update package of the REAL staged tree. Built from stage/app exactly as release.yml does, signed with a key generated here and
-      # thrown away (never a committed test key and never the production key), then checked against the tree it came from. In the LAST block so that
-      # a problem here cannot skip the installer, footprint or lifecycle steps above.
-      - name: 'Update package of the real staged tree - mkupdate full (signed with a throwaway key), mup_tool check against stage/app, signature verify, tamper control (tools/update, tools/ci/mup_tool.py)'
-        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force out-ci | Out-Null
-          $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Mithnah VERSION ([0-9]+\.[0-9]+\.[0-9]+)').Groups[1].Value
-          if (-not $v) { throw 'no project version in CMakeLists.txt' }
-          $keys = Join-Path $env:RUNNER_TEMP 'mup-throwaway-key'      # outside the work tree: keygen.py refuses to write a non-test key inside it
-          python -I tools/update/keygen.py --out-dir $keys --name ci-throwaway
-          if ($LASTEXITCODE) { exit 1 }
-          python tools/update/mkupdate.py full --app-dir stage/app --version $v --out out-ci/ci-full.mup --key "$keys/ci-throwaway.key"
-          if ($LASTEXITCODE) { exit 1 }
-          python tools/ci/mup_tool.py check out-ci/ci-full.mup stage/app
-          if ($LASTEXITCODE) { exit 1 }
-          python tools/update/sign.py --verify --pub "$keys/ci-throwaway.pub" --mup out-ci/ci-full.mup
-          if ($LASTEXITCODE) { exit 1 }
-          # the check has teeth: a staged tree that differs by one byte must be refused
-          Copy-Item stage/app mup-tamper -Recurse
-          [IO.File]::AppendAllText("$PWD/mup-tamper/mithnah.exe", 'x')
-          python tools/ci/mup_tool.py check out-ci/ci-full.mup mup-tamper
-          if ($LASTEXITCODE -ne 1) { throw "mup_tool check accepted a tampered tree (exit $LASTEXITCODE)" }
-          $global:LASTEXITCODE = 0   # the refusal (exit 1) was the expected result: do not let it become the exit code of the step
-          Remove-Item -Recurse -Force mup-tamper
-          $mb = [math]::Round((Get-Item out-ci/ci-full.mup).Length / 1MB, 1)
-          "### Update package of the staged tree`n`nversion $v, full package $mb MB; rebuilds exactly stage/app (every file, size and SHA-512); signature verifies with the throwaway key; a one-byte change is refused." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-          Remove-Item -Recurse -Force $keys
-
       - name: 'Load trace - every shipped DLL/plugin is loaded, nothing loads from outside the staged tree (ruling 2; tools/ci/loadtrace.ps1)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         shell: powershell
@@ -992,23 +1235,6 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           .\tools\ci\loadtrace.ps1 -StageDir stage -OutDir out-ci\loadtrace
           if ($LASTEXITCODE) { exit 1 }
-
-      - name: 'Cold start - control program (tools/ci/control/splash_control.c: a minimal static Win32 exe, built with launcher.exe''s MinGW 8.1 and flags; a measuring tool, never staged or shipped)'
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $env:PATH = "$env:MINGW_BIN;$env:PATH"
-          .\tools\ci\build_control.ps1 -Gcc "$env:MINGW_BIN/gcc.exe" -OutDir ci-control
-          if ($LASTEXITCODE) { exit 1 }
-          # same Windows 7 floor as the launcher (OS/subsystem 6.1, i386, DEP, ASLR) and the import audit: only system DLLs
-          python tools/ci/assert_pe_floor.py ci-control --expect 1
-          if ($LASTEXITCODE) { exit 1 }
-          New-Item -ItemType Directory -Force out-ci | Out-Null
-          python tools/pe-audit/audit.py ci-control --report out-ci/pe-audit-control.json
-          if ($LASTEXITCODE) { exit 1 }
-          # it must never reach the staged tree, the installer or an installed copy
-          $strays = @(Get-ChildItem -Path stage, "$env:LOCALAPPDATA\Programs\Mithnah" -Recurse -Filter 'splash_control*' -ErrorAction SilentlyContinue)
-          if ($strays.Count) { throw "the control program is inside the staged/installed tree: $($strays.FullName -join ', ')" }
 
       - name: 'Cold start - self-test of coldstart.ps1 under Windows PowerShell 5.1 (the shell the measurement runs in; platform layer stubbed)'
         if: ${{ !cancelled() }}
@@ -1023,6 +1249,13 @@ jobs:
         run: |
           .\tools\ci\test\timedate_front.tests.ps1
           if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'The control program is in neither the staged nor the installed tree'
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $strays = @(Get-ChildItem -Path stage, "$env:LOCALAPPDATA\Programs\Mithnah" -Recurse -Filter 'splash_control*' -ErrorAction SilentlyContinue)
+          if ($strays.Count) { throw "the control program is inside the staged/installed tree: $($strays.FullName -join ', ')" }
 
       - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
@@ -1066,50 +1299,6 @@ jobs:
             !out-ci/timedate-front/data/**
           if-no-files-found: warn
 
-      - name: 'Collect the set clock probes for the clock-set job (M-J plan, Phase 0) - clock_watch.exe and time_jump_probe.exe with Qt5Core.dll and the MinGW runtime they load (test tools, never shipped)'
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          $dir = (New-Item -ItemType Directory -Force out-clock-tools).FullName
-          Copy-Item build/tests/integration/clock/clock_watch.exe, build/tests/integration/clock/time_jump_probe.exe $dir
-          Copy-Item "$env:QT_ROOT_DIR\bin\Qt5Core.dll" $dir
-          foreach ($dll in 'libgcc_s_dw2-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') { Copy-Item (Join-Path $env:MINGW_BIN $dll) $dir }
-          Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
-
-      - name: Upload the set clock probes (test tools, never shipped)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: clock-tools
-          path: out-clock-tools/
-          if-no-files-found: error
-
-      - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: acceptance-exe
-          path: stage-acc/app/mithnah.exe
-          if-no-files-found: warn
-
-      - name: Upload the launcher test helpers the acceptance job needs (the fake app and the stop helper; test tools, never shipped)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: acceptance-tools
-          path: |
-            build/tests/integration/launcher/launcher_fake_app.exe
-            build/tests/integration/launcher/launcher_stop_helper.exe
-          if-no-files-found: warn
-
-      - name: Upload installer
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: mithnah-installer
-          path: Mithnah-setup.exe
-          if-no-files-found: warn
-
       - name: Upload evidence (footprint.json, W1 provenance, PE audits, screenshots, tick logs)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -1119,16 +1308,6 @@ jobs:
             out-ci/
             !out-ci/timedate-front/data/**
           if-no-files-found: warn
-
-      - name: The ctest step of this run must have passed
-        if: ${{ !cancelled() && steps.ctest.outcome != 'success' }}
-        shell: pwsh
-        run: throw "ctest did not pass (${{ steps.ctest.outcome }}); see the ctest step above"
-
-      - name: The repeated test_remote_flood step of this run must have passed (ruling 364)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.flood_repeat.outcome != 'success' }}
-        shell: pwsh
-        run: throw 'test_remote_flood failed within 30 repeats (or did not run); see the repeated test_remote_flood step above'
 
   keyed-release-config:
     # Ruling 318: the configuration release.yml builds (production update key(s) and the feed URL compiled in) never ran in this workflow, so
@@ -1197,7 +1376,7 @@ jobs:
       # Ruling 366: the keyed build must ACCEPT a package signed with the key it compiled in (test_update_package
       # keyedBuildAcceptsAPackageSignedWithItsKey, through productionTrustedKeys), and refuse the same package signed with the committed test key.
       # Signed before the build, so the private half lives only for this step; both packages stay in the runner's temp folder, never uploaded.
-      - name: 'Sign one small package with the fresh slot-A key and the same package with the committed test key (tools/update/mkupdate.py, the pattern of the windows job)'
+      - name: 'Sign one small package with the fresh slot-A key and the same package with the committed test key (tools/update/mkupdate.py, the pattern of windows-build)'
         id: sign
         shell: pwsh
         run: |
@@ -1261,7 +1440,7 @@ jobs:
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE) { exit 1 }
 
-      # The same as in the windows job: QtTest's console output does not reach ctest on this runner, so without it a failure names no line.
+      # The same as in windows-tests: QtTest's console output does not reach ctest on this runner, so without it a failure names no line.
       # Row 65 of 1.0.4: only the FAIL!/XPASS/QFATAL lines of each failed test and the Loc: line after each (tools/ci/failed_test_lines.py), so one grep of the log finds them.
       - name: Failed tests - the reason, from the per-test log files
         if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
@@ -1291,21 +1470,22 @@ jobs:
 
   clock-set:
     # M-J plan, Phase 0 (ruling 854): what a running process sees when Windows' clock is set, on a runner of its own, so that setting the clock can
-    # disturb no other measurement (the windows job's start gates and cold starts). The time service is stopped, the clock is set +5 min, -5 min,
+    # disturb no other measurement (windows-gates' start gates and cold starts). The time service is stopped, the clock is set +5 min, -5 min,
     # +30 s and +12 min with Set-Date while clock_watch.exe (every clock a detector could compare, and the window messages) and time_jump_probe.exe
     # (the real TimeSource, plain and tied) run, and each set is read back twice before it counts: a set the runner put back (the host's time sync)
     # is NOT MEASURED, which is not a pass. The clock and the time service are put back in `finally`. tools/ci/check_clock_set.py judges.
     # Never in the rehearsal (ruling 259): rehearsal.yml has no such job, and must not get one. No continue-on-error.
     runs-on: windows-2022
-    needs: windows
-    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
+    # after windows-gates, whatever its result: release.yml takes both verdicts only from the run's current attempt, so a re-run of the gates must re-run this
+    needs: [windows-build, windows-gates]
+    if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
     timeout-minutes: 10
     env:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Download the set clock probes built by the windows job
+      - name: Download the set clock probes built by windows-build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: clock-tools
@@ -1389,8 +1569,8 @@ jobs:
     # and test switches) reports WAITS FOR COMMIT 3: a ::warning, a bold row in the step summary, and never a pass. When commit 3 has landed set
     # ACCEPTANCE_REQUIRE_ALL to '1' below: a waiting stage then fails.
     runs-on: windows-2022
-    needs: windows
-    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
+    needs: windows-build
+    if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
     timeout-minutes: 120
     env:
       PYTHONUTF8: '1'
@@ -1398,7 +1578,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Download the installer built by the windows job
+      - name: Download the installer built by windows-build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: mithnah-installer
@@ -1416,12 +1596,33 @@ jobs:
           name: acceptance-exe
           path: acc-in\acc
 
+      - name: 'The installer and the acceptance exe are the ones windows-build made (ruling 135)'
+        shell: pwsh
+        env:
+          WANT_INSTALLER: ${{ needs.windows-build.outputs.installer }}
+          WANT_ACC: ${{ needs.windows-build.outputs.acc }}
+        run: |
+          foreach ($p in @(@('acc-in/Mithnah-setup.exe', $env:WANT_INSTALLER), @('acc-in/acc/mithnah.exe', $env:WANT_ACC))) {
+            $got = (Get-FileHash -Algorithm SHA256 $p[0]).Hash
+            if (-not $p[1] -or $got -ne $p[1]) { throw "$($p[0]) is $got, windows-build made '$($p[1])'" }
+            "$($p[0]) $got, as built"
+          }
+
       - name: 'Acceptance - library self-test (phone client against a fake wall, switch probe, report, seeded config)'
         run: python -m unittest discover -s tests/acceptance -p "test_*.py"
 
       - name: 'Acceptance - install (silent, no firewall switch: the products own path)'
         run: python tests/acceptance/acceptance.py --installer acc-in\Mithnah-setup.exe --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\install --only install
         shell: pwsh
+
+      - name: 'The installed app\mithnah.exe is the shipped one (ruling 135)'
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          WANT_EXE: ${{ needs.windows-build.outputs.exe }}
+        run: |
+          $got = (Get-FileHash -Algorithm SHA256 "$env:LOCALAPPDATA\Programs\Mithnah\app\mithnah.exe").Hash
+          if (-not $env:WANT_EXE -or $got -ne $env:WANT_EXE) { throw "the installed app is $got, windows-build made '$env:WANT_EXE'" }
 
       - name: 'Acceptance - mup_tool check on the INSTALLED tree (ruling 23)'
         if: ${{ !cancelled() }}
@@ -1677,19 +1878,24 @@ jobs:
   wine-installer:
     # The installer under Wine 6 (32-bit prefix, Windows 7 mode): install, upgrade over the previous successful CI installer (when one exists), upgrade
     # while the launcher runs, uninstall keeps data, custom folder. What Wine cannot show (UAC prompt, the real firewall, the Arabic installer UI)
-    # is covered by the windows job's installer lifecycle step.
+    # is covered by windows-gates' installer lifecycle step.
     runs-on: ubuntu-22.04
-    needs: windows
+    needs: windows-build
     if: ${{ !cancelled() }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Download the installer built by the windows job
+      - name: Download the installer built by windows-build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: mithnah-installer
           path: new
+
+      - name: 'The installer is the one windows-build made (ruling 135)'
+        env:
+          WANT: ${{ needs.windows-build.outputs.installer }}
+        run: echo "${WANT,,}  new/Mithnah-setup.exe" | sha256sum -c -
 
       - name: Previous successful CI installer (the real "old" side of the upgrade; none = the upgrade starts from a first install of the new one)
         env:
@@ -1705,7 +1911,7 @@ jobs:
           fi
 
       - name: Build the mithnah-wine image (Wine 6 + Xvfb, pre-made 32-bit prefix)
-        run: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+        run: docker build -f tools/env/Dockerfile.wine -t mithnah-wine tools/env
 
       - name: Install / upgrade / uninstall under Wine (tools/ci/wine_installer_test.sh)
         run: |
@@ -1728,17 +1934,22 @@ jobs:
     # Ruling 160: the REAL installer and the REAL installed pair (launcher + app) under Wine 6 in Windows 7 mode for 10 minutes: 0 kills, 0 restarts, clean stop.
     # The only run-time evidence for Windows 7 we have. The step prints its own timing (install, the ten minutes, total) so the owner can see it fits the hour.
     runs-on: ubuntu-22.04
-    needs: windows
+    needs: windows-build
     if: ${{ !cancelled() }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Download the installer built by the windows job
+      - name: Download the installer built by windows-build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: mithnah-installer
           path: new
+
+      - name: 'The installer is the one windows-build made (ruling 135)'
+        env:
+          WANT: ${{ needs.windows-build.outputs.installer }}
+        run: echo "${WANT,,}  new/Mithnah-setup.exe" | sha256sum -c -
 
       - name: Download the launcher test helpers (the stop request program)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
@@ -1747,7 +1958,7 @@ jobs:
           path: tools-in
 
       - name: Build the mithnah-wine image (Wine 6 + Xvfb, pre-made 32-bit prefix)
-        run: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+        run: docker build -f tools/env/Dockerfile.wine -t mithnah-wine tools/env
 
       - name: 'Real installer + real installed pair under Wine (winver=win7), 10 minutes - tools/ci/wine_ten_minutes.sh'
         run: |

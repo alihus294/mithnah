@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install / upgrade / uninstall of the real Mithnah installer under Wine (32-bit prefix, Windows 7 mode), inside the mithnah-wine image
-# (spikes/env/Dockerfile.wine). The same script runs locally and in the `wine-installer` job of ci.yml.
+# (tools/env/Dockerfile.wine). The same script runs locally and in the `wine-installer` job of ci.yml.
 #
 #   tools/ci/wine_installer_test.sh --new Mithnah-setup.exe [--old previous-setup.exe] [--outdir out/wine-installer]
 #     --new   the installer under test (CI artifact, or one built with tools/ci/build_installer.ps1 / makensis)
 #     --expect-tree   assert that the installed app\ holds the launcher's tree manifest (.mithnah-tree) naming the installed version
 #     --old   optional: an installer of a previous version; it is installed first, so the upgrade starts from a REAL older tree
-#   Needs: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+#   Needs: docker build -f tools/env/Dockerfile.wine -t mithnah-wine tools/env
 #
 # What is asserted (every line prints PASS or FAIL; the exit code is 1 when anything failed):
 #   1  [old installed] -> new installed over it: launcher.exe + app\mithnah.exe + platforms\qwindows.dll in place, stale files in app\ and the

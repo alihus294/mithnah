@@ -1,6 +1,6 @@
 <#
  Footprint regression for the real Mithnah installer (checks W5, W6 + decisions 5 and 6 of docs/rebuild/PHASE1-ORDERS.md).
- Windows PowerShell 5.1 compatible (CI runs it with shell: powershell). Adapted from spikes/footprint/measure.ps1.
+ Windows PowerShell 5.1 compatible (CI runs it with shell: powershell). Adapted from the Phase 0 footprint spike.
  Usage: powershell -File footprint.ps1 -Installer Mithnah-setup.exe -OutDir out-footprint
  Writes footprint.json (+ screenshots, tick logs) into OutDir and exits 1 if any threshold fails.
  Gates (all under the 1-core / 10%-of-a-core / 512 MB Job Object cap unless stated):

@@ -47,14 +47,14 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 
 1. **Bump the version** in `CMakeLists.txt` (`project(Mithnah VERSION x.y.z ...)`, line 3; it was `1.0.1` when this was written). Semver. Never reuse a version
    number: go forward, not back. Commit and push the branch.
-2. **Wait for `ci.yml` to go green on exactly that commit.** `release.yml` refuses a SHA with no successful `ci.yml` run.
-   - **Green is not enough: the start gates must have been measured (ruling 579).** Look for `START GATES: MEASURED, PASS` in the log of the `windows` job.
+2. **Wait for `ci.yml` to go green on exactly that commit.** `release.yml` refuses a SHA with no successful `ci.yml` run. (`fast.yml`, the short answer on a working branch, does not count.)
+   - **Green is not enough: the start gates must have been measured (ruling 579).** Look for `START GATES: MEASURED, PASS` in the log of the `windows-gates` job.
      The release reads the verdict that job uploaded (`start-gates-verdict`, checked by `tools/ci/check_start_gates.py`) and refuses when the run did not measure
      (a noisy runner), or when the verdict has expired or belongs to another commit, run or attempt.
-   - **How to make a fresh verdict:** re-run the whole `ci.yml` run of that commit, or its `windows` job alone, wait for the same line, and then re-run the failed `release` run
-     (Actions > release > Re-run all jobs; the tag is already on GitHub, so pushing it again starts nothing). Re-running only another failed `ci.yml` job turns the run green but leaves the old verdict, and the release refuses it.
+   - **How to make a fresh verdict:** re-run the whole `ci.yml` run of that commit, or its `windows-gates` job alone (`clock-set` re-runs with it; after 7 days the files of `windows-build` have expired, so re-run the whole run), wait for the same line, and then re-run the failed `release` run
+     (Actions > release > Re-run all jobs; the tag is already on GitHub, so pushing it again starts nothing). Re-running only another failed `ci.yml` job (`windows-tests` or `acceptance` too) turns the run green but leaves the old verdict, and the release refuses it: re-run `windows-gates` as well.
    - Tried on GitHub with a small workflow (`docs/rebuild/phase8/START-GATES-EXPERIMENT.md`): a failed run, a verdict of an earlier attempt, a whole re-run, one
-     job re-run. **(not verified on GitHub: an expired verdict; a real release that reads a verdict of the real `windows` job.)**
+     job re-run. **(not verified on GitHub: an expired verdict; a real release that reads a verdict of the real `windows-gates` job.)**
 2a. **Reconcile the release's list with the commits (the gate, ruling 541; from 1.0.3 on).** Before the tag, list every row of
    `docs/rebuild/phase8/UX-AUDIT-TABLE.md` and every coherence finding or ruled item that is assigned to this release, and beside each the commit that
    closes it (check with `git merge-base --is-ancestor <sha> <the SHA of record>` and by reading what the commit changed). A row with no commit is built or moved

@@ -21,7 +21,7 @@ namespace {
 QStringList spikeStrings() {
     QStringList out;
     for (const char* name : {"strings.json", "heldout_strings.json"}) {
-        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/spikes/arabic/") + QLatin1String(name));
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/arabic/") + QLatin1String(name));
         if (!f.open(QIODevice::ReadOnly)) return {};
         for (const QJsonValue v : QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("strings")).toArray())
             out << v.toObject().value(QStringLiteral("text")).toString();

@@ -76,7 +76,7 @@ class LegacyFixtureIsComplete(unittest.TestCase):
 
 # ---- nothing reads the Electron-era trees ----------------------------------------------------------------------------------------
 SCAN_ROOTS = ["CMakeLists.txt", "cmake", "core", "app", "launcher", "remote", "tools", "tests", "packaging",
-              ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/rehearsal.yml", ".github/workflows/soak.yml"]
+              ".github/workflows/ci.yml", ".github/workflows/fast.yml", ".github/workflows/release.yml", ".github/workflows/rehearsal.yml", ".github/workflows/soak.yml"]
 CODE_EXT = {".py", ".mjs", ".js", ".sh", ".ps1", ".yml", ".yaml", ".cmake", ".txt", ".cpp", ".h", ".c", ".in", ".bat", ".nsi", ".nsh", ".html", ".qrc"}
 CODE_NAMES = {"CMakeLists.txt", "Dockerfile"}
 # `src/main` etc. after anything that is not part of a name: `"/src/main`, `{REPO}/src/main`, `$root/src/main`, `../../src/main`, `./src/main`,
@@ -89,6 +89,11 @@ SELF = os.path.relpath(__file__, REPO).replace(os.sep, "/")
 # never a path that is opened. A new line that names src/ matches none of these and fails.
 ALLOW = {
     ".github/workflows/ci.yml": [
+        (r"^\s+- name: 'Delete the Electron-era trees src/ and build-output/ \(ruling 422\)", "the step that deletes them"),
+        (r"^\s+rm -rf src build-output$", "the step that deletes them"),
+        (r"^\s+test ! -e src && test ! -e build-output$", "the step that deletes them"),
+    ],
+    ".github/workflows/fast.yml": [
         (r"^\s+- name: 'Delete the Electron-era trees src/ and build-output/ \(ruling 422\)", "the step that deletes them"),
         (r"^\s+rm -rf src build-output$", "the step that deletes them"),
         (r"^\s+test ! -e src && test ! -e build-output$", "the step that deletes them"),
@@ -184,7 +189,7 @@ class RebuildDoesNotReadTheElectronTrees(unittest.TestCase):
         import yaml
         with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as fh:
             jobs = yaml.safe_load(fh)["jobs"]
-        for name in ("linux", "linux-asan", "linux-najaf", "goldens", "content", "windows"):
+        for name in ("linux", "linux-asan", "linux-asan-heavy", "goldens", "content", "windows-build", "windows-tests", "windows-gates"):
             steps = jobs[name]["steps"]
             idx = [i for i, st in enumerate(steps) if "rm -rf src build-output" in st.get("run", "")]
             self.assertEqual(len(idx), 1, name + ": no step deleting src/ and build-output/")
