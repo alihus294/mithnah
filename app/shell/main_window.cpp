@@ -120,8 +120,13 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
 void MainWindow::lookAtFront() {
     const front::Sight sight = front::sight(winId());
     if (sight == front::Sight::Wall && isActiveWindow()) frontTimer_.stop();
-    if (!frontWatch_.look(sight, frontClock_.elapsed())) return;
-    if (const auto report = front::takeFront(winId())) emit frontRetaken(*report);
+    switch (frontWatch_.look(sight, frontClock_.elapsed())) {
+    case front::Watch::Do::Nothing: break;
+    case front::Watch::Do::Tell: emit frontNoted(QStringLiteral("event=wall.front held_by=shown_window")); break;
+    case front::Watch::Do::Take:
+        if (const auto report = front::takeFront(winId())) emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=hidden_window"));
+        break;
+    }
 }
 
 bool MainWindow::event(QEvent* event) {

@@ -58,23 +58,27 @@ std::string logLine(const Report& report);
 /// What the wall sees of the window in front while it runs.
 enum class Sight {
     Wall,    ///< the wall, or another window of its own thread
-    Shown,   ///< a window that can be seen, or none (the lock screen, a question of Windows)
-    Hidden   ///< a window that is not shown, or is minimised: nobody can be working in it
+    Shown,   ///< a window that can be seen or that shows a menu, or none (the lock screen, a question of Windows), or the wall itself is minimised
+    Hidden   ///< a window that is not shown: nobody can be working in it
 };
 
 /// When a running wall takes the front back. Asked with one look a second from the moment the wall loses the front.
 class Watch {
 public:
     static constexpr std::int64_t kLookMs = 1000;
-    static constexpr int kHiddenLooks = 2;                    ///< one look alone may fall between two windows of a program that is opening
+    static constexpr int kHiddenLooks = 3;                    ///< a program that is opening can have the front for a moment before its window is shown
+    static constexpr int kShownLooks = 10;                    ///< a window that is shown had the front this long: said once in the log
     static constexpr int kTries = 3;                          ///< a program that takes the front again and again is not fought for ever
     static constexpr std::int64_t kSettledMs = 60 * 1000;     ///< the wall kept the front this long: the tries count anew
 
-    /// True: take the front now. Sight::Wall is told once as the wall gets the front.
-    bool look(Sight sight, std::int64_t nowMs);
+    enum class Do { Nothing, Take, Tell };
+
+    /// Take: ask for the front now. Tell: a shown window keeps it, write one line. Sight::Wall is told once as the wall gets the front.
+    Do look(Sight sight, std::int64_t nowMs);
 
 private:
     int hidden_ = 0;
+    int shown_ = 0;
     int tries_ = 0;
     std::optional<std::int64_t> wallSinceMs_;
 };

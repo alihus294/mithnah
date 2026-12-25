@@ -63,22 +63,20 @@ Report takeFrontOnce(Calls& calls) {
     return {raised ? Way::Raised : Way::Failed, obstacle, order};
 }
 
-bool Watch::look(Sight sight, std::int64_t nowMs) {
+Watch::Do Watch::look(Sight sight, std::int64_t nowMs) {
+    if (sight != Sight::Hidden) hidden_ = 0;
     if (sight == Sight::Wall) {
-        hidden_ = 0;
+        shown_ = 0;
         if (!wallSinceMs_) wallSinceMs_ = nowMs;
-        return false;
+        return Do::Nothing;
     }
     if (wallSinceMs_ && nowMs - *wallSinceMs_ >= kSettledMs) tries_ = 0;
     wallSinceMs_.reset();
-    if (sight == Sight::Shown) {
-        hidden_ = 0;
-        return false;
-    }
-    if (++hidden_ < kHiddenLooks || tries_ >= kTries) return false;
+    if (sight == Sight::Shown) return ++shown_ == kShownLooks ? Do::Tell : Do::Nothing;
+    if (++hidden_ < kHiddenLooks || tries_ >= kTries) return Do::Nothing;
     hidden_ = 0;
     ++tries_;
-    return true;
+    return Do::Take;
 }
 
 std::string logLine(const Report& report) {
@@ -153,10 +151,17 @@ private:
 }  // namespace
 
 Sight sight(std::uintptr_t window) {
+    const HWND wall = reinterpret_cast<HWND>(window);
     const HWND front = GetForegroundWindow();
-    if (!front) return Sight::Shown;
-    if (front == reinterpret_cast<HWND>(window) || GetWindowThreadProcessId(front, nullptr) == GetCurrentThreadId()) return Sight::Wall;
-    return IsWindowVisible(front) && !IsIconic(front) ? Sight::Shown : Sight::Hidden;
+    const DWORD thread = front ? GetWindowThreadProcessId(front, nullptr) : 0;
+    if (front == wall || (front && thread == GetCurrentThreadId())) return Sight::Wall;
+    if (!front || IsIconic(wall) || IsWindowVisible(front)) return Sight::Shown;
+    // The menu of an icon beside the clock belongs to a window that is not shown: the menu can be seen, and taking the front would close it.
+    GUITHREADINFO info{};
+    info.cbSize = sizeof info;
+    constexpr DWORD kMenu = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
+    if (GetGUIThreadInfo(thread, &info) && ((info.flags & kMenu) || info.hwndCapture)) return Sight::Shown;
+    return Sight::Hidden;
 }
 
 std::optional<Report> takeFront(std::uintptr_t window) {

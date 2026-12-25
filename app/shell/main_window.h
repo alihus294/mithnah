@@ -69,8 +69,8 @@ signals:
     void firstPaint();
     /// quitNow() was called (before the event loop exits): flush what must be flushed.
     void quitRequested(int exitCode);
-    /// A window that is not shown had the front of the running wall, and the wall asked for it back.
-    void frontRetaken(const mithnah::shell::front::Report& report);
+    /// For the log: a window that is not shown had the front of the running wall and the wall asked for it back, or a window that is shown keeps it.
+    void frontNoted(const QString& line);
 
 protected:
     bool event(QEvent* event) override;
