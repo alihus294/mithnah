@@ -1,4 +1,4 @@
-// The wall takes the front once, when it starts full screen (Qt-free; does nothing on other platforms). After the app ended, Windows refuses the front to
+// The wall takes the front when it starts full screen, and while it runs only from a window nobody can see (Qt-free; does nothing on other platforms). After the app ended, Windows refuses the front to
 // the app the launcher starts again: neither of the two is in front, so the taskbar or an open window stays over the wall and the keyboard goes there.
 // A window a person can see over the running wall keeps the front. A hidden one does not (Watch): Windows gives the front to windows that are not shown too
 // (Copilot, started at logon), and the wall then looks right while no key reaches it. No key is ever sent, and the wall never stays topmost.
@@ -58,8 +58,9 @@ std::string logLine(const Report& report);
 /// What the wall sees of the window in front while it runs.
 enum class Sight {
     Wall,    ///< the wall, or another window of its own thread
-    Shown,   ///< a window that can be seen or that shows a menu, or none (the lock screen, a question of Windows), or the wall itself is minimised
-    Hidden   ///< a window that is not shown: nobody can be working in it
+    None,    ///< no window (the lock screen, a question of Windows), or the wall is minimised or waits for its own file dialog
+    Shown,   ///< a window that can be seen; or a hidden one while another window stands over the wall (a menu, a window somebody works in)
+    Hidden   ///< a window that is not shown or is minimised, and nothing stands over the wall
 };
 
 /// When a running wall takes the front back. Asked with one look a second from the moment the wall loses the front.

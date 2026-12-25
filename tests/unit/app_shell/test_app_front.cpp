@@ -90,13 +90,13 @@ const struct {
     {"it hangs, and another window takes its place", Holder::OtherThread, false, true, true, {}, "top notop answers answers attach ask detach ", "way=attached", 0, false, true},
 };
 
-// One look a second: W the wall, S a window that is shown, H a hidden one. '1' where the wall takes the front, 't' where it writes that a shown window keeps it.
+// One look a second: W the wall, S a window that is shown, H a hidden one, N none. '1' where the wall takes the front, 't' where it writes that a shown window keeps it.
 void watched(const std::string& looks, const std::string& want, const std::string& name) {
     Watch watch;
     std::string taken;
     std::int64_t now = 0;
     for (const char c : looks) {
-        const Watch::Do next = watch.look(c == 'W' ? Sight::Wall : c == 'S' ? Sight::Shown : Sight::Hidden, now);
+        const Watch::Do next = watch.look(c == 'W' ? Sight::Wall : c == 'S' ? Sight::Shown : c == 'N' ? Sight::None : Sight::Hidden, now);
         taken += next == Watch::Do::Take ? '1' : next == Watch::Do::Tell ? 't' : '.';
         now += Watch::kLookMs;
     }
@@ -108,6 +108,8 @@ void watchCases() {
     watched("WHHH", "...1", "a hidden window in front is taken at the third look");
     watched("HHH", "..1", "also when the wall never had the front");
     watched("WSSSSSSSSSSSSW", "..........t...", "a window that can be seen keeps the front, said once");
+    watched("WNNNNNNNNNNNNW", "..............", "the lock screen: nothing is taken, nothing is said");
+    watched("WHHNHHN", ".......", "nor counted as hidden");
     watched("WHHSHHS", ".......", "hidden for a moment between two windows: nothing is taken");
     watched("WSSHHH", ".....1", "the window that was seen is gone and a hidden one is left");
     watched(threeTries + "HHHHHH", taken + "......", "three tries, no more");

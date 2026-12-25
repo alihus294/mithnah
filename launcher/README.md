@@ -409,8 +409,8 @@ hook: every Windows shortcut works, and a window opened by one comes in front. I
 and ignores Alt+F4 and clicks (`WS_EX_NOACTIVATE` from the first paint on, and `WM_MOUSEACTIVATE`: a click neither brings
 it forward nor takes the keyboard from the window in front). So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
 come forward again. But from 1.0.5 on, an app that starts full screen takes the front and the keyboard once, also from a window opened during the wait (log:
-`event=wall.front`; if Windows refuses, the wall is only raised above it, `way=raised`, and the keyboard stays where it was); it never asks again while it
-runs. In a crash loop that happens at every try that reaches the wall, after waits of 1, 2, 5, 10, then 30 to 300 s: so end `launcher.exe` first, then work. Running the installer also ends it (section 4). The acceptance step
+`event=wall.front`; if Windows refuses, the wall is only raised above it, `way=raised`, and the keyboard stays where it was; while it runs it asks again only when a
+window that is not shown has the front, from 1.0.8 on, ruling 892). In a crash loop that happens at every try that reaches the wall, after waits of 1, 2, 5, 10, then 30 to 300 s: so end `launcher.exe` first, then work. Running the installer also ends it (section 4). The acceptance step
 `kill-hang` does it on the runner; on Windows 7 and 10 nobody has tried it.
 
 ## 9. Flags
