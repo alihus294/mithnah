@@ -212,7 +212,7 @@ Sight sight(std::uintptr_t window) {
     const HWND wall = reinterpret_cast<HWND>(window);
     const HWND front = GetForegroundWindow();
     if (front == wall) return Sight::Wall;
-    if (!front || IsIconic(wall) || !IsWindowEnabled(wall)) return Sight::None;
+    if (!front || IsIconic(wall) || !IsWindowEnabled(wall) || cloaked(wall)) return Sight::None;
     const DWORD thread = GetWindowThreadProcessId(front, nullptr);
     if (thread == GetCurrentThreadId()) return Sight::Wall;
     if (IsWindowVisible(front) && !IsIconic(front) && !liesUnder(wall, front)) return Sight::Shown;

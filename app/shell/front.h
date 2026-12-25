@@ -58,7 +58,7 @@ std::string logLine(const Report& report);
 /// What the wall sees of the window in front while it runs.
 enum class Sight {
     Wall,    ///< the wall, or another window of its own thread
-    None,    ///< no window (the lock screen, a question of Windows), or the wall is minimised or waits for its own file dialog
+    None,    ///< no window (the lock screen, a question of Windows), or the wall is minimised, is on another virtual desktop or waits for its own file dialog
     Shown,   ///< a window that can be seen; or a hidden one while another window stands over the wall (a menu, a window somebody works in)
     Hidden   ///< a window that is not shown, is minimised or lies wholly behind the wall, and nothing stands over the wall
 };
