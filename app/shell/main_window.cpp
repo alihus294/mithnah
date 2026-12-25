@@ -130,7 +130,8 @@ void MainWindow::lookAtFront() {
 }
 
 bool MainWindow::event(QEvent* event) {
-    if (frontAsked_ && event->type() == QEvent::WindowDeactivate) frontTimer_.start();
+    // The type first: children made in the constructor's own list send events here before frontAsked_ has its value.
+    if (event->type() == QEvent::WindowDeactivate && frontAsked_) frontTimer_.start();
     return QWidget::event(event);
 }
 
