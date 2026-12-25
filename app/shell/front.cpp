@@ -2,6 +2,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+
+#include <initializer_list>
 #endif
 
 namespace mithnah::shell::front {
@@ -165,13 +167,18 @@ bool cloaked(HWND window) {
     return get && SUCCEEDED(get(window, kCloaked, &value, sizeof value)) && value != 0;
 }
 
-/// Parts of Windows itself in which nobody works: the taskbar, its Start button (a window of its own on Windows 7) and the floating language bar.
-bool partOfTaskbar(HWND window) {
+bool hasClass(HWND window, std::initializer_list<const wchar_t*> names) {
     wchar_t name[32] = L"";
     GetClassNameW(window, name, 32);
-    const auto is = [&name](const wchar_t* other) { return lstrcmpW(name, other) == 0; };
-    if (is(L"Shell_TrayWnd") || is(L"Shell_SecondaryTrayWnd") || is(L"CiceroUIWndFrame")) return true;
-    const HWND bar = is(L"Button") ? FindWindowW(L"Shell_TrayWnd", nullptr) : nullptr;
+    for (const wchar_t* other : names)
+        if (lstrcmpW(name, other) == 0) return true;
+    return false;
+}
+
+/// Parts of Windows itself in which nobody works: the taskbar, its Start button (a window of its own on Windows 7) and the floating language bar.
+bool partOfTaskbar(HWND window) {
+    if (hasClass(window, {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"CiceroUIWndFrame"})) return true;
+    const HWND bar = hasClass(window, {L"Button"}) ? FindWindowW(L"Shell_TrayWnd", nullptr) : nullptr;
     return bar && GetWindowThreadProcessId(window, nullptr) == GetWindowThreadProcessId(bar, nullptr);
 }
 
@@ -189,11 +196,12 @@ bool covered(HWND wall) {
     return false;
 }
 
-/// The whole of `front` lies behind the wall: the desktop, after the last window over the wall was closed (Windows 10).
-bool liesUnder(HWND wall, HWND front) {
+/// `front` is the desktop, wholly behind the wall: it gets the front after the last window over the wall was closed (Windows 10). Only the desktop: the open
+/// Start menu can be seen and stands lower than the wall in this order (Windows 10).
+bool desktopBehind(HWND wall, HWND front) {
+    if (!hasClass(front, {L"Progman", L"WorkerW"})) return false;
     RECT mine{}, rect{}, common{};
     if (!GetWindowRect(wall, &mine) || !GetWindowRect(front, &rect) || !IntersectRect(&common, &mine, &rect) || !EqualRect(&common, &rect)) return false;
-    if (cloaked(front) || partOfTaskbar(front)) return false;
     HWND below = wall;
     for (int n = 0; n < 1000 && (below = GetWindow(below, GW_HWNDNEXT)) != nullptr; ++n)
         if (below == front) return true;
@@ -215,7 +223,7 @@ Sight sight(std::uintptr_t window) {
     if (!front || IsIconic(wall) || !IsWindowEnabled(wall) || cloaked(wall)) return Sight::None;
     const DWORD thread = GetWindowThreadProcessId(front, nullptr);
     if (thread == GetCurrentThreadId()) return Sight::Wall;
-    if (IsWindowVisible(front) && !IsIconic(front) && !liesUnder(wall, front)) return Sight::Shown;
+    if (IsWindowVisible(front) && !IsIconic(front) && !desktopBehind(wall, front)) return Sight::Shown;
     return showsMenu(thread) || covered(wall) ? Sight::Shown : Sight::Hidden;
 }
 
