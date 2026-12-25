@@ -165,10 +165,14 @@ bool cloaked(HWND window) {
     return get && SUCCEEDED(get(window, kCloaked, &value, sizeof value)) && value != 0;
 }
 
-bool isTaskbar(HWND window) {
+/// Parts of Windows itself in which nobody works: the taskbar, its Start button (a window of its own on Windows 7) and the floating language bar.
+bool partOfTaskbar(HWND window) {
     wchar_t name[32] = L"";
     GetClassNameW(window, name, 32);
-    return lstrcmpW(name, L"Shell_TrayWnd") == 0 || lstrcmpW(name, L"Shell_SecondaryTrayWnd") == 0;
+    const auto is = [&name](const wchar_t* other) { return lstrcmpW(name, other) == 0; };
+    if (is(L"Shell_TrayWnd") || is(L"Shell_SecondaryTrayWnd") || is(L"CiceroUIWndFrame")) return true;
+    const HWND bar = is(L"Button") ? FindWindowW(L"Shell_TrayWnd", nullptr) : nullptr;
+    return bar && GetWindowThreadProcessId(window, nullptr) == GetWindowThreadProcessId(bar, nullptr);
 }
 
 /// A window that can be seen stands over the wall. The menu of an icon beside the clock is often one, while the program's hidden window has the front.
@@ -179,7 +183,7 @@ bool covered(HWND wall) {
     for (int n = 0; n < 1000 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++n) {   // bounded: the order can change under the walk
         RECT rect{}, common{};
         if (!IsWindowVisible(above) || IsIconic(above) || (GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) continue;
-        if (!GetWindowRect(above, &rect) || !IntersectRect(&common, &mine, &rect) || cloaked(above) || isTaskbar(above)) continue;
+        if (!GetWindowRect(above, &rect) || !IntersectRect(&common, &mine, &rect) || cloaked(above) || partOfTaskbar(above)) continue;
         return true;
     }
     return false;
