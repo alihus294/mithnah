@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 # C is enabled for vendored third-party C code (core/third_party/fdlibm); our own code is C++17.
-project(Mithnah VERSION 1.0.7 LANGUAGES C CXX)
+project(Mithnah VERSION 1.0.8 LANGUAGES C CXX)
 
 # Qt 5.15.2 only (official binaries; see docs/rebuild/CONVENTIONS.md). Qt 6 is not an option: Windows 7 floor.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

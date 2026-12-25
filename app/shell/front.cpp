@@ -63,6 +63,24 @@ Report takeFrontOnce(Calls& calls) {
     return {raised ? Way::Raised : Way::Failed, obstacle, order};
 }
 
+bool Watch::look(Sight sight, std::int64_t nowMs) {
+    if (sight == Sight::Wall) {
+        hidden_ = 0;
+        if (!wallSinceMs_) wallSinceMs_ = nowMs;
+        return false;
+    }
+    if (wallSinceMs_ && nowMs - *wallSinceMs_ >= kSettledMs) tries_ = 0;
+    wallSinceMs_.reset();
+    if (sight == Sight::Shown) {
+        hidden_ = 0;
+        return false;
+    }
+    if (++hidden_ < kHiddenLooks || tries_ >= kTries) return false;
+    hidden_ = 0;
+    ++tries_;
+    return true;
+}
+
 std::string logLine(const Report& report) {
     std::string line = "event=wall.front way=";
     switch (report.way) {
@@ -134,12 +152,21 @@ private:
 
 }  // namespace
 
+Sight sight(std::uintptr_t window) {
+    const HWND front = GetForegroundWindow();
+    if (!front) return Sight::Shown;
+    if (front == reinterpret_cast<HWND>(window) || GetWindowThreadProcessId(front, nullptr) == GetCurrentThreadId()) return Sight::Wall;
+    return IsWindowVisible(front) && !IsIconic(front) ? Sight::Shown : Sight::Hidden;
+}
+
 std::optional<Report> takeFront(std::uintptr_t window) {
     WindowsCalls calls(reinterpret_cast<HWND>(window));
     return takeFrontOnce(calls);
 }
 
 #else
+
+Sight sight(std::uintptr_t) { return Sight::Wall; }
 
 std::optional<Report> takeFront(std::uintptr_t) { return std::nullopt; }
 

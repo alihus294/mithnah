@@ -1,6 +1,7 @@
 // The wall takes the front once, when it starts full screen (Qt-free; does nothing on other platforms). After the app ended, Windows refuses the front to
 // the app the launcher starts again: neither of the two is in front, so the taskbar or an open window stays over the wall and the keyboard goes there.
-// Called once, never by a timer: a window opened over the running wall keeps the front. No key is ever sent, and the wall never stays topmost.
+// A window a person can see over the running wall keeps the front. A hidden one does not (Watch): Windows gives the front to windows that are not shown too
+// (Copilot, started at logon), and the wall then looks right while no key reaches it. No key is ever sent, and the wall never stays topmost.
 #pragma once
 
 #include <cstdint>
@@ -53,6 +54,33 @@ Report takeFrontOnce(Calls& calls);
 
 /// "event=wall.front way=attached": names only, nothing about the other window.
 std::string logLine(const Report& report);
+
+/// What the wall sees of the window in front while it runs.
+enum class Sight {
+    Wall,    ///< the wall, or another window of its own thread
+    Shown,   ///< a window that can be seen, or none (the lock screen, a question of Windows)
+    Hidden   ///< a window that is not shown, or is minimised: nobody can be working in it
+};
+
+/// When a running wall takes the front back. Asked with one look a second from the moment the wall loses the front.
+class Watch {
+public:
+    static constexpr std::int64_t kLookMs = 1000;
+    static constexpr int kHiddenLooks = 2;                    ///< one look alone may fall between two windows of a program that is opening
+    static constexpr int kTries = 3;                          ///< a program that takes the front again and again is not fought for ever
+    static constexpr std::int64_t kSettledMs = 60 * 1000;     ///< the wall kept the front this long: the tries count anew
+
+    /// True: take the front now. Sight::Wall is told once as the wall gets the front.
+    bool look(Sight sight, std::int64_t nowMs);
+
+private:
+    int hidden_ = 0;
+    int tries_ = 0;
+    std::optional<std::int64_t> wallSinceMs_;
+};
+
+/// For the wall's window (an HWND) in the calling thread, the main thread. Sight::Wall on other platforms.
+Sight sight(std::uintptr_t window);
 
 /// takeFrontOnce() for this window (an HWND) of the calling thread, the main thread. Nothing on other platforms.
 std::optional<Report> takeFront(std::uintptr_t window);

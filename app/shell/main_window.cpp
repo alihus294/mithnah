@@ -57,6 +57,8 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
         unsetCursor();
     });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+    frontTimer_.setInterval(int(front::Watch::kLookMs));
+    connect(&frontTimer_, &QTimer::timeout, this, &MainWindow::lookAtFront);
     toasts_->raise();
     menu_->show();
 }
@@ -104,6 +106,8 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
         if (!frontAsked_ && QGuiApplication::platformName() == QLatin1String("windows")) {
             frontAsked_ = true;
             taken = front::takeFront(winId());
+            frontClock_.start();
+            frontTimer_.start();   // the first looks find the wall active, or a hidden window that took the front meanwhile
         }
     } else {
         resize(size);
@@ -111,6 +115,18 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
     }
     setFocus(Qt::OtherFocusReason);
     return taken;
+}
+
+void MainWindow::lookAtFront() {
+    const front::Sight sight = front::sight(winId());
+    if (sight == front::Sight::Wall && isActiveWindow()) frontTimer_.stop();
+    if (!frontWatch_.look(sight, frontClock_.elapsed())) return;
+    if (const auto report = front::takeFront(winId())) emit frontRetaken(*report);
+}
+
+bool MainWindow::event(QEvent* event) {
+    if (frontAsked_ && event->type() == QEvent::WindowDeactivate) frontTimer_.start();
+    return QWidget::event(event);
 }
 
 void MainWindow::relayoutAll() {

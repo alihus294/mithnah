@@ -90,9 +90,34 @@ const struct {
     {"it hangs, and another window takes its place", Holder::OtherThread, false, true, true, {}, "top notop answers answers attach ask detach ", "way=attached", 0, false, true},
 };
 
+// One look a second: W the wall, S a window that is shown, H a hidden one. '1' where the wall takes the front.
+void watched(const std::string& looks, const std::string& want, const std::string& name) {
+    Watch watch;
+    std::string taken;
+    std::int64_t now = 0;
+    for (const char c : looks) {
+        taken += watch.look(c == 'W' ? Sight::Wall : c == 'S' ? Sight::Shown : Sight::Hidden, now) ? '1' : '.';
+        now += Watch::kLookMs;
+    }
+    equal(taken, want, name);
+}
+
+void watchCases() {
+    watched("WHH", "..1", "a hidden window in front is taken at the second look");
+    watched("HH", ".1", "also when the wall never had the front");
+    watched("WSSSS", ".....", "a window that can be seen keeps the front");
+    watched("WHSHSH", "......", "hidden for one look between two windows: nothing is taken");
+    watched("WSSHH", "....1", "the window that was seen is gone and a hidden one is left");
+    watched("WHHHHHHHHHH", "..1.1.1....", "three tries, no more");
+    watched("WHHWHHWHHWHH", "..1..1..1...", "taken from the wall again at once: three tries in all");
+    watched("WHHHHHH" + std::string(61, 'W') + "HH", "..1.1.1" + std::string(62, '.') + "1", "the wall kept the front for a minute: the tries count anew");
+    watched("WHHHHHH" + std::string(59, 'W') + "HH", "..1.1.1" + std::string(61, '.'), "not for a minute: they do not");
+}
+
 }  // namespace
 
 int main() {
+    watchCases();
     for (const auto& c : kCases) {
         FakeCalls calls;
         calls.now = c.holder;
