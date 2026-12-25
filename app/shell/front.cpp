@@ -189,6 +189,17 @@ bool covered(HWND wall) {
     return false;
 }
 
+/// The whole of `front` lies behind the wall: the desktop, after the last window over the wall was closed (Windows 10).
+bool liesUnder(HWND wall, HWND front) {
+    RECT mine{}, rect{}, common{};
+    if (!GetWindowRect(wall, &mine) || !GetWindowRect(front, &rect) || !IntersectRect(&common, &mine, &rect) || !EqualRect(&common, &rect)) return false;
+    if (cloaked(front) || partOfTaskbar(front)) return false;
+    HWND below = wall;
+    for (int n = 0; n < 1000 && (below = GetWindow(below, GW_HWNDNEXT)) != nullptr; ++n)
+        if (below == front) return true;
+    return false;
+}
+
 bool showsMenu(DWORD thread) {
     GUITHREADINFO info{};
     info.cbSize = sizeof info;
@@ -204,7 +215,7 @@ Sight sight(std::uintptr_t window) {
     if (!front || IsIconic(wall) || !IsWindowEnabled(wall)) return Sight::None;
     const DWORD thread = GetWindowThreadProcessId(front, nullptr);
     if (thread == GetCurrentThreadId()) return Sight::Wall;
-    if (IsWindowVisible(front) && !IsIconic(front)) return Sight::Shown;
+    if (IsWindowVisible(front) && !IsIconic(front) && !liesUnder(wall, front)) return Sight::Shown;
     return showsMenu(thread) || covered(wall) ? Sight::Shown : Sight::Hidden;
 }
 

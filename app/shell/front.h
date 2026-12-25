@@ -60,7 +60,7 @@ enum class Sight {
     Wall,    ///< the wall, or another window of its own thread
     None,    ///< no window (the lock screen, a question of Windows), or the wall is minimised or waits for its own file dialog
     Shown,   ///< a window that can be seen; or a hidden one while another window stands over the wall (a menu, a window somebody works in)
-    Hidden   ///< a window that is not shown or is minimised, and nothing stands over the wall
+    Hidden   ///< a window that is not shown, is minimised or lies wholly behind the wall, and nothing stands over the wall
 };
 
 /// When a running wall takes the front back. Asked with one look a second from the moment the wall loses the front.
