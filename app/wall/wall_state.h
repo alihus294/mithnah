@@ -143,7 +143,7 @@ unsigned changedGroups(const WallState& before, const WallState& after);
 enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, DefaultLocation };
 NoticeRow noticeRowFor(const WallState& state);
 /// What the one shared line says at this minute: noticeRowFor or the default location. When both are due they take turns, so neither is dropped and the prayers
-/// keep their room: the more serious one (the location is wrong before an update's news, right after a fault) has two minutes of three. A warning about the
+/// keep their room: the more serious one (the fault) has two minutes of three. A warning about the
 /// time is not among them: it has a line of its own, always (rulings 817, 887).
 NoticeRow visibleNotice(const WallState& state);
 

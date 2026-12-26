@@ -149,7 +149,11 @@ private slots:
                     parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.soft);
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
                 }
-                parts << qMakePair(text(L.bottomLine), warningColour());
+                s.timeWarning = TimeWarning::ClockDoubt;
+                s.securityFile = true;   // both rows a warning can stand on
+                const WallLayout W = computeLayout(layoutInputFor(s, size, 1.5, false, false));
+                QVERIFY(!W.timeWarning.isEmpty() && !W.notice.isEmpty());
+                parts << qMakePair(text(W.timeWarning), warningColour()) << qMakePair(text(W.notice), warningColour());
                 for (const auto& part : parts) {
                     const double text = luminance(part.second.rgb());
                     const QRect r = part.first.toAlignedRect().intersected(plate.rect());

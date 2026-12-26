@@ -478,6 +478,19 @@ private slots:
         QVERIFY(f.rig.store.config().features.announcementBanner);
     }
 
+    /// A time of whole minutes runs out as the turn changes: it ends there, and does not come back for an instant a minute later (review of 1.0.9).
+    void aNoticeWhoseTimeRunsOutAtTheTurnEndsThere() {
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 59), bannerConfig(1));
+        int ended = 0;
+        connect(f.widget.get(), &WallWidget::announcementEnded, f.widget.get(), [&] { ++ended; });
+        QTest::qWait(100);   // under a second is left; a slow machine may have ended it already, which is right as well
+        f.rig.clock.setUtc(baghdadUtc(2027, 3, 15, 10, 2, 0));
+        f.controller->tick();
+        QVERIFY(!f.widget->banner().paused());
+        QTRY_COMPARE_WITH_TIMEOUT(ended, 1, 4000);
+        QVERIFY(!f.widget->banner().visible());
+    }
+
     void hoveringHoldsThePageAndTheAutoHide() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(30, longText()));
         QVERIFY(f.widget->pagesTurning());

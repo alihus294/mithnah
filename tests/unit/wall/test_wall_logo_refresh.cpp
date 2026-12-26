@@ -65,7 +65,7 @@ private slots:
                     c.announcementAutoHideSeconds = 600;
                 }).ok());
         QTRY_VERIFY(wall->banner().visible());
-        const bool shown = !wall->banner().paused();   // an event of the day may have the line in this minute
+        const bool shown = !wall->banner().paused();   // an event, today's or the coming one, may have the line in this minute
         QVERIFY(f.ov().open(new Screen(&f.win())));
         QVERIFY(wall->banner().paused());
         QCOMPARE(wall->autoHideDelayMs(), -1);
