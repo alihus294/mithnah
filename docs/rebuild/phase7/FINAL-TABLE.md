@@ -1357,3 +1357,14 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - The signed update 1.0.7 to 1.0.8 from a USB stick, without a network (2026-12-26, on a host under heavy load): the waiting picture stood 35 s (6 s at 1.0.7), the wall came back whole, F3 without a click; the installed program equals the one in the signed package: PASS.
 - Forced ends after it: two clean ones and one with Notepad open, F3 without a click 3 of 3. One before them FAILED: a PowerShell window left open stood behind the wall and Windows refused the front at the wall's start (`way=raised obstacle=not_given`, then `held_by=shown_window`), so the keys were dead until a click. By the code 1.0.7 has the same limit (it asks at the start only); stated in RESIDUAL-RISKS.
 - Published 2026-12-26 19:29 (release run 51971317763); the public files equal the signed ones.
+
+## 1.0.9: record
+
+- SHA of record `5aa76450` (branch `l109-occasion`, after 1.0.8): ruling 893. The coming event is never away from the bottom line, the notices stand in rows above it, and the wall says nothing about updates.
+- Review (independent): its findings were fixed and checked, among them an announcement whose time runs out as the turn changes.
+- Fast run 51982198396: green. Ci run 51982197877: green, 19 of 19 jobs. Start gates of attempt 1 NOT MEASURED (a noisy runner); attempt 2 MEASURED, PASS, and clock-set on the same attempt.
+- Soak run 51982228103: A and B (5 h) green; memory +0.66 MB, 4784 phone commands of 4784, no restart.
+- Windows 10 trials (virtual machine, 2026-12-26, setup of ci 51982197877): clean install and first run; a full off and on, the event alone in the line, F3 without a click; a forced end (back in 2.6 s): PASS.
+- The signed update 1.0.8 to 1.0.9 from a USB stick, without a network (2026-12-27): the wall came back whole with the event in its line and no word about the update, F3 without a click, the settings show 1.0.9; the installed program equals the one in the signed package; two forced ends after it, back in 2.9 and 4.5 s: PASS.
+- Not tried: the published setup file itself (built by the release run; the trial used the one of ci), Windows 7, 8 and 11, two screens, a real machine.
+- Published 2026-12-27 02:01 (release run 52007185643), after the rehearsal of the night ended green; the public files equal the signed ones.
