@@ -480,13 +480,17 @@ private slots:
 
     /// A time of whole minutes runs out as the turn changes: it ends there, and does not come back for an instant a minute later (review of 1.0.9).
     void aNoticeWhoseTimeRunsOutAtTheTurnEndsThere() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 59), bannerConfig(1));
+        qint64 now = 0;   // outlives the widget
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 59), bannerConfig(0));
+        f.widget->setMonotonic([&now] { return now; });
         int ended = 0;
         connect(f.widget.get(), &WallWidget::announcementEnded, f.widget.get(), [&] { ++ended; });
-        QTest::qWait(100);   // under a second is left; a slow machine may have ended it already, which is right as well
+        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementAutoHideSeconds = 60; }).ok());
+        now = 59900;
         f.rig.clock.setUtc(baghdadUtc(2027, 3, 15, 10, 2, 0));
         f.controller->tick();
         QVERIFY(!f.widget->banner().paused());
+        now = 60000;
         QTRY_COMPARE_WITH_TIMEOUT(ended, 1, 4000);
         QVERIFY(!f.widget->banner().visible());
     }

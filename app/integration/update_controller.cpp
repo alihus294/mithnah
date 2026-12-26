@@ -6,7 +6,6 @@
 #include <QMetaObject>
 #include <QRegularExpression>
 
-
 #include "launcher/client/exit_codes.h"
 #include "update/arming.h"
 #include "update/feed.h"
