@@ -104,16 +104,16 @@ private slots:
 
     /// An event, today's or the coming one, is never away for more than a minute; a near one shares the line with nothing but an announcement (ruling 893).
     void theBottomLineHasOneThing() {
-        const auto line = [](int today, int coming, int near, int announcement) {
-            return QPair<BottomLine, BottomLine>(bottomLineFor(today, coming, near, announcement, false), bottomLineFor(today, coming, near, announcement, true));
+        const auto line = [](int today, int coming, int isNear, int announcement) {
+            return QPair<BottomLine, BottomLine>(bottomLineFor(today, coming, isNear, announcement, false), bottomLineFor(today, coming, isNear, announcement, true));
         };
         using B = BottomLine;
-        for (const int near : {0, 1}) {
-            QVERIFY(line(1, 0, near, 0) == qMakePair(B::TodayEvent, B::TodayEvent));
-            QVERIFY(line(1, 0, near, 1) == qMakePair(B::TodayEvent, B::Announcement));
-            QVERIFY(line(0, 1, near, 1) == qMakePair(B::ComingEvent, B::Announcement));
-            QVERIFY(line(0, 0, near, 1) == qMakePair(B::Announcement, B::Announcement));
-            QVERIFY(line(0, 0, near, 0) == qMakePair(B::Salawat, B::Salawat));
+        for (const int isNear : {0, 1}) {
+            QVERIFY(line(1, 0, isNear, 0) == qMakePair(B::TodayEvent, B::TodayEvent));
+            QVERIFY(line(1, 0, isNear, 1) == qMakePair(B::TodayEvent, B::Announcement));
+            QVERIFY(line(0, 1, isNear, 1) == qMakePair(B::ComingEvent, B::Announcement));
+            QVERIFY(line(0, 0, isNear, 1) == qMakePair(B::Announcement, B::Announcement));
+            QVERIFY(line(0, 0, isNear, 0) == qMakePair(B::Salawat, B::Salawat));
         }
         QVERIFY(line(0, 1, 1, 0) == qMakePair(B::ComingEvent, B::ComingEvent));
         QVERIFY(line(0, 1, 0, 0) == qMakePair(B::ComingEvent, B::Salawat));

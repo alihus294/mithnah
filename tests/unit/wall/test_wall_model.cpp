@@ -137,21 +137,21 @@ private slots:
         const WallContext ctx = contextFor(najafConfig());
         const auto at = [&](int month, int day) { return computeWall(ctx, momentAt(baghdadUtc(2027, month, day, 10, 0))).state; };
         // 2027-04-17 is 10 Dhu al-Qada, the death of Sayyida Fatima al-Masuma; 15 March is 33 days before it
-        WallState far = at(4, 2), near = at(4, 3);
+        WallState farther = at(4, 2), nearer = at(4, 3);
         QCOMPARE(at(3, 15).event.daysAway, 33);
-        QCOMPARE(far.event.daysAway, 15);
-        QCOMPARE(near.event.daysAway, 14);
+        QCOMPARE(farther.event.daysAway, 15);
+        QCOMPARE(nearer.event.daysAway, 14);
         for (const bool notice : {false, true})
             for (const bool second : {false, true}) {
-                for (WallState* s : {&far, &near}) {
+                for (WallState* s : {&farther, &nearer}) {
                     s->restoreWarning = s->defaultLocation = notice;
                     s->timeWarning = notice ? TimeWarning::ClockDoubt : TimeWarning::None;
                     s->secondTurn = second;
                 }
-                QVERIFY(bottomLineOf(near, false) == BottomLine::ComingEvent);
-                QVERIFY(bottomLineOf(far, false) == (second ? BottomLine::Salawat : BottomLine::ComingEvent));
-                QVERIFY(bottomLineOf(near, true) == (second ? BottomLine::Announcement : BottomLine::ComingEvent));
-                const WallLayout L = computeLayout(layoutInputFor(near, QSize(1920, 1080), 1.25, false, false));
+                QVERIFY(bottomLineOf(nearer, false) == BottomLine::ComingEvent);
+                QVERIFY(bottomLineOf(farther, false) == (second ? BottomLine::Salawat : BottomLine::ComingEvent));
+                QVERIFY(bottomLineOf(nearer, true) == (second ? BottomLine::Announcement : BottomLine::ComingEvent));
+                const WallLayout L = computeLayout(layoutInputFor(nearer, QSize(1920, 1080), 1.25, false, false));
                 QVERIFY(!L.bottomLine.isEmpty());
                 QCOMPARE(L.notice.isEmpty(), !notice);
                 if (notice) QVERIFY(L.notice.box.bottom() <= L.bottomLine.box.top() + 0.01);

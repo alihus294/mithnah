@@ -40,10 +40,10 @@ inline constexpr int kNearEventDays = 14;
 enum class BottomLine { TodayEvent, Announcement, ComingEvent, Salawat };
 /// The one thing on the bottom line, whatever notices stand above it (ruling 893). An event, today's or the coming one, is never away from it for more than
 /// a minute: it takes turns with an announcement, and a far one with the salawat, which stands alone when no event is coming.
-inline BottomLine bottomLineFor(bool eventToday, bool eventComing, bool near, bool announcement, bool second) {
+inline BottomLine bottomLineFor(bool eventToday, bool eventComing, bool isNear, bool announcement, bool second) {
     if (announcement && (second || !(eventToday || eventComing))) return BottomLine::Announcement;
     if (eventToday) return BottomLine::TodayEvent;
-    return eventComing && (near || announcement || !second) ? BottomLine::ComingEvent : BottomLine::Salawat;
+    return eventComing && (isNear || announcement || !second) ? BottomLine::ComingEvent : BottomLine::Salawat;
 }
 
 /// A long announcement's pages change every 12 s, with no animation.
