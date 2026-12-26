@@ -273,31 +273,26 @@ void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout
     }
 }
 
-void WallPainter::paintNotice(QPainter* p, const Slot& slot, const QString& text, bool marked, const WallPalette& pal) {
+void WallPainter::paintNotice(QPainter* p, const Slot& slot, const QString& text) {
     if (slot.isEmpty() || text.isEmpty() || !dirty(p, slot.box)) return;
     warningTexts_ << text;
     Slot words = slot;
     const QColor warning = theme::paletteFor(theme::Occasion::Normal).noticeText;   // the one warning colour, the same in every look (M-G2 row 25)
-    if (marked) {
-        const double side = slot.px * 0.95;
-        // it stands on the baseline, at the start of the line (the right)
-        triangle(p, QRectF(slot.box.right() - side, slot.base - side * 0.88, side, side), warning, QColor(0x10, 0x10, 0x10));
-        words.box.setRight(slot.box.right() - side * 1.4);
-    }
-    drawLine(p, text, true, words, fitPx(text, true, words), marked ? warning : pal.ink, TextRole::Notice, false);
+    const double side = slot.px * 0.95;
+    // it stands on the baseline, at the start of the line (the right)
+    triangle(p, QRectF(slot.box.right() - side, slot.base - side * 0.88, side, side), warning, QColor(0x10, 0x10, 0x10));
+    words.box.setRight(slot.box.right() - side * 1.4);
+    drawLine(p, text, true, words, fitPx(text, true, words), warning, TextRole::Notice, false);
 }
 
-void WallPainter::paintNotices(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal) {
+void WallPainter::paintNotices(QPainter* p, const WallState& s, const WallLayout& L) {
     // the order of the rows is the layout's (ruling 834): the time's first, then the one shared line
-    paintNotice(p, L.timeWarning, timeWarningText(s.timeWarning), true, pal);
+    paintNotice(p, L.timeWarning, timeWarningText(s.timeWarning));
     switch (visibleNotice(s)) {
-        case NoticeRow::RestoreIncomplete: paintNotice(p, L.notice, strings::restoreIncomplete(), true, pal); break;
-        case NoticeRow::SecurityFile: paintNotice(p, L.notice, strings::securityFile(), true, pal); break;
-        case NoticeRow::RestoreWarning: paintNotice(p, L.notice, strings::restoreWarning(), true, pal); break;
-        // the last update: nothing is wrong, so no triangle
-        case NoticeRow::RolledBack: paintNotice(p, L.notice, strings::updateRolledBack(), false, pal); break;
-        case NoticeRow::Updated: paintNotice(p, L.notice, strings::updateDone(), false, pal); break;
-        case NoticeRow::DefaultLocation: paintNotice(p, L.notice, strings::defaultLocationWarning(), true, pal); break;
+        case NoticeRow::RestoreIncomplete: paintNotice(p, L.notice, strings::restoreIncomplete()); break;
+        case NoticeRow::SecurityFile: paintNotice(p, L.notice, strings::securityFile()); break;
+        case NoticeRow::RestoreWarning: paintNotice(p, L.notice, strings::restoreWarning()); break;
+        case NoticeRow::DefaultLocation: paintNotice(p, L.notice, strings::defaultLocationWarning()); break;
         case NoticeRow::None: break;
     }
 }
@@ -392,7 +387,7 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
     if (dirty(p, L.gregorian.box) && !state.wallGregorian.isEmpty())
         drawLine(p, state.wallGregorian, false, L.gregorian, fitPx(state.wallGregorian, false, L.gregorian), pal.soft, TextRole::Gregorian, false);
     paintPrayers(p, state, L, pal);
-    paintNotices(p, state, L, pal);
+    paintNotices(p, state, L);
     paintBottom(p, state, L, pal, banner);
 }
 

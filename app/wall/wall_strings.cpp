@@ -36,9 +36,6 @@ QString restoreWarning() { return QStringLiteral("قد تكون إعدادات �
 // UX-B6, ruling 817: the security file (the glossary's name) cannot be read. In every state in which the row shows, F3 opens the PIN prompt (a store that cannot be
 // read keeps the gate shut, never open: PinGate::probe), and that prompt offers «نسيت الرقم السري؟» (strings_ar pinHelp), so the row names that button by its label.
 QString securityFile() { return QStringLiteral("تعذّرت قراءة ملف الأمان. اضغط F3 ثم «نسيت الرقم السري؟»، أو اتصل بالدعم."); }
-// The words of plan B as ruling 816 has them: no word here may need its vowel marks, the row has no room for them.
-QString updateDone() { return QStringLiteral("تم تحديث التطبيق بنجاح. لا تحتاج إلى فعل شيء"); }
-QString updateRolledBack() { return QStringLiteral("لم ينجح تحديث التطبيق، فرجع إلى الإصدار السابق وهو يعمل. لا تحتاج إلى فعل شيء"); }
 QString timeZoneWarning() {
     return QStringLiteral("المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد — راجعها من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
@@ -74,7 +71,7 @@ QStringList all() {
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + andWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
-        << eventKindOther() << upcomingEventLabel() << common::dayCountText(0) << common::dayCountText(1) << common::dayCountText(2) << common::dayCountText(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile() << updateDone() << updateRolledBack()
+        << eventKindOther() << upcomingEventLabel() << common::dayCountText(0) << common::dayCountText(1) << common::dayCountText(2) << common::dayCountText(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete() << securityFile()
         << timeZoneWarning() << clockDoubtWarning() << clockUnsetWarning() << clockUnsetSentence() << timeUnconfirmed() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);

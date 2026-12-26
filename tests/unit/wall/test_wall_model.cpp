@@ -350,45 +350,6 @@ private slots:
         QCOMPARE(s.clockTime, QStringLiteral("١٠:٠٠"));
     }
 
-    /// D8: the note of the last update is shown on an ordinary wall, and gives way, whatever is set, to anything said about the time (every bit, and no
-    /// time source) and to anything said in the place of the prayer times (no times here, no data, an unset clock).
-    void theLastUpdateGivesWayToTheTimeAndThePrayerTimes() {
-        const common::UtcMs at = baghdadUtc(2027, 3, 15, 10, 0);
-        for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
-            WallContext ctx = contextFor(najafConfig());
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == UpdateNote::None);   // never set: nothing
-            ctx.updateNote = note;
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == note);
-            for (unsigned bits = 1; bits < 16; ++bits) {   // each of them is a warning of its own: the zone, the doubt, the unset clock
-                const WallState s = computeWall(ctx, momentAt(at, bits)).state;
-                QVERIFY2(s.timeWarning != TimeWarning::None, qPrintable(QString::number(bits)));
-                QVERIFY2(s.updateNote == UpdateNote::None, qPrintable(QString::number(bits)));
-            }
-            Moment m = momentAt(at);
-            m.noTimeSource = true;
-            QVERIFY(computeWall(ctx, m).state.updateNote == UpdateNote::None);
-            // the prayer times are not there: no times at this latitude, no region data
-            WallContext polar = ctx;
-            polar.config.location.lat = 78.2;
-            polar.config.location.lng = 15.6;
-            const WallState p = computeWall(polar, momentAt(baghdadUtc(2027, 6, 21, 12, 0))).state;
-            QVERIFY(p.prayers == PrayerAvailability::UnavailableHere);
-            QVERIFY(p.updateNote == UpdateNote::None);
-            WallData broken;
-            broken.events = data().events;
-            broken.tzDir = data().tzDir;
-            WallContext nodata = ctx;
-            nodata.data = &broken;
-            nodata.config.method = QStringLiteral("Auto");
-            const WallState n = computeWall(nodata, momentAt(at)).state;
-            QVERIFY(n.prayers == PrayerAvailability::NoData);
-            QVERIFY(n.updateNote == UpdateNote::None);
-            // and it is only hidden: the same context says it again as soon as nothing else is said
-            QVERIFY(computeWall(ctx, momentAt(at, time::kTimeWarningBeforeBuild)).state.updateNote == UpdateNote::None);
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == note);
-        }
-    }
-
     /// UX-B6 (ruling 817): the unreadable security file is said whatever else the wall says: with every time warning, with no prayer times, with no time
     /// source. It is never hidden (it is the operator's matter and the prayer times may be sound), and it never hides the other.
     void theSecurityFileRowIsNeverHidden() {

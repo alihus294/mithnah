@@ -81,19 +81,6 @@ struct Shadow {
         painter.paint(&p, st, layout, widget->bannerFrame());
         return img;
     }
-    /// The widget's own layout and state, painted with the last update's note taken away: the notice row stays where the widget has it and is left empty.
-    /// What the widget shows differs from this only where the note is drawn (D8: a layout that moved would differ everywhere, and hide a painter that draws nothing).
-    QImage withoutNote(UpdateNote instead = UpdateNote::None) {
-        const WallState& real = controller->state();
-        const WallLayout layout = painter.layoutFor(layoutInputFor(real, widget->size(), rig->theme.textScale(), widget->banner().visible(), widget->hasLogo()), widget->banner().text());
-        WallState st = real;
-        st.updateNote = instead;
-        QImage img(widget->size(), QImage::Format_RGB32);
-        img.fill(Qt::black);
-        QPainter p(&img);
-        painter.paint(&p, st, layout, widget->bannerFrame());
-        return img;
-    }
     WallWidget* widget;
     WallController* controller;
     Rig* rig;
@@ -228,41 +215,6 @@ private slots:
             for (int y = 0; y < grabbed.height(); y += 7)
                 for (int x = 0; x < grabbed.width(); x += 7) colours.insert(grabbed.pixel(x, y));
             QVERIFY(colours.size() > 40);   // and it is not blank
-        }
-    }
-
-    /// D8: the note of the last update gets its row at once and gives it back, on the widget itself (the layout is redone, nothing stale is left): what
-    /// the widget shows is what a plain paint of the state shows, with the note, without it, and with it again.
-    void theLastUpdateNoteComesAndGoesOnTheWidget() {
-        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), najafConfig(), QString(), sz);
-            Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
-            const QString why = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
-            QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-            const QImage plain = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            QImage shown[2];
-            int k = 0;
-            for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
-                f.controller->setUpdateNote(note);
-                settle();
-                QVERIFY2(!f.widget->layout().notice.isEmpty(), qPrintable(why));
-                const QRect row = f.widget->layout().notice.box.toAlignedRect();
-                const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-                // the same layout with and without the note: the pictures differ in the row, and only there
-                QRect where;
-                QVERIFY2(differingPixels(with, shadow.withoutNote(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
-                QVERIFY2(row.adjusted(-1, -1, 1, 1).contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));   // 1 px for the antialiasing edge
-                int peak = 0;
-                QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
-                shown[k++] = with;
-                f.controller->setUpdateNote(UpdateNote::None);
-                settle();
-                QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-                QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
-            }
-            // the two sentences are two pictures (layout is the same: both fill the one row)
-            QRect where;
-            QVERIFY2(differingPixels(shown[0], shown[1], &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": Updated and RolledBack look alike")));
         }
     }
 

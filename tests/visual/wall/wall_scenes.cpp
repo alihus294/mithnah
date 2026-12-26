@@ -17,13 +17,12 @@ namespace {
 
 const QSize k720(1280, 720), k768(1366, 768), k1080(1920, 1080), k54(1280, 1024), k43(1024, 768), k4K(3840, 2160);
 
-Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, const QVector<QSize>& sizes, unsigned warnings = 0, wall::UpdateNote note = wall::UpdateNote::None,
+Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, const QVector<QSize>& sizes, unsigned warnings = 0,
             bool securityFile = false) {
     Scene s;
     s.name = name;
     s.sizes = sizes;
     wall::WallContext ctx = walltest::contextFor(cfg);
-    ctx.updateNote = note;   // through the model, so that what it hides is hidden here too
     ctx.securityFile = securityFile;
     s.state = wall::computeWall(ctx, walltest::momentAt(t, warnings)).state;
     return s;
@@ -74,9 +73,7 @@ QVector<Scene> extraScenes() {
         << scene(QStringLiteral("clock-unset"), cfg, march15(10, 24), usual, time::kTimeWarningBeforeBuild)
         << scene(QStringLiteral("zone-only"), cfg, march15(10, 24), {k768}, time::kTimeWarningOsOffsetDisagrees);
     // one notice alone, on the bottom line's place: a warning, and the news of an update
-    out << scene(QStringLiteral("security-file"), cfg, march15(10, 24), {k768}, 0, wall::UpdateNote::None, true)
-        << scene(QStringLiteral("updated"), cfg, march15(10, 24), {k1080}, 0, wall::UpdateNote::Updated)
-        << scene(QStringLiteral("rolled-back"), cfg, march15(10, 24), {k720}, 0, wall::UpdateNote::RolledBack)
+    out << scene(QStringLiteral("security-file"), cfg, march15(10, 24), {k768}, 0, true)
         << scene(QStringLiteral("default-location"), factory, march15(10, 24), {k1080});
     {   // the settings were restored from a backup: with the warning about the time and the default location, the three rows
         Scene s = scene(QStringLiteral("restored"), factory, baghdadUtc(2027, 1, 23, 9, 15), usual, time::kTimeWarningBeforeLastSeen);
@@ -95,7 +92,7 @@ QVector<Scene> extraScenes() {
         config::Config c = withAnnouncement(factory, threePages());
         c.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
         c.clockFormat = QStringLiteral("24");
-        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, wall::UpdateNote::None, true);
+        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, true);
         s.textScale = 1.5;
         s.banner = s.logo = true;
         s.state.secondTurn = s.state.minorNoticeTurn = false;

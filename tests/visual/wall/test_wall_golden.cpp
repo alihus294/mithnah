@@ -76,7 +76,6 @@ private slots:
         QVERIFY(by["clock-unset"].prayers == wall::PrayerAvailability::ClockUnset && by["unavailable"].prayers == wall::PrayerAvailability::UnavailableHere);
         for (const char* n : {"clock-doubt", "clock-unset", "zone-only", "restored", "crowded"}) QVERIFY2(by[n].timeWarning != wall::TimeWarning::None, n);
         for (const wall::PrayerCell& c : by["clock-doubt"].cells) QVERIFY(!c.next);
-        QVERIFY(wall::noticeRowFor(by["updated"]) == wall::NoticeRow::Updated && wall::noticeRowFor(by["rolled-back"]) == wall::NoticeRow::RolledBack);
         QVERIFY(wall::noticeRowFor(by["security-file"]) == wall::NoticeRow::SecurityFile && wall::noticeRowFor(by["crowded"]) == wall::NoticeRow::SecurityFile);
         QVERIFY(wall::noticeRowFor(by["restored"]) == wall::NoticeRow::RestoreWarning && wall::noticeRowFor(by["restore-incomplete"]) == wall::NoticeRow::RestoreIncomplete);
         for (const char* n : {"default-location", "restored", "crowded"}) QVERIFY2(by[n].defaultLocation, n);

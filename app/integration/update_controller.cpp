@@ -137,24 +137,11 @@ void UpdateController::refreshWait() {
 }
 
 void UpdateController::save() {
-    const bool ended = takeShownTime();   // also without a file to write: the ledger in memory is what notice() reads
     if (d_.files) {
         const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
         if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
         lastSaveOk_ = s.ok();
-        if (lastSaveOk_ && !noticeSaved_) {
-            noticeSaved_ = true;
-            emit noticeChanged();
-        }
     }
-    if (ended) emit noticeChanged();
-}
-
-// A clean quit (the app's aboutToQuit): the shown time not yet saved goes to disk, so that a PC used less than an hour a day still ends the note. One write, and
-// only when there is a note and at least a whole minute of unsaved shown time; a power cut still repeats up to an hour.
-void UpdateController::saveShownTime() {
-    if (notice() == UpdateNotice::None || shownMs_ < 60000) return;
-    save();
 }
 
 void UpdateController::readStaged() {
@@ -225,7 +212,7 @@ void UpdateController::start() {
         if (ledger_.stagedAtMs >= 0 && stagedVersion_ && *stagedVersion_ == ledger_.version) ledger_.stagedVersion = ledger_.version;
         else ledger_.stagedAtMs = -1;
     }
-    noteRunning(ledger_, d_.installed, known);   // before the result: a rollback has the last word
+    noteRunning(ledger_, d_.installed);   // before the result: a rollback has the last word
     ResultAction action = ResultAction::None;
     bool trialOver = false;   // the launcher has confirmed this very version
     const auto result = update::readApplyResult(d_.updateDir);
@@ -270,12 +257,10 @@ void UpdateController::start() {
             ledger_.forgetRequest();
         }
     }
-    noticeSaved_ = ledger_.notice == onDisk.notice && ledger_.noticeMinutes == onDisk.noticeMinutes;
     // a first run writes nothing (the ledger comes with the first update, and names this version then)
     if (result || (known && !(ledger_ == onDisk))) save();
     // only once the decision is on disk: the file is the launcher's only record of it
     if (result && lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
-    noticeSeenMs_ = uptime();
     readStaged();
     const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
     switch (action) {
@@ -298,7 +283,6 @@ void UpdateController::start() {
 
 void UpdateController::tick() {
     if (exiting_) return;
-    countNotice();
     dropOutlivedArm();
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
@@ -788,34 +772,6 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     exiting_ = true;
     operatorArm_ = false;
     d_.exit(launcher::kExitApplyUpdate);
-}
-
-// Ruling 815. The monotonic clock, not the PC's clock, which may be wrong or be set while the notice shows; and only the time in which the row is DRAWN
-// (d_.noteDrawn), because a note that ran out behind a time warning, under the settings or the slideshow has told nobody. An interval counts when the row
-// was drawn at both of its looks (a minute apart: never more shown time than there was), at most kNoticeLookMaxMs of it. The shown time is gathered here and
-// taken into the ledger, in whole minutes, by save(): an hour of it, or what is left of the day, makes a write, and any other write carries what there is.
-void UpdateController::countNotice() {
-    const std::int64_t now = uptime();
-    const std::int64_t since = std::clamp<std::int64_t>(now - noticeSeenMs_, 0, kNoticeLookMaxMs);
-    noticeSeenMs_ = now;
-    if (notice() == UpdateNotice::None) {   // nothing to count for, and nothing to save: noticeMinutes is 0 then, which would pass the threshold below at every look
-        shownMs_ = 0;                       // whatever was gathered belonged to a notice that is gone
-        drawnBefore_ = false;
-        return;
-    }
-    const bool drawn = !d_.noteDrawn || d_.noteDrawn();
-    if (drawn && drawnBefore_) shownMs_ += since;
-    drawnBefore_ = drawn;
-    if (shownMs_ >= std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) save();
-}
-
-bool UpdateController::takeShownTime() {
-    const int minutes = static_cast<int>(shownMs_ / 60000);
-    if (ledger_.notice == UpdateNotice::None || minutes <= 0) return false;
-    shownMs_ -= minutes * std::int64_t(60000);
-    if (!noticeRan(ledger_, minutes)) return false;
-    shownMs_ = 0;
-    return true;
 }
 
 void UpdateController::restartIfDue() {

@@ -46,16 +46,6 @@ namespace mithnah::integration {
 
 namespace {
 
-/// D8: the update controller's notice in the wall's own words (the wall does not know the ledger).
-wall::UpdateNote wallNoteFor(UpdateNotice notice) {
-    switch (notice) {
-        case UpdateNotice::Updated: return wall::UpdateNote::Updated;
-        case UpdateNotice::RolledBack: return wall::UpdateNote::RolledBack;
-        case UpdateNotice::None: break;
-    }
-    return wall::UpdateNote::None;
-}
-
 /// Seconds after the stick was noticed at which a busy security file is read again (rulings 665, 670).
 constexpr int kPinRereadAtSeconds[] = {1, 3, 6, 10};
 constexpr int kPinRereads = 4;
@@ -445,14 +435,6 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     // restart simply wait for the next quiet moment in the same window.
     const auto wallUncovered = [this, h] { return !asking_ && !askingFirewall_ && h->overlays().count() == 0 && !h->state.slideshow().active(); };
     d.mayExit = [this, wallUncovered] { return launcher_->underLauncher() && !options_.besideAnotherWall && wallUncovered(); };
-    // Ruling 815: the note after an update counts its day only while its row is drawn: the wall's shared row says the update's words (not another warning's, and
-    // not hidden while the time or the prayer times are in doubt: the model knows, noticeRowFor) and nothing covers the wall. A screen switched off by hand
-    // cannot be seen from here and counts as drawn. Beside the default place the row is drawn in its turns (visibleNotice): the day counts through them; the app itself keeps the display awake (ES_DISPLAY_REQUIRED).
-    d.noteDrawn = [this, wallUncovered] {
-        if (!controller_ || !wallUncovered()) return false;
-        const wall::NoticeRow row = wall::noticeRowFor(controller_->state());
-        return row == wall::NoticeRow::Updated || row == wall::NoticeRow::RolledBack;
-    };
     d.screenHolder = [this, h]() -> QString {   // ruling 432: for the log line only
         if (!launcher_->underLauncher() || options_.besideAnotherWall) return QString();   // then the screen is not the reason
         if (asking_) return QStringLiteral("usb_question");
@@ -473,11 +455,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
-    // D8: before start(), which reads the ledger and may announce at once; and once after it, whatever the signal did or did not say
-    connect(updates_.get(), &UpdateController::noticeChanged, &host.window, [this] { syncUpdateNote(); });
     updates_->start();
-    connect(qApp, &QCoreApplication::aboutToQuit, updates_.get(), &UpdateController::saveShownTime);   // a PC used less than an hour a day still ends the note
-    syncUpdateNote();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
     connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
         if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
@@ -490,10 +468,6 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
-}
-
-void Integration::syncUpdateNote() {
-    if (controller_ && updates_) controller_->setUpdateNote(wallNoteFor(updates_->notice()));
 }
 
 // UX-B6 (ruling 817). The store is asked on this thread, as its rule says; pinState() reads only when the last read could not (busy: one try, no pause), and a

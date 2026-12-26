@@ -319,11 +319,9 @@ private slots:
         QVERIFY2(one.notice, "its own flag, in the row of the restore warning");
         const QRectF row = computeLayout(one).notice.box;
         QVERIFY(!row.isEmpty());
-        // the order: restore incomplete, security file, older backup, rolled back, updated
-        c->setUpdateNote(UpdateNote::RolledBack);
-        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "it wins the note of the update");
+        // the order: restore incomplete, security file, older backup
         c->setRestoreWarning(true);
-        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "and the older-backup warning");
+        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "it wins the older-backup warning");
         c->setRestoreIncomplete(true);
         QVERIFY2(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete, "an unfinished restore wins it");
         QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box == row);   // always the one row
@@ -331,25 +329,23 @@ private slots:
         c->setSecurityFile(false);
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
         c->setRestoreWarning(false);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
         groups.clear();
         c->setSecurityFile(true);
         QCOMPARE(int(groups.size()), 1);
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
-        c->setSecurityFile(false);   // the store reads again: the row is gone, the note is still there
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
+        c->setSecurityFile(false);   // the store reads again: the row is gone
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
     }
 
-    /// UX-B6: with a time warning the time row keeps its place and the security row is drawn with it (both fit: test_wall_readable); the update's note is the one
-    /// that waits. A config change does not clear it.
+    /// UX-B6: with a time warning the time row keeps its place and the security row is drawn with it (both fit: test_wall_readable). A config
+    /// change does not clear it.
     void theSecurityFileRowIsDrawnWithATimeWarning() {
         Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));   // OS offset +3 h
         auto c = rig.make();
         c->start();
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());   // Windows' zone is not the mosque's
         QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
-        c->setUpdateNote(UpdateNote::Updated);
-        QVERIFY2(c->state().updateNote == UpdateNote::None, "the note waits for a calm wall (D8)");
         c->setSecurityFile(true);
         QVERIFY(c->state().securityFile);
         const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
@@ -359,85 +355,9 @@ private slots:
         QVERIFY2(L.timeWarning.box.bottom() <= L.notice.box.top() + 0.01, "and they do not overlap");
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
         QVERIFY(c->state().securityFile);
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again: the note comes, the row stays
-        QVERIFY(c->state().securityFile && c->state().updateNote == UpdateNote::Updated);
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again: the row stays
+        QVERIFY(c->state().securityFile);
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
-    }
-
-    /// D8 (ruling 569): the note of the last update is an input of the wall. Off at first; setting it repaints the masthead rows only; the same value
-    /// does nothing; it survives a config change; it takes the shared notice row (never a second one) and both restore warnings win it, in their order.
-    void theLastUpdateNoteIsAnInputOfTheWall() {
-        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
-        auto c = rig.make();
-        std::vector<unsigned> groups;
-        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
-        c->start();
-        QVERIFY(c->state().updateNote == UpdateNote::None);
-        QVERIFY(c->updateNote() == UpdateNote::None);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
-        const LayoutInput none = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY(!none.notice);
-        QVERIFY(computeLayout(none).notice.isEmpty());   // a wall that never updated: no row, nothing moved
-        groups.clear();
-        const int ticks = c->tickCount();
-        c->setUpdateNote(UpdateNote::None);   // no change: no work
-        QCOMPARE(c->tickCount(), ticks);
-        QVERIFY(groups.empty());
-        c->setUpdateNote(UpdateNote::Updated);
-        QVERIFY(c->state().updateNote == UpdateNote::Updated);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::Updated);
-        QCOMPARE(int(groups.size()), 1);
-        QCOMPARE(groups[0], kGroupMasthead);   // only the rows at the top are repainted
-        const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY2(one.notice, "its own flag, in the row of the restore warning");
-        QVERIFY(!computeLayout(one).notice.box.isEmpty());
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
-        QVERIFY(c->state().updateNote == UpdateNote::Updated);   // a config change does not clear it: only the caller does
-        groups.clear();
-        c->setUpdateNote(UpdateNote::RolledBack);   // a newer event replaces it
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
-        QCOMPARE(int(groups.size()), 1);
-        QCOMPARE(groups[0], kGroupMasthead);
-        // the restore warnings win the row; the row is the same one, at the same place
-        const QRectF row = computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box;
-        c->setRestoreWarning(true);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
-        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box == row);
-        c->setRestoreIncomplete(true);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete);
-        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box == row);
-        c->setRestoreIncomplete(false);
-        c->setRestoreWarning(false);
-        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::RolledBack, "the note is still there when the restore warnings end");
-        groups.clear();
-        c->setUpdateNote(UpdateNote::None);   // the day is over
-        QCOMPARE(int(groups.size()), 1);
-        QCOMPARE(groups[0], kGroupMasthead);
-        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box.isEmpty());
-    }
-
-    /// D8: a warning about the time wins over the note and is not disturbed by it: nothing changes on the screen while Windows' zone is not the mosque's, and
-    /// the note is there again once it is. Whoever sets the note need not know.
-    void theLastUpdateNoteWaitsForAClockWarning() {
-        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));   // OS offset +3 h
-        auto c = rig.make();
-        std::vector<unsigned> groups;
-        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
-        c->start();
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());
-        QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
-        groups.clear();
-        c->setUpdateNote(UpdateNote::RolledBack);
-        QVERIFY(c->updateNote() == UpdateNote::RolledBack);   // kept
-        QVERIFY(c->state().updateNote == UpdateNote::None);   // not shown
-        QVERIFY(groups.empty());                               // and nothing repaints
-        const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY(!in.notice);
-        QVERIFY(in.timeWarning);
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again
-        QCOMPARE(c->state().timeWarning, TimeWarning::None);
-        QVERIFY(c->state().updateNote == UpdateNote::RolledBack);
-        QVERIFY(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).notice);
     }
 
     void aClockBeforeTheBuildIsAWarning() {
