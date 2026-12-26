@@ -1335,14 +1335,16 @@ jobs:
             "$($p[0]) $got, as built"
           }
 
-      - name: 'The data folder of a PC that has already started the app, as the cold start found it in windows-gates (after the footprint and load trace runs): one start of the staged app, not measured'
+      - name: 'The data folder of a PC that has already started the app: one start of the staged app, not measured'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 4
         shell: powershell
         run: |
           $exe = (Resolve-Path stage\app\mithnah.exe).Path
           $p = Start-Process -FilePath $exe -ArgumentList '--size 1920x1080 --exit-after 120' -WorkingDirectory (Split-Path $exe) -PassThru
+          $null = $p.Handle   # without it Windows PowerShell 5.1 forgets the exit code
           if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'the staged app did not quit by itself (--exit-after 120) within 180 s' }
+          if ($p.ExitCode) { throw "the staged app ended with exit code $($p.ExitCode)" }
           Get-ChildItem "$env:APPDATA\Mithnah" -Name -ErrorAction SilentlyContinue
 
       - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
