@@ -57,6 +57,8 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
         unsetCursor();
     });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+    frontTimer_.setInterval(int(front::Watch::kLookMs));
+    connect(&frontTimer_, &QTimer::timeout, this, &MainWindow::lookAtFront);
     toasts_->raise();
     menu_->show();
 }
@@ -104,6 +106,8 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
         if (!frontAsked_ && QGuiApplication::platformName() == QLatin1String("windows")) {
             frontAsked_ = true;
             taken = front::takeFront(winId());
+            frontClock_.start();
+            frontTimer_.start();   // the first looks find the wall active, or a hidden window that took the front meanwhile
         }
     } else {
         resize(size);
@@ -111,6 +115,24 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
     }
     setFocus(Qt::OtherFocusReason);
     return taken;
+}
+
+void MainWindow::lookAtFront() {
+    const front::Sight sight = front::sight(winId());
+    if (sight == front::Sight::Wall && isActiveWindow()) frontTimer_.stop();
+    switch (frontWatch_.look(sight, frontClock_.elapsed())) {
+    case front::Watch::Do::Nothing: break;
+    case front::Watch::Do::Tell: emit frontNoted(QStringLiteral("event=wall.front held_by=shown_window")); break;
+    case front::Watch::Do::Take:
+        if (const auto report = front::takeFront(winId())) emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=hidden_window"));
+        break;
+    }
+}
+
+bool MainWindow::event(QEvent* event) {
+    // The type first: children made in the constructor's own list send events here before frontAsked_ has its value.
+    if (event->type() == QEvent::WindowDeactivate && frontAsked_) frontTimer_.start();
+    return QWidget::event(event);
 }
 
 void MainWindow::relayoutAll() {

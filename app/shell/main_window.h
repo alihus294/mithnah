@@ -8,6 +8,8 @@
 // exit codes (75/76) call it directly. A Windows logoff/shutdown (QGuiApplication::isSavingSession) is not blocked.
 #pragma once
 
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QWidget>
 
 #include <functional>
@@ -67,8 +69,11 @@ signals:
     void firstPaint();
     /// quitNow() was called (before the event loop exits): flush what must be flushed.
     void quitRequested(int exitCode);
+    /// For the log: a window nobody can see had the front of the running wall and the wall asked for it back, or a window that is shown keeps it.
+    void frontNoted(const QString& line);
 
 protected:
+    bool event(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -77,6 +82,7 @@ protected:
 private:
     void relayoutAll();
     void registerDefaultBindings();
+    void lookAtFront();
 
     theme::ThemeController* theme_;
     security::SecretsStore* secrets_;
@@ -91,6 +97,9 @@ private:
     bool firstPaintSeen_ = false;
     bool cursorHidden_ = false;
     bool frontAsked_ = false;
+    front::Watch frontWatch_;
+    QTimer frontTimer_;            // runs only while the wall is not the active window
+    QElapsedTimer frontClock_;
     std::function<void(int)> exit_;
     std::function<QString()> quitSupportContact_;
 };

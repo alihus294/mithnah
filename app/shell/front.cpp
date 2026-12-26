@@ -2,6 +2,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+
+#include <initializer_list>
 #endif
 
 namespace mithnah::shell::front {
@@ -61,6 +63,23 @@ Report takeFrontOnce(Calls& calls) {
         obstacle = Obstacle::NotGiven;
     }
     return {raised ? Way::Raised : Way::Failed, obstacle, order};
+}
+
+Watch::Do Watch::look(Sight sight, std::int64_t nowMs) {
+    if (sight != Sight::Hidden) hidden_ = 0;
+    if (sight == Sight::Wall) {
+        shown_ = 0;
+        if (!wallSinceMs_) wallSinceMs_ = nowMs;
+        return Do::Nothing;
+    }
+    if (wallSinceMs_ && nowMs - *wallSinceMs_ >= kSettledMs) tries_ = 0;
+    wallSinceMs_.reset();
+    if (sight == Sight::None) return Do::Nothing;
+    if (sight == Sight::Shown) return ++shown_ == kShownLooks ? Do::Tell : Do::Nothing;
+    if (++hidden_ < kHiddenLooks || tries_ >= kTries) return Do::Nothing;
+    hidden_ = 0;
+    ++tries_;
+    return Do::Take;
 }
 
 std::string logLine(const Report& report) {
@@ -134,12 +153,88 @@ private:
 
 }  // namespace
 
+namespace {
+
+/// Windows 8 and later keep windows that count as visible and are not drawn (the closed Start menu). Qt has loaded dwmapi.dll; Windows 7 knows no such state.
+bool cloaked(HWND window) {
+    using Get = HRESULT(WINAPI*)(HWND, DWORD, PVOID, DWORD);
+    static const Get get = [] {
+        const HMODULE dwm = GetModuleHandleW(L"dwmapi.dll");
+        return dwm ? reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(dwm, "DwmGetWindowAttribute"))) : nullptr;
+    }();
+    constexpr DWORD kCloaked = 14;   // DWMWA_CLOAKED, not in the headers of Windows 7
+    DWORD value = 0;
+    return get && SUCCEEDED(get(window, kCloaked, &value, sizeof value)) && value != 0;
+}
+
+bool hasClass(HWND window, std::initializer_list<const wchar_t*> names) {
+    wchar_t name[32] = L"";
+    GetClassNameW(window, name, 32);
+    for (const wchar_t* other : names)
+        if (lstrcmpW(name, other) == 0) return true;
+    return false;
+}
+
+/// Parts of Windows itself in which nobody works: the taskbar, its Start button (a window of its own on Windows 7) and the floating language bar.
+bool partOfTaskbar(HWND window) {
+    if (hasClass(window, {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"CiceroUIWndFrame"})) return true;
+    const HWND bar = hasClass(window, {L"Button"}) ? FindWindowW(L"Shell_TrayWnd", nullptr) : nullptr;
+    return bar && GetWindowThreadProcessId(window, nullptr) == GetWindowThreadProcessId(bar, nullptr);
+}
+
+/// A window that can be seen stands over the wall. The menu of an icon beside the clock is often one, while the program's hidden window has the front.
+bool covered(HWND wall) {
+    RECT mine{};
+    GetWindowRect(wall, &mine);
+    HWND above = wall;
+    for (int n = 0; n < 1000 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++n) {   // bounded: the order can change under the walk
+        RECT rect{}, common{};
+        if (!IsWindowVisible(above) || IsIconic(above) || (GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) continue;
+        if (!GetWindowRect(above, &rect) || !IntersectRect(&common, &mine, &rect) || cloaked(above) || partOfTaskbar(above)) continue;
+        return true;
+    }
+    return false;
+}
+
+/// `front` is the desktop, wholly behind the wall: it gets the front after the last window over the wall was closed (Windows 10). Only the desktop: the open
+/// Start menu can be seen and stands lower than the wall in this order (Windows 10).
+bool desktopBehind(HWND wall, HWND front) {
+    if (!hasClass(front, {L"Progman", L"WorkerW"})) return false;
+    RECT mine{}, rect{}, common{};
+    if (!GetWindowRect(wall, &mine) || !GetWindowRect(front, &rect) || !IntersectRect(&common, &mine, &rect) || !EqualRect(&common, &rect)) return false;
+    HWND below = wall;
+    for (int n = 0; n < 1000 && (below = GetWindow(below, GW_HWNDNEXT)) != nullptr; ++n)
+        if (below == front) return true;
+    return false;
+}
+
+bool showsMenu(DWORD thread) {
+    GUITHREADINFO info{};
+    info.cbSize = sizeof info;
+    return !GetGUIThreadInfo(thread, &info) || (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)) || info.hwndCapture;
+}
+
+}  // namespace
+
+Sight sight(std::uintptr_t window) {
+    const HWND wall = reinterpret_cast<HWND>(window);
+    const HWND front = GetForegroundWindow();
+    if (front == wall) return Sight::Wall;
+    if (!front || IsIconic(wall) || !IsWindowEnabled(wall) || cloaked(wall)) return Sight::None;
+    const DWORD thread = GetWindowThreadProcessId(front, nullptr);
+    if (thread == GetCurrentThreadId()) return Sight::Wall;
+    if (IsWindowVisible(front) && !IsIconic(front) && !desktopBehind(wall, front)) return Sight::Shown;
+    return showsMenu(thread) || covered(wall) ? Sight::Shown : Sight::Hidden;
+}
+
 std::optional<Report> takeFront(std::uintptr_t window) {
     WindowsCalls calls(reinterpret_cast<HWND>(window));
     return takeFrontOnce(calls);
 }
 
 #else
+
+Sight sight(std::uintptr_t) { return Sight::Wall; }
 
 std::optional<Report> takeFront(std::uintptr_t) { return std::nullopt; }
 
