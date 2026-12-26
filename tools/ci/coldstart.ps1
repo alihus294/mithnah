@@ -78,7 +78,7 @@
  Ruling 648: a leg whose purge is NOT proven but whose median is over the limit is not set aside: fail (quiet runner) or over_limit_noisy (noisy runner). Both legs
  unproven and nothing over the limit stays cold_not_achieved.
  Measuring always exits 0 after writing coldstart.json; -Gate exits 1 only when some gate state is fail, prints every state, and emits ::warning::
- for cold_not_achieved and not_measured (never the word PASS for them). The CI step runs LAST in the windows job, so none of the other evidence is skipped.
+ for cold_not_achieved and not_measured (never the word PASS for them). The CI steps run in a job of their own (start-gates).
  Platform access (memory lists, Defender, process launch) lives in coldstart-win.ps1; -StubScript replaces it for tools/ci/test/coldstart.tests.ps1.
  START-GATE RULE OF 1.0.3 (rulings 574-580; plan: the control decides whether a result MEASURES the product):
    RUNNER STATE comes only from the control's cold median (-NoisyControlMs, ruling 72's own 1000 ms line), never from the launcher or app numbers. The purge proof is a

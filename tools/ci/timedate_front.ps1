@@ -1,7 +1,7 @@
 <#
  The proof of UX-D5 (rulings 379, 533, 801): the window of Windows' date and time, opened from the app's settings, is IN FRONT of the full-screen wall.
  The wall is a full-screen frameless window with no always-on-top flag; the dialog is another program's window. If the dialog opened behind the wall, a person
- at the mosque would press the button and see nothing happen. This step runs on the real Windows runner, after the start gates (it must not disturb them), and fails
+ at the mosque would press the button and see nothing happen. This step runs on the real Windows runner, in windows-gates (the start gates are measured in another job), and fails
  when the window does not open or is not in front.
 
  What it does, in order:
