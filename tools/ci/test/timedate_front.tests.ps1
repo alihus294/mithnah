@@ -131,12 +131,13 @@ $all = Get-Content (Join-Path $here '..\..\..\.github\workflows\ci.yml') -Raw
 # the job that measures and uploads this evidence: other jobs have uploads of their own
 $ci = [regex]::Match($all, '(?ms)^  windows-gates:.*?(?=^  \S|\z)').Value
 # anchored on commands and artifact names, not on the titles of other lanes' steps
-$iGate = $ci.IndexOf('coldstart.ps1 -Gate -OutDir out-ci\coldstart')
+$gates = [regex]::Match($all, '(?ms)^  start-gates:.*?(?=^  \S|\z)').Value
 $iStep = $ci.IndexOf('timedate_front.ps1 -AppDir stage\app')
 $iSelf = $ci.IndexOf('test\timedate_front.tests.ps1')
 $iUpload = $ci.IndexOf('name: ci-evidence')
-Assert ($iGate -ge 0 -and $iStep -gt $iGate -and $iStep -lt $iUpload) 'the step runs after the start gates and before the evidence upload'
-Assert ($iSelf -ge 0 -and $iSelf -lt $iGate) 'the self-test runs under Windows PowerShell 5.1 before the measuring steps'
+Assert ($gates.Contains('coldstart.ps1 -Gate -OutDir out-ci\coldstart') -and -not $ci.Contains('coldstart.ps1 -AppDir') -and -not $ci.Contains('coldstart.ps1 -Gate')) 'the start gates are measured on another runner, so the step cannot disturb them'
+Assert ($iStep -ge 0 -and $iStep -lt $iUpload) 'the step runs before the evidence upload'
+Assert ($iSelf -ge 0 -and $iSelf -lt $iStep) 'the self-test runs under Windows PowerShell 5.1 before the step'
 Assert ($ci -match 'name: timedate-front') 'the pictures and the verdict are uploaded as an artifact'
 Assert ($ci -match '(?s)name: ci-evidence\s+path: \|\s+out-ci/\s+!out-ci/timedate-front/data/\*\*') 'the seeded data folder is kept out of the general evidence upload'
 

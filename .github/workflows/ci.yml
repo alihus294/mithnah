@@ -5,8 +5,9 @@
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), the glossary lint
 #                 (tools/ci/glossary_lint.py, failing since 1.0.4), configure, build,
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
-#   linux-asan:   ASan + UBSan build, ctest without the two heavy tests (ASAN_HEAVY), one job per time zone; test_remote_flood repeated 5 times (ruling 376)
-#   linux-asan-heavy: the two heavy tests under ASan, UTC only (ruling 124); tools/ci/check_test_shards.py proves the two selections make up the full list
+#   linux-asan:   ASan + UBSan build, ctest without the two heavy tests (ASAN_HEAVY), two shards per time zone, one job each (shard 2 = the names of
+#                 ASAN_SHARD2, shard 1 = every other test); test_remote_flood repeated 5 times in shard 2 of each zone (ruling 376)
+#   linux-asan-heavy: the two heavy tests under ASan, UTC only (ruling 124); tools/ci/check_test_shards.py proves the three selections make up the full list
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
 #                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh).
 #                 A manual run with update_goldens=true regenerates instead (tools/ci/goldens.sh --update): nothing is compared, the changed or new
@@ -23,7 +24,8 @@
 #   windows-tests: the full ctest on that build tree and test_remote_flood repeated 30 times (ruling 364)
 #   windows-gates: a runner that runs nothing else: install + footprint regression, installer lifecycle (install / upgrade / upgrade while running /
 #                 uninstall / custom folder / firewall rule), installed behaviour, time zone change, load trace (every shipped DLL is loaded, nothing
-#                 loads from outside the tree), then the cold-start measurement and gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes +
+#                 loads from outside the tree), the date and time window in front of the wall
+#   start-gates:  another such runner: the cold-start measurement and gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes +
 #                 25% and load-time imports only kernel32/user32/gdi32/advapi32/msvcrt; wWinMain entry to first paint: cold median of (launcher -
 #                 control) <= 100 ms over the 20 pairs (absolute cold numbers reported, ruling 55), warm launcher <= 100 ms (slowest run); warm launcher
 #                 splash <= 100 ms (slowest run); cold splash vs control over 20 alternating pairs as an ALARM on the median difference (> 1000 ms fails,
@@ -38,7 +40,7 @@
 #                 build and the same package signed with the committed test key refused (ruling 366); the private keys go in an always() step
 #   wine-installer: the same installer (artifact of windows-build) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
-#   clock-set:    (M-J plan Phase 0) Set-Date moves the runner's clock while tests/integration/clock's two probes run; tools/ci/check_clock_set.py
+#   clock-set:    (after start-gates; M-J plan Phase 0) Set-Date moves the runner's clock while tests/integration/clock's two probes run; tools/ci/check_clock_set.py
 #                 judges. 580's pattern (ruling 859 A(6)): it prints CLOCK-SET: MEASURED, PASS / MEASURED, FAIL / NOT MEASURED; NOT MEASURED leaves the
 #                 job green and is no pass: clock-set-verdict.json goes up as the artifact clock-set-verdict, which release.yml reads
 #                 (check_clock_set.py find)
@@ -81,6 +83,8 @@ env:
   AQT_VERSION: '==3.3.0'
   # ruling 124: the two heavy 7-INT tests run under ASan in UTC only, in a job of their own (linux-asan-heavy); the linux job runs them without ASan in all three zones
   ASAN_HEAVY: 'test_int_config_guard|test_int_remote'
+  # linux-asan's shard 2: the slowest tests by name, about half of a zone's time with the flood repeat. Shard 1 is every test not named in either list.
+  ASAN_SHARD2: 'test_onboarding_ui|test_config_power_cut|test_int_app|test_prayer_golden|test_hijri_golden'
 
 jobs:
   linux:
@@ -228,7 +232,7 @@ jobs:
       - name: No platform libm in core/prayer (GNU nm on the ELF archives) + negative control
         run: bash tools/ci/nolibm_check.sh build
 
-  # The sanitizer suite takes about 25 minutes per zone: one job per zone, in parallel.
+  # The sanitizer suite takes 46 to 58 minutes of ctest per zone: two shards per zone, one job each, in parallel.
   linux-asan:
     runs-on: ubuntu-22.04
     timeout-minutes: 120   # was 90: the 1.0.5 runs came near it, and a job stopped by its limit is a red run that says nothing
@@ -236,6 +240,7 @@ jobs:
       fail-fast: false
       matrix:
         tz: [UTC, Asia/Baghdad, America/New_York]
+        shard: [1, 2]
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -271,17 +276,25 @@ jobs:
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-asan -j 4
 
-      - name: 'The two ASan shards (the zones here, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
-        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY"
+      - name: 'The three ASan selections (shard 1 and shard 2 of linux-asan, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
+        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY" "$ASAN_SHARD2"
 
-      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}, without the heavy tests
+      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}, shard 1 - every test but the heavy ones and ASAN_SHARD2
+        if: matrix.shard == 1
         env:
           CTEST_TZ_ZONES: ${{ matrix.tz }}
-        run: tools/ci/ctest-tz.sh build-asan -E "^(${ASAN_HEAVY})\$" --no-tests=error
+        run: tools/ci/ctest-tz.sh build-asan -E "^(${ASAN_HEAVY}|${ASAN_SHARD2})\$" --no-tests=error
+
+      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}, shard 2 - the tests of ASAN_SHARD2
+        if: matrix.shard == 2
+        env:
+          CTEST_TZ_ZONES: ${{ matrix.tz }}
+        run: tools/ci/ctest-tz.sh build-asan -R "^(${ASAN_SHARD2})\$" --no-tests=error
 
       # Ruling 376: the flood repeat under ASan too. Here one ctest pass is 20 flood runs (tests/integration/remote/CMakeLists.txt) and took
       # 51-53 s in run 49587536374, so 5 passes are about 4.5 minutes; 8 leaves room for one slow pass.
       - name: 'test_remote_flood repeated under ASan - ctest --repeat until-fail:5 (ruling 376)'
+        if: matrix.shard == 2
         timeout-minutes: 8
         run: ctest --test-dir build-asan -R '^test_remote_flood$' --repeat until-fail:5 --output-on-failure -V || { rc=$?; python3 tools/ci/failed_test_lines.py build-asan/test-logs; exit "$rc"; }
 
@@ -324,8 +337,8 @@ jobs:
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-asan -j 4
 
-      - name: 'The two ASan shards (the zones here, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
-        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY"
+      - name: 'The three ASan selections (shard 1 and shard 2 of linux-asan, the heavy tests in linux-asan-heavy) together are the full ctest -N list (tools/ci/check_test_shards.py)'
+        run: python3 tools/ci/check_test_shards.py build-asan "$ASAN_HEAVY" "$ASAN_SHARD2"
 
       - name: ctest (ASan + UBSan), the heavy tests under TZ=UTC
         env:
@@ -488,8 +501,8 @@ jobs:
           python tools/ci/pack_report.py compare pack-linux.json pack-windows.json
           if ($LASTEXITCODE) { exit 1 }
 
-  # The Windows path is three jobs: windows-build (build, static checks, stage, installer), then side by side windows-tests (ctest + flood),
-  # windows-gates (footprint, installed behaviour, cold start) and acceptance. A job that uses a file of windows-build checks its SHA-256 (ruling 135).
+  # The Windows path: windows-build (build, static checks, stage, installer), then side by side windows-tests (ctest + flood),
+  # windows-gates (footprint, installed behaviour), start-gates (cold start) and acceptance. A job that uses a file of windows-build checks its SHA-256 (ruling 135).
   windows-build:
     runs-on: windows-2022
     # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
@@ -798,7 +811,7 @@ jobs:
           Get-ChildItem $dir -Filter *.dll | Copy-Item -Destination build/tests/integration/clock
           Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
 
-      - name: 'Pack what windows-gates runs and record the SHA-256 of what later jobs use (ruling 135)'
+      - name: 'Pack what windows-gates and start-gates run and record the SHA-256 of what later jobs use (ruling 135)'
         id: hashes
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
         shell: pwsh
@@ -813,7 +826,7 @@ jobs:
           tar -cf gate-inputs.tar stage ci-control Mithnah-setup.exe build/tests/integration/launcher/launcher_fake_app.exe build/tests/integration/launcher/launcher_stop_helper.exe build/tests/integration/clock/tz_watch.exe build/tests/integration/clock/Qt5Core.dll build/tests/integration/clock/libgcc_s_dw2-1.dll build/tests/integration/clock/libstdc++-6.dll build/tests/integration/clock/libwinpthread-1.dll
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: Upload the inputs of windows-gates
+      - name: Upload the inputs of windows-gates and start-gates
         if: ${{ !cancelled() && steps.hashes.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
@@ -985,7 +998,7 @@ jobs:
         shell: pwsh
         run: throw 'test_remote_flood failed within 30 repeats (or did not run); see the repeated test_remote_flood step above'
 
-  # The product gates, on a runner that runs nothing else: footprint, the installed product's behaviour, load trace, cold start and the start gates.
+  # The product gates, on a runner that runs nothing else: footprint, the installed product's behaviour, load trace. Cold start: the start-gates job.
   windows-gates:
     runs-on: windows-2022
     needs: windows-build
@@ -1080,7 +1093,7 @@ jobs:
           python tests/integration/app/run_installed.py --app-dir stage-it/app --launcher stage-it/launcher.exe --fake-app $fake --stopper $stopper --work $work 2>&1 | Tee-Object -FilePath out-ci/installed-it/run.txt
           $rc = $LASTEXITCODE
           Set-TimeZone -Id $zone
-          # whatever the script left running (a crash in it) must not disturb the cold-start measurements further down
+          # whatever the script left running (a crash in it) must not disturb the steps further down
           Get-Process -Name launcher, mithnah -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:RUNNER_TEMP\*" } | Stop-Process -Force
           # the evidence is the launchers' own logs (the work folders hold a full copy of the app per scenario: not uploaded)
           Get-ChildItem $work -Recurse -Filter launcher.log -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName ("out-ci/installed-it/" + $_.Directory.Parent.Name + '-launcher.log') }
@@ -1102,7 +1115,7 @@ jobs:
           # NOT covered, and never claimed here: a restart of Windows after a zone change (what the hardware clock does then). Nobody has measured it
           # on any Windows; RESIDUAL-RISKS says so, and the app's mark (the question asked again at the next start) covers it, except the case
           # of ruling 677 (the app alone restarted and was answered before Windows restarted).
-          # The runner's zone is restored in `finally`, also on failure and when the judge says no: the cold-start steps below must find it as it was.
+          # The runner's zone is restored in `finally`, also on failure and when the judge says no: the steps below must find it as it was.
           # `finally` does not run when the step's timeout or a cancel kills the shell, so the original zone is also written to the job's environment
           # before anything is changed, and the small step after this one puts it back if it differs.
           $exe = 'build/tests/integration/clock/tz_watch.exe'
@@ -1181,7 +1194,7 @@ jobs:
           } catch {
             $failed = "the measurement did not run to its end: $($_.Exception.Message)"
           } finally {
-            # nothing may stay running or changed: the cold-start steps below measure on this runner
+            # nothing may stay running or changed: the steps below run on this runner
             Get-Process -Name tz_watch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             & tzutil /s $orig
             $restoreRc = $LASTEXITCODE
@@ -1257,31 +1270,7 @@ jobs:
           $strays = @(Get-ChildItem -Path stage, "$env:LOCALAPPDATA\Programs\Mithnah" -Recurse -Filter 'splash_control*' -ErrorAction SilentlyContinue)
           if ($strays.Count) { throw "the control program is inside the staged/installed tree: $($strays.FullName -join ', ')" }
 
-      - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
-        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
-        timeout-minutes: 25
-        shell: powershell
-        run: |
-          # -RequireLauncherPhases: launcher.exe writes main_entry_ms and window_created_ms, so a phase gate that measured nothing is a failure.
-          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5 -RequireSplash -RequireLauncherPhases -ControlExe ci-control\splash_control.exe
-          if ($LASTEXITCODE) { exit 1 }
-
-      - name: 'Start gates (rulings 1, 3, 38-41, 55, 574-580) - START GATES: MEASURED, PASS or NOT MEASURED (the control decides whether the runner measured the product) - launcher.exe size <= baseline + 25% and load-time imports (kernel32/user32/gdi32/advapi32/msvcrt), wWinMain entry to paint: cold median launcher - control <= 100 ms and warm launcher <= 100 ms (ruling 55), warm splash <= 100 ms, cold splash median difference to the control <= 1000 ms (alarm; every pair printed), app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
-        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
-        shell: powershell
-        run: |
-          .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
-          if ($LASTEXITCODE) { exit 1 }
-
-      - name: 'Upload the start-gates verdict (rulings 579, 580) - the file release.yml reads: measured or not, every gate state, runner, SHA, run and attempt'
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: start-gates-verdict
-          path: out-ci/coldstart/start-gates-verdict.json
-          if-no-files-found: warn
-
-      - name: 'Date and time window in front of the wall (UX-D5, rulings 379, 533, 801) - the app full screen as the kiosk runs it, its settings button "افتح ضبط التاريخ والوقت في ويندوز" pressed by keys (F3, PageDown x3, End, Up, Enter), then: the new window is the foreground window, above the wall in the z-order, inside the screen, not minimized, the wall still full screen, a picture of the screen, nothing left open; a control run of control.exe timedate.cpl from the step itself says what the runner can show if the app route fails (tools/ci/timedate_front.ps1; fails when the window does not open or is behind the wall; after the start gates, so it cannot disturb them)'
+      - name: 'Date and time window in front of the wall (UX-D5, rulings 379, 533, 801) - the app full screen as the kiosk runs it, its settings button "افتح ضبط التاريخ والوقت في ويندوز" pressed by keys (F3, PageDown x3, End, Up, Enter), then: the new window is the foreground window, above the wall in the z-order, inside the screen, not minimized, the wall still full screen, a picture of the screen, nothing left open; a control run of control.exe timedate.cpl from the step itself says what the runner can show if the app route fails (tools/ci/timedate_front.ps1; fails when the window does not open or is behind the wall)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 8
         shell: powershell
@@ -1307,6 +1296,85 @@ jobs:
           path: |
             out-ci/
             !out-ci/timedate-front/data/**
+          if-no-files-found: warn
+
+  # The cold start and the start gates (rulings 1, 3, 38-41, 574-580), on a runner of their own that runs nothing else: a NOT MEASURED on a noisy
+  # runner is answered by re-running this job alone (clock-set re-runs with it, so both verdicts that release.yml reads are of the new attempt).
+  start-gates:
+    runs-on: windows-2022
+    needs: windows-build
+    if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
+
+      - name: Download the inputs windows-build packed
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: gate-inputs
+
+      - name: 'Unpack, and the installer and both programs are the ones windows-build made (ruling 135)'
+        id: inputs
+        shell: pwsh
+        env:
+          WANT_INSTALLER: ${{ needs.windows-build.outputs.installer }}
+          WANT_EXE: ${{ needs.windows-build.outputs.exe }}
+          WANT_LAUNCHER: ${{ needs.windows-build.outputs.launcher }}
+        run: |
+          tar -xf gate-inputs.tar
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($p in @(@('Mithnah-setup.exe', $env:WANT_INSTALLER), @('stage/app/mithnah.exe', $env:WANT_EXE), @('stage/launcher.exe', $env:WANT_LAUNCHER))) {
+            $got = (Get-FileHash -Algorithm SHA256 $p[0]).Hash
+            if (-not $p[1] -or $got -ne $p[1]) { throw "$($p[0]) is $got, windows-build made '$($p[1])'" }
+            "$($p[0]) $got, as built"
+          }
+
+      - name: 'The data folder of a PC that has already started the app, as the cold start found it in windows-gates (after the footprint and load trace runs): one start of the staged app, not measured'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        timeout-minutes: 4
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path stage\app\mithnah.exe).Path
+          $p = Start-Process -FilePath $exe -ArgumentList '--size 1920x1080 --exit-after 120' -WorkingDirectory (Split-Path $exe) -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'the staged app did not quit by itself (--exit-after 120) within 180 s' }
+          Get-ChildItem "$env:APPDATA\Mithnah" -Name -ErrorAction SilentlyContinue
+
+      - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        timeout-minutes: 25
+        shell: powershell
+        run: |
+          # -RequireLauncherPhases: launcher.exe writes main_entry_ms and window_created_ms, so a phase gate that measured nothing is a failure.
+          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5 -RequireSplash -RequireLauncherPhases -ControlExe ci-control\splash_control.exe
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'Start gates (rulings 1, 3, 38-41, 55, 574-580) - START GATES: MEASURED, PASS or NOT MEASURED (the control decides whether the runner measured the product) - launcher.exe size <= baseline + 25% and load-time imports (kernel32/user32/gdi32/advapi32/msvcrt), wWinMain entry to paint: cold median launcher - control <= 100 ms and warm launcher <= 100 ms (ruling 55), warm splash <= 100 ms, cold splash median difference to the control <= 1000 ms (alarm; every pair printed), app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        shell: powershell
+        run: |
+          .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'Upload the start-gates verdict (rulings 579, 580) - the file release.yml reads: measured or not, every gate state, runner, SHA, run and attempt'
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: start-gates-verdict
+          path: out-ci/coldstart/start-gates-verdict.json
+          if-no-files-found: warn
+
+      - name: Upload the cold-start evidence (coldstart.json, the verdict, tick logs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ci-evidence-start-gates
+          path: out-ci/
           if-no-files-found: warn
 
   keyed-release-config:
@@ -1470,14 +1538,14 @@ jobs:
 
   clock-set:
     # M-J plan, Phase 0 (ruling 854): what a running process sees when Windows' clock is set, on a runner of its own, so that setting the clock can
-    # disturb no other measurement (windows-gates' start gates and cold starts). The time service is stopped, the clock is set +5 min, -5 min,
+    # disturb no other measurement (windows-gates' checks, start-gates' cold starts). The time service is stopped, the clock is set +5 min, -5 min,
     # +30 s and +12 min with Set-Date while clock_watch.exe (every clock a detector could compare, and the window messages) and time_jump_probe.exe
     # (the real TimeSource, plain and tied) run, and each set is read back twice before it counts: a set the runner put back (the host's time sync)
     # is NOT MEASURED, which is not a pass. The clock and the time service are put back in `finally`. tools/ci/check_clock_set.py judges.
     # Never in the rehearsal (ruling 259): rehearsal.yml has no such job, and must not get one. No continue-on-error.
     runs-on: windows-2022
-    # after windows-gates, whatever its result: release.yml takes both verdicts only from the run's current attempt, so a re-run of the gates must re-run this
-    needs: [windows-build, windows-gates]
+    # after start-gates, whatever its result: release.yml takes both verdicts only from the run's current attempt, so a re-run of that job must re-run this
+    needs: [windows-build, start-gates]
     if: ${{ !cancelled() && needs.windows-build.result != 'skipped' }}
     timeout-minutes: 10
     env:

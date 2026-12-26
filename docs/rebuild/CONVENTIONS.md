@@ -215,7 +215,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src mithnah-qt-dev python3
 - Omit `--user` and docker writes root-owned files into your checkout. Leave `build*/` and `out/` out of git (`out/` is ignored).
 - Add `-DMITHNAH_BUILD_TESTS=OFF` to skip tests. The launcher target exists only for Windows builds.
 - Windows artifacts come from CI (`.github/workflows/ci.yml`): installer `mithnah-installer`, evidence `ci-evidence-build` (`qt-provenance.json`, the PE audits of the
-  build) and `ci-evidence` (`footprint.json`, the PE audits of the installed tree, tick logs). Download with `gh run download <id> -n ci-evidence`.
+  build) and `ci-evidence` (`footprint.json`, the PE audits of the installed tree, tick logs), and `ci-evidence-start-gates` (`coldstart.json`, the start-gates verdict). Download with `gh run download <id> -n ci-evidence`.
 
 ## 10. CI gates (all must be green on `rebuild`)
 Linux: hygiene greps (no Qt private headers, no stray clock reads), configure, build, ctest under the three zones, ASan+UBSan build + the same three-zone
