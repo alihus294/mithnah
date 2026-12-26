@@ -1342,3 +1342,18 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - Ci run 51611149250: green, 19 of 19 jobs, attempt 1. Start gates and clock-set MEASURED, PASS on this SHA.
 - Soak run 51611193093: A and B (5 h) green; memory +0.43 MB, 4784 phone commands of 4784, no restart.
 - The signed update 1.0.6 to 1.0.7 from a USB stick, without a network: the wall was away about 6 s and came back whole, F3 without a click, the installed program equals the one in the signed package, and one forced end after it: PASS. Published 2026-12-24 23:46 (release run 51660509293); the public files equal the signed ones.
+
+## 1.0.8: record
+
+- SHA of record `627f52b7` (branch `l108-keyboard`, after 1.0.7): one fix, ruling 892. After a start of Windows a hidden window could take the keyboard from a whole wall, until a click. The wall now takes it back from a window nobody can see and from the desktop behind it, never from a window or menu in sight.
+- Reviews (independent, the last on `627f52b7`): APPROVED. Its two corrections of RESIDUAL-RISKS were made after the tag.
+- Seen on 1.0.7 (Windows 10, virtual machine, 2026-12-25): 4 of 5 starts at 04:09 with a dead keyboard, 8 of 8 good later the same day; made at will with a hidden window that takes the front.
+- Windows 10 trials of the setup of ci 51756418985: hidden and minimised window, Run box closed, last window closed: the front came back in 2 to 5 s, F3 without a click. Menu, Notepad, Task Manager, Start menu, show desktop, a second virtual desktop, the lock screen: nothing taken. After three takes without a quiet minute it stops, as ruled (seen).
+- Ten starts in a row: F3 at the first press 10 of 10; in 7 of them the log shows that a hidden window had taken the front and the wall took it back (`from=hidden_window`), about 6 s after it came up.
+- Seen once on an earlier build of the day: the first F3 after a take did nothing, the next one worked; not seen again on this SHA, cause not found.
+- Not tried: Windows 7, 8 and 11, two screens, a real machine.
+- Ci run 51756418985: green, 19 of 19 jobs. Start gates and clock-set MEASURED, PASS on this SHA.
+- Soak run 51756443693: A and B (5 h) green; memory +0.68 MB, 4784 phone commands of 4784, no restart.
+- The signed update 1.0.7 to 1.0.8 from a USB stick, without a network (2026-12-26, on a host under heavy load): the waiting picture stood 35 s (6 s at 1.0.7), the wall came back whole, F3 without a click; the installed program equals the one in the signed package: PASS.
+- Forced ends after it: two clean ones and one with Notepad open, F3 without a click 3 of 3. One before them FAILED: a PowerShell window left open stood behind the wall and Windows refused the front at the wall's start (`way=raised obstacle=not_given`, then `held_by=shown_window`), so the keys were dead until a click. By the code 1.0.7 has the same limit (it asks at the start only); stated in RESIDUAL-RISKS.
+- Published 2026-12-26 19:29 (release run 51971317763); the public files equal the signed ones.
