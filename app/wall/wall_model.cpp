@@ -190,6 +190,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
                     s.event.title = u.event.titleAr;
                     s.event.honorific = isHonorific(u.event.titleAr);
                     s.event.daysLabel = daysLabel(u.daysAway);
+                    s.event.daysAway = u.daysAway;
                     s.event.meta = hijriDayMonth(u.hijriTarget);
                 }
             }

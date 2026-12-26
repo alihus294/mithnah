@@ -742,6 +742,8 @@ private slots:
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
             QCOMPARE(widget->banner().text(), mithnah::text::keepPhoneNumbers(text));
+            a.clock.advanceMs(60000);   // the announcement's minute of the line: in the other one the coming event has it, and its time stands still (ruling 893)
+            a.wall().tick();
             const int undoBefore = a.rt->config().undoList().size();
             QTRY_VERIFY_WITH_TIMEOUT(!widget->banner().visible(), 10000);
             QVERIFY(!a.rt->config().config().features.announcementBanner);

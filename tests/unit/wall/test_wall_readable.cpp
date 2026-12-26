@@ -116,6 +116,7 @@ private slots:
                             }
                             want << (bits & 2 ? noticeText(row) : strings::defaultLocationWarning());
                         }
+                        s.secondTurn = !announcement.isEmpty();   // the minute of the announcement
                         const Shot shot = paint(&painter, s, QSize(1280, 720), scale, announcement);
                         QCOMPARE(painter.warningTexts(), want);
                         for (TextRole r : roles) {
@@ -246,7 +247,8 @@ private slots:
         const QString text = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء، ويبدأ المجلس بقراءة القرآن الكريم ثم كلمة الخطيب، ويليها العشاء في "
                                             "الساحة الخارجية، ونرجو من الإخوة إيقاف السيارات في المواقف المخصصة خلف المسجد");
         for (const QSize& size : kSizes) {
-            const WallState s = ordinary();
+            WallState s = ordinary();
+            s.secondTurn = true;   // the minute of the announcement
             const Shot shot = paint(&painter, s, size, 1.25, text);
             const AnnouncementLines a = painter.announcement(text, shot.layout.bottomLine.box.width(), shot.layout.bottomLine.px * design::kBottom / design::kBottomTwoLines, 2);
             QVERIFY(a.pages() >= 2);

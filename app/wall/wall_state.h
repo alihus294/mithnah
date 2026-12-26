@@ -62,9 +62,10 @@ struct EventLine {
     QString title;
     bool honorific = false;
     QString daysLabel;       ///< upcoming only
+    int daysAway = 0;        ///< upcoming only: a near one has the bottom line alone (wall_turns.h kNearEventDays)
     QString meta;            ///< upcoming only: "٣ رجب"
     bool operator==(const EventLine& o) const {
-        return today == o.today && kind == o.kind && title == o.title && honorific == o.honorific && daysLabel == o.daysLabel && meta == o.meta;
+        return today == o.today && kind == o.kind && title == o.title && honorific == o.honorific && daysLabel == o.daysLabel && daysAway == o.daysAway && meta == o.meta;
     }
 };
 

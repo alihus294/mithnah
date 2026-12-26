@@ -68,7 +68,7 @@ private:
     void styleMenu();
     /// How many pages the announcement takes at this size (0: none on the wall).
     int announcementPages();
-    /// The announcement is on the bottom line now (it takes turns with an event of the day).
+    /// The announcement is on the bottom line now (it takes turns with an event, today's or the coming one).
     bool announcementShown() const;
     void setHover(bool inside, bool onClose);
 

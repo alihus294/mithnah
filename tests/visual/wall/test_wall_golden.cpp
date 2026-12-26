@@ -63,6 +63,7 @@ private slots:
         for (const char* n : {"mourning", "eid", "wiladah", "crowded"}) QVERIFY2(by[n].hasEvent && by[n].event.today, n);
         QVERIFY(wall::isMartyrdom(by["mourning"].event) && !wall::isMartyrdom(by["eid"].event));
         QVERIFY2(by["day"].hasEvent && !by["day"].event.today, "an ordinary day shows a coming event");
+        QVERIFY(by["near-event"].event.daysAway == 7 && by["near-event"].secondTurn);
         QCOMPARE(by["day"].wallClock, QStringLiteral("١٠:٢٤"));
         if (config::buildRegion().cityId == 109571) {   // the times are Al-Ahsa's; the najaf profile's build has its own, and compares no pictures
             QCOMPARE(by["day"].countdown, QStringLiteral("بعد ساعة و ٢٧ دقيقة"));

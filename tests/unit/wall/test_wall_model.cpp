@@ -8,6 +8,7 @@
 #include "time/time_source.h"
 #include "wall/wall_format.h"
 #include "wall/wall_model.h"
+#include "wall/wall_painter.h"
 #include "wall/wall_strings.h"
 #include "wall_test_support.h"
 
@@ -131,19 +132,30 @@ private slots:
         QCOMPARE(changedGroups(a, b), unsigned(kGroupNextBlock));
     }
 
-    /// The layout knows the event's own day (M-G2 D5, Phase 2B): layoutInputFor sets eventToday from the state, so the strip is never hidden on it.
-    void theLayoutInputKnowsTodaysEvent() {
+    /// Ruling 893, through the model: the day an event is 14 days away it stops sharing the line with the salawat, and no notice takes the line or its place.
+    void aNearEventHasTheBottomLineWhateverNoticeIsUp() {
         const WallContext ctx = contextFor(najafConfig());
-        const WallState ashura = computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 10, 0))).state;   // the golden scene "shahadah": an event today
-        QVERIFY(ashura.hasEvent && ashura.event.today);
-        QVERIFY(layoutInputFor(ashura, QSize(1280, 720), 1.25, false, false).eventToday);
-        const WallState ordinary = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
-        QVERIFY(ordinary.hasEvent);
-        QCOMPARE(layoutInputFor(ordinary, QSize(1280, 720), 1.25, false, false).eventToday, ordinary.event.today);
-        WallState none = ordinary;
-        none.hasEvent = false;
-        none.event.today = true;   // a stale flag without an event says nothing
-        QVERIFY(!layoutInputFor(none, QSize(1280, 720), 1.25, false, false).eventToday);
+        const auto at = [&](int month, int day) { return computeWall(ctx, momentAt(baghdadUtc(2027, month, day, 10, 0))).state; };
+        // 2027-04-17 is 10 Dhu al-Qada, the death of Sayyida Fatima al-Masuma; 15 March is 33 days before it
+        WallState far = at(4, 2), near = at(4, 3);
+        QCOMPARE(at(3, 15).event.daysAway, 33);
+        QCOMPARE(far.event.daysAway, 15);
+        QCOMPARE(near.event.daysAway, 14);
+        for (const bool notice : {false, true})
+            for (const bool second : {false, true}) {
+                for (WallState* s : {&far, &near}) {
+                    s->restoreWarning = s->defaultLocation = notice;
+                    s->timeWarning = notice ? TimeWarning::ClockDoubt : TimeWarning::None;
+                    s->secondTurn = second;
+                }
+                QVERIFY(bottomLineOf(near, false) == BottomLine::ComingEvent);
+                QVERIFY(bottomLineOf(far, false) == (second ? BottomLine::Salawat : BottomLine::ComingEvent));
+                QVERIFY(bottomLineOf(near, true) == (second ? BottomLine::Announcement : BottomLine::ComingEvent));
+                const WallLayout L = computeLayout(layoutInputFor(near, QSize(1920, 1080), 1.25, false, false));
+                QVERIFY(!L.bottomLine.isEmpty());
+                QCOMPARE(L.notice.isEmpty(), !notice);
+                if (notice) QVERIFY(L.notice.box.bottom() <= L.bottomLine.box.top() + 0.01);
+            }
     }
 
     void fridayIsFlaggedForTheTracker() {

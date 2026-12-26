@@ -102,18 +102,21 @@ private slots:
             }
     }
 
-    /// Today's event and an announcement are never displaced; a notice silences only the coming event and the salawat.
+    /// An event, today's or the coming one, is never away for more than a minute; a near one shares the line with nothing but an announcement (ruling 893).
     void theBottomLineHasOneThing() {
-        for (const bool notice : {false, true})
-            for (const bool second : {false, true}) {
-                QVERIFY(bottomLineFor(true, false, false, notice, second) == BottomLine::TodayEvent);
-                QVERIFY(bottomLineFor(false, true, true, notice, second) == BottomLine::Announcement);
-                QVERIFY(bottomLineFor(true, true, false, notice, second) == (second ? BottomLine::Announcement : BottomLine::TodayEvent));
-            }
-        QVERIFY(bottomLineFor(false, false, true, false, false) == BottomLine::ComingEvent);
-        QVERIFY(bottomLineFor(false, false, true, false, true) == BottomLine::Salawat);
-        QVERIFY(bottomLineFor(false, false, false, false, false) == BottomLine::Salawat);
-        QVERIFY(bottomLineFor(false, false, true, true, false) == BottomLine::None);
+        const auto line = [](int today, int coming, int near, int announcement) {
+            return QPair<BottomLine, BottomLine>(bottomLineFor(today, coming, near, announcement, false), bottomLineFor(today, coming, near, announcement, true));
+        };
+        using B = BottomLine;
+        for (const int near : {0, 1}) {
+            QVERIFY(line(1, 0, near, 0) == qMakePair(B::TodayEvent, B::TodayEvent));
+            QVERIFY(line(1, 0, near, 1) == qMakePair(B::TodayEvent, B::Announcement));
+            QVERIFY(line(0, 1, near, 1) == qMakePair(B::ComingEvent, B::Announcement));
+            QVERIFY(line(0, 0, near, 1) == qMakePair(B::Announcement, B::Announcement));
+            QVERIFY(line(0, 0, near, 0) == qMakePair(B::Salawat, B::Salawat));
+        }
+        QVERIFY(line(0, 1, 1, 0) == qMakePair(B::ComingEvent, B::ComingEvent));
+        QVERIFY(line(0, 1, 0, 0) == qMakePair(B::ComingEvent, B::Salawat));
         QVERIFY(!secondTurn(common::UtcMs{59999}) && secondTurn(common::UtcMs{60000}) && !secondTurn(common::UtcMs{120000}));
     }
 

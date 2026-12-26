@@ -69,44 +69,33 @@ WallLayout computeLayout(const LayoutInput& in) {
     const double textLeft = L.menu.right() / u + 24, textW = right - textLeft;
     const double lastBase = H - 1080 + baseIn(962, 70, kBottom);
     const int notices = int(in.timeWarning) + int(in.notice);
-    const bool bottomUsed = in.eventToday || in.announcement || notices == 0;
     const double kb = notices >= 2 ? std::min(k, 1.0) : k;            // several notices do not grow with the text size: the prayers need the room
     const double pitch = 62 * kb;                                     // between an announcement's two lines
     const bool two = in.announcement && in.announcementLines > 1 && L.announcementMaxLines > 1;
     const double lineTop = H - 148, lineBottom = H - 8;
-    double stackTop = lineTop;                                        // where the prayers must end
-    if (bottomUsed) {
-        const double top = lineTop - (two ? pitch : 0);
-        const double closeW = in.announcement ? 76 : 0;
-        L.bottom = rect(textLeft, top, textW, lineBottom - top);
-        L.bottomLine = slot(textLeft, two ? lineTop + 4 : top, textW, lineBottom - (two ? lineTop + 4 : top), lastBase, kBottom * kb);
-        L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kMartyrdom), kMartyrdom * kb);
-        if (in.announcement) {
-            L.bottomClose = rect(textLeft, lastBase - 52, 64, 64);
-            const QRectF line = rect(textLeft + closeW, top, textW - closeW, lineBottom - top);
-            L.bottomLine.box = line;                                  // the two lines share the box; each stands on its own baseline
-            if (two) {
-                L.bottomLine.px = kBottomTwoLines * kb * u;
-                L.bottomUpper = Slot{line, (lastBase - pitch) * u, kBottomTwoLines * kb * u};
-            }
+    const double bottomTop = lineTop - (two ? pitch : 0);
+    const double closeW = in.announcement ? 76 : 0;
+    L.bottom = rect(textLeft, bottomTop, textW, lineBottom - bottomTop);
+    L.bottomLine = slot(textLeft, two ? lineTop + 4 : bottomTop, textW, lineBottom - (two ? lineTop + 4 : bottomTop), lastBase, kBottom * kb);
+    L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kMartyrdom), kMartyrdom * kb);
+    if (in.announcement) {
+        L.bottomClose = rect(textLeft, lastBase - 52, 64, 64);
+        const QRectF line = rect(textLeft + closeW, bottomTop, textW - closeW, lineBottom - bottomTop);
+        L.bottomLine.box = line;                                  // the two lines share the box; each stands on its own baseline
+        if (two) {
+            L.bottomLine.px = kBottomTwoLines * kb * u;
+            L.bottomUpper = Slot{line, (lastBase - pitch) * u, kBottomTwoLines * kb * u};
         }
-        stackTop = top;
     }
+    double stackTop = bottomTop;                                        // where the prayers must end
     if (notices > 0) {
         const double rowH = std::max(54.0, 62 * kb);
         const double noticePx = std::max(40.0, kNotice * kb);         // a warning is read from across the hall at every text size
-        const int above = bottomUsed ? notices : notices - 1;         // with nothing to say, the bottom line's place is the lowest notice's
-        double y = stackTop - above * rowH;
-        stackTop = y;
-        int left = above;
+        double y = stackTop = bottomTop - notices * rowH;                   // above the bottom line, which no notice takes (ruling 893)
         for (auto item : {std::make_pair(in.timeWarning, &L.timeWarning), std::make_pair(in.notice, &L.notice)}) {
             if (!item.first) continue;
-            if (left-- > 0) {
-                *item.second = slot(kMargin, y, W - 2 * kMargin, rowH, baseIn(y, rowH, noticePx), noticePx);
-                y += rowH;
-            } else {
-                *item.second = slot(textLeft, lineTop, textW, lineBottom - lineTop, lastBase, noticePx);
-            }
+            *item.second = slot(kMargin, y, W - 2 * kMargin, rowH, baseIn(y, rowH, noticePx), noticePx);
+            y += rowH;
         }
     }
 

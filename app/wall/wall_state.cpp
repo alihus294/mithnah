@@ -99,7 +99,6 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.hasLogo = hasLogo;
     in.timeWarning = s.timeWarning != TimeWarning::None;
     in.notice = visibleNotice(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
-    in.eventToday = s.hasEvent && s.event.today;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.cells = s.cells.isEmpty() ? 5 : s.cells.size();
     for (int i = 0; i < s.cells.size(); ++i)

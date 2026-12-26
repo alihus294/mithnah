@@ -53,8 +53,7 @@ QString withHonorific(const EventLine& e, const QString& text) {
 }  // namespace
 
 BottomLine bottomLineOf(const WallState& s, bool announcement) {
-    const bool notices = s.timeWarning != TimeWarning::None || visibleNotice(s) != NoticeRow::None;
-    return bottomLineFor(s.hasEvent && s.event.today, announcement, s.hasEvent && !s.event.today, notices, s.secondTurn);
+    return bottomLineFor(s.hasEvent && s.event.today, s.hasEvent && !s.event.today, s.event.daysAway <= kNearEventDays, announcement, s.secondTurn);
 }
 
 struct WallPainter::Run {
@@ -315,7 +314,9 @@ void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout&
         }
         case BottomLine::ComingEvent: {
             const QString text = withHonorific(s.event, eventLineText(s.event));
-            line(text, false, L.bottomLine, fitPx(text, false, L.bottomLine), pal.ink);
+            Slot slot = L.bottomLine;
+            slot.px = linePx;
+            line(text, false, slot, fitPx(text, false, slot), pal.ink);
             break;
         }
         case BottomLine::Salawat: line(strings::salawat(), false, L.bottomLine, fitPx(strings::salawat(), false, L.bottomLine), pal.ink); break;
@@ -336,7 +337,6 @@ void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout&
             p->drawLine(c.center() + QPointF(-arm, arm), c.center() + QPointF(arm, -arm));
             break;
         }
-        case BottomLine::None: break;
     }
 }
 
