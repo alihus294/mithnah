@@ -71,10 +71,6 @@ public:
     /// in its order, until the store reads again. The integration decides when; the wall only paints it.
     void setSecurityFile(bool on);
     bool securityFile() const { return ctx_.securityFile; }
-    /// D8: what the wall says about the last update, in the shared notice row (below both restore warnings). The integration sets it from the update ledger;
-    /// the wall only paints it. State::updateNote is what is shown: None while the time or the prayer times are in doubt, whatever is set here.
-    void setUpdateNote(UpdateNote note);
-    UpdateNote updateNote() const { return ctx_.updateNote; }
 
 signals:
     /// Something shown changed: the field groups (wall_state.h). The first tick reports every group.

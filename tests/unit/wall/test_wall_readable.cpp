@@ -69,6 +69,10 @@ int pixelsOfColour(const QImage& img, const QRectF& box, const QColor& c, int to
     return n;
 }
 
+QString noticeText(NoticeRow row) {
+    return row == NoticeRow::RestoreIncomplete ? strings::restoreIncomplete() : row == NoticeRow::SecurityFile ? strings::securityFile() : strings::restoreWarning();
+}
+
 WallState ordinary() { return computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state; }
 
 }  // namespace
@@ -88,7 +92,7 @@ private slots:
         for (double scale : {1.0, 1.25, 1.5})
             for (int bits = 0; bits < 8; ++bits)
                 for (const QString& announcement : {QString(), shortNotice(), twoLineNotice()})
-                    for (NoticeRow row : {NoticeRow::RestoreIncomplete, NoticeRow::SecurityFile, NoticeRow::RestoreWarning, NoticeRow::RolledBack, NoticeRow::Updated}) {
+                    for (NoticeRow row : {NoticeRow::RestoreIncomplete, NoticeRow::SecurityFile, NoticeRow::RestoreWarning}) {
                         WallState s = ordinary();
                         s.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي");
                         QStringList want;
@@ -100,24 +104,19 @@ private slots:
                             s.restoreIncomplete = row == NoticeRow::RestoreIncomplete;
                             s.securityFile = row == NoticeRow::SecurityFile;
                             s.restoreWarning = row == NoticeRow::RestoreWarning;
-                            if (row == NoticeRow::RolledBack) s.updateNote = UpdateNote::RolledBack;
-                            if (row == NoticeRow::Updated) s.updateNote = UpdateNote::Updated;
                             QCOMPARE(int(noticeRowFor(s)), int(row));
-                            want << (row == NoticeRow::RestoreIncomplete ? strings::restoreIncomplete() : row == NoticeRow::SecurityFile ? strings::securityFile()
-                                     : row == NoticeRow::RestoreWarning  ? strings::restoreWarning()    : row == NoticeRow::RolledBack   ? strings::updateRolledBack()
-                                                                                                                                         : strings::updateDone());
+                            want << noticeText(row);
                         }
                         if (bits & 4) {   // it shares the line above: alone it has it, else in its turn
                             s.defaultLocation = true;
-                            const bool news = row == NoticeRow::RolledBack || row == NoticeRow::Updated;
                             if (bits & 2) want.removeLast();
                             for (bool minor : {true, false}) {
                                 s.minorNoticeTurn = minor;
-                                QCOMPARE(visibleNotice(s) == NoticeRow::DefaultLocation, !(bits & 2) || news != minor);
+                                QCOMPARE(visibleNotice(s) == NoticeRow::DefaultLocation, !(bits & 2) || minor);
                             }
-                            if (!(bits & 2) || news) want << strings::defaultLocationWarning();
-                            else want << (row == NoticeRow::RestoreIncomplete ? strings::restoreIncomplete() : row == NoticeRow::SecurityFile ? strings::securityFile() : strings::restoreWarning());
+                            want << (bits & 2 ? noticeText(row) : strings::defaultLocationWarning());
                         }
+                        s.secondTurn = !announcement.isEmpty();   // the minute of the announcement
                         const Shot shot = paint(&painter, s, QSize(1280, 720), scale, announcement);
                         QCOMPARE(painter.warningTexts(), want);
                         for (TextRole r : roles) {
@@ -126,12 +125,8 @@ private slots:
                             smallest = std::min(smallest, px);
                             QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("scale %1 notices %2 role %3: %4 px").arg(scale).arg(bits).arg(int(r)).arg(px)));
                         }
-                        const WallPalette pal = wallPalette(s.look);
-                        for (const Slot& slot : {shot.layout.timeWarning, shot.layout.notice}) {
-                            const NoticeRow shown = visibleNotice(s);
-                            const bool news = slot.base == shot.layout.notice.base && (shown == NoticeRow::RolledBack || shown == NoticeRow::Updated);
-                            if (!slot.isEmpty()) QVERIFY(pixelsOfColour(shot.image, slot.box, news ? pal.ink : warningColour()) >= 20);
-                        }
+                        for (const Slot& slot : {shot.layout.timeWarning, shot.layout.notice})
+                            if (!slot.isEmpty()) QVERIFY(pixelsOfColour(shot.image, slot.box, warningColour()) >= 20);
                     }
         qInfo("smallest text at 1280x720: %d px", smallest);
     }
@@ -154,7 +149,11 @@ private slots:
                     parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.soft);
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
                 }
-                parts << qMakePair(text(L.bottomLine), warningColour());
+                s.timeWarning = TimeWarning::ClockDoubt;
+                s.securityFile = true;   // both rows a warning can stand on
+                const WallLayout W = computeLayout(layoutInputFor(s, size, 1.5, false, false));
+                QVERIFY(!W.timeWarning.isEmpty() && !W.notice.isEmpty());
+                parts << qMakePair(text(W.timeWarning), warningColour()) << qMakePair(text(W.notice), warningColour());
                 for (const auto& part : parts) {
                     const double text = luminance(part.second.rgb());
                     const QRect r = part.first.toAlignedRect().intersected(plate.rect());
@@ -169,29 +168,26 @@ private slots:
         qInfo("worst contrast on a plate: %.1f:1", worst);
     }
 
-    /// The triangle stands before a warning and not before the news of an update; its mark can be seen on it in every look.
-    void onlyAWarningHasATriangleAndItsMarkReads() {
+    /// The triangle stands before a warning; its mark can be seen on it in every look.
+    void aWarningHasATriangleAndItsMarkReads() {
         WallPainter painter;
         for (Look look : kLooks) {
             WallState s = ordinary();
             s.look = look;
             const QColor pal = warningColour();
-            for (bool warning : {true, false}) {
-                s.securityFile = warning;
-                s.updateNote = warning ? UpdateNote::None : UpdateNote::RolledBack;
-                const Shot shot = paint(&painter, s, QSize(1920, 1080), 1.25);
-                const Slot& slot = shot.layout.notice;
-                // the middle column of where a triangle stands: solid highlight with the dark mark inside it
-                const double side = slot.px * 0.95;
-                const int x = static_cast<int>(slot.box.right() - side / 2);
-                int solid = 0, dark = 0;
-                for (int y = static_cast<int>(slot.base - side * 0.88); y < static_cast<int>(slot.base + side * 0.12); ++y) {
-                    const QRgb p = shot.image.pixel(x, y);
-                    if (std::abs(qRed(p) - pal.red()) <= 6 && std::abs(qBlue(p) - pal.blue()) <= 6) ++solid;
-                    if (ratio(luminance(p), luminance(pal.rgb())) >= 7) ++dark;
-                }
-                if (warning) QVERIFY2(solid >= 6 && dark >= 8, qPrintable(QStringLiteral("look %1: %2 solid, %3 dark").arg(int(look)).arg(solid).arg(dark)));
+            s.securityFile = true;
+            const Shot shot = paint(&painter, s, QSize(1920, 1080), 1.25);
+            const Slot& slot = shot.layout.notice;
+            // the middle column of where a triangle stands: solid highlight with the dark mark inside it
+            const double side = slot.px * 0.95;
+            const int x = static_cast<int>(slot.box.right() - side / 2);
+            int solid = 0, dark = 0;
+            for (int y = static_cast<int>(slot.base - side * 0.88); y < static_cast<int>(slot.base + side * 0.12); ++y) {
+                const QRgb p = shot.image.pixel(x, y);
+                if (std::abs(qRed(p) - pal.red()) <= 6 && std::abs(qBlue(p) - pal.blue()) <= 6) ++solid;
+                if (ratio(luminance(p), luminance(pal.rgb())) >= 7) ++dark;
             }
+            QVERIFY2(solid >= 6 && dark >= 8, qPrintable(QStringLiteral("look %1: %2 solid, %3 dark").arg(int(look)).arg(solid).arg(dark)));
         }
     }
 
@@ -255,7 +251,8 @@ private slots:
         const QString text = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء، ويبدأ المجلس بقراءة القرآن الكريم ثم كلمة الخطيب، ويليها العشاء في "
                                             "الساحة الخارجية، ونرجو من الإخوة إيقاف السيارات في المواقف المخصصة خلف المسجد");
         for (const QSize& size : kSizes) {
-            const WallState s = ordinary();
+            WallState s = ordinary();
+            s.secondTurn = true;   // the minute of the announcement
             const Shot shot = paint(&painter, s, size, 1.25, text);
             const AnnouncementLines a = painter.announcement(text, shot.layout.bottomLine.box.width(), shot.layout.bottomLine.px * design::kBottom / design::kBottomTwoLines, 2);
             QVERIFY(a.pages() >= 2);

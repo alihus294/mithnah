@@ -126,17 +126,10 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   builds cut short (3), and packages that failed their signed manifest (3). Any of them at its limit stops that version and the panel shows
   `Failed` with `update.needs_attention`. "Check now" (or a USB package the operator confirms) clears the counts. A base mismatch asks for the
   full package of the same version. `last-result.txt` is deleted only after the ledger was saved.
-- The ledger also holds what is said about the last update (D8, ruling 569): `lastVersion` (the version that last ran here), `failedVersion` (rolled
-  back here, until that one or a newer one runs; the settings name it instead of "up to date") and one `notice` (`updated` or `rolled-back`) with
-  `noticeMinutes`, 24 hours of the time in which the wall DRAWS the row (ruling 815), saved every hour of that. `UpdateController::notice()` gives it, only
-  once it is saved. The row is drawn when the wall's shared notice row says the update's words (the model's `noticeRowFor`: not an unfinished restore, the
-  security file or the restore warning in its place, and not hidden while the time or the prayer times are in doubt) and nothing covers the wall (no overlay, no
-  slideshow, no question). `UpdateDeps::noteDrawn` carries that in; the controller counts the minutes on its monotonic clock, an interval when the row was drawn
-  at both of its looks (a minute apart), at most two minutes a look (a PC that slept has shown nothing). The key is the one the note already had, so the ledger
-  has no new key: a 1.0.2 that is rolled back to reads its eight keys and ignores the rest (test `aRolledBackWallReadsTheLedger`). A screen switched off by hand
-  cannot be seen from here and counts as drawn. Writes: one ledger save for every hour drawn, so at most 24 for the whole note and none while it is not drawn;
-  any other save of the ledger carries the shown minutes too; a power cut repeats at most the hour since the last save, and a clean quit (`aboutToQuit`, `saveShownTime`) saves what is gathered, once, so a PC used less than an hour a day still ends the note. A first install
-  announces nothing and writes nothing. These keys change words only: nothing is staged, armed or refused by them.
+- The ledger also holds what the settings say about the last update (D8): `lastVersion` (the version that last ran here) and `failedVersion` (rolled back
+  here, until that one or a newer one runs; the settings name it instead of "up to date"). The wall says nothing about an update (ruling 893): the notice
+  that 1.0.3 to 1.0.8 kept here (`notice`, `noticeMinutes`) is not read any more and goes with the next save. These keys change words only: nothing is
+  staged, armed or refused by them.
 - Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
   still at a quiet moment, and the settings say that a prepared update does not go by itself (ruling 716). Without
   being asked it looks online by one rule (`checkIfDue`: switched on, nothing running, no check yet since the start or the last one 24 hours ago),

@@ -8,6 +8,7 @@
 #include "time/time_source.h"
 #include "wall/wall_format.h"
 #include "wall/wall_model.h"
+#include "wall/wall_painter.h"
 #include "wall/wall_strings.h"
 #include "wall_test_support.h"
 
@@ -131,19 +132,30 @@ private slots:
         QCOMPARE(changedGroups(a, b), unsigned(kGroupNextBlock));
     }
 
-    /// The layout knows the event's own day (M-G2 D5, Phase 2B): layoutInputFor sets eventToday from the state, so the strip is never hidden on it.
-    void theLayoutInputKnowsTodaysEvent() {
+    /// Ruling 893, through the model: the day an event is 14 days away it stops sharing the line with the salawat, and no notice takes the line or its place.
+    void aNearEventHasTheBottomLineWhateverNoticeIsUp() {
         const WallContext ctx = contextFor(najafConfig());
-        const WallState ashura = computeWall(ctx, momentAt(baghdadUtc(2027, 1, 3, 10, 0))).state;   // the golden scene "shahadah": an event today
-        QVERIFY(ashura.hasEvent && ashura.event.today);
-        QVERIFY(layoutInputFor(ashura, QSize(1280, 720), 1.25, false, false).eventToday);
-        const WallState ordinary = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
-        QVERIFY(ordinary.hasEvent);
-        QCOMPARE(layoutInputFor(ordinary, QSize(1280, 720), 1.25, false, false).eventToday, ordinary.event.today);
-        WallState none = ordinary;
-        none.hasEvent = false;
-        none.event.today = true;   // a stale flag without an event says nothing
-        QVERIFY(!layoutInputFor(none, QSize(1280, 720), 1.25, false, false).eventToday);
+        const auto at = [&](int month, int day) { return computeWall(ctx, momentAt(baghdadUtc(2027, month, day, 10, 0))).state; };
+        // 2027-04-17 is 10 Dhu al-Qada, the death of Sayyida Fatima al-Masuma; 15 March is 33 days before it
+        WallState farther = at(4, 2), nearer = at(4, 3);
+        QCOMPARE(at(3, 15).event.daysAway, 33);
+        QCOMPARE(farther.event.daysAway, 15);
+        QCOMPARE(nearer.event.daysAway, 14);
+        for (const bool notice : {false, true})
+            for (const bool second : {false, true}) {
+                for (WallState* s : {&farther, &nearer}) {
+                    s->restoreWarning = s->defaultLocation = notice;
+                    s->timeWarning = notice ? TimeWarning::ClockDoubt : TimeWarning::None;
+                    s->secondTurn = second;
+                }
+                QVERIFY(bottomLineOf(nearer, false) == BottomLine::ComingEvent);
+                QVERIFY(bottomLineOf(farther, false) == (second ? BottomLine::Salawat : BottomLine::ComingEvent));
+                QVERIFY(bottomLineOf(nearer, true) == (second ? BottomLine::Announcement : BottomLine::ComingEvent));
+                const WallLayout L = computeLayout(layoutInputFor(nearer, QSize(1920, 1080), 1.25, false, false));
+                QVERIFY(!L.bottomLine.isEmpty());
+                QCOMPARE(L.notice.isEmpty(), !notice);
+                if (notice) QVERIFY(L.notice.box.bottom() <= L.bottomLine.box.top() + 0.01);
+            }
     }
 
     void fridayIsFlaggedForTheTracker() {
@@ -348,45 +360,6 @@ private slots:
         QCOMPARE(s.timeWarning, TimeWarning::NoTimeSource);
         QVERIFY(s.countdown != strings::timeUnconfirmed());   // Phase 2 leaves it as it was
         QCOMPARE(s.clockTime, QStringLiteral("١٠:٠٠"));
-    }
-
-    /// D8: the note of the last update is shown on an ordinary wall, and gives way, whatever is set, to anything said about the time (every bit, and no
-    /// time source) and to anything said in the place of the prayer times (no times here, no data, an unset clock).
-    void theLastUpdateGivesWayToTheTimeAndThePrayerTimes() {
-        const common::UtcMs at = baghdadUtc(2027, 3, 15, 10, 0);
-        for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
-            WallContext ctx = contextFor(najafConfig());
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == UpdateNote::None);   // never set: nothing
-            ctx.updateNote = note;
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == note);
-            for (unsigned bits = 1; bits < 16; ++bits) {   // each of them is a warning of its own: the zone, the doubt, the unset clock
-                const WallState s = computeWall(ctx, momentAt(at, bits)).state;
-                QVERIFY2(s.timeWarning != TimeWarning::None, qPrintable(QString::number(bits)));
-                QVERIFY2(s.updateNote == UpdateNote::None, qPrintable(QString::number(bits)));
-            }
-            Moment m = momentAt(at);
-            m.noTimeSource = true;
-            QVERIFY(computeWall(ctx, m).state.updateNote == UpdateNote::None);
-            // the prayer times are not there: no times at this latitude, no region data
-            WallContext polar = ctx;
-            polar.config.location.lat = 78.2;
-            polar.config.location.lng = 15.6;
-            const WallState p = computeWall(polar, momentAt(baghdadUtc(2027, 6, 21, 12, 0))).state;
-            QVERIFY(p.prayers == PrayerAvailability::UnavailableHere);
-            QVERIFY(p.updateNote == UpdateNote::None);
-            WallData broken;
-            broken.events = data().events;
-            broken.tzDir = data().tzDir;
-            WallContext nodata = ctx;
-            nodata.data = &broken;
-            nodata.config.method = QStringLiteral("Auto");
-            const WallState n = computeWall(nodata, momentAt(at)).state;
-            QVERIFY(n.prayers == PrayerAvailability::NoData);
-            QVERIFY(n.updateNote == UpdateNote::None);
-            // and it is only hidden: the same context says it again as soon as nothing else is said
-            QVERIFY(computeWall(ctx, momentAt(at, time::kTimeWarningBeforeBuild)).state.updateNote == UpdateNote::None);
-            QVERIFY(computeWall(ctx, momentAt(at)).state.updateNote == note);
-        }
     }
 
     /// UX-B6 (ruling 817): the unreadable security file is said whatever else the wall says: with every time warning, with no prayer times, with no time

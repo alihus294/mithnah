@@ -10,8 +10,7 @@
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
 //                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
 //                              each time the reason changes (rulings 231c, 432, 433)
-//   the last update            (D8) the first start of a newer version, and a rollback, leave one notice in the ledger for a day of the time in which the
-//                              wall DRAWS its row (notice(), UpdateDeps::noteDrawn, ruling 815); the settings name a version that failed here
+//   the last update            (D8) the settings name a version that failed here; the wall says nothing about updates (ruling 893)
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
 //   unset clock                (rulings 567, 641) neither of the two goes by itself while QuietInputs::clock holds; "install now" and «نعم» to a
 //                              stick do
@@ -73,10 +72,6 @@ struct UpdateDeps {
     /// The wall's time and prayer instants now (trigger and stagedAt are filled in here). Nothing: no time source, nothing is armed.
     std::function<std::optional<update::QuietInputs>()> quietNow;
     const update::ActivityView* activity = nullptr;
-    /// Ruling 815: the wall draws the update's row now. That is: the row of the shared notice line is the update's (not a restore, security-file or time
-    /// warning that takes its place, and not hidden by the time or the prayer times being in doubt), and no overlay (settings, slideshow, a dialog) is open.
-    /// The notice's day counts only while this says yes. A screen switched off by hand cannot be seen from here and counts as drawn. Null: always drawn.
-    std::function<bool()> noteDrawn;
     std::function<bool()> mayExit;            ///< a launcher supervises this app and it is not beside another wall
     /// What holds the screen when mayExit() says no (an overlay's id, "slideshow", "consent_prompt"); empty when nothing does (no launcher,
     /// beside another wall). Only for the log line of ruling 432; null: no such line.
@@ -113,15 +108,10 @@ public:
     static constexpr int kTickMs = 60 * 1000;
     static constexpr std::int64_t kCheckEveryMs = 24LL * 3600 * 1000;
     static constexpr std::int64_t kWeeklyRestartMs = 7LL * 24 * 3600 * 1000;
-    static constexpr std::int64_t kNoticeSaveMs = 3600LL * 1000;   ///< how much shown time is gathered before it is saved: a quit or a power cut repeats at most that
-    /// One look at the notice counts at most this much shown time: a PC that slept, or an app that stalled, between two looks has not shown the row.
-    static constexpr std::int64_t kNoticeLookMaxMs = 2 * kTickMs;
 
     explicit UpdateController(UpdateDeps deps, QObject* parent = nullptr);
     ~UpdateController() override;
 
-    /// A clean quit: saves the shown time of the note that has not been saved yet (one write; nothing when there is no note or under a minute of it).
-    void saveShownTime();
     /// After the healthy signal (staging\ belongs to the launcher until then).
     void start();
     /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
@@ -156,11 +146,7 @@ public:
     /// QuietInputs::clock now; None without a time source.
     update::ClockHold clockHold() const;
 
-    /// What the wall says about the last update now (D8). Nothing while it could not be saved: it would come back at every start.
-    UpdateNotice notice() const { return noticeSaved_ ? ledger_.notice : UpdateNotice::None; }
-
 signals:
-    void noticeChanged();
     /// After the status and the ledger are up to date, and before the look online that a wrong base asks for.
     void usbStagingEnded(const UsbStagingEnd& end);
 
@@ -200,9 +186,6 @@ private:
     /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
     bool stampCanBeTrue(common::UtcMs now) const;
     void restartIfDue();
-    void countNotice();
-    /// Takes the whole minutes of shown time into the ledger's noticeMinutes (save() does it, so every write carries them). True when that ended the notice.
-    bool takeShownTime();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
     void readStaged();
@@ -230,10 +213,6 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
-    bool noticeSaved_ = true;
-    std::int64_t noticeSeenMs_ = 0;   ///< uptime() of the last look at the notice (countNotice)
-    std::int64_t shownMs_ = 0;        ///< shown time not yet taken into the ledger: under an hour, never saved by itself
-    bool drawnBefore_ = false;        ///< the row was drawn at the last look: an interval counts only when it was drawn at both ends
     update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
     QString refusedLogged_;       ///< ruling 689: the last "not offered" line written; a repeat is not written again

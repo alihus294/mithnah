@@ -44,10 +44,6 @@ enum class TimeWarning { None, ZoneOffset, ClockDoubt, ClockUnset, NoTimeSource 
 /// (NoTimeSource has no bit: it is the controller's own state when no time source could be made.)
 TimeWarning timeWarningFor(unsigned timeWarningBits);
 
-/// What the wall says about the last update (D8, ruling 569): one value, whichever happened last; its words are strings::updateDone() and
-/// strings::updateRolledBack(). The integration reads it from the update ledger (UpdateController::notice(), saved, its day counted only while the row is drawn: ruling 815).
-enum class UpdateNote { None, Updated, RolledBack };
-
 /// The event as the bottom line says it, nothing twice: today the title, with the kind before it only when the title does not say it; else
 /// "بعد ٣٣ يوماً: ..." with the title.
 struct EventLine;
@@ -66,9 +62,10 @@ struct EventLine {
     QString title;
     bool honorific = false;
     QString daysLabel;       ///< upcoming only
+    int daysAway = 0;        ///< upcoming only: a near one has the bottom line alone (wall_turns.h kNearEventDays)
     QString meta;            ///< upcoming only: "٣ رجب"
     bool operator==(const EventLine& o) const {
-        return today == o.today && kind == o.kind && title == o.title && honorific == o.honorific && daysLabel == o.daysLabel && meta == o.meta;
+        return today == o.today && kind == o.kind && title == o.title && honorific == o.honorific && daysLabel == o.daysLabel && daysAway == o.daysAway && meta == o.meta;
     }
 };
 
@@ -83,11 +80,8 @@ struct WallState {
     TimeWarning timeWarning = TimeWarning::None;
     bool restoreWarning = false;   ///< the settings on the wall are an older backup or the defaults (WallController::setRestoreWarning)
     bool restoreIncomplete = false;   ///< a backup restore was cut off (ruling 110, WallController::setRestoreIncomplete); wins the shared notice row
-    /// The note of the last update, as the wall shows it: None while a warning about the time or about the prayer times is due (computeWall), because
-    /// those are what a person at the wall must act on. It shares the restore warning's row, which wins it (noticeRowFor).
-    UpdateNote updateNote = UpdateNote::None;
     /// The security file cannot be read (UX-B6, ruling 817), said only after the quiet re-reads failed (Integration::lookAtSecurityFile). It shares the notice
-    /// row: below an unfinished restore, above the restore warning and the update's note. It never hides a time warning and is never hidden by one.
+    /// row: below an unfinished restore, above the restore warning. It never hides a time warning and is never hidden by one.
     bool securityFile = false;
     QString hijri;
     QString gregorian;
@@ -145,12 +139,11 @@ enum Group : unsigned {
 unsigned changedGroups(const WallState& before, const WallState& after);
 
 /// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, a security file
-/// that cannot be read (ruling 817), an older backup, then the last update (a rollback before a success, as it is the one that happened last when both
-/// are there). None: the row does not exist.
-enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, RolledBack, Updated, DefaultLocation };
+/// that cannot be read (ruling 817), then an older backup. Beside the default place it takes turns (visibleNotice). None: the row does not exist.
+enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, DefaultLocation };
 NoticeRow noticeRowFor(const WallState& state);
 /// What the one shared line says at this minute: noticeRowFor or the default location. When both are due they take turns, so neither is dropped and the prayers
-/// keep their room: the more serious one (the location is wrong before an update's news, right after a fault) has two minutes of three. A warning about the
+/// keep their room: the more serious one (the fault) has two minutes of three. A warning about the
 /// time is not among them: it has a line of its own, always (rulings 817, 887).
 NoticeRow visibleNotice(const WallState& state);
 

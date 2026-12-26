@@ -41,7 +41,6 @@ struct LayoutInput {
     double logoAspect = 1;           ///< width / height of the logo
     bool timeWarning = false;
     bool notice = false;             ///< the one shared notice line (visibleNotice)
-    bool eventToday = false;
     bool announcement = false;       ///< an announcement is on the wall
     int announcementLines = 1;       ///< 1 or 2: the lines one page of it takes (WallPainter::announcement)
     bool prayersAvailable = true;    ///< false: a sentence takes the prayers' place
@@ -51,7 +50,7 @@ struct LayoutInput {
     int announcementMaxLines() const { return timeWarning || notice ? 1 : 2; }
     bool operator==(const LayoutInput& o) const {
         return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && timeWarning == o.timeWarning && notice == o.notice &&
-               eventToday == o.eventToday && announcement == o.announcement &&
+               announcement == o.announcement &&
                announcementLines == o.announcementLines && prayersAvailable == o.prayersAvailable && cells == o.cells && next == o.next;
     }
     bool operator!=(const LayoutInput& o) const { return !(*this == o); }

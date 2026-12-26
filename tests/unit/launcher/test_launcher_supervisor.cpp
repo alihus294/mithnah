@@ -739,9 +739,8 @@ private slots:
         QVERIFY(!a.mustStartOldTree());
     }
 
-    // D8 (ruling 569): the app announces "updated" when the version in its own ledger is older than itself, and the new version writes itself into that
-    // ledger. A rollback puts the ledger back, and says "rolled-back" in last-result.txt, before the old version is started: so that one finds its
-    // own version there and the failure beside it, and never "updated". A guard: it holds since the launcher takes snapshots.
+    // D8 (ruling 569): the new version writes itself into the app's ledger. A rollback puts the ledger back, and says "rolled-back" in
+    // last-result.txt, before the old version is started: so that one finds its own version there and the failure beside it, and never the new one. A guard: it holds since the launcher takes snapshots.
     void theOldVersionFindsItsOwnLedgerAfterARollback() {
         struct LedgerHost final : HourHost {
             explicit LedgerHost(FakeFileSystem& f) : HourHost(f), files(f) {}

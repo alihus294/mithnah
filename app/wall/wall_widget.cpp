@@ -104,12 +104,16 @@ void WallWidget::resizeEvent(QResizeEvent*) {
 }
 
 void WallWidget::syncBannerTimers() {
-    // its time counts only while it is on the wall: an event of the day has every other minute of the line, and the pointer on it holds it
+    // its time counts only while it is on the wall: an event, today's or the coming one, has every other minute of the line, and the pointer on it holds it
     // and nothing of it is seen under another screen (a dua of forty minutes would use it all up)
     auto* window = qobject_cast<shell::MainWindow*>(this->window());
     const bool covered = window && window->overlays() && window->overlays()->count() > 0;
     const bool held = hoverBanner_ || covered || !announcementShown();
-    banner_.setPaused(held, mono_());
+    // its last moment is not kept for its next minute: a time of whole minutes runs out just as the turn changes, and it would come back for an instant a
+    // minute later, saying "on" to the settings until then
+    const auto left = banner_.hideInMs(mono_());
+    const bool ending = held && !hoverBanner_ && !covered && left && *left < 1000;
+    banner_.setPaused(held && !ending, mono_());
     if (!held) {
         if (announcementPages() > 1) {
             if (!pageTimer_.isActive()) pageTimer_.start();

@@ -34,15 +34,16 @@ inline bool secondTurn(common::UtcMs now) { return common::floorMod(common::floo
 /// When two notices share one line: the less serious one has every third minute, the other one the rest.
 inline bool minorNoticeTurn(common::UtcMs now) { return common::floorMod(common::floorDiv(now.ms, common::kMsPerMinute), 3) == 2; }
 
-enum class BottomLine { TodayEvent, Announcement, ComingEvent, Salawat, None };
-/// The one thing on the bottom line. Today's event and an announcement stay, and take turns when both are there; only without them, and with no notice
-/// on the wall, the coming event and the salawat take turns.
-inline BottomLine bottomLineFor(bool eventToday, bool announcement, bool eventComing, bool anyNotice, bool second) {
-    if (eventToday && announcement) return second ? BottomLine::Announcement : BottomLine::TodayEvent;
+/// A coming event this near (days, inclusive) has the bottom line alone; a farther one takes turns with the salawat (ruling 893).
+inline constexpr int kNearEventDays = 14;
+
+enum class BottomLine { TodayEvent, Announcement, ComingEvent, Salawat };
+/// The one thing on the bottom line, whatever notices stand above it (ruling 893). An event, today's or the coming one, is never away from it for more than
+/// a minute: it takes turns with an announcement, and a far one with the salawat, which stands alone when no event is coming.
+inline BottomLine bottomLineFor(bool eventToday, bool eventComing, bool isNear, bool announcement, bool second) {
+    if (announcement && (second || !(eventToday || eventComing))) return BottomLine::Announcement;
     if (eventToday) return BottomLine::TodayEvent;
-    if (announcement) return BottomLine::Announcement;
-    if (anyNotice) return BottomLine::None;
-    return eventComing && !second ? BottomLine::ComingEvent : BottomLine::Salawat;
+    return eventComing && (isNear || announcement || !second) ? BottomLine::ComingEvent : BottomLine::Salawat;
 }
 
 /// A long announcement's pages change every 12 s, with no animation.

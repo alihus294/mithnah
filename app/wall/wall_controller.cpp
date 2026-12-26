@@ -97,12 +97,6 @@ void WallController::setSecurityFile(bool on) {
     if (started_) tick();
 }
 
-void WallController::setUpdateNote(UpdateNote note) {
-    if (ctx_.updateNote == note) return;
-    ctx_.updateNote = note;
-    if (started_) tick();
-}
-
 void WallController::start() {
     started_ = true;
     tick();

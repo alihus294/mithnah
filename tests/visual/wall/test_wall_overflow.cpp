@@ -33,6 +33,7 @@ private slots:
                         Scene s = base;
                         s.textScale = scale;
                         s.banner = (variant & 1) || base.banner;
+                        if (variant & 1) s.state.secondTurn = true;   // its minute; the other variants have the event's
                         s.logo = (variant & 2) || base.logo;
                         if (s.banner && s.state.announcement.isEmpty()) s.state.announcement = QStringLiteral("اجتماع بعد صلاة المغرب والعشاء");
                         QStringList overflows;

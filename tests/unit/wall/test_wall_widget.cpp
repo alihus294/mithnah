@@ -81,19 +81,6 @@ struct Shadow {
         painter.paint(&p, st, layout, widget->bannerFrame());
         return img;
     }
-    /// The widget's own layout and state, painted with the last update's note taken away: the notice row stays where the widget has it and is left empty.
-    /// What the widget shows differs from this only where the note is drawn (D8: a layout that moved would differ everywhere, and hide a painter that draws nothing).
-    QImage withoutNote(UpdateNote instead = UpdateNote::None) {
-        const WallState& real = controller->state();
-        const WallLayout layout = painter.layoutFor(layoutInputFor(real, widget->size(), rig->theme.textScale(), widget->banner().visible(), widget->hasLogo()), widget->banner().text());
-        WallState st = real;
-        st.updateNote = instead;
-        QImage img(widget->size(), QImage::Format_RGB32);
-        img.fill(Qt::black);
-        QPainter p(&img);
-        painter.paint(&p, st, layout, widget->bannerFrame());
-        return img;
-    }
     WallWidget* widget;
     WallController* controller;
     Rig* rig;
@@ -130,6 +117,7 @@ void writeLogo(const QString& path, int w, int h, const QColor& c) {
     QVERIFY(img.save(path, "PNG"));
 }
 
+/// In an odd minute the announcement has the line (10:01), in an even one the coming event (ruling 893).
 config::Config bannerConfig(int autoHide, const QString& text = QStringLiteral("اجتماع بعد صلاة المغرب")) {
     config::Config c = najafConfig();
     c.features.announcementBanner = true;
@@ -213,7 +201,7 @@ private slots:
     /// What the widget puts on the screen is what the painter draws for its state: the widget's own grab equals a direct paint, pixel for pixel.
     void theWidgetsGrabEqualsAPlainPaintAtEverySize() {
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0), QString(), sz);
+            Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0), QString(), sz);
             f.widget->setMonotonic([] { return qint64(7000); });
             settle();
             Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
@@ -228,41 +216,6 @@ private slots:
             for (int y = 0; y < grabbed.height(); y += 7)
                 for (int x = 0; x < grabbed.width(); x += 7) colours.insert(grabbed.pixel(x, y));
             QVERIFY(colours.size() > 40);   // and it is not blank
-        }
-    }
-
-    /// D8: the note of the last update gets its row at once and gives it back, on the widget itself (the layout is redone, nothing stale is left): what
-    /// the widget shows is what a plain paint of the state shows, with the note, without it, and with it again.
-    void theLastUpdateNoteComesAndGoesOnTheWidget() {
-        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), najafConfig(), QString(), sz);
-            Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
-            const QString why = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
-            QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-            const QImage plain = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            QImage shown[2];
-            int k = 0;
-            for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
-                f.controller->setUpdateNote(note);
-                settle();
-                QVERIFY2(!f.widget->layout().notice.isEmpty(), qPrintable(why));
-                const QRect row = f.widget->layout().notice.box.toAlignedRect();
-                const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-                // the same layout with and without the note: the pictures differ in the row, and only there
-                QRect where;
-                QVERIFY2(differingPixels(with, shadow.withoutNote(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
-                QVERIFY2(row.adjusted(-1, -1, 1, 1).contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));   // 1 px for the antialiasing edge
-                int peak = 0;
-                QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
-                shown[k++] = with;
-                f.controller->setUpdateNote(UpdateNote::None);
-                settle();
-                QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-                QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
-            }
-            // the two sentences are two pictures (layout is the same: both fill the one row)
-            QRect where;
-            QVERIFY2(differingPixels(shown[0], shown[1], &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": Updated and RolledBack look alike")));
         }
     }
 
@@ -373,7 +326,7 @@ private slots:
 
     /// A short announcement stands still and hides when its time is over; the wall is quiet afterwards.
     void aShortAnnouncementStandsStillAndAutoHides() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(1));
         QVERIFY(f.widget->banner().visible());
         QVERIFY(!f.widget->pagesTurning());
         QVERIFY(f.widget->autoHideDelayMs() > 0 && f.widget->autoHideDelayMs() <= 1100);
@@ -395,7 +348,7 @@ private slots:
 
     /// A long one takes two lines and turns its pages, with no animation; only the bottom line repaints, and a larger text size starts from what fits then.
     void aLongAnnouncementTurnsItsPages() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, longText()));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0, longText()));
         QVERIFY(f.widget->pagesTurning());
         QVERIFY(!f.widget->layout().bottomUpper.isEmpty());
         QCOMPARE(f.widget->page(), 0);
@@ -415,7 +368,7 @@ private slots:
         QVERIFY(f.widget->layout().bottomUpper.isEmpty());
     }
 
-    /// Its time counts only while it is on the wall: an event of the day has the line in the even minutes.
+    /// Its time counts only while it is on the wall: an event has the line in the even minutes.
     void theTimeOfAnAnnouncementStandsStillWhileTheEventIsShown() {
         Fixture f(baghdadUtc(2027, 1, 3, 10, 0, 0), bannerConfig(30));   // a martyrdom, an even minute
         QVERIFY(!f.controller->state().secondTurn && f.widget->banner().visible());
@@ -429,7 +382,7 @@ private slots:
 
     /// A notice that comes takes a line from a two-line announcement: its second line becomes a page of its own at once, and goes back with the notice.
     void aNoticeTurnsTwoLinesIntoTwoPages() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء")));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0, QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء")));
         QVERIFY(!f.widget->pagesTurning());
         f.controller->setSecurityFile(true);
         QVERIFY(f.widget->pagesTurning());
@@ -441,23 +394,24 @@ private slots:
         QVERIFY(!f.widget->pagesTurning());
     }
 
-    /// The day of an event changes no row but the bottom line's: the widget's layout is not yesterday's.
-    void theLayoutFollowsTheDayOfAnEvent() {
+    /// A coming event, and then today's, keeps the bottom line beside a notice, and the notice its own row (ruling 893).
+    void aNoticeStandsAboveTheEvent() {
         Fixture f(baghdadUtc(2027, 1, 2, 10, 0, 0));   // the day before a martyrdom (2027-01-03)
         f.controller->setRestoreWarning(true);
         settle();
         QVERIFY(f.controller->state().hasEvent && !f.controller->state().event.today);
-        QVERIFY2(f.widget->layout().bottom.isEmpty(), "a coming event gives its place to the notice");
+        QVERIFY(!f.widget->layout().bottom.isEmpty() && !f.widget->layout().notice.isEmpty());
+        QVERIFY(f.widget->layout().notice.box.bottom() <= f.widget->layout().bottom.top() + 0.01);
         f.rig.clock.setUtc(baghdadUtc(2027, 1, 3, 10, 0, 0));
         f.controller->tick();
         settle();
         QVERIFY(f.controller->state().event.today);
-        QVERIFY2(!f.widget->layout().bottom.isEmpty() && !f.widget->layout().notice.isEmpty(), "today's event stays, and so does the notice");
+        QVERIFY(!f.widget->layout().bottom.isEmpty() && !f.widget->layout().notice.isEmpty());
     }
 
     /// Repainting any one group's region alone leaves what a full paint shows.
     void aGroupRepaintedAloneLeavesNothingStale() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0, longText()));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0, longText()));
         const WallLayout& L = f.widget->layout();
         Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
         const QImage truth = shadow.full();
@@ -474,7 +428,7 @@ private slots:
     }
 
     void theCloseButtonDismissesUntilTheTextChanges() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0));
         QVERIFY(f.widget->banner().visible());
         QCOMPARE(f.widget->autoHideDelayMs(), -1);   // auto-hide 0: never
         const QPoint close = f.widget->layout().bottomClose.center().toPoint();
@@ -497,7 +451,7 @@ private slots:
     /// 1.0.6: the end of a notice's time is said once, with its text, after the wall has hidden it; whoever keeps the settings switches it off, and the
     /// change that comes back at once brings nothing back. The close button says nothing: it hides for this run only, and anyone can press it.
     void theEndOfAnAnnouncementIsSaidOnce() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(1));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(1));
         QStringList ended;
         bool hiddenThen = false;
         connect(f.widget.get(), &WallWidget::announcementEnded, f.widget.get(), [&](const QString& text) {
@@ -524,8 +478,25 @@ private slots:
         QVERIFY(f.rig.store.config().features.announcementBanner);
     }
 
+    /// A time of whole minutes runs out as the turn changes: it ends there, and does not come back for an instant a minute later (review of 1.0.9).
+    void aNoticeWhoseTimeRunsOutAtTheTurnEndsThere() {
+        qint64 now = 0;   // outlives the widget
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 59), bannerConfig(0));
+        f.widget->setMonotonic([&now] { return now; });
+        int ended = 0;
+        connect(f.widget.get(), &WallWidget::announcementEnded, f.widget.get(), [&] { ++ended; });
+        QVERIFY(f.rig.store.update([](config::Config& c) { c.announcementAutoHideSeconds = 60; }).ok());
+        now = 59900;
+        f.rig.clock.setUtc(baghdadUtc(2027, 3, 15, 10, 2, 0));
+        f.controller->tick();
+        QVERIFY(!f.widget->banner().paused());
+        now = 60000;
+        QTRY_COMPARE_WITH_TIMEOUT(ended, 1, 4000);
+        QVERIFY(!f.widget->banner().visible());
+    }
+
     void hoveringHoldsThePageAndTheAutoHide() {
-        Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(30, longText()));
+        Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(30, longText()));
         QVERIFY(f.widget->pagesTurning());
         const int armed = f.widget->autoHideDelayMs();
         QVERIFY(armed > 29000 && armed <= 31000);

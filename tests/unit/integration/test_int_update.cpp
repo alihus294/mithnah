@@ -74,7 +74,6 @@ struct Start {
     bool timeTrusted = true;              // false: in Doubt or Unset
     update::ClockHold hold = update::ClockHold::None;
     std::int64_t uptime = 0;
-    std::function<bool()> noteDrawn;      // ruling 815: the wall draws the update's row now; null: always
     log::Logger* logger = nullptr;
     update::TrustedKeys trusted;   // empty: every package is refused
     QString feedUrl;               // empty: no online check
@@ -114,7 +113,6 @@ struct Start {
             in.clock = hold;
             return std::optional<update::QuietInputs>(in);
         };
-        d.noteDrawn = noteDrawn;
         d.activity = &idle;
         d.mayExit = [this] { return launcher && holder.isEmpty(); };
         d.screenHolder = [this] { return holder; };
@@ -3230,72 +3228,10 @@ private slots:
         s.c.reset();
     }
 
-    // ---- D8 (ruling 569): the last update leaves one notice for a day of running time ----
+    // ---- D8: the settings name a version that failed here; the wall says nothing about updates (ruling 893) ----
 
-    /// The first start of a newer version announces it, once, whether the launcher's "confirmed" is there already, comes only with the next start
-    /// (the usual order), or never. Before the change: nothing says that the wall was updated.
-    void anUpdateIsAnnouncedOnce_data() {
-        QTest::addColumn<int>("confirmedAtStart");
-        QTest::newRow("confirmed is there at once") << 0;
-        QTest::newRow("confirmed comes with the next start") << 1;
-        QTest::newRow("confirmed never comes") << 2;
-    }
-    void anUpdateIsAnnouncedOnce() {
-        QFETCH(int, confirmedAtStart);
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("1.0.0");
-        ledgerOnDisk(root, before);
-        for (int n = 0; n < 3; ++n) {
-            Start s(root);
-            s.installed = Version{1, 1, 0};
-            if (n == confirmedAtStart && n < 2) s.lastResult(result("confirmed", "1.1.0", "-"));
-            s.make().start();
-            QCOMPARE(int(s.c->notice()), int(n < 2 ? UpdateNotice::Updated : UpdateNotice::None));   // a restart during the day keeps it
-            QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.1.0"));
-            QVERIFY(s.c->ledger().failedVersion.isEmpty());
-            if (n == 1) {   // the day is over; the third start must not begin another
-                for (s.uptime = 0; s.uptime <= 25 * kHour; s.uptime += 60000) s.c->tick();   // a look a minute: a longer gap between looks is not counted (ruling 815)
-                QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-            }
-        }
-    }
-    /// What is no update is not announced: a first install, which also writes no file; the same version again; an older one put back by an
-    /// installer, which ends an "updated" too. A ledger without the version is of 1.0.2 or older, so this version is new here.
-    /// Before the change: no notice in any row; the rows without one are guards.
-    void onlyANewerVersionIsAnnounced_data() {
-        QTest::addColumn<bool>("ledger");
-        QTest::addColumn<QString>("last");
-        QTest::addColumn<bool>("announced");
-        QTest::newRow("first install") << false << QString() << false;
-        QTest::newRow("a ledger of 1.0.2") << true << QString() << true;
-        QTest::newRow("an older version ran") << true << QStringLiteral("0.9.0") << true;
-        QTest::newRow("the same version") << true << QStringLiteral("1.0.0") << false;
-        QTest::newRow("a newer version ran") << true << QStringLiteral("1.0.1") << false;
-    }
-    void onlyANewerVersionIsAnnounced() {
-        QFETCH(bool, ledger);
-        QFETCH(QString, last);
-        QFETCH(bool, announced);
-        QTemporaryDir root;
-        if (ledger) {
-            UpdateLedger l;
-            l.lastVersion = last;
-            if (last == QLatin1String("1.0.1")) {
-                l.notice = UpdateNotice::Updated;
-                l.noticeMinutes = 600;
-            }
-            ledgerOnDisk(root, l);
-        }
-        Start s(root);
-        s.make().start();
-        QCOMPARE(int(s.c->notice()), int(announced ? UpdateNotice::Updated : UpdateNotice::None));
-        QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.0.0"));
-        QCOMPARE(QFile::exists(root.filePath(QStringLiteral("data/update-state.json"))), ledger);
-    }
-    /// After a rollback the wall says so in place of an older "updated", and the settings name the version, also after a check that finds nothing else
-    /// than the barred version, and after a restart. When a newer version runs, that is over.
-    /// Before the change: the settings say "up to date" on a wall whose update has just failed.
+    /// After a rollback the settings name the version, also after a check that finds nothing else than the barred version, and after a restart. When a newer
+    /// version runs, that is over.
     void aRollbackIsNeverUpToDate() {
         using P = settings::UpdateStatus::Phase;
         QTemporaryDir root, web;
@@ -3303,8 +3239,6 @@ private slots:
         offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
         UpdateLedger before;   // as the launcher put it back
         before.lastVersion = QStringLiteral("1.0.0");
-        before.notice = UpdateNotice::Updated;
-        before.noticeMinutes = 30;
         ledgerOnDisk(root, before);
         write(root.filePath(QStringLiteral("update/bad-versions.txt")), "mithnah-bad-versions 1\n2.0.0\n");
         for (int n = 0; n < 2; ++n) {
@@ -3316,17 +3250,15 @@ private slots:
             QCOMPARE(site.checks(), n + 1);
             QCOMPARE(int(s.c->status().phase), int(P::UpToDate));   // nothing newer that may be installed
             QCOMPARE(s.c->status().failedVersion, QStringLiteral("2.0.0"));
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::RolledBack));
-            QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
         }
         Start s(root);
         s.installed = Version{2, 0, 1};
         s.make().start();
         QVERIFY(s.c->status().failedVersion.isEmpty());
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("2.0.1"));
     }
     /// A last-result.txt left over from an earlier failure, while that version or a newer one runs: nothing is said and nothing changes but the file,
-    /// which goes. On afeac02: the running version is named as failed here, and the wall would announce a rollback.
+    /// which goes. On afeac02: the running version is named as failed here.
     void anOldRollbackSaysNothingAboutTheRunningVersion_data() {
         QTest::addColumn<int>("patch");
         QTest::newRow("that version runs") << 0;
@@ -3345,197 +3277,16 @@ private slots:
         s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
         s.make().start();
         QVERIFY(s.c->status().failedVersion.isEmpty());
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
         QVERIFY(s.c->ledger() == before);
         QVERIFY(!QFile::exists(s.updateDir() + QStringLiteral("/last-result.txt")));
     }
-    /// The launcher's file could not be deleted and is read at every start: the notice does not start its day again.
-    /// Before the change: no notice. With the version not compared: red at the second start.
-    void aRollbackReadTwiceIsAnnouncedOnce() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("1.0.0");
-        ledgerOnDisk(root, before);
-        for (int n = 0; n < 2; ++n) {
-            Start s(root);
-            s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
-            s.make().start();
-            QCOMPARE(int(s.c->notice()), int(n == 0 ? UpdateNotice::RolledBack : UpdateNotice::None));
-            for (s.uptime = 0; s.uptime <= 25 * kHour; s.uptime += 60000) s.c->tick();   // a look a minute: a longer gap is not counted (ruling 815)
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-        }
-    }
-    /// 24 hours of the app running, whatever the PC's clock does, and at most an hour more over a restart. The end is told, once.
-    /// Before the change: no notice.
-    void theNoticeEndsAfterADay() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        const std::int64_t minute = 60000;
-        {
-            Start s(root);
-            s.autoOn = false;
-            s.make().start();
-            for (s.uptime = 0; s.uptime <= 10 * kHour + 59 * minute; s.uptime += minute) {
-                if (s.uptime == 5 * kHour) s.clock.advanceMs(72 * kHour);
-                if (s.uptime == 6 * kHour) s.clock.advanceMs(-200 * kHour);
-                s.c->tick();
-            }
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        }
-        Start s(root);   // ten hours are saved, the 59 minutes after them are not
-        s.autoOn = false;
-        s.make().start();
-        QCOMPARE(s.c->ledger().noticeMinutes, 14 * 60);
-        int told = 0;
-        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
-        for (s.uptime = 0; s.uptime < 14 * kHour; s.uptime += minute) s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        QCOMPARE(told, 0);
-        s.uptime = 14 * kHour;   // the 840th minute of being drawn
-        s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-        QCOMPARE(told, 1);
-    }
-
-    // ---- Ruling 815: the notice's day counts only the time in which the wall draws its row ----
-
-    /// A day under a time warning (or under the settings, the slideshow): the note is not drawn, so nothing of its day goes and nothing is written for it. Then
-    /// it is drawn, and it ends after a whole day of that, told once, in 24 writes. Before the change: the note was gone after the first 24 hours of running.
-    void aDayUnderATimeWarningLeavesTheNoteDueInFull() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        BadDisk disk;
-        disk.where = QStringLiteral("update-state.json");
-        storage::DurableFiles counted(disk);
-        bool drawn = false;   // a time warning has the row
-        Start s(root);
-        s.autoOn = false;
-        s.ledgerFiles = &counted;
-        s.noteDrawn = [&] { return drawn; };
-        s.make().start();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        const std::int64_t minute = 60000;
-        const int writtenAtStart = disk.replaced;
-        for (s.uptime = 0; s.uptime <= 30 * kHour; s.uptime += minute) s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
-        QCOMPARE(disk.replaced, writtenAtStart);   // a row nobody saw costs no write
-        int told = 0;
-        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
-        drawn = true;   // the warning ended
-        const std::int64_t from = s.uptime;
-        for (int m = 0; m < 24 * 60; ++m) {   // the first look after it has no earlier one to count from: the last minute is counted at the 1440th
-            s.uptime = from + m * minute;
-            s.c->tick();
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        }
-        QCOMPARE(told, 0);
-        s.uptime = from + 24 * 60 * minute;
-        s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-        QCOMPARE(told, 1);
-        QCOMPARE(disk.replaced - writtenAtStart, 24);   // one write an hour of drawn time; the last one ends it
-        const auto saved = parseLedger(update::test::readAll(root.filePath(QStringLiteral("data/update-state.json"))));
-        QVERIFY(saved.has_value());
-        QCOMPARE(int(saved->notice), int(UpdateNotice::None));
-    }
-
-    /// The row is drawn now and then (an overlay opens, a warning comes and goes): only those minutes count, and the end comes at the very minute that
-    /// the rule says, not before. An interval counts when the row was drawn at both of its looks.
-    void onlyTheDrawnMinutesCount() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        int look = 0;
-        const auto drawnAt = [](int k) { return (k / 7) % 3 != 0 && (k / 50) % 2 == 0; };   // an irregular pattern: drawn about a third of the time
-        Start s(root);
-        s.autoOn = false;
-        s.noteDrawn = [&] { return drawnAt(look); };
-        s.make().start();
-        int shown = 0, endedAt = -1;
-        for (look = 0; look < 12000 && endedAt < 0; ++look) {
-            s.uptime = look * 60000LL;
-            if (look > 0 && drawnAt(look) && drawnAt(look - 1)) ++shown;
-            s.c->tick();
-            if (s.c->notice() == UpdateNotice::None) endedAt = look;
-            else QVERIFY2(shown < kNoticeMinutes, "it must have ended");
-        }
-        QVERIFY(endedAt > 0);
-        QCOMPARE(shown, kNoticeMinutes);   // it ended at the look at which the drawn minutes reached a day, and at no other
-    }
-
-    /// A PC that slept (or an app that stalled) between two looks has not shown the row: a look counts at most two minutes.
-    void aGapBetweenLooksIsNotShownTime() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        Start s(root);
-        s.autoOn = false;
-        s.make().start();
-        const std::int64_t minute = 60000;
-        s.c->tick();
-        s.uptime = 10 * kHour;   // slept
-        s.c->tick();
-        for (int m = 1; m < 1438; ++m) {   // 2 minutes were counted for the gap, then 1437 more are not yet a day
-            s.uptime = 10 * kHour + m * minute;
-            s.c->tick();
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        }
-        s.uptime = 10 * kHour + 1438 * minute;
-        s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-    }
-
-    /// A restart in the middle: what was saved is kept (an hour of drawn time makes a write, and so does any other write of the ledger), what had not been
-    /// is repeated, at most that hour; nothing is lost. What the restarted wall does not draw is not counted either.
-    void aRestartNeitherLosesTheDayNorStartsItAgain() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        const std::int64_t minute = 60000;
-        {
-            Start s(root);
-            s.autoOn = false;
-            s.make().start();
-            for (s.uptime = 0; s.uptime <= 330 * minute; s.uptime += minute) s.c->tick();   // 330 minutes drawn: five hours are saved, the half hour is not
-        }
-        bool drawn = false;
-        Start s(root);
-        s.autoOn = false;
-        s.noteDrawn = [&] { return drawn; };
-        s.make().start();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));   // not announced again, not ended
-        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes - 300);
-        for (s.uptime = 0; s.uptime <= 10 * kHour; s.uptime += minute) s.c->tick();   // ten hours under a warning
-        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes - 300);
-        drawn = true;
-        const std::int64_t from = s.uptime;
-        const int due = kNoticeMinutes - 300;
-        for (int m = 0; m < due; ++m) {
-            s.uptime = from + m * minute;
-            s.c->tick();
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        }
-        s.uptime = from + due * minute;
-        s.c->tick();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-    }
-
-    /// With no note nothing is saved by the looks: noticeMinutes is 0 then, and a threshold of 0 must not mean "save at every look". Not for a ledger that has
-    /// no note, and not for a first install, which has no ledger and must not get one from a tick. Before the fix both were red (a write at every look).
-    void aWallWithoutANoteWritesNothingAtItsLooks() {
+    /// A first install has no ledger and gets none from its looks; a ledger of the running version is not written again by them.
+    void aWallWithNothingToSaveWritesNothingAtItsLooks() {
         for (const bool firstInstall : {false, true}) {
             QTemporaryDir root;
             if (!firstInstall) {
                 UpdateLedger l;
-                l.lastVersion = QStringLiteral("1.0.0");   // the version that runs: nothing to announce
+                l.lastVersion = QStringLiteral("1.0.0");
                 ledgerOnDisk(root, l);
             }
             BadDisk disk;
@@ -3545,7 +3296,6 @@ private slots:
             s.autoOn = false;
             s.ledgerFiles = &counted;
             s.make().start();
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
             const int writtenAtStart = disk.replaced;
             for (s.uptime = 0; s.uptime < 100 * 60000; s.uptime += 60000) s.c->tick();
             QCOMPARE(disk.replaced, writtenAtStart);
@@ -3553,48 +3303,8 @@ private slots:
         }
     }
 
-    /// A PC used less than an hour a day never reaches the hourly save, so a clean quit saves what was shown, once: 50 minutes a day end the note on the
-    /// 29th day of use (the last 40 minutes end it at a look), not never. A quit with no note, or with less than a minute unsaved, writes nothing.
-    void aCleanQuitSavesTheShownTime() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        BadDisk disk;
-        disk.where = QStringLiteral("update-state.json");
-        storage::DurableFiles counted(disk);
-        int sessions = 0;
-        for (; sessions < 40; ++sessions) {
-            Start s(root);
-            s.autoOn = false;
-            s.ledgerFiles = &counted;
-            s.make().start();
-            if (s.c->notice() == UpdateNotice::None) break;
-            const int written = disk.replaced;
-            for (s.uptime = 0; s.uptime <= 50 * 60000; s.uptime += 60000) s.c->tick();
-            if (sessions == 28) {   // 40 minutes are left of the day: the look that reaches them saves, and ends it, with no quit
-                QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-                continue;
-            }
-            QCOMPARE(disk.replaced, written);   // fifty minutes: no hourly write
-            s.c->saveShownTime();
-            QCOMPARE(disk.replaced, written + 1);
-            s.c->saveShownTime();
-            QCOMPARE(disk.replaced, written + 1);   // nothing more is unsaved
-            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        }
-        QCOMPARE(sessions, 29);   // the 30th start finds it over
-        const int written = disk.replaced;
-        Start s(root);
-        s.ledgerFiles = &counted;
-        s.make().start();
-        s.c->saveShownTime();
-        QCOMPARE(disk.replaced, written);   // no note: a quit writes nothing
-    }
-
-    /// Rolled back to 1.0.2 (or to any build that reads eight keys): the ledger of this build, with a note in it, reads there as it did before the note
-    /// existed, and so does one without a note. The new count is the key the note already had, so there is no new key at all. An older ledger of this
-    /// build, which counted running minutes in the same key, reads here as it read: the same minutes, now drawn minutes.
+    /// Rolled back to 1.0.2 (or to any build that reads eight keys): the ledger of this build reads there as it did. A ledger of 1.0.3 to 1.0.8, which kept a
+    /// notice for the wall in it, reads here without the notice (ruling 893), and the two keys go with the next save.
     void aRolledBackWallReadsTheLedger() {
         UpdateLedger l;
         l.version = QStringLiteral("1.0.4");
@@ -3607,8 +3317,6 @@ private slots:
         const UpdateLedger plain = l;
         l.lastVersion = QStringLiteral("1.0.3");
         l.failedVersion = QStringLiteral("1.0.4");
-        l.notice = UpdateNotice::RolledBack;
-        l.noticeMinutes = 777;
         for (const UpdateLedger& one : {plain, l}) {
             const auto old = read102(renderLedger(one));
             QVERIFY(old.has_value());
@@ -3620,63 +3328,30 @@ private slots:
             QCOMPARE(old->lastArmNight, plain.lastArmNight);
             QCOMPARE(old->stagedAtMs, plain.stagedAtMs);
         }
-        // the ledger of this build before the change, as it stands on a disk (a note, 600 minutes of it left, no other key that is new)
+        // the ledger of this build before the change, as it stands on a disk (a notice, 600 minutes of it left)
         const QByteArray onDisk =
             "{\n \"format\": 1,\n \"version\": \"\",\n \"buildsCut\": 0,\n \"discards\": 0,\n \"badDownloads\": 0,\n \"fullOnly\": false,\n"
             " \"lastArmNight\": -1,\n \"stagedAtMs\": -1,\n \"lastVersion\": \"1.1.0\",\n \"failedVersion\": \"\",\n \"notice\": \"updated\",\n \"noticeMinutes\": 600\n}\n";
         const auto read = parseLedger(onDisk);
         QVERIFY(read.has_value());
-        QCOMPARE(int(read->notice), int(UpdateNotice::Updated));
-        QCOMPARE(read->noticeMinutes, 600);
+        QCOMPARE(read->lastVersion, QStringLiteral("1.1.0"));
         // the keys it writes are the keys it wrote, and the ones 1.0.4 adds (ruling 672: the stamp's version; row 56: the operator's request; ruling 855:
         // format 1 kept, keys only added)
         QStringList keys = QJsonDocument::fromJson(renderLedger(*read)).object().keys();
         keys.sort();
-        QCOMPARE(keys, (QStringList{"badDownloads", "buildsCut", "discards", "failedVersion", "format", "fullOnly", "lastArmNight", "lastVersion", "notice",
-                                    "noticeMinutes", "requestHold", "requestVersion", "stagedAtMs", "stagedVersion", "version"}));
+        QCOMPARE(keys, (QStringList{"badDownloads", "buildsCut", "discards", "failedVersion", "format", "fullOnly", "lastArmNight", "lastVersion",
+                                    "requestHold", "requestVersion", "stagedAtMs", "stagedVersion", "version"}));
         QVERIFY(read102(onDisk).has_value());
     }
 
-    /// A notice that cannot be saved is not shown: on a full disk it would come back at every start. Once the ledger can be saved, it shows.
-    /// Before the change: no notice. With the save not asked about: red at the first line.
-    void aNoticeThatCannotBeSavedIsNotShown() {
-        QTemporaryDir root;
-        UpdateLedger before;
-        before.lastVersion = QStringLiteral("0.9.0");
-        ledgerOnDisk(root, before);
-        BadDisk disk;
-        disk.failures = 1000;
-        disk.where = QStringLiteral("update-state.json");
-        storage::DurableFiles onBadDisk(disk);
-        Start s(root);
-        s.ledgerFiles = &onBadDisk;
-        s.make().start();
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
-        int told = 0;
-        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
-        s.uptime = 30 * kHour;
-        s.c->tick();
-        disk.failures = 0;
-        s.c->checkNow();   // saves
-        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
-        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
-        QCOMPARE(told, 1);
-    }
-    /// A hand-edited or damaged ledger changes words at most: what is no version is not shown, a longer notice is cut to a day, an unknown kind is none.
-    void theNoticeKeysAreRead() {
+    /// A hand-edited or damaged ledger never reaches the screen: what is no version is not shown.
+    void aFailedVersionThatIsNoVersionIsNotShown() {
         UpdateLedger l;
         l.lastVersion = QStringLiteral("1.0.3");
         l.failedVersion = QStringLiteral("1.0.4");
-        l.notice = UpdateNotice::RolledBack;
-        l.noticeMinutes = 61;
         const QByteArray good = renderLedger(l);
         QVERIFY(parseLedger(good) && *parseLedger(good) == l);
-        const auto with = [&](const char* from, const char* to) { return *parseLedger(QByteArray(good).replace(from, to)); };
-        QCOMPARE(with("1.0.4", "call 555").failedVersion, QString());
-        QCOMPARE(with("61", "999999").noticeMinutes, kNoticeMinutes);
-        QCOMPARE(int(with("61", "-5").notice), int(UpdateNotice::None));
-        QCOMPARE(int(with("rolled-back", "other").notice), int(UpdateNotice::None));
-        QCOMPARE(with("rolled-back", "other").noticeMinutes, 0);
+        QCOMPARE(parseLedger(QByteArray(good).replace("1.0.4", "call 555"))->failedVersion, QString());
     }
 };
 

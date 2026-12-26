@@ -29,8 +29,6 @@ QString timeTabName();                   // the name of the settings tab where t
 QString restoreIncomplete();             // a backup restore was cut off: open the settings and run it again (same wording as settings::restoreIncompleteNotice())
 QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
 QString securityFile();                  // UX-B6 (ruling 817): the security file cannot be read; F3 then «نسيت الرقم السري؟» leads to the help, or the support
-QString updateDone();                    // D8: the app was updated; nothing to do. No version number: settings say which
-QString updateRolledBack();              // D8: the new version did not work and the old one runs again; nothing to do
 QString timeZoneWarning();                // Windows' zone is not the mosque's: says F3, then the time tab (ruling 625; it does not say the prayer times are wrong)
 QString noTimeSourceWarning();            // the zone data did not load: reinstall or call support (nothing in the settings can fix it; ruling 105)
 QString clockDoubtWarning();              // nobody confirmed the time, and it may be wrong: says F3, then the time tab. Never "the date is old" (UX-D26)

@@ -92,8 +92,8 @@ private:
 
     void paintName(QPainter* p, const WallState& s, const WallLayout& L, const QColor& ink);
     void paintPrayers(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal);
-    void paintNotice(QPainter* p, const Slot& slot, const QString& text, bool triangle, const WallPalette& pal);
-    void paintNotices(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal);
+    void paintNotice(QPainter* p, const Slot& slot, const QString& text);
+    void paintNotices(QPainter* p, const WallState& s, const WallLayout& L);
     void paintBottom(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal, const BannerFrame& banner);
     void paintLogo(QPainter* p, const WallLayout& L);
 
