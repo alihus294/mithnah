@@ -73,7 +73,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .btn:active { transform: scale(0.98); }
 .btn:focus-visible, summary:focus-visible, .item:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }   /* aria-disabled: a button that must not lose the focus it has */
 .btn--primary { background: var(--highlight); border-color: var(--highlight); color: var(--ground); }
 .btn--danger { color: var(--danger); border-color: var(--danger); }
 .btn--danger.armed { background: var(--danger-fill); color: var(--ink); }
@@ -87,6 +87,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 #ss-next, #tr-next { min-height: 72px; }
 
 .row { display: flex; gap: 10px; margin-top: 10px; }
+.row--font { align-items: center; }
+.row--font .btn { padding-inline: 4px; }
+#ss-font { font-weight: 700; min-width: 3em; text-align: center; }
 .row--wrap { flex-wrap: wrap; margin: 12px 14px; }
 .row--seg { gap: 6px; }
 /* a row of two or three buttons with long labels (the two-button rows that clipped at 320 and 360 px with larger text: F6, D1): each button is at least its whole label, or the row's width if the label is longer;

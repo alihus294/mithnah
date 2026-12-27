@@ -53,3 +53,48 @@ test('page text: nothing at all for a blanked wall, a page the wall could not se
   await expect(box).toBeHidden();
   await expect(page.locator('#ss-controls')).toBeHidden();
 });
+
+test('text size: a step each way with the wall\'s percentage, the two ends, one command at a time, and the wall\'s own change', async ({ page, wall }) => {
+  await openOnCtrl(page, wall);
+  const pct = page.locator('#ss-font');
+  const larger = page.getByRole('button', { name: 'تكبير الخط' });
+  const smaller = page.getByRole('button', { name: 'تصغير الخط' });
+  const sent = () => wall.mock.commands.filter((c) => c.type === 'slideshow.font').length;
+  await expect(pct).toHaveText('١٠٠٪');
+  await larger.click();
+  await expect(pct).toHaveText('١١٥٪');
+  await expect(larger).toBeFocused();
+  await smaller.click();
+  await expect(pct).toHaveText('١٠٠٪');
+
+  wall.mock.delayNext = { type: 'ack', ms: 400 };                  // a slow wall: the buttons wait, a second tap sends nothing
+  const before = sent();
+  await larger.click();
+  await expect(larger).toBeDisabled();
+  await expect(smaller).toBeDisabled();
+  await larger.click({ force: true });
+  await expect(larger).toBeEnabled();
+  expect(sent()).toBe(before + 1);
+
+  wall.mock.wallFont(200);                                         // the wall's own buttons
+  await expect(pct).toHaveText('٢٠٠٪');
+  await expect(larger).toBeDisabled();
+  await expect(smaller).toBeEnabled();
+  await larger.click({ force: true });
+  expect(sent()).toBe(before + 1);
+  wall.mock.wallFont(70);
+  await expect(pct).toHaveText('٧٠٪');
+  await expect(smaller).toBeDisabled();
+  await expect(larger).toBeEnabled();
+});
+
+test('text size: refused when the wall closed the deck first (no_deck), said where errors are said', async ({ page, wall }) => {
+  await openOnCtrl(page, wall);
+  wall.mock.holdPushes = true;
+  await wall.wallDo('close');
+  await page.click('#ss-larger');
+  await expect(page.locator('#toast')).toContainText('لا يوجد عرض مفتوح');
+  await expect(page.locator('#ss-larger')).toBeEnabled();
+  wall.mock.releasePushes();
+  await expect(page.locator('#ss-controls')).toBeHidden();
+});

@@ -441,7 +441,7 @@
   }
 
   /** A command with the standard reaction: ok text on ack, messageAr on error. */
-  function cmd(type, payload, okText, onResult) {
+  function cmd(type, payload, okText, onResult, onTimeout) {
     return send(type, payload, function (m) {
       if (m.type === 'error') {
         if (onResult && onResult(m) === true) return;
@@ -450,7 +450,7 @@
         if (okText) toast(okText, false);
         if (onResult) onResult(m);
       }
-    });
+    }, onTimeout);
   }
 
   function onFrame(text) {
@@ -825,6 +825,26 @@
 
   // ---------------------------------------------------------------- controls
   function setBtn(id, enabled) { $(id).disabled = !enabled; }
+  /** A button or list that waits for its command, or can do no more: marked disabled, not `disabled`, so it keeps the focus. Its taps are ignored by who reads it (held). */
+  function hold(id, waiting, off) {
+    var el = $(id);
+    if (waiting) el.setAttribute('aria-busy', 'true'); else el.removeAttribute('aria-busy');
+    el.setAttribute('aria-disabled', waiting || off ? 'true' : 'false');
+  }
+  function held(el) { return el.getAttribute('aria-disabled') === 'true'; }
+  /** Sends a command that holds its controls until the wall answers (or does not). */
+  function sendHolding(key, type, payload, onResult) {
+    var rid = cmd(type, payload, null, function (m) { renderControls(); return onResult && onResult(m); }, renderControls);
+    if (rid) busy[key] = rid;
+    renderControls();
+  }
+  function onFontTap(id, step) {
+    $(id).addEventListener('click', function (ev) {
+      if (!held(ev.currentTarget) && !inFlight('ss-font')) sendHolding('ss-font', 'slideshow.font', { step: step });
+    });
+  }
+  onFontTap('ss-smaller', -1);
+  onFontTap('ss-larger', 1);
 
   // The page on the wall (ruling 901). Sacred text: each string goes into its own element as it came, never trimmed, cut or changed. Redrawn only when it differs.
   var pageShown = '';
@@ -859,6 +879,10 @@
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
     renderPageText(has ? s.pageText : null);
+    var pct = has ? s.fontPercent : 100;
+    $('ss-font').textContent = C.toArabicDigits(pct) + '٪';
+    hold('ss-smaller', inFlight('ss-font'), pct <= 70);
+    hold('ss-larger', inFlight('ss-font'), pct >= 200);
     var ids = ['ss-prev', 'ss-next', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
