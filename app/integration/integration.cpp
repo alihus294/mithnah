@@ -843,7 +843,7 @@ void Integration::resetPinFromUsb(bool shownUsable) {
         return;
     }
     closePinPrompts();
-    lookAtSecurityFile(true);   // the store reads now: the row goes with the toast, not at the next look
+    lookAtSecurityFile(true);   // the store reads now: known with the toast, not at the next look
     shell::ToastSpec t;
     t.key = QStringLiteral("pin-reset");
     t.title = strings::resetDoneTitle();
@@ -938,7 +938,7 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         watchFirewall(*h);
         watchUsb();
         lookAtSecurityFile();   // UX-B6
-        // whatever made the store read again (a prompt's retry, the reset, a card that closed) may have mended it: the row goes without waiting for the slow look
+        // whatever made the store read again (a prompt's retry, the reset, a card that closed) may have mended it: known without waiting for the slow look
         connect(&h->overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { lookAtSecurityFile(true); });
         // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
         if (auto* library = library::LibraryService::find(&h->window)) {
@@ -952,9 +952,13 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
 void Integration::watchSettings(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
     auto open = std::make_shared<QPointer<settings::SettingsOverlay>>();
-    const auto passed = [open] { return *open && (*open)->gateStatus().open(); };
-    connect(&host.overlays(), &shell::OverlayManager::opened, &host.window, [this, h, open, passed](const QString& id) {
+    // Only one warning stands on the wall. The one about an older backup is done with when the operator opened the settings from it: behind another (a time in doubt)
+    // he has not read it yet, and it takes the row when that one goes. Asked at the opening: during the visit the row may change behind the screen.
+    auto said = std::make_shared<bool>(false);
+    const auto passed = [open, said] { return *said && *open && (*open)->gateStatus().open(); };
+    connect(&host.overlays(), &shell::OverlayManager::opened, &host.window, [this, h, open, said, passed](const QString& id) {
         if (id != QLatin1String(shell::ids::kSettings)) return;
+        *said = controller_ && wall::noticeRowFor(controller_->state()) == wall::NoticeRow::RestoreWarning;
         *open = qobject_cast<settings::SettingsOverlay*>(h->overlays().find(id));   // not findChild: a closed one may still wait for its deletion
         if (passed()) guard_->settingsOpened();
     });

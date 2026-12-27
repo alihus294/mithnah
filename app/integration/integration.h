@@ -63,10 +63,10 @@ struct IntegrationOptions {
     int usbPollMs = 3000;
     /// One second of the wait for a security file that is only busy (rulings 665, 670); tests make it short.
     int pinRereadSecondMs = 1000;
-    /// UX-B6 (ruling 817): how often the wall looks whether the security file can be read while it reads (the store reads no file then). 0: no periodic look;
+    /// UX-B6 (ruling 817): how often the app looks whether the security file can be read while it reads (the store reads no file then). 0: no periodic look;
     /// the look at the start and the re-reads of a file that turns out busy still happen (tests that count the store's own reads).
     int securityWatchMs = 15000;
-    /// How often it looks once the row is shown: every failed read of the store writes a warning to the log, so this is slow (5 minutes), and the row goes sooner
+    /// How often it looks once the file is known to be unreadable: every failed read of the store writes a warning to the log, so this is slow (5 minutes), and it is known sooner
     /// when something makes the store read again (the forgotten-PIN reset, an overlay closing: lookAtSecurityFile(true)).
     int securityRowWatchMs = 300000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
@@ -127,9 +127,9 @@ private:
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
     void runDetached(std::function<bool()> work, std::function<void(bool)> done);
     void watchUsb();
-    /// UX-B6 (rulings 817, 665): the wall's row for a security file that cannot be read. One look now and one every securityWatchMs; a file that is only busy is read
-    /// again at 1, 3, 6 and 10 seconds first (the wait of the forgotten-PIN question), so a file busy at the start never flashes the row; a damaged or newer one is
-    /// read once more and said at once. The row goes when the store reads again, with no countdown.
+    /// UX-B6 (rulings 817, 665): a security file that cannot be read, for the log (the PIN prompt says it, not the wall: ruling 896). One look now and one every securityWatchMs; a file that is only busy is read
+    /// again at 1, 3, 6 and 10 seconds first (the wait of the forgotten-PIN question), so a file busy at the start is never reported; a damaged or newer one is
+    /// read once more and reported at once, until the store reads again.
     /// `external`: asked by something that made the store read (not by the timer): it never counts as one of the quiet re-reads, and the timer chain is the same one.
     void lookAtSecurityFile(bool external = false);
     /// What one look at the drives found (made on the worker, read on the UI thread).
@@ -189,7 +189,7 @@ private:
     QTimer pinWaitTimer_;
     QTimer securityTimer_;         ///< the next look at the security file (lookAtSecurityFile)
     int securityLooks_ = 0;        ///< how many looks have been made (a test counts them to see that the timer keeps one chain)
-    int securityReads_ = -1;       ///< -1: the file reads; n >= 0: re-reads done since it was first found unreadable (the row waits for kPinRereads of them)
+    int securityReads_ = -1;       ///< -1: the file reads; n >= 0: re-reads done since it was first found unreadable (reported after kPinRereads of them)
     int pinStickLook_ = 0;         ///< counts the looks for the open card: an answer of an earlier one is dropped
     std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it

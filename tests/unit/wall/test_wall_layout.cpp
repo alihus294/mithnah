@@ -135,7 +135,8 @@ private slots:
         QVERIFY2(bad.isEmpty(), qPrintable(bad));
     }
 
-    /// Ruling 896: the largest text size is larger where it matters. Every time, waiting and next, is at least 1.15 of its size at "large".
+    /// Ruling 896: the largest text size is larger where it matters. Every time, waiting and next, is at least 1.15 of its size at "large"
+    /// with the 12-hour clock. More hours of two digits leave less room: at least 1.08 with the 24-hour clock.
     void xLargeEnlargesTheTimes() {
         for (const QSize& size : kSizes)
             for (const auto& day : kDays)
@@ -144,6 +145,7 @@ private slots:
                     in.size = size;
                     in.next = next;
                     in.timeEms = widths(day);
+                    const double large24Scale = in.textScale;
                     const WallLayout large = computeLayout(in);
                     in.textScale = 1.5;
                     const WallLayout most = computeLayout(in);
@@ -151,6 +153,13 @@ private slots:
                     for (int i = 0; i < 5; ++i)
                         QVERIFY2(most.cells[i].time.px >= 1.15 * large.cells[i].time.px,
                                  qPrintable(nameOf(in) + QStringLiteral(": time %1 is %2 against %3").arg(i).arg(most.cells[i].time.px).arg(large.cells[i].time.px)));
+                    in.timeEms = widths(QStringList{QStringLiteral("٤:٢٨"), QStringLiteral("٥:٤٦"), QStringLiteral("١١:٤٤"), QStringLiteral("١٨:٣٨"), QStringLiteral("٢٣:٠٦")});
+                    const WallLayout most24 = computeLayout(in);
+                    in.textScale = large24Scale;
+                    const WallLayout large24 = computeLayout(in);
+                    for (int i = 0; i < 5; ++i)
+                        QVERIFY2(most24.cells[i].time.px >= 1.08 * large24.cells[i].time.px,
+                                 qPrintable(nameOf(in) + QStringLiteral(": 24-hour time %1 is %2 against %3").arg(i).arg(most24.cells[i].time.px).arg(large24.cells[i].time.px)));
                 }
     }
 

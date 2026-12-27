@@ -277,7 +277,7 @@ private slots:
         QCOMPARE(int(groups.size()), 1);
         QCOMPARE(groups[0], kGroupMasthead);
         const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY2(one.notice, "it takes the shared notice row");
+        QVERIFY2(one.notice, "it takes the one notice row");
         // the older-backup warning joins: still one row, and the incomplete one has it
         groups.clear();
         c->setRestoreWarning(true);

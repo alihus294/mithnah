@@ -1382,6 +1382,30 @@ private slots:
         QVERIFY(!readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));
     }
 
+    /// One warning at a time: while the time is in doubt the older backup is not spoken of, so opening the settings then does not end its warning.
+    void anUnseenRestoreWarningOutlivesAVisitForTheTime() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
+        writeAll(data.filePath(QStringLiteral("config.json.last-good")), "ruined");
+        App a(full_.path(), data.path());
+        const QString settings = QString::fromLatin1(shell::ids::kSettings);
+        QTRY_VERIFY(a.notice());
+        const int zone = a.clock.read().osOffsetSeconds;
+        a.clock.setOsOffsetSeconds(zone - 3600);
+        a.wall().tick();
+        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::Time));
+        QVERIFY(a.win().overlays()->open(settings));
+        a.clock.setOsOffsetSeconds(zone);   // mended during the visit
+        a.wall().tick();
+        a.win().overlays()->forceClose(settings);
+        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreWarning));
+        QVERIFY(readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));
+        QVERIFY(a.win().overlays()->open(settings));   // from the row that says it
+        QVERIFY(!a.notice());
+        QVERIFY(!readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));
+    }
+
     void everyTextHasItsGlyphs() {
         for (const QString& s : strings::all()) QCOMPARE(text::layoutText(s, text::uiStyle(30), 2000).stats().missing, 0);
     }
