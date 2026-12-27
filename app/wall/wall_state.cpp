@@ -25,8 +25,6 @@ QString prayersMissingText(PrayerAvailability a) {
     return QString();
 }
 
-bool isMartyrdom(const EventLine& e) { return e.today && e.kind == strings::eventKindShahadah(); }
-
 namespace {
 /// A title of two parts whose second begins with the first ("X — X of so and so") says it twice: the second part says it all. "ال" on the first makes no difference.
 QString titleOnce(const QString& title) {

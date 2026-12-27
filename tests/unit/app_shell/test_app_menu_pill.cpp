@@ -1,10 +1,11 @@
-// «القائمة» on the wall (ruling 887): the rectangle a hand can press, one pure function of the window, and the word in it, plain text with nothing behind it,
+// «القائمة» on the wall (ruling 887): the rectangle a hand can press, one pure function of the window, and the mark and the word in it, with nothing behind them,
 // in the colour the wall sets for its plate.
 #include <QtTest>
 
 #include <QImage>
 #include <QPainter>
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "fonts/font_set.h"
@@ -43,9 +44,9 @@ private slots:
         QVERIFY(shell::menuPillRect(QSize(1366, 768)) != shell::menuPillRect(QSize(1280, 720)));
     }
 
-    /// The word is drawn in the colour it is given, inside the rectangle at every window and text size, and nothing else is painted: every changed pixel lies
+    /// The word and the three lines at its right are drawn in the colour they are given, inside the rectangle at every window and text size, and nothing else is painted: every changed pixel lies
     /// between the background and that colour.
-    void theWordIsPlainTextInsideTheRectangle() {
+    void theMarkAndTheWordStandInsideTheRectangle() {
         const QColor ground(0x10, 0x30, 0x28), colour(0xcf, 0xdc, 0xcd);
         for (const QSize& size : {QSize(1920, 1080), QSize(1280, 720), QSize(1024, 768), QSize(3840, 2160)})
             for (double scale : {1.0, 1.25, 1.5}) {
@@ -66,6 +67,20 @@ private slots:
                     }
                 const QString why = QStringLiteral("%1x%2 scale %3: %4 solid, %5 outside, %6 foreign").arg(size.width()).arg(size.height()).arg(scale).arg(solid).arg(outside).arg(foreign);
                 QVERIFY2(solid >= 30 && outside == 0 && foreign == 0, qPrintable(why));
+                // the three lines: the column of pixels through the middle of the mark, near the right end of what is drawn, crosses ink three times
+                int right = 0;
+                for (int y = r.top(); y <= r.bottom(); ++y)
+                    for (int x = r.left(); x <= r.right(); ++x)
+                        if (img.pixel(x, y) != ground.rgb()) right = std::max(right, x);
+                const int middle = right - static_cast<int>(0.36 * 54 * r.height() / 96.0 * scale / 1.25);
+                int lines = 0;
+                bool ink = false;
+                for (int y = r.top(); y <= r.bottom(); ++y) {
+                    const bool here = img.pixel(middle, y) != ground.rgb();
+                    if (here && !ink) ++lines;
+                    ink = here;
+                }
+                QCOMPARE(lines, 3);
             }
     }
 };

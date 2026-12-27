@@ -211,6 +211,27 @@ private slots:
         }
     }
 
+    /// Finding 14: every event of today has the same large line, whatever its kind; a coming one keeps the ordinary line.
+    void everyEventOfTodayIsLarge() {
+        WallPainter painter;
+        WallState s = ordinary();
+        s.hasEvent = true;
+        s.event = EventLine();
+        s.event.title = QStringLiteral("عيد الفطر المبارك");
+        for (const QString& kind : {strings::eventKindEid(), strings::eventKindShahadah(), strings::eventKindWiladah(), strings::eventKindOther()}) {
+            s.event.today = true;
+            s.event.kind = kind;
+            paint(&painter, s, QSize(1920, 1080), 1.25);
+            QVERIFY2(painter.lastPx(TextRole::Bottom) == 72, qPrintable(kind));
+        }
+        s.event.today = false;
+        s.event.kind.clear();
+        s.event.daysLabel = QStringLiteral("بعد ٧ أيام");
+        s.event.daysAway = 7;
+        paint(&painter, s, QSize(1920, 1080), 1.25);
+        QCOMPARE(painter.lastPx(TextRole::Bottom), 54);
+    }
+
     /// The clock is three runs, hours, colon, minutes, left to right as a time is read, the colon clear of the digits; it stays inside its box with its drift.
     /// The colon is two round dots in the soft colour, much smaller than a zero («١٠:٠٠»).
     void theClockIsThreeRunsInOrder() {

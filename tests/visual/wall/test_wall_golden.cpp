@@ -61,7 +61,6 @@ private slots:
         QVERIFY(by["day"].look == wall::Look::Day && by["maghrib"].look == wall::Look::Maghrib && by["night"].look == wall::Look::Night && by["mourning"].look == wall::Look::Mourning);
         QVERIFY(by["eid"].look == wall::Look::Day && by["wiladah"].look == wall::Look::Day);
         for (const char* n : {"mourning", "eid", "wiladah", "crowded"}) QVERIFY2(by[n].hasEvent && by[n].event.today, n);
-        QVERIFY(wall::isMartyrdom(by["mourning"].event) && !wall::isMartyrdom(by["eid"].event));
         QVERIFY2(by["day"].hasEvent && !by["day"].event.today, "an ordinary day shows a coming event");
         QVERIFY(by["near-event"].event.daysAway == 7 && by["near-event"].secondTurn);
         QCOMPARE(by["day"].wallClock, QStringLiteral("١٠:٢٤"));

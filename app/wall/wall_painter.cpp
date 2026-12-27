@@ -295,10 +295,8 @@ void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout&
     const double linePx = two ? L.bottomLine.px * design::kBottom / design::kBottomTwoLines : L.bottomLine.px;   // of a line that stands alone
     switch (bottomLineOf(s, banner.visible)) {
         case BottomLine::TodayEvent: {
-            Slot slot = isMartyrdom(s.event) ? L.bottomLarge : L.bottomLine;
-            if (!isMartyrdom(s.event)) slot.px = linePx;
             const QString text = withHonorific(s.event, eventLineText(s.event));
-            line(text, true, slot, fitPx(text, true, slot), pal.highlight);
+            line(text, true, L.bottomLarge, fitPx(text, true, L.bottomLarge), pal.highlight);
             break;
         }
         case BottomLine::ComingEvent: {

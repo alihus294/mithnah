@@ -543,7 +543,6 @@ private slots:
         e.kind = strings::eventKindShahadah();
         e.title = QStringLiteral("شهادة الإمام موسى الكاظم عليه السلام");
         QCOMPARE(eventLineText(e), e.title);
-        QVERIFY(isMartyrdom(e));
         e.kind = strings::eventKindEid();
         e.title = QStringLiteral("يوم الغدير");
         QCOMPARE(eventLineText(e), QStringLiteral("عيد: يوم الغدير"));
@@ -557,7 +556,6 @@ private slots:
         QCOMPARE(eventLineText(twice), QStringLiteral("بعد ٣٣ يوماً: أربعين الإمام الحسين"));
         twice.title = QStringLiteral("ليلة القدر — ليلة الضربة");   // two different things: both stay
         QCOMPARE(eventLineText(twice), QStringLiteral("بعد ٣٣ يوماً: ليلة القدر — ليلة الضربة"));
-        QVERIFY(!isMartyrdom(e));
         e.today = false;
         e.daysLabel = daysLabel(33);
         QCOMPARE(eventLineText(e), QStringLiteral("بعد ٣٣ يوماً: يوم الغدير"));

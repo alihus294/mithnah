@@ -24,7 +24,7 @@ inline constexpr double kMosque = 72, kMosqueLong = 48, kMosqueLongest = 40;
 inline constexpr double kDate = 72, kGregorian = 54;
 inline constexpr double kCellName = 72, kCellNameMost = 76, kCellTime = 136;   // a waiting name takes no more: the room is the times'
 inline constexpr double kNextName = 88, kNextTime = 192, kRemaining = 74;
-inline constexpr double kBottom = 54, kMartyrdom = 72, kBottomTwoLines = 48;
+inline constexpr double kBottom = 54, kTodayEvent = 72, kBottomTwoLines = 48;
 inline constexpr double kNotice = 64;   // a warning is read from across the hall: the same at every text size
 inline constexpr double kUnavailable = 68;
 inline constexpr double kNextWidth = 572;                         // of the remaining time under the next prayer's
@@ -100,7 +100,7 @@ struct WallLayout {
     double unavailablePx = 0;
     QRectF bottom;                    ///< the bottom line's whole area, both lines of an announcement
     Slot bottomLine, bottomUpper;     ///< its line, and the line above it for an announcement in two
-    Slot bottomLarge;                 ///< a martyrdom
+    Slot bottomLarge;                 ///< an event of today
     QRectF bottomClose;               ///< the announcement's close mark
     QRectF menu;                      ///< the shell's «القائمة» (shell::menuPillRect)
 

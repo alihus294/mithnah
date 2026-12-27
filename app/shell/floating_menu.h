@@ -1,6 +1,6 @@
 // The floating menu: the word "القائمة" in the bottom corner (the end side in RTL) that opens a list of everything the F-keys do, so a
 // caretaker who never learned a shortcut can still reach settings, the library, the tracker, pairing, help and quit with the mouse or a
-// finger. It is plain text on the wall, with nothing behind it (ruling 887). Entries whose overlay has no factory are not
+// finger. It is a mark and a word on the wall, with nothing behind them (ruling 887). Entries whose overlay has no factory are not
 // shown; "quit" always is. The open list is an ordinary overlay (level kMenu), so Esc and click-outside close it and any other overlay
 // opening closes it too.
 #pragma once
@@ -26,8 +26,8 @@ namespace mithnah::shell {
 /// includes the wall; the wall includes this.
 QRect menuPillRect(QSize window);
 
-/// Paints the label into `rect` (menuPillRect, or the widget's own rectangle): plain text on whatever is behind it, in the middle of the rectangle's width, on
-/// the baseline the wall's bottom line stands on. FloatingMenu::paintEvent and the tests call this one function.
+/// Paints the label into `rect` (menuPillRect, or the widget's own rectangle): three lines, the mark of a menu, and the word after them (ruling 896), on whatever
+/// is behind them, in the middle of the rectangle's width, on the baseline the wall's bottom line stands on. FloatingMenu::paintEvent and the tests call this one function.
 void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double textScale);
 
 struct MenuEntry {

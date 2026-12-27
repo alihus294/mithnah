@@ -48,8 +48,6 @@ TimeWarning timeWarningFor(unsigned timeWarningBits);
 /// "بعد ٣٣ يوماً: ..." with the title.
 struct EventLine;
 QString eventLineText(const EventLine& event);
-/// Today's event is a martyrdom: the line is drawn at its largest.
-bool isMartyrdom(const EventLine& event);
 
 /// The sentence in the place of the prayer times; empty for Available.
 QString prayersMissingText(PrayerAvailability prayers);

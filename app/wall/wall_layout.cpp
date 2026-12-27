@@ -96,7 +96,7 @@ WallLayout computeLayout(const LayoutInput& in) {
     const double closeW = in.announcement ? 76 : 0;
     L.bottom = rect(textLeft, bottomTop, textW, lineBottom - bottomTop);
     L.bottomLine = slot(textLeft, two ? lineTop + 4 : bottomTop, textW, lineBottom - (two ? lineTop + 4 : bottomTop), lastBase, kBottom * k);
-    L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kMartyrdom), kMartyrdom * k);
+    L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kTodayEvent), kTodayEvent * k);
     if (in.announcement) {
         L.bottomClose = rect(textLeft, lastBase - 52, 64, 64);
         const QRectF line = rect(textLeft + closeW, bottomTop, textW - closeW, lineBottom - bottomTop);

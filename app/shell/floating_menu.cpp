@@ -164,9 +164,17 @@ void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double
     const double unit = rect.height() / 96;
     const int px = std::max(6, static_cast<int>(54 * unit * textScale / 1.25));
     text::TextStyle style = text::uiStyle(px, color);
+    style.align = Qt::AlignLeft;
     const text::LaidText laid = text::layoutText(strings::menuTrigger(), style, rect.width(), 1);
+    const double word = laid.lineWidth(0), gap = 0.32 * px, mark = 0.72 * px, base = rect.bottom() - 47.3 * unit;
+    const double left = rect.center().x() - (word + gap + mark) / 2;
+    p->save();
     p->setRenderHint(QPainter::Antialiasing);
-    laid.paint(p, QPointF(rect.left(), rect.bottom() - 47.3 * unit - laid.geometry().baseline()));
+    laid.paint(p, QPointF(left - laid.lineInset(0), base - laid.geometry().baseline()));
+    const double stroke = 0.08 * px, from = left + word + gap + stroke / 2, to = from + mark - stroke;
+    p->setPen(QPen(color, stroke, Qt::SolidLine, Qt::RoundCap));
+    for (const double up : {0.06, 0.31, 0.56}) p->drawLine(QPointF(from, base - up * px), QPointF(to, base - up * px));
+    p->restore();
 }
 
 void FloatingMenu::relayout() {
