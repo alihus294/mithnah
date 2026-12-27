@@ -220,6 +220,25 @@ private slots:
         QCOMPARE(slides, (QVector<int>{1, 3, 4, 6, 6, 7}));
     }
 
+    /// Finding 2: «كُلَّ شَيْءٍ» stood alone on the second line. A phrase keeps its number of lines, and they are of about the same length.
+    void theLastWordsOfAPhraseDoNotStandAlone() {
+        QVERIFY(fonts::loadReadingFont().ok());
+        const auto g = slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0);
+        content::Deck d = makeDeck(QStringLiteral("b"), 0, false);
+        content::Slide s;
+        s.kind = QStringLiteral("text");
+        s.ar = QStringLiteral("اَللّٰهُمَّ اِنِّي اَسْاَلُكَ بِرَحْمَتِكَ الَّتِي وَسِعَتْ كُلَّ شَيْءٍ");
+        d.slides.append(s);
+        const text::TextStyle style = text::readingStyle(g.pixelSize);
+        QCOMPARE(text::layoutText(s.ar, style, g.stage.width()).lineCount(), 2);
+        const QVector<Page> pages = slideshow::TextPaginator::paginateWith(d, g);
+        QCOMPARE(pages.size(), 2);
+        QCOMPARE(pages.at(1).lines.size(), 2);
+        QCOMPARE(pages.at(1).lines.join(QString()), s.ar);
+        const text::LaidText t = text::layoutText(pages.at(1).lines, style, g.stage.width());
+        QVERIFY2(t.lineWidth(1) > 0.6 * t.lineWidth(0) && t.lineWidth(0) > 0.6 * t.lineWidth(1), qPrintable(pages.at(1).lines.join(QStringLiteral(" / "))));
+    }
+
     void aTasbihStyleSlideIsOnePageWhateverTheSize() {
         content::Deck d = makeDeck(QStringLiteral("k"), 0, false);
         content::Slide keep;
