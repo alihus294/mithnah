@@ -1379,3 +1379,16 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - The signed update 1.0.9 to 1.0.10 from a USB stick, without a network (2026-12-27): the wall came back whole without a word about the update, F3 without a click; the installed program equals the one in the signed package; two forced ends after it, back in 2.0 and 2.7 s: PASS.
 - Not tried: the published setup file itself (built by the release run; the trial used the one of ci), Windows 7, 8 and 11, two screens, a real machine.
 - Published 2026-12-27 12:45 (release run 52065529492); the public files equal the signed ones.
+
+
+## 1.0.11: record
+
+- SHA of record `5728d314` (branch `l111-stick`, after 1.0.10): ruling 895. A stick with an update asks nothing and says nothing within an hour before or after fajr, dhuhr and maghrib.
+- Review (independent): its findings were fixed and checked; four reference pictures of the question renewed for its new sentence.
+- Ci run 52074293969: green, 23 of 23 jobs; start gates MEASURED, PASS; clock-set MEASURED, PASS.
+- Soak run 52074323129: A and B (5 h) green; memory +0.73 MB, 4784 phone commands of 4784, no restart.
+- Windows 10 trial (virtual machine, 2026-12-27, setup of ci 52074293969): clean install and first run; a stick 36 minutes before dhuhr: nothing of the program for 45 s, and the log says why; the same stick at 13:00: its message at once; off and on, F3 without a click; a forced end (back in 2.8 s): PASS.
+- The signed update 1.0.10 to 1.0.11 from a USB stick (2026-12-27; the network was cut before the answer): wall back whole in 11.5 s without a word about the update, F3 without a click; the installed program equals the one in the signed package; two forced ends after it, back in 1.7 and 2.7 s; the stick again 45 minutes before maghrib: nothing: PASS.
+- Not tried: the full-screen question as asked by 1.0.11 itself on Windows (it needs a signed package newer than 1.0.11; the automatic tests cover it), the published setup file itself, Windows 7, 8 and 11, two screens, a real machine.
+- Known: Windows' own AutoPlay note may stand in the corner when a stick is put in, at any hour.
+- Published 2026-12-27 15:34 (release run 52090141892); the public files equal the signed ones.
