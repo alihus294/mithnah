@@ -43,7 +43,7 @@ constexpr int kSideWidth = 530;    ///< the list of sections at the right
 constexpr int kRowHeight = 75;     ///< a row, as a text size: 94 at "large" on 1920x1080
 constexpr int kBandHeight = 78;    ///< the line of «إغلاق», which the first group's heading shares
 constexpr int kHeadHeight = 53;    ///< a later heading
-constexpr int kMinNameText = 24;   ///< a section's long name shrinks down to this, it never wraps
+constexpr int kMinNameText = 24;   ///< a section's long name, or a date beside another, shrinks down to this, it never wraps
 
 /// The size of `design` in the set `z`: rows, headings and the stepper's buttons shrink with the labels.
 double scaled(const Sizes& z, double design) { return design * z.label / kit::kRowText; }
@@ -138,8 +138,11 @@ void paintClockPart(QPainter* p, const Row& row, ClockPart part, const QRect& r,
             if (!row.hint.isEmpty()) kit::drawLine(p, g.caption, row.hint, kit::style(look, z.note, look.pal.accent, Qt::AlignHCenter));
             break;
         case ClockPart::Date:
-            if (!row.label.isEmpty())
-                kit::drawInkLine(p, g.date, row.label, kit::style(look, z.clockDate, look.pal.textSecondary, g.oneLine ? Qt::AlignRight : Qt::AlignHCenter), clockDateSpan(look, z));
+            if (!row.label.isEmpty()) {
+                double size = z.clockDate;   // two times side by side leave each date half the width: it shrinks, it is never cut
+                while (size > kMinNameText && textWidth(look, size, row.label) > g.date.width()) size -= 1;
+                kit::drawInkLine(p, g.date, row.label, kit::style(look, size, look.pal.textSecondary, g.oneLine ? Qt::AlignRight : Qt::AlignHCenter), clockDateSpan(look, z));
+            }
             break;
         case ClockPart::Time:
             kit::drawInkLine(p, g.time, row.value, kit::style(look, clockTimeSize(row.compact), look.pal.accentBright, g.oneLine ? Qt::AlignLeft : Qt::AlignHCenter),
