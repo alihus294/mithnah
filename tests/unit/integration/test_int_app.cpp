@@ -1320,7 +1320,7 @@ private slots:
         QVERIFY(o->regionCard().times.isEmpty());
         a.clock.setUtc(common::UtcMs{kNow});
         QTRY_VERIFY(!o->regionCard().clockUnset);
-        QCOMPARE(o->regionCard().times.size(), 5);
+        QCOMPARE(o->regionCard().times.size(), 4);
     }
 
     /// Ruling 94 through the app's own wiring: when the settings are read, the warning is already on disk, whether load() itself wrote

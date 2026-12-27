@@ -1,4 +1,4 @@
-# The one confirmation of a place (rulings 193, 200-201): the place card (name, country, coordinates, zone), the «قرب: …» line and today's five prayer
+# The one confirmation of a place (rulings 193, 200-201): the place card (name, country, coordinates, zone), the «قرب: …» line and today's four prayer
 # times, with «نعم» / «لا». The first-run and settings location screens paint the card inside their own Confirm stage (paintCard); a place a phone
 # proposes opens ConfirmOverlay (default focus «لا», ruling 166). Links mithnah_app_settings for the painted controls (kit) only.
 mithnah_add_app_module(place_confirm

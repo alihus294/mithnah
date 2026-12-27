@@ -1128,7 +1128,7 @@ private slots:
             QVERIFY(prompt->card().near->fromProfile);
             QCOMPARE(prompt->card().near->nameAr, village->nameAr);
             QVERIFY2(prompt->card().nearLine.contains(village->nameAr), qPrintable(prompt->card().nearLine));
-            QCOMPARE(prompt->card().times.size(), 5);
+            QCOMPARE(prompt->card().times.size(), 4);
             QCOMPARE(prompt->button(), 1);   // «لا»
             QCOMPARE(a.rt->config().config().location.lat, before.location.lat);
 
@@ -1164,7 +1164,7 @@ private slots:
         QVERIFY(placeConfirm(a)->card().near);
         QVERIFY(!placeConfirm(a)->card().near->fromProfile);
         QVERIFY(placeConfirm(a)->card().near->distanceKm < 20);
-        QCOMPARE(placeConfirm(a)->card().times.size(), 5);
+        QCOMPARE(placeConfirm(a)->card().times.size(), 4);
         const QString zoneShown = a.integration->phone()->server().locationProposal()->zone;   // the nearest bundled city's
         QVERIFY(!zoneShown.isEmpty());
         press(a, Qt::Key_Left);

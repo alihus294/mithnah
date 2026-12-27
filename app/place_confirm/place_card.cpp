@@ -69,9 +69,9 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
     const auto day = prayer::calculateDay(r, sources.regions ? *sources.regions : noRegions);
     if (!day.ok()) return card;   // no times at this latitude: the card simply has no times row
     const bool twelve = c.clockFormat != QLatin1String("24");
-    const common::UtcMs at[5] = {day.value().fajr, day.value().dhuhr, day.value().asr, day.value().maghrib, day.value().isha};
-    const Str names[5] = {Str::Fajr, Str::Dhuhr, Str::Asr, Str::Maghrib, Str::Isha};
-    for (int i = 0; i < 5; ++i) {
+    const common::UtcMs at[] = {day.value().fajr, day.value().sunrise, day.value().dhuhr, day.value().maghrib};   // of the wall's own times only (ruling 896)
+    const Str names[] = {Str::Fajr, Str::Sunrise, Str::Dhuhr, Str::Maghrib};
+    for (int i = 0; i < 4; ++i) {
         const common::CivilDateTime w = zone.value().wallAt(at[i]);
         card.times.push_back({str(names[i]), clockWords(w.hour, w.minute, twelve)});
     }

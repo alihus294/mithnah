@@ -628,7 +628,7 @@ private slots:
         QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
     }
 
-    void aVillageGoesToConfirmWithTodaysFiveTimesAndSavesOnceKeepingTheProfilesMethod() {
+    void aVillageGoesToConfirmWithTodaysTimesAndSavesOnceKeepingTheProfilesMethod() {
         const auto& places = config::buildRegion().places;
         if (places.isEmpty()) QSKIP("this build's profile lists no places");
         OnboardingFixture f;
@@ -641,9 +641,9 @@ private slots:
         QCOMPARE(o->stage(), Stage::Confirm);
         QCOMPARE(o->pending()->nameAr, places[0].nameAr);
         QVERIFY2(!o->near(), "a named village needs no «قرب» line");
-        QCOMPARE(o->pendingTimes().size(), 5);
-        const place_confirm::Str names[5] = {place_confirm::Str::Fajr, place_confirm::Str::Dhuhr, place_confirm::Str::Asr, place_confirm::Str::Maghrib, place_confirm::Str::Isha};
-        for (int i = 0; i < 5; ++i) {
+        QCOMPARE(o->pendingTimes().size(), 4);
+        const place_confirm::Str names[4] = {place_confirm::Str::Fajr, place_confirm::Str::Sunrise, place_confirm::Str::Dhuhr, place_confirm::Str::Maghrib};
+        for (int i = 0; i < 4; ++i) {
             QCOMPARE(o->pendingTimes()[i].name, place_confirm::str(names[i]));
             const QString t = o->pendingTimes()[i].time;
             QVERIFY2(t.contains(QChar(0x0660 + 0)) || t.contains(QChar(0x0661)) || t.contains(QChar(0x0662)) || t.contains(QChar(0x0663)), qPrintable(t));
@@ -677,7 +677,7 @@ private slots:
         QVERIFY(o->near().has_value());
         QVERIFY(!o->near()->nameAr.isEmpty());
         QVERIFY2(o->near()->distanceKm < 40, "Baghdad's own point is near a city of the table");
-        QCOMPARE(o->pendingTimes().size(), 5);
+        QCOMPARE(o->pendingTimes().size(), 4);
         QVERIFY(log.changes.isEmpty());
         f.key(Qt::Key_Left);                  // «لا»: back to the boxes, still filled in
         f.key(Qt::Key_Return);
@@ -873,7 +873,7 @@ private slots:
         QCOMPARE(o->stage(), Stage::Region);
         const place_confirm::Card& c = o->regionCard();
         QCOMPARE(c.name, config::buildRegion().placeNameAr);
-        QCOMPARE(c.times.size(), 5);            // ruling 209
+        QCOMPARE(c.times.size(), 4);            // ruling 209
         QVERIFY(c.coordinates.isEmpty());       // ruling 204: no coordinates, no zone line on a named place
         QVERIFY(c.nearLine.isEmpty());
     }
@@ -888,7 +888,7 @@ private slots:
         QCOMPARE(o->stage(), Stage::Confirm);
         QVERIFY(o->confirmCard().coordinates.isEmpty());
         QVERIFY(o->confirmCard().nearLine.isEmpty());
-        QCOMPARE(o->confirmCard().times.size(), 5);
+        QCOMPARE(o->confirmCard().times.size(), 4);
         o->confirmNo();
         o->showCoords();
         o->latEdit()->setText(QStringLiteral("33.3128"));

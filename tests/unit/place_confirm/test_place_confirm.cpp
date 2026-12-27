@@ -28,9 +28,8 @@ QByteArray contentFile(const char* rel) {
 Card najafCard() {
     Card c;
     c.name = QStringLiteral("النجف الأشرف");
-    c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
-               {QStringLiteral("العصر"), QStringLiteral("٠٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")},
-               {QStringLiteral("العشاء"), QStringLiteral("٠٦:٤٠ م")}};
+    c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الشروق"), QStringLiteral("٠٦:١٠ ص")},
+               {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")}};
     return c;
 }
 
@@ -54,13 +53,12 @@ private slots:
         qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
     }
 
-    /// Row 74: the names of the card's five times, written out here (never read from the shared table).
+    /// Row 74: the names of the card's four times, written out here (never read from the shared table).
     void thePrayerNamesAreTheseWords() {
         QCOMPARE(str(Str::Fajr), QStringLiteral("الفجر"));
         QCOMPARE(str(Str::Dhuhr), QStringLiteral("الظهر"));
-        QCOMPARE(str(Str::Asr), QStringLiteral("العصر"));
+        QCOMPARE(str(Str::Sunrise), QStringLiteral("الشروق"));
         QCOMPARE(str(Str::Maghrib), QStringLiteral("المغرب"));
-        QCOMPARE(str(Str::Isha), QStringLiteral("العشاء"));
     }
 
     void stringTableIsInOrderWithGlyphs() {
@@ -76,7 +74,7 @@ private slots:
         }
     }
 
-    void theCardHasTheNearLineOnlyForAPointAndFiveTimesInArabicDigits() {
+    void theCardHasTheNearLineOnlyForAPointAndFourTimesInArabicDigits() {
         const auto cities = geo::CityIndex::fromJson(contentFile("data/cities.json"));
         QVERIFY(cities.ok());
         auto regions = prayer::RegionTable::fromJson(contentFile("data/regions.json"));
@@ -97,7 +95,9 @@ private slots:
         QVERIFY(withNear.near.has_value());
         QVERIFY(withNear.nearLine.startsWith(QStringLiteral("قرب: ")));
         QVERIFY(withNear.nearLine.endsWith(QStringLiteral(" كم")));
-        QCOMPARE(withNear.times.size(), 5);
+        QCOMPARE(withNear.times.size(), 4);
+        const Str names[] = {Str::Fajr, Str::Sunrise, Str::Dhuhr, Str::Maghrib};   // finding 9: the wall's own, in the day's order; neither asr nor isha
+        for (int i = 0; i < 4; ++i) QCOMPARE(withNear.times[i].name, str(names[i]));
         for (const TimeCell& t : withNear.times) {
             QVERIFY(!t.name.isEmpty());
             for (const QChar ch : t.time) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
@@ -109,12 +109,12 @@ private slots:
         QVERIFY(named.nearLine.isEmpty());
         QVERIFY(!named.near.has_value());
         QVERIFY2(named.coordinates.isEmpty(), "a named place shows its name only");
-        QCOMPARE(named.times.size(), 5);
+        QCOMPARE(named.times.size(), 4);
         for (const TimeCell& t : named.times) QVERIFY(!t.time.isEmpty());
         // a time in doubt, or another zone, leaves the times; a clock that is not set leaves none, and says why (COH-W2, ruling 624)
         for (const time::TimeTrust t : {time::TimeTrust::Doubt, time::TimeTrust::Zone}) {
             const Card c = buildCard(in, src, cfg, common::UtcMs{1760000000000LL}, t);
-            QCOMPARE(c.times.size(), 5);
+            QCOMPARE(c.times.size(), 4);
             QVERIFY(!c.clockUnset);
         }
         in.showNear = true;

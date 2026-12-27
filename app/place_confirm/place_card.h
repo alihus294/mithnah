@@ -3,7 +3,7 @@
 //
 //   heading (the place's name)   [coordinates and «قرب: {الاسم}، {المسافة} كم»: only for a typed / pasted / proposed point; a named place shows
 //   its name only (rulings 176, 204: no country, no coordinates, no zone line)]
-//   today's five times (الفجر الظهر العصر المغرب العشاء) computed with the prayer service for that point; hidden where there are none (polar)
+//   today's four times (الفجر الشروق الظهر المغرب, which the wall shows too) computed with the prayer service for that point; hidden where there are none (polar)
 #pragma once
 
 #include <QRect>
