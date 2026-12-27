@@ -9,7 +9,9 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWindow>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -49,6 +51,27 @@ struct ShellFixture {
     shell::MainWindow& win() { return rt->window(); }
     shell::OverlayManager& ov() { return *rt->window().overlays(); }
 
+    /// A double click as Windows delivers it, through the window: `opened` runs inside the first press, as a row of the library or the menu does.
+    void doubleClickThatOpens(const QPoint& at, std::function<void()> opened) {
+        struct AtThePress : QObject {
+            std::function<void()> run;
+            bool eventFilter(QObject* o, QEvent* e) override {
+                if (!run || !o->isWidgetType() || e->type() != QEvent::MouseButtonPress) return false;
+                const auto once = std::move(run);
+                run = nullptr;
+                once();
+                return true;
+            }
+        } filter;
+        filter.run = std::move(opened);
+        qApp->installEventFilter(&filter);
+        QWindow* w = win().windowHandle();
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, at);
+        QVERIFY2(!filter.run, "the first press never came");
+    }
     void key(int k, Qt::KeyboardModifiers m = Qt::NoModifier) { QTest::keyClick(win().windowHandle(), static_cast<Qt::Key>(k), m); }
     /// A key press with arbitrary text (an Arabic-Indic digit from an Arabic layout), delivered to the focus widget.
     void keyText(int k, const QString& text) {

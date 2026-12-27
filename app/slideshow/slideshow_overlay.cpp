@@ -232,6 +232,7 @@ QString SlideshowOverlay::deckTitleShown(const QString& title) const {
 }
 
 void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
+    if (pressBelongsToOpening()) return;
     const bool wasVisible = chromeVisible_;
     showChrome();
     const slideshow::SlideshowSnapshot& snap = state_->slideshow().snapshot();

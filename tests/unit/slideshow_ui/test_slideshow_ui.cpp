@@ -467,6 +467,18 @@ private slots:
         QCOMPARE(page(), 2);
     }
 
+    /// Seen on Windows 10: a dua opened by a double click in the library showed its buttons, the second press came to the new screen as a press of its own.
+    void theDoubleClickThatOpensADuaShowsNoButton() {
+        startWall();
+        f.doubleClickThatOpens(QPoint(600, 400), [this] { QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied()); });
+        QVERIFY(ov());
+        QVERIFY(!ov()->chromeVisible());
+        QTest::qWait(shell::Overlay::kOpenedByPressHoldMs + 100);
+        QTest::mouseClick(f.win().windowHandle(), Qt::LeftButton, Qt::NoModifier, QPoint(600, 400));
+        QVERIFY(ov()->chromeVisible());
+        QCOMPARE(page(), 0);
+    }
+
     void aClickOnABlankPageBringsItBack() {
         startWall();
         QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());

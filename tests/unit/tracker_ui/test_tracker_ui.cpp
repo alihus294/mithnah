@@ -442,6 +442,16 @@ private slots:
         QVERIFY(!list->view()->isVisible());
     }
 
+    void theDoubleClickThatOpensTheCounterShowsNoButton() {
+        startWall();
+        f.doubleClickThatOpens(QPoint(600, 400), [this] { QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kTracker))); });
+        QVERIFY(ov());
+        QVERIFY(!ov()->chromeVisible());
+        QTest::qWait(shell::Overlay::kOpenedByPressHoldMs + 100);
+        QTest::mouseClick(f.win().windowHandle(), Qt::LeftButton, Qt::NoModifier, QPoint(600, 400));
+        QVERIFY(ov()->chromeVisible());
+    }
+
     /// Home shows no button, so its arming must end by itself, and a click that only brings the buttons ends it too.
     void whatHomeArmsDoesNotOutliveTheChromeTime() {
         startWall();

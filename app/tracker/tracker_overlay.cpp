@@ -358,6 +358,7 @@ bool TrackerOverlay::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
+    if (pressBelongsToOpening()) return;
     const bool wasVisible = chromeVisible_;
     showChrome();
     revealedByPress_ = !wasVisible;

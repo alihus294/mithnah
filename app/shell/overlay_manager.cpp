@@ -176,6 +176,7 @@ Overlay* OverlayManager::open(Overlay* overlay) {
     overlay->show();
     giveFocusToTop();
     scheduleIdle();
+    overlay->noteOpened(QGuiApplication::mouseButtons() != Qt::NoButton);
     emit opened(overlay->overlayId());
     return overlay;
 }

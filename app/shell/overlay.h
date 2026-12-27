@@ -13,6 +13,7 @@
 //  - Paint your own background; the layer covers the whole window.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QString>
 #include <QWidget>
 
@@ -80,11 +81,22 @@ public:
     /// a minute later; the overlay stays as it is. Cheap and side-effect free: it is called from a timer.
     virtual bool idleCloseBlocked() const { return false; }
 
+    /// The manager says so when the screen has opened: was a mouse button down, that is, did a press on another screen open it?
+    void noteOpened(bool byPress) {
+        openedByPress_ = byPress;
+        sinceOpened_.start();
+    }
+    /// The second press of the double click that opened this screen lands on it, as a press or as a double click. Before the worshippers it must show and press nothing (ruling 901).
+    bool pressBelongsToOpening() const { return openedByPress_ && sinceOpened_.elapsed() < kOpenedByPressHoldMs; }
+    static constexpr int kOpenedByPressHoldMs = 1000;
+
 signals:
     /// The overlay wants to be closed (its own close button): the manager closes it through requestClose().
     void closeRequested();
 
 private:
+    QElapsedTimer sinceOpened_;
+    bool openedByPress_ = false;
     QString id_;
     int level_;
 };
