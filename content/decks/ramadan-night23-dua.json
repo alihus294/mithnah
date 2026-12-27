@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night23-dua.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -108,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "اللَّهُمَّ كُنْ لِّوَلِيِّكَ فلان بن فلان"
+      "ar": "اللَّهُمَّ كُنْ لِّوَلِيِّكَ"
     },
     {
       "kind": "text",

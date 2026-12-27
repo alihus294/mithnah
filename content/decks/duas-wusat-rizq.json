@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-wusat-rizq.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -118,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْسِعْ عَلَيَّ مِنْ حَلَالِ رِزْقِكَ"
+      "ar": "وَأوْسِعْ عَلَيَّ مِنْ حَلَالِ رِزْقِكَ"
     },
     {
       "kind": "text",

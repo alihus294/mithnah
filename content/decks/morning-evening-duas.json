@@ -9,8 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/morning-evening-duas.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -109,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعُوْذُ بِاللّٰهِ أنْ يَحْضُرُوْنِ ... تا آخر"
+      "ar": "وَأَعُوْذُ بِاللّٰهِ أنْ يَحْضُرُوْنِ إِنَّ الله هُوَ السَّمِيْعُ الْعَلِيْمُ"
     },
     {
       "kind": "text",
@@ -474,10 +473,6 @@
     {
       "kind": "text",
       "ar": "اَللّٰهُمَّ بَلِّغْ رُوْحَ مُحَمَّدٍ عَنِّيْ تَحِيَّةً كَثِيْرَةً وَسَلَامًا"
-    },
-    {
-      "kind": "text",
-      "ar": "أَصْبَحْتُ اَللّٰهُمَّ مُعْتَصِمًا بِذِمَامِكَ ....."
     }
   ]
 }

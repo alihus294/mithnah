@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-night1.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -172,7 +172,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْنُّجُوْعَ وَالْقُنُوْعَ وَالشُّكْرَ وَالْمُعَافَاةَ"
+      "ar": "وَالبُخُوعَ وَالْقُنُوْعَ وَالشُّكْرَ وَالْمُعَافَاةَ"
     },
     {
       "kind": "text",

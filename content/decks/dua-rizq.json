@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-rizq.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
@@ -55,10 +57,6 @@
     {
       "kind": "text",
       "ar": "وَاِنْ كَانَ بَعِيْدًا فَقَرِّبْهُ"
-    },
-    {
-      "kind": "text",
-      "ar": "وَاِنْ كَانَ قَرِيْبًا فَيَسِّرْهُ"
     },
     {
       "kind": "text",

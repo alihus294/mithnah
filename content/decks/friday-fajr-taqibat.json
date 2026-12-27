@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-fajr-taqibat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
@@ -99,14 +101,6 @@
     {
       "kind": "text",
       "ar": "اَللّٰهُمَّ صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ وَعَجِّلْ فَرَجَهُمْ"
-    },
-    {
-      "kind": "text",
-      "ar": "اللهُ لَا اِلٰهَ اِلَّا هُوَ الْحَيُّ الْقَيُّوْمُ لَا تَأْخُذُهٗ سِنَةٌ وَلَانَوْمٌ لَهٗ مَا فِي السَّمٰوَاتِ وَمَا فِي الْأَرْضِ"
-    },
-    {
-      "kind": "text",
-      "ar": "وَمَا بَيْنَهُمَا وَمَا تَحْتَ الثَّرٰي عَالِمُ الْغَيْبِ وَالشَّهَادَةِ الرَّحْمٰنُ الرَّحِيْمُ"
     }
   ]
 }

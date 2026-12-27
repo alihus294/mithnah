@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-isha-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا تُسَلِّطْ عَلَيَّ أَحَدًا مِنْ خَلْقِكَ مِمَّنْ لَا طَاقَةَ"
+      "ar": "وَلَا تُسَلِّطْ عَلَيَّ أَحَدًا مِنْ خَلْقِكَ مِمَّنْ لَا طَاقَةَ لي بِهِ، اللَّهُمَّ إِنِّي"
     },
     {
       "kind": "text",

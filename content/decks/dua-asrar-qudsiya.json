@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-asrar-qudsiya.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -90,11 +92,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَلِمَ قَبْلَ أَنْ أَخْرُجَ"
+      "ar": "وَقَدْ عَلِمَ قَبْلَ أَنْ أَخْرُجَ"
     },
     {
       "kind": "text",
-      "ar": "وَأَحْصٰي عِلْمُهٗ مَا فِيْ مَخْرَجِيْ وَمَرْجِعِيْ"
+      "ar": "خُرُوجِي وَقَدْ أحْصىٰ عِلْمُهٗ مَا فِيْ مَخْرَجِيْ وَمَرْجِعِيْ"
     },
     {
       "kind": "text",

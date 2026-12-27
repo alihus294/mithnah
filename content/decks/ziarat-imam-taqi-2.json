@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-taqi-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
@@ -227,10 +229,6 @@
     {
       "kind": "text",
       "ar": "اِنَّكَ ذُوالْمَنِّ الْقَدِيْمِ، وَالصَّفْحِ الْجَمِيْلِ"
-    },
-    {
-      "kind": "text",
-      "ar": "اَللّٰهُمَّ اَنْتَ الرَّبُّ وَاَنَا الْمَرْبُوْبُ ..... تا آخر"
     }
   ]
 }

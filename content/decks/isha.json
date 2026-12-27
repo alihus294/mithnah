@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/taqibat.js",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -26,7 +26,7 @@
     {
       "kind": "step",
       "heading": "تابع الدعاء",
-      "ar": "فَأَنا فِيما أَنا طالِبٌ كَالحَيْرانِ،\nلا أَدْرِي أَفِي سَهْلٍ هُوَ أَمْ فِي جَبَلٍ،\nأَمْ فِي أَرْضٍ أَمْ فِي السَّماءِ،\nأَمْ فِي بَرٍّ أَمْ فِي بَحرٍ،\nوَعَلَىٰ يَدَي مَنْ، وَمِنْ قِبَلِ مَنْ."
+      "ar": "فَأَنا فِيما أَنا طالِبٌ كَالحَيْرانِ،\nلا أَدْرِي أَفِي سَهْلٍ هُوَ أَمْ فِي جَبَلٍ،\nأَمْ فِي أَرْضٍ أَمْ فِي سَماءٍ،\nأَمْ فِي بَرٍّ أَمْ فِي بَحرٍ،\nوَعَلَىٰ يَدَي مَنْ، وَمِنْ قِبَلِ مَنْ."
     },
     {
       "kind": "step",

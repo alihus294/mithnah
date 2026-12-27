@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-eids.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -324,7 +324,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَقَبَّلْهُمَا مِنِّيْ وَاجْزِنِيْ عَلَيْهِمَا أَفْضَلَ أَمَلِيْ"
+      "ar": "وَتَقَبَّلْهُمَا مِنِّيْ وَأَجِرْنِي عَلَيْهِمَا أَفْضَلَ أَمَلِيْ"
     },
     {
       "kind": "text",

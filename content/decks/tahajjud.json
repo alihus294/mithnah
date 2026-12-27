@@ -9,8 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/tahajjud.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -185,14 +184,6 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنَّك خَلَقْتَنِيْ سَوِيًّا ...."
-    },
-    {
-      "kind": "text",
-      "ar": "اِلٰهِيْ تَعَرَّضَ لَكَ فِيْ هٰذَا اللَّيْلِ الْمُتَعَرِّضُوْنَ....."
-    },
-    {
-      "kind": "text",
       "ar": "اَللَّهُمَّ اهْدِنِيْ فِيْمَنْ هَدَيْتَ"
     },
     {
@@ -350,10 +341,6 @@
     {
       "kind": "text",
       "ar": "اَسْتَغْفِرُ اللهَ رَبِّيْ وَاَتُوْبُ اِلَيْهِ"
-    },
-    {
-      "kind": "text",
-      "ar": "اَللّٰهُمَّ يَا ذَا الْمُلْكِ الْمُتَأَبِّدِ بِالْخُلُوْدِ ....."
     }
   ]
 }

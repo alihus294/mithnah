@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/haram-najaf-after-namaz.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
@@ -207,10 +209,6 @@
     {
       "kind": "text",
       "ar": "يَا وَلِيَّ الدُّنْيَا وَالْاٰخِرَةِ۔"
-    },
-    {
-      "kind": "text",
-      "ar": "يَا اَللّٰهُ يَا اَللّٰهُ يَا اَللّٰهُ يَا مُجِيْبَ دَعْوَةِ الْمُضْطَرِّيْنَ .... الخ"
     }
   ]
 }

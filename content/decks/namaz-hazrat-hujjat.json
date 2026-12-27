@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hazrat-hujjat.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -17,10 +17,6 @@
       "kind": "title",
       "ar": "نماز حضرت حجت",
       "subtitle": "باقيات الصالحات"
-    },
-    {
-      "kind": "text",
-      "ar": "فَمَنْ صلاهما فَكَأَنَّمَا صَلَّي فِي الْبَيْتِ الْعَتِيْقِ"
     },
     {
       "kind": "text",

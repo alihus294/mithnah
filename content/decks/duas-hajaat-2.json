@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-2.json",
     "notes": [
-      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -248,7 +248,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَنُوْرٌ تُضِيْءُ بِهٖ كُلَّ ظُلْمَةٍ، وَيُكْسَرُ بِهٖ كُلُّ شِدَّةٍ"
+      "ar": "وَنُوْرٌ تُضِيْءُ بِهٖ كُلَّ ظُلْمَةٍ، وَتُكْسَرُ بِهٖ كُلُّ شِدَّةٍ"
     },
     {
       "kind": "text",
@@ -580,7 +580,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاحْفَظْنِيْ قَائِمًا وَقَاعِدًا وَيَقْظَانًا وَرَاقِدًا"
+      "ar": "وَاحْفَظْنِيْ قَائِمًا وَقَاعِدًا وَيَقْظانَ وَرَاقِدًا"
     },
     {
       "kind": "text",

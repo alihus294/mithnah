@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-joshan-kabir.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1332,11 +1332,11 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُنَفِّسًا عَنِ الْمَكْرُوْبِيْنَ"
+      "ar": "يَا مُنَفِّسَ عَنِ الْمَكْرُوْبِيْنَ"
     },
     {
       "kind": "text",
-      "ar": "يَا مُفَرِّجًا عَنِ الْمَغْمُوْمِيْنَ"
+      "ar": "يَا مُفَرِّجَ عَنِ الْمَغْمُوْمِيْنَ"
     },
     {
       "kind": "text",
@@ -1412,7 +1412,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ لَا يُحْصِي الْعِبَادُ نِعَمَهٗ"
+      "ar": "يَا مَنْ لا تُحْصِي الْعِبَادُ نِعَمَهٗ"
     },
     {
       "kind": "text",
@@ -1432,7 +1432,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ لَا يَرُدُّ الْعِبَادُ قَضَائَهٗ"
+      "ar": "يَا مَنْ لَا تَرُدُّ الْعِبَادُ قَضَائَهٗ"
     },
     {
       "kind": "text",

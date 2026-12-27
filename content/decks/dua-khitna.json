@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-khitna.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَمْرٍ أَرَدْتَهٗ وَقَضَاءِ حَتَمْتَهٗ وَأَمْرٍ أَنْفَذْتَهٗ"
+      "ar": "لامْرٍ أَرَدْتَهٗ وَقَضَاءِ حَتَمْتَهٗ وَأَمْرٍ أَنْفَذْتَهٗ"
     },
     {
       "kind": "text",

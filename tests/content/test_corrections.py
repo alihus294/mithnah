@@ -49,6 +49,30 @@ class CorrectionTableTests(unittest.TestCase):
             for w in new:
                 self.assertTrue(any(w in q for q in seen), (r["deck"], r["slide"], w, seen))
 
+    def test_a_stub_row_takes_away_only_dots_and_words_that_point_elsewhere(self):
+        for r in self.rows:
+            if r["class"] == "STUB":
+                left = re.sub(r"تا آخر|سوره|بقره|آية الكرسي|آيت|\(حاشيه .\)|[.\s]", "", r["before"])
+                self.assertEqual(left, "", r)
+
+    def test_a_row_of_one_book_names_the_printing(self):
+        for r in self.rows:
+            if r["class"] == "ONE_BOOK":
+                self.assertIn("مفاتيح الجنان (الأعلمي) ص", r["witnesses"], r)
+
+    def test_every_slide_row_says_why_and_every_new_text_names_its_book(self):
+        for r in [r for rs in self.t.slides.values() for r in rs]:
+            self.assertTrue(r["reason"], r)
+            if r["op"] in ("insert", "replace") and r["deck"] != "warith":
+                self.assertRegex(r["witnesses"], r"القرآن الكريم \d+:\d+|الصحيفة السجادية دعاء \d+| ص\d+", r)
+
+    def test_a_split_slide_keeps_its_words(self):
+        """Two slides of the ziyarah of Warith held recited words inside an instruction: the words are the same, now on slides of their own."""
+        old = {d["id"]: d for _, d, _ in migrate.build(migrate.load_sources(), tables=C.NONE)}["warith"]["slides"]
+        for i in (39, 45):
+            new = " ".join(r["after"] for r in self.t.slides["warith"] if r["slide"] == i and r["op"] == "insert")
+            self.assertTrue(words(new)[:len(words(old[i]["heading"] + " " + old[i]["ar"]))] == words(old[i]["heading"] + " " + old[i]["ar"]), i)
+
     def test_a_vowel_row_changes_no_letter(self):
         for r in self.rows:
             if r["class"] == "VOWEL":

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-ali.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -260,7 +260,7 @@
     },
     {
       "kind": "text",
-      "ar": "اجْعَلْ عَلَيْنَا صَلَاتَكَ وَرَأْفَتَكَ وَرَحْمَتَكَ"
+      "ar": "اجْعَلْ عَلَيْنَا صَلَواتِكَ وَرَأْفَتَكَ وَرَحْمَتَكَ"
     },
     {
       "kind": "text",

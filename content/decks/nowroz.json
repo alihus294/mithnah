@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/nowroz.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -80,31 +80,11 @@
     },
     {
       "kind": "text",
-      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ (حاشيه ۱)"
-    },
-    {
-      "kind": "text",
       "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ"
     },
     {
       "kind": "text",
-      "ar": "يَا مُحَوِّلَ الْحَوْلِ وَالْاَحْوَالِ"
-    },
-    {
-      "kind": "text",
-      "ar": "حَوِّلْ حَالَنَا اِلٰي اَحْسَنِ الْحَالِ"
-    },
-    {
-      "kind": "text",
-      "ar": "يَا مُقَلِّبَ الْقُلُوْبِ وَالْاَبْصَارِ"
-    },
-    {
-      "kind": "text",
-      "ar": "يَا مُدَبِّرَ الْلَيْلِ وَالنَّهَارِ"
-    },
-    {
-      "kind": "text",
-      "ar": "يَا مُحَوِّلَ...  الي آخر"
+      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ"
     }
   ]
 }

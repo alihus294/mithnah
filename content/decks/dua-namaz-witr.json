@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-namaz-witr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ كَيْفَ تُؤْيِسُنِيْ مِنْ عَطَائِكَ وَأَمَرْتَنِيْ بِدُعَاءِ"
+      "ar": "اِلٰهِيْ كَيْفَ تُؤْيِسُنِيْ مِنْ عَطَائِكَ وَقَدْ أمَرْتَني بِدُعائِكَ"
     },
     {
       "kind": "text",
@@ -55,10 +57,6 @@
     {
       "kind": "text",
       "ar": "وَانْطَمَسَ ذِكْرِيْ وَهُجِرَ قَبْرِيْ"
-    },
-    {
-      "kind": "text",
-      "ar": "فَلَمْ يَزُرْنِيْ زَائِرٌ وَلَمْ يَذْكُرْنِيْ ذَاكِرٌ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/shawal-day1.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -17,10 +17,6 @@
       "kind": "title",
       "ar": "پهلي شوال كا دن۔ روز عيد الفطر",
       "subtitle": "الأعمال"
-    },
-    {
-      "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ تَوَجَّهْتُ اِلَيْكَ بِمُحَمَّدٍ اَمَامِيْ ..... تا آخر"
     },
     {
       "kind": "text",

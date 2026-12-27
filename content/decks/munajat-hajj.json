@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-hajj.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -96,7 +96,7 @@
     },
     {
       "kind": "text",
-      "ar": "حَلِقًا شَعْرَ رَأْسِيْ وَمُقَصِّرًا وَمُجْتَهِدًا فِيْ طَاعَتِكَ"
+      "ar": "حالِقًا شَعْرَ رَأْسِيْ وَمُقَصِّرًا وَمُجْتَهِدًا فِيْ طَاعَتِكَ"
     },
     {
       "kind": "text",

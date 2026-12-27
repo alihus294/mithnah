@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-sickness.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -76,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَعْطِنِيْ مِنْ خَيْرِ الدُّنْيَا وَالْاٰخِرَةِ مَا أَنْتَ أَهْلُهٗ"
+      "ar": "وَاعْطِني مِنْ خَيْرِ الدُّنْيَا وَالْاٰخِرَةِ مَا أَنْتَ أَهْلُهٗ"
     },
     {
       "kind": "text",
@@ -348,7 +348,15 @@
     },
     {
       "kind": "text",
-      "ar": "شَهِدَ اللهُ ...... تا آخر آيت"
+      "ar": "شَهِدَ اللهُ"
+    },
+    {
+      "kind": "text",
+      "ar": "أَنَّهُ لَا إِلَٰهَ إِلَّا هُوَ وَالْمَلَائِكَةُ وَأُولُو الْعِلْمِ قَائِمًا بِالْقِسْطِ"
+    },
+    {
+      "kind": "text",
+      "ar": "لَا إِلَٰهَ إِلَّا هُوَ الْعَزِيزُ الْحَكِيمُ"
     },
     {
       "kind": "text",

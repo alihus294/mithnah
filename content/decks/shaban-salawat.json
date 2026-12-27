@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-salawat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -138,7 +140,7 @@
     },
     {
       "kind": "text",
-      "ar": "الَّذِيْ كَانَ رَسُوْلُ اللهِ صَلَّي اللهُ عَلَيْهِ وَاٰلِهٖ وَسَلَّمَ"
+      "ar": "الَّذِيْ كَانَ رَسُوْلُ اللهِ صَلَّي اللهُ عَلَيْهِ وَاٰلِهٖ"
     },
     {
       "kind": "text",

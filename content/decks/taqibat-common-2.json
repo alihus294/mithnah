@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
     "notes": [
-      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -137,10 +137,6 @@
     {
       "kind": "text",
       "ar": "وَأَعُوْذُ بِكَ مِنْ خِزْيِ الدُّنْيَا وَعَذَابِ الْاٰخِرَةِ۔"
-    },
-    {
-      "kind": "text",
-      "ar": "اَللّٰهُمَّ صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ .... تا آخر"
     },
     {
       "kind": "text",
