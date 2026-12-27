@@ -20,7 +20,7 @@
 
 namespace mithnah::settings {
 
-/// The update panel (settings, tab "advanced"). The state machine itself is Phase 7 wiring over core/update; this is what the panel shows.
+/// The update panel (settings, section «التحديث»). The state machine itself is Phase 7 wiring over core/update; this is what the panel shows.
 struct UpdateStatus {
     enum class Phase {
         Disabled,     ///< no updater wired (or updates switched off): the panel says so and shows no button

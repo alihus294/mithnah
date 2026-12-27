@@ -117,9 +117,6 @@ private slots:
         s->setTab(Tab::Place);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-place");
-        s->setTab(Tab::Update);
-        settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-update");
         s->setTab(Tab::Phones);
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
@@ -238,11 +235,6 @@ private slots:
             QCOMPARE(s->size(), size);
             QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-mosque-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
-            s->setTab(Tab::Update);
-            settle(f);
-            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-update-") + tag);
-            QVERIFY2(why.isEmpty(), qPrintable(why));
-
             QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             // the time tab, with the warning: the clock, the question, the yes button and the way down to the steps
             common::CivilDateTime build;
@@ -426,7 +418,7 @@ private slots:
         }
     }
 
-    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
+    /// The update section, with a version of its own, so that no picture changes with a release: nothing to do; R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
     /// automatic updates off. D12: asked for, the
     /// line in the button's place. D8: the version that failed here.
     void theUpdatePanel_data() {
@@ -437,6 +429,7 @@ private slots:
         QTest::addColumn<QString>("focus");   // the list scrolls to it
         using P = UpdateStatus::Phase;
         using W = UpdateStatus::Wait;
+        QTest::newRow("up to date") << QStringLiteral("settings-update") << int(P::UpToDate) << int(W::None) << QString() << QStringLiteral("update.auto");
         QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
                                      << QStringLiteral("update.install");
         QTest::newRow("lost at restart") << QStringLiteral("settings-update-clock-lost") << int(P::Ready) << int(W::ClockLostAtRestart) << QString()

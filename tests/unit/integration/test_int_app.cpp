@@ -1415,7 +1415,7 @@ private slots:
         QCOMPARE(counter.paints, 0);
     }
 
-    /// Ruling 716: with the advanced tab open, the line about a prepared update follows the switch of the automatic updates at once.
+    /// Ruling 716: with the update section open, the line about a prepared update follows the switch of the automatic updates at once.
     /// On 626bbfa: it promises "a quiet moment" with the switch off too.
     void theUpdateLineFollowsTheSwitch() {
         using S = settings::Str;

@@ -257,7 +257,7 @@ private slots:
             QCOMPARE(methodIds()[i], m.value(QStringLiteral("id")).toString());
             const QString id = m.value(QStringLiteral("id")).toString();
             // the one documented exception (ruling 155): methods.json keeps «GPS» for the old app's data, the screen says the mosque's place
-            // and «JafariWide» loses «(الفجر الفلكي ١٨°)», which is shown only in the advanced part (ruling 204)
+            // and «JafariWide» loses «(الفجر الفلكي ١٨°)», which is shown only among the location details (rulings 204, 894)
             QString expected = id == kAutoMethodId ? QStringLiteral("تلقائي — حسب موقع المسجد") : m.value(QStringLiteral("ar")).toString();
             if (id == QLatin1String("JafariWide")) expected = QStringLiteral("الجعفري — تقويم الأحساء والقطيف");
             QCOMPARE(methodNameAr(id), expected);
