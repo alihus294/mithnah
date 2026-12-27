@@ -29,6 +29,7 @@
 #include "remote/server/remote_server.h"
 #include "settings/backends.h"
 #include "shell/feature_host.h"
+#include "slideshow/reading_settings.h"
 #include "wall/wall_controller.h"
 
 namespace mithnah::integration {
@@ -89,6 +90,7 @@ public:
 private:
     QJsonObject dashboard() const override;
     std::optional<remote::HijriMonth> currentHijriMonth() const override;
+    int fontPercent() const override;
     bool acceptsRemoteChanges() const override;
     /// False when the wall is already gone.
     bool inputs(DashboardInputs* in) const;
@@ -98,6 +100,7 @@ private:
 
     Deps d_;
     QPointer<wall::WallController> controller_;
+    QPointer<slideshow::ReadingSettings> reading_;   ///< the slideshow feature's; null without it
     CityTable cities_;
     DeviceStoreAdapter devices_;   // before server_: the server holds a reference
     std::unique_ptr<remote::RemoteServer> server_;

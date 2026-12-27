@@ -10,7 +10,7 @@
 // broadcast only real changes (NEXT on the last page with no blank layer is a no-op); GOTO exists for every caller; the arguments are
 // typed (no NaN, no non-boolean `on`); a change hands out a small value snapshot, never the page list.
 //
-// "Changed" means the snapshot differs: active, deck info, page, pageCount or blanked.
+// "Changed" means the snapshot differs: active, deck info, page, pageCount or blanked; for repaginate() also the text of the shown page.
 //
 // Plain C++ (no QObject): AppState (core/appstate) owns it, numbers the changes and notifies observers. Main thread only.
 #pragma once
@@ -90,7 +90,7 @@ public:
 
     /// Pages again with the paginator's current settings (the operator changed the text size). Keeps the reader's place: the first page
     /// of the same source slide, advanced by the offset inside that slide's pages when they still exist. Blank is kept. False when
-    /// closed, when the paginator now returns nothing (the old pages stay), or when page and pageCount did not change.
+    /// closed, when the paginator now returns nothing (the old pages stay), or when page, pageCount and the shown page's text did not change.
     bool repaginate();
 
 private:

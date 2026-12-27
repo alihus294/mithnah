@@ -195,7 +195,7 @@ QJsonObject Control::status() const {
     }
     o.insert(QStringLiteral("timeProposal"), proposal);
     o.insert(QStringLiteral("wallUtcMs"), static_cast<qint64>(wall_.timeSource().read().utc.ms));
-    o.insert(QStringLiteral("slideshow"), remote::slideshowJson(wall_.state().slideshow().snapshot()));
+    o.insert(QStringLiteral("slideshow"), remote::slideshowJson(wall_.state().slideshow(), wall_.fontPercent()));
     o.insert(QStringLiteral("tracker"), remote::trackerJson(wall_.state().tracker().snapshot()));
     o.insert(QStringLiteral("dashboard"), server.dashboard());
 

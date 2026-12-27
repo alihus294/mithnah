@@ -21,7 +21,7 @@ add_custom_target(mithnah_visual_slideshow_pack DEPENDS "${MITHNAH_SLIDESHOW_PAC
 
 set(_lsan "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 
-mithnah_add_unit_test(test_slideshow_corpus TIMEOUT 1500 LIBRARIES mithnah_app_slideshow mithnah_app_text mithnah_app_shell)
+mithnah_add_unit_test(test_slideshow_corpus TIMEOUT 1500 LIBRARIES mithnah_app_slideshow mithnah_app_text mithnah_app_shell mithnah_remote_server)   # the phone's copy of a page
 add_dependencies(test_slideshow_corpus mithnah_visual_slideshow_pack)
 target_compile_definitions(test_slideshow_corpus PRIVATE "MITHNAH_SLIDESHOW_PACK=\"${MITHNAH_SLIDESHOW_PACK}\"")
 set_property(TEST test_slideshow_corpus APPEND PROPERTY ENVIRONMENT "${_lsan}")

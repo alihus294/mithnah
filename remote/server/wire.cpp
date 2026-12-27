@@ -1,5 +1,7 @@
 #include "remote/server/wire.h"
 
+#include <QJsonArray>
+
 #include "remote/server/wall_bridge.h"
 
 namespace mithnah::remote {
@@ -32,9 +34,21 @@ QString titleText(const QString& title, const QString& id) {
     return t.isEmpty() ? id : t;
 }
 
+/// True when `text` can be sent exactly as it is. wireText() is only asked here; what is sent is the text itself.
+bool fitsWhole(const QString& text) { return wireText(text, kMaxPageTextCodePoints) == text; }
+
 }  // namespace
 
-QJsonObject slideshowJson(const slideshow::SlideshowSnapshot& s) {
+QJsonValue pageTextJson(const slideshow::Page& page) {
+    if (page.lines.size() > kMaxPageLines || !fitsWhole(page.heading)) return QJsonValue(QJsonValue::Null);
+    for (const QString& line : page.lines) {
+        if (line.isEmpty() || !fitsWhole(line)) return QJsonValue(QJsonValue::Null);
+    }
+    return QJsonObject{{QStringLiteral("heading"), page.heading}, {QStringLiteral("lines"), QJsonArray::fromStringList(page.lines)}};
+}
+
+QJsonObject slideshowJson(const slideshow::Slideshow& show, int fontPercent) {
+    const slideshow::SlideshowSnapshot& s = show.snapshot();
     QJsonObject o;
     o.insert(QStringLiteral("active"), s.active);
     if (s.active) {
@@ -50,6 +64,9 @@ QJsonObject slideshowJson(const slideshow::SlideshowSnapshot& s) {
     o.insert(QStringLiteral("page"), s.page);
     o.insert(QStringLiteral("pageCount"), s.pageCount);
     o.insert(QStringLiteral("blanked"), s.blanked);
+    const slideshow::Page* page = s.blanked ? nullptr : show.currentPage();
+    o.insert(QStringLiteral("pageText"), page != nullptr ? pageTextJson(*page) : QJsonValue(QJsonValue::Null));
+    o.insert(QStringLiteral("fontPercent"), fontPercent);
     return o;
 }
 

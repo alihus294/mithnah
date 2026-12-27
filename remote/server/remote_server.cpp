@@ -423,7 +423,7 @@ void RemoteServer::sendSnapshot(ConnectionId id, const QString& re) {
     p.insert(QStringLiteral("epoch"), s.epoch);
     p.insert(QStringLiteral("rev"), s.rev);
     p.insert(QStringLiteral("dashboard"), dashboard());
-    p.insert(QStringLiteral("slideshow"), slideshowJson(s.slideshow));
+    p.insert(QStringLiteral("slideshow"), slideshowJson(deps_.state.slideshow(), deps_.wall.fontPercent()));
     p.insert(QStringLiteral("tracker"), trackerJson(s.tracker));
     send(id, "state.snapshot", p, re);
 }
@@ -461,7 +461,7 @@ void RemoteServer::flushPushes(ConnectionId id) {
             body = dashboard();
         } else if (topic == appstate::Topic::Slideshow) {
             type = "state.slideshow";
-            body = slideshowJson(deps_.state.slideshow().snapshot());
+            body = slideshowJson(deps_.state.slideshow(), deps_.wall.fontPercent());
         } else {
             type = "state.tracker";
             body = trackerJson(deps_.state.tracker().snapshot());

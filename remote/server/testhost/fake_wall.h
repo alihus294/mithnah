@@ -67,6 +67,7 @@ public:
 
     QJsonObject dashboard() const override;
     std::optional<remote::HijriMonth> currentHijriMonth() const override;
+    int fontPercent() const override { return fontPercent_; }
     bool acceptsRemoteChanges() const override { return accepting_; }
     bool restarting() const override { return restarting_; }
     void setRestarting(bool on) { restarting_ = on; }
@@ -87,6 +88,7 @@ public:
     security::SecretsStore& secrets() { return *secrets_; }
     config::ConfigStore& config() { return *config_; }
     content::LibraryIndex& library() { return library_; }
+    slideshowtest::LinePaginator& paginator() { return paginator_; }
     time::TimeSource& timeSource() { return *time_; }
     time::MemoryTimeStore& timeStore() { return timeStore_; }   ///< a test puts the wall's time in Doubt through it (last seen in the future)
 
@@ -97,6 +99,7 @@ private:
     ShiftedClock clock_;
     bool accepting_ = true;
     bool restarting_ = false;
+    int fontPercent_ = 100;
     QString clockWarning_ = QStringLiteral("none");
     time::MemoryTimeStore timeStore_;
     slideshowtest::LinePaginator paginator_{2};

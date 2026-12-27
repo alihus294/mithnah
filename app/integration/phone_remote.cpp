@@ -132,7 +132,7 @@ void PhoneTime::decline(std::uint64_t id) {
 // --- server ---------------------------------------------------------------------------------------------------------------------------
 
 PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObject* parent)
-    : QObject(parent), d_(deps), controller_(deps.controller), cities_(QString(deps.contentDir + QStringLiteral("/data/cities.json")), deps.host->logger),
+    : QObject(parent), d_(deps), controller_(deps.controller), reading_(deps.host->window.findChild<slideshow::ReadingSettings*>()), cities_(QString(deps.contentDir + QStringLiteral("/data/cities.json")), deps.host->logger),
       devices_(deps.host->secrets) {
     shell::FeatureHost& h = *d_.host;
     const remote::RemoteDeps rd{h.state, devices_, h.config, *d_.library, cities_, *d_.time, *this, security::systemRandom()};
@@ -212,6 +212,8 @@ std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
     DashboardInputs in;
     return inputs(&in) ? correctionMonth(in) : std::nullopt;
 }
+
+int PhoneRemote::fontPercent() const { return reading_ ? qRound(reading_->fontScale() * 100) : 100; }
 
 bool PhoneRemote::restarting() const { return d_.restarting && d_.restarting(); }
 

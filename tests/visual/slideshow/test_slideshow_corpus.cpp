@@ -1,15 +1,20 @@
 // The paginator over every visible deck of the real pack (work order 4-3), at several window sizes, text sizes and font scales.
 // Per page: the lines are exactly what the overlay draws (laid out again at the same width they are exactly that many lines, none cut), their
 // ink stays in the stage and two neighbouring lines share no pixel (painted where the overlay paints them, at the three text sizes of the
-// setting), every glyph exists, every word of a deck comes once and in its order, the same input gives the same pages.
+// setting), the phone is sent the page's heading and lines letter for letter (ruling 901), every glyph exists, every word of a deck comes once and in its order, the same input gives the same pages.
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QTest>
 
 #include "content/pack_reader.h"
 #include "fonts/font_set.h"
+#include "remote/server/schema_validator.h"
+#include "remote/server/wire.h"
 #include "slideshow/reading_layout.h"
 #include "slideshow/text_paginator.h"
 #include "text/fit.h"
@@ -30,7 +35,7 @@ struct Combo {
 
 struct Totals {
     int decks = 0, pages = 0, textPages = 0, otherPages = 0, relayoutMismatch = 0, truncated = 0, overHeight = 0, missingGlyphs = 0, foreignFamily = 0;
-    int unfitOther = 0, touching = 0, outsideStage = 0, wordsLost = 0, textLost = 0, unstable = 0, emptyPages = 0, orderBroken = 0, tooManyLines = 0;
+    int unfitOther = 0, touching = 0, outsideStage = 0, wordsLost = 0, textLost = 0, unstable = 0, emptyPages = 0, orderBroken = 0, tooManyLines = 0, notOnThePhone = 0;
     int minOtherPx = 100000;
     int maxPagesInDeck = 0;
     QString firstProblem;
@@ -64,6 +69,16 @@ bool readsInOrder(const QString& source, const QStringList& lines, bool wholeWor
     }
     skipSpace();
     return pos == source.size();
+}
+
+/// What a phone reads of the page after the trip through JSON is the page itself, and the protocol's schema accepts it.
+bool onThePhone(const Page& page) {
+    const QJsonValue sent = remote::pageTextJson(page);
+    if (!sent.isObject() || remote::SchemaValidator::builtIn().check(QStringLiteral("PageText"), sent)) return false;
+    const QJsonObject got = QJsonDocument::fromJson(QJsonDocument(sent.toObject()).toJson(QJsonDocument::Compact)).object();
+    QStringList lines;
+    for (const QJsonValue& line : got.value(QStringLiteral("lines")).toArray()) lines << line.toString();
+    return got.value(QStringLiteral("heading")).toString() == page.heading && lines == page.lines;
 }
 
 /// The ink of line `line` in window coordinates, where the overlay paints it.
@@ -160,6 +175,10 @@ private slots:
                         t.problem(QStringLiteral("order ") + rec.id);
                     }
                     last = p.slideIndex;
+                    if (!onThePhone(p)) {
+                        ++t.notOnThePhone;
+                        t.problem(QStringLiteral("not on the phone %1 slide %2").arg(rec.id).arg(p.slideIndex));
+                    }
                     if (p.lines.isEmpty() && p.heading.isEmpty() && p.subtitle.isEmpty()) {
                         ++t.emptyPages;
                         t.problem(QStringLiteral("empty page ") + rec.id);
@@ -242,6 +261,7 @@ private slots:
             QCOMPARE(t.unstable, 0);
             QCOMPARE(t.emptyPages, 0);
             QCOMPARE(t.orderBroken, 0);
+            QCOMPARE(t.notOnThePhone, 0);
             all.pages += t.pages;
             all.decks += t.decks;
         }

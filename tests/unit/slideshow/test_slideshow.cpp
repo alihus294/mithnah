@@ -404,6 +404,20 @@ private slots:
         QCOMPARE(s.currentPage()->lines.first(), QStringLiteral("سطر 7"));
     }
 
+    /// Ruling 901: the phone shows the page's text, so other lines on a page of the same number are a change to tell.
+    void repaginateTellsOfOtherLinesUnderTheSameNumbers() {
+        LinePaginator p(3);
+        Slideshow s(p);
+        QVERIFY(s.open(makeDeck(QStringLiteral("a"), 5)).value());  // title, lines 1-3, lines 4-5
+        s.goTo(1);
+        const SlideshowSnapshot before = s.snapshot();
+        p.maxLines = 4;  // title, lines 1-4, line 5
+        QVERIFY(s.repaginate());
+        QCOMPARE(s.snapshot(), before);
+        QCOMPARE(s.currentPage()->lines.size(), 4);
+        QVERIFY(!s.repaginate());
+    }
+
     void repaginateKeepsBlankAndClampsWhenFewer() {
         LinePaginator p(1);
         Slideshow s(p);

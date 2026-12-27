@@ -95,7 +95,7 @@ bool Slideshow::repaginate() {
     SlideshowSnapshot next = snap_;
     next.pageCount = static_cast<int>(pages.size());
     next.page = clampInt(target, 0, next.pageCount - 1);
-    const bool changed = next != snap_;
+    const bool changed = next != snap_ || !(pages.at(next.page) == oldPage);   // the phone shows the page's text: other lines are news, too
     pages_ = std::move(pages);
     snap_ = next;
     return changed;

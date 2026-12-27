@@ -24,6 +24,7 @@
 #include "fake_wall.h"
 #include "remote/server/address_watch.h"
 #include "remote/server/protocol.h"
+#include "remote/server/wire.h"
 #include "storage/atomic_file.h"
 
 using namespace mithnah;
@@ -795,6 +796,76 @@ private slots:
         QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.reset"))), QStringLiteral("ack"));
         QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.close"))), QStringLiteral("ack"));
         QVERIFY(a.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 901: the phone gets the text of the shown page letter for letter, or none of it: never a cut, trimmed or filtered one.
+    void thePagesTextIsWholeOrNotThere() {
+        Wall w;
+        const Paired p = pair(w);
+        w->paginator().maxLines = 1;
+        const auto shown = [&] {
+            w->advance(2000);   // the bucket of all messages refills
+            return payloadOf(p.phone->ask(QStringLiteral("state.get"))).value(QStringLiteral("slideshow")).toObject();
+        };
+        /// The heading and then the lines; empty when pageText is null.
+        const auto text = [&] {
+            QStringList out;
+            const QJsonValue v = shown().value(QStringLiteral("pageText"));
+            if (v.isNull()) return out;
+            out << v[QStringLiteral("heading")].toString();
+            for (const QJsonValue& line : v[QStringLiteral("lines")].toArray()) out << line.toString();
+            return out;
+        };
+        QVERIFY(shown().value(QStringLiteral("pageText")).isNull());   // no deck
+        QCOMPARE(shown().value(QStringLiteral("fontPercent")).toInt(), 100);
+
+        const QString ayah = QStringLiteral("وَهُوَ الْعَلِيُّ الْعَظِيْمُ") + QChar(0x06DD) + QStringLiteral("۲۵۵");
+        const QString longest(kMaxPageTextCodePoints, QChar(0x0627));
+        content::Deck deck = slideshowtest::makeDeck(QStringLiteral("page-text"), 0);
+        const auto add = [&deck](const QString& kind, const QString& ar, const QString& heading = QString()) {
+            content::Slide s;
+            s.kind = kind;
+            s.ar = ar;
+            s.heading = heading;
+            deck.slides.append(s);
+        };
+        add(QStringLiteral("note"), QStringLiteral("سطر أول\nسطرٌ  ثانٍ"), QStringLiteral("متى تُقرأ"));
+        add(QStringLiteral("text"), ayah);
+        add(QStringLiteral("text"), longest);
+        add(QStringLiteral("text"), longest + QChar(0x0628));             // one letter too long
+        add(QStringLiteral("text"), QStringLiteral("قبل\tبعد"));          // a control character: nothing is taken out of the text
+        QStringList many;
+        for (int i = 0; i <= kMaxPageLines; ++i) many << QStringLiteral("سطر %1").arg(i);
+        add(QStringLiteral("note"), many.join(QLatin1Char('\n')));         // one line too many
+        QVERIFY(w->state().openDeck(deck).applied());
+        QCOMPARE(text(), (QStringList{QString(), deck.title}));
+        const QVector<QStringList> expected = {QStringList{QStringLiteral("متى تُقرأ"), QStringLiteral("سطر أول"), QStringLiteral("سطرٌ  ثانٍ")}, QStringList{QString(), ayah},
+                                               QStringList{QString(), longest}, QStringList(), QStringList(), QStringList()};
+        for (int i = 0; i < expected.size(); ++i) {
+            QVERIFY(w->state().slideshowGoto(i + 1).applied());
+            QCOMPARE(text(), expected.at(i));
+        }
+        // blanked: the phone is not told what the wall hides, and has it back with the page
+        QVERIFY(w->state().slideshowGoto(2).applied());
+        QVERIFY(w->state().slideshowBlank(true).applied());
+        QVERIFY(shown().value(QStringLiteral("pageText")).isNull());
+        QVERIFY(w->state().slideshowBlank(false).applied());
+        QCOMPARE(text(), expected.at(1));
+        // another cut of the page under the same numbers is pushed, too
+        w->paginator().maxLines = 3;
+        QVERIFY(w->state().openDeck(slideshowtest::makeDeck(QStringLiteral("recut"), 5), 1).applied());
+        const QJsonObject before = shown();
+        p.phone->inbox.clear();
+        w->paginator().maxLines = 4;
+        QVERIFY(w->state().repaginateSlideshow().applied());
+        const QJsonObject after = p.phone->waitFor(QStringLiteral("state.slideshow")).value(QStringLiteral("slideshow")).toObject();
+        QCOMPARE(after.value(QStringLiteral("page")).toInt(-1), before.value(QStringLiteral("page")).toInt());
+        QCOMPARE(after.value(QStringLiteral("pageCount")).toInt(-1), before.value(QStringLiteral("pageCount")).toInt());
+        QCOMPARE(after.value(QStringLiteral("pageText"))[QStringLiteral("lines")].toArray().size(), 4);
+        QVERIFY(w->state().slideshowClose().applied());
+        QVERIFY(shown().value(QStringLiteral("pageText")).isNull());
+        QVERIFY(p.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);
     }
 
