@@ -495,11 +495,11 @@ export class MockWall {
     const local = (ms) => { const d = new Date(ms + 3 * H); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
     const pt = (ms) => ({ utcMs: ms, local: local(ms) });
     const times = {
-      fajr: pt(t0 - 10 * H), sunrise: pt(t0 - 8 * H), dhuhr: pt(t0 - 3 * H),
-      asr: pt(t0 + 83 * M + 10e3), maghrib: pt(t0 + 4 * H), isha: pt(t0 + 5.5 * H), midnight: pt(t0 + 11 * H),
+      fajr: pt(t0 - 10 * H), sunrise: pt(t0 - 8 * H), dhuhr: pt(t0 + 83 * M + 10e3),
+      asr: pt(t0 + 2.5 * H), maghrib: pt(t0 + 4 * H), isha: pt(t0 + 5.5 * H), midnight: pt(t0 + 11 * H),
     };
     const prayer = this.prayerStatus === 'ok'
-      ? { status: 'ok', date: '2026-12-12', times, next: { name: 'asr', ...times.asr } }
+      ? { status: 'ok', date: '2026-12-12', times, next: { name: 'dhuhr', ...times.dhuhr } }
       : { status: 'unavailable', date: '2026-12-12', next: null, reason: this.prayerReason || (this.clockWarning === 'clock_behind' ? 'clock_unset' : 'no_data') };
     const countdown = typeof this.countdown === 'boolean' ? this.countdown : this.clockWarning === 'none';
     return {

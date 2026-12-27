@@ -10,14 +10,14 @@ test('home shows the next prayer, countdown, Hijri date, today list, events and 
   requireMock(test);
   await pairedPage(page, wall);
   await expect(page.locator('#mosque-name')).toHaveText('مسجد الإمام الحسين عليه السلام');
-  await expect(page.locator('#next-name')).toHaveText('العصر');
+  await expect(page.locator('#next-name')).toHaveText('الظهر');
   await expect(page.locator('#hijri-date')).toHaveText('٢٠ جمادى الآخرة ١٤٤٧ هـ');
   // the countdown runs against the wall's clock: about 1:23:xx at load, and it ticks
   const cd1 = await page.locator('#next-countdown').textContent();
   expect(cd1).toMatch(/^٠١:٢[٠-٣]:[٠-٩]{2}$/);
   await expect.poll(async () => page.locator('#next-countdown').textContent(), { timeout: 4000 }).not.toBe(cd1);
-  await expect(page.locator('#prayer-list .p')).toHaveCount(7);
-  await expect(page.locator('#prayer-list .p.next')).toContainText('العصر');
+  await expect(page.locator('#prayer-list .p span:first-child')).toHaveText(['الفجر', 'الشروق', 'الظهر', 'المغرب', 'منتصف الليل']);   // the wall's five
+  await expect(page.locator('#prayer-list .p.next')).toContainText('الظهر');
   await expect(page.locator('#events-today-list')).toContainText('ولادة السيدة فاطمة الزهراء');
   await expect(page.locator('#events-today-list')).not.toContainText('ولادة:');   // the kind is not said twice
   await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يوماً');

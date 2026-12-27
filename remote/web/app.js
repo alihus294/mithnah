@@ -17,7 +17,7 @@
   var LIB_PAGE = 60;
 
   var PRAYER_AR = { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء', midnight: 'منتصف الليل' };
-  var LIST_PRAYERS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'midnight'];
+  var LIST_PRAYERS = ['fajr', 'sunrise', 'dhuhr', 'maghrib', 'midnight'];   // the five the wall shows; «next» is one of them (no Asr, no Isha)
   var EVENT_KIND_AR = { shahadah: 'شهادة', wiladah: 'ولادة', eid: 'عيد', significant: 'مناسبة' };
   var TRACKER_PRAYER_AR = { fajr: 'الفجر', dhuhr: 'الظهر', jumuah: 'الجمعة', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
 
