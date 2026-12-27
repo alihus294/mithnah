@@ -70,7 +70,7 @@ public:
     /// The smallest pixel size the last paint used for a role (-1: not drawn), and every one, in drawing order.
     int lastPx(TextRole role) const;
     QList<int> drawnPx(TextRole role) const { return pxDrawn_.value(static_cast<int>(role)); }
-    /// The ink of the clock's three runs the last paint drew (hours, colon, minutes, left to right), or nothing if it had no colon to raise.
+    /// The ink of the clock's three runs the last paint drew (hours, colon, minutes, left to right), or nothing if it is no time.
     const QVector<QRectF>& clockRuns() const { return clockRuns_; }
     /// The notices the last paint drew, from the top.
     QStringList warningTexts() const { return warningTexts_; }
@@ -84,8 +84,8 @@ private:
     int fitPx(const QString& s, bool bold, const Slot& slot);
     /// One line on the slot's baseline: at its right edge or in its middle.
     void drawLine(QPainter* p, const QString& s, bool bold, const Slot& slot, int px, const QColor& color, TextRole role, bool centred);
-    /// A time in bold with its colon raised, in the middle of the slot; the ink of its runs, left to right.
-    QVector<QRectF> drawTime(QPainter* p, const QString& s, const Slot& slot, int px, const QColor& color, TextRole role);
+    /// A time in bold with its round colon (shell::paintColon), in the middle of the slot; the ink of its runs, left to right.
+    QVector<QRectF> drawTime(QPainter* p, const QString& s, const Slot& slot, int px, const QColor& color, const QColor& colonColor, TextRole role);
     /// The largest size at which the widest "٣٣:٣٣" fits `width`: the clock's size does not change with the minute.
     int timePx(double width, double nominal);
     void note(const QString& what, const QRectF& ink, const QRectF& box);

@@ -15,7 +15,7 @@ namespace {
 constexpr double kBaselineEm = (1.069 - 0.634) / 2;
 double baseIn(double top, double lineHeight, double px) { return top + lineHeight / 2 + kBaselineEm * px; }
 
-/// The advances of the bold digits from ٠ to ٩, of the wall's round colon, and of the bold names of the five cells, in em.
+/// The advances of the bold digits from ٠ to ٩, of the round colon (shell::kColonEm), and of the bold names of the five cells, in em.
 constexpr double kDigitEm[] = {0.358, 0.343, 0.453, 0.507, 0.450, 0.402, 0.476, 0.485, 0.485, 0.456};
 constexpr double kColonEm = 0.22;
 constexpr double kNameEm[] = {1.97, 2.75, 2.00, 2.57, 4.75};

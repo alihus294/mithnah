@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QPainter>
 #include <QPen>
+#include <QPointF>
 #include <QRect>
 #include <QRectF>
 #include <QString>
@@ -34,6 +35,23 @@ inline void drawCentered(QPainter* p, const QString& s, const text::TextStyle& s
     st.align = Qt::AlignHCenter;
     const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
     t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - t.height()) / 2));
+}
+
+/// The advance of paintColon's colon, in em.
+inline constexpr double kColonEm = 0.22;
+
+/// The colon of a time: two round dots, so that nobody takes it for the zero, which is a diamond («١٠:٠٠»). `left` is where its advance starts, `base`
+/// the digits' baseline, `px` their size. Returns its ink.
+inline QRectF paintColon(QPainter* p, double left, double base, double px, const QColor& color) {
+    const double r = 0.0475 * px, x = left + kColonEm * px / 2, low = base - 0.18 * px, high = base - 0.45 * px;
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(Qt::NoPen);
+    p->setBrush(color);
+    p->drawEllipse(QPointF(x, low), r, r);
+    p->drawEllipse(QPointF(x, high), r, r);
+    p->restore();
+    return QRectF(x - r, high - r, 2 * r, low - high + 2 * r);
 }
 
 /// The one shape of everything that is pressed: a filled ground with a full edge, and a thick ring when it has the focus. Never used on the

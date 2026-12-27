@@ -10,6 +10,7 @@
 #include <cstdlib>
 
 #include "fonts/font_set.h"
+#include "shell/paint_util.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "theme/tokens.h"
@@ -145,11 +146,12 @@ private slots:
                 const WallPalette pal = wallPalette(look);
                 // where letters stand: from the top of the tall ones to the depth of the marks, within the slot
                 auto text = [](const Slot& at) { return QRectF(at.box.left(), at.base - 0.95 * at.px, at.box.width(), 1.4 * at.px).intersected(at.box); };
-                QVector<QPair<QRectF, QColor>> parts = {{text(L.clock), pal.ink}, {text(L.mosque), pal.ink}, {text(L.date), pal.ink}, {text(L.gregorian), pal.soft}, {text(L.remaining), pal.ink},
+                QVector<QPair<QRectF, QColor>> parts = {{text(L.clock), pal.ink}, {text(L.clock), pal.soft}, {text(L.mosque), pal.ink}, {text(L.date), pal.ink}, {text(L.gregorian), pal.soft}, {text(L.remaining), pal.ink},
                                                         {text(L.bottomLine), pal.ink}, {text(L.bottomLarge), pal.highlight}, {L.menu, pal.soft}};
                 for (const WallLayout::Cell& c : L.cells) {
                     parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.ink);
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
+                    parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.soft);   // its colon
                 }
                 s.timeWarning = TimeWarning::ClockDoubt;
                 s.securityFile = true;   // both rows a warning can stand on
@@ -216,7 +218,7 @@ private slots:
         st.weight = text::kStrong;
         const auto em = [&](const QString& s) { return text::layoutText(s, st, 100000.0, 1).lineWidth(0) / 200; };
         const double colon = timeEm(QStringLiteral("٣:٣٣")) - 3 * em(QStringLiteral("٣"));
-        QVERIFY2(std::abs(colon - 0.22) < 0.02, qPrintable(QString::number(colon)));
+        QVERIFY2(std::abs(colon - shell::kColonEm) < 0.02, qPrintable(QString::number(colon)));
         for (int d = 0; d < 10; ++d) {
             const QString digit = QString(QChar(0x0660 + d));
             QVERIFY2(std::abs(timeEm(digit + QLatin1Char(':') + digit) - colon - 2 * em(digit)) < 0.02, qPrintable(digit));
@@ -230,6 +232,7 @@ private slots:
     }
 
     /// The clock is three runs, hours, colon, minutes, left to right as a time is read, the colon clear of the digits; it stays inside its box with its drift.
+    /// The colon is two round dots in the soft colour, much smaller than a zero («١٠:٠٠»).
     void theClockIsThreeRunsInOrder() {
         WallPainter painter;
         painter.setReportOverflow(true);
@@ -244,6 +247,9 @@ private slots:
                 const QString why = QStringLiteral("%1x%2 %3").arg(size.width()).arg(size.height()).arg(time);
                 QVERIFY2(runs[0].right() < runs[1].left() && runs[1].right() < runs[2].left(), qPrintable(why));
                 const QPointF drift(8 * shot.layout.unit, -8 * shot.layout.unit);
+                const int px = painter.lastPx(TextRole::Clock);
+                QVERIFY2(std::abs(runs[1].width() - 0.095 * px) < 0.5 && std::abs(runs[1].height() - 0.365 * px) < 0.5, qPrintable(why + QStringLiteral(": the colon's dots")));
+                QVERIFY2(pixelsOfColour(shot.image, runs[1].translated(drift), wallPalette(s.look).soft) > 0.6 * 2 * 0.785 * std::pow(0.095 * px, 2), qPrintable(why + QStringLiteral(": the colon's colour")));
                 QVERIFY2(shot.layout.clock.box.adjusted(-1, -1, 1, 1).contains(runs[0].united(runs[2]).translated(drift)), qPrintable(why + QStringLiteral(": outside its box")));
                 QVERIFY2(painter.lastPx(TextRole::Clock) >= std::floor(design::kClock * 0.98 * shot.layout.unit), qPrintable(why + QStringLiteral(": smaller than the design")));
             }

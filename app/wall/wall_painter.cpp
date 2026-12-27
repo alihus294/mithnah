@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shell/paint_util.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "theme/tokens.h"
@@ -19,7 +20,6 @@ namespace mithnah::wall {
 
 namespace {
 
-constexpr double kColonRaiseEm = 0.07;       ///< the approved pages raise the colon between hours and minutes by this much
 constexpr double kOneLineNameShare = 0.78;   ///< a mosque's name stays on one line while it keeps this share of its size; below it, two lines
 
 /// Whether any of `r` is being repainted. The region itself is asked, not the box around it: a minute's change is three small rectangles far apart.
@@ -140,12 +140,12 @@ int WallPainter::timePx(double width, double nominal) {
     if (timeWidth_ <= 0) {
         double digit = 0;
         for (int d = 0; d < 10; ++d) digit = std::max(digit, shape(QString(QChar(0x0660 + d)), true, 200, Qt::white).w);
-        timeWidth_ = (4 * digit + shape(QStringLiteral(":"), true, 200, Qt::white).w) / 200;
+        timeWidth_ = 4 * digit / 200 + shell::kColonEm;
     }
     return std::min(wholePx(nominal), std::max(6, static_cast<int>(std::floor((width - 2) / timeWidth_))));
 }
 
-QVector<QRectF> WallPainter::drawTime(QPainter* p, const QString& s, const Slot& slot, int px, const QColor& color, TextRole role) {
+QVector<QRectF> WallPainter::drawTime(QPainter* p, const QString& s, const Slot& slot, int px, const QColor& color, const QColor& colonColor, TextRole role) {
     QVector<QRectF> out;
     if (s.isEmpty() || slot.isEmpty()) return out;
     const int colon = s.indexOf(QLatin1Char(':'));
@@ -154,18 +154,19 @@ QVector<QRectF> WallPainter::drawTime(QPainter* p, const QString& s, const Slot&
         return out;
     }
     pxDrawn_[static_cast<int>(role)].append(px);
-    const Run runs[] = {shape(s.left(colon), true, px, color), shape(QStringLiteral(":"), true, px, color), shape(s.mid(colon + 1), true, px, color)};   // left to right, as a time is read
-    double x = slot.box.center().x() - (runs[0].w + runs[1].w + runs[2].w) / 2;
-    QRectF all;
-    for (int i = 0; i < 3; ++i) {
-        const double base = slot.base - (i == 1 ? kColonRaiseEm * px : 0);
-        runs[i].laid.paint(p, QPointF(x - runs[i].left, base - runs[i].laid.geometry().baseline()));
-        const QRectF ink = runs[i].ink.translated(x, base);
-        out.append(ink);
-        all = all.united(ink);
-        x += runs[i].w;
-    }
-    note(s, all, slot.box);
+    const Run hours = shape(s.left(colon), true, px, color), minutes = shape(s.mid(colon + 1), true, px, color);   // left to right, as a time is read
+    const double colonW = shell::kColonEm * px;
+    double x = slot.box.center().x() - (hours.w + colonW + minutes.w) / 2;
+    auto digits = [&](const Run& r) {
+        r.laid.paint(p, QPointF(x - r.left, slot.base - r.laid.geometry().baseline()));
+        out.append(r.ink.translated(x, slot.base));
+        x += r.w;
+    };
+    digits(hours);
+    out.append(shell::paintColon(p, x, slot.base, px, colonColor));
+    x += colonW;
+    digits(minutes);
+    note(s, out[0].united(out[1]).united(out[2]), slot.box);
     return out;
 }
 
@@ -263,11 +264,11 @@ void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout
         const PrayerCell& cell = s.cells[i];
         if (c.next) {
             drawLine(p, cell.wallName, true, c.name, fitPx(cell.wallName, true, c.name), pal.highlight, TextRole::NextName, true);
-            drawTime(p, cell.wallTime, c.time, wholePx(c.time.px), pal.highlight, TextRole::NextTime);
+            drawTime(p, cell.wallTime, c.time, wholePx(c.time.px), pal.highlight, pal.highlight, TextRole::NextTime);
             drawLine(p, s.countdown, true, L.remaining, fitPx(s.countdown, true, L.remaining), pal.ink, TextRole::Remaining, true);
         } else {
             drawLine(p, cell.wallName, true, c.name, namePx, pal.ink, TextRole::CellName, true);
-            drawTime(p, cell.wallTime, c.time, waitingPx, pal.ink, TextRole::CellTime);
+            drawTime(p, cell.wallTime, c.time, waitingPx, pal.ink, pal.soft, TextRole::CellTime);
         }
     }
 }
@@ -377,7 +378,7 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
         const int px = timePx(L.clock.box.width() - 2 * kDriftAmplitude * L.unit, L.clock.px);
         p->save();
         p->translate(drift);
-        clockRuns_ = drawTime(p, state.wallClock, L.clock, px, pal.ink, TextRole::Clock);
+        clockRuns_ = drawTime(p, state.wallClock, L.clock, px, pal.ink, pal.soft, TextRole::Clock);
         p->restore();
     }
     paintLogo(p, L);
