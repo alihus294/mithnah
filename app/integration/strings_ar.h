@@ -17,8 +17,8 @@ QString usbYes();
 QString usbNo();
 /// The keys under «نعم» while «لا» has the focus (ruling 763): the arrow that goes to it, then the key that answers.
 QString usbArrowThen(const QString& arrow, const QString& key);
-/// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
-QString usbClosesBy(int minutes);
+/// Under the question (rulings 373, 374): left unanswered it closes by itself, and the answer is then "no".
+QString usbClosesBy();
 QString usbUpdateTitle(const QString& version);
 /// The update is applied in a quiet moment, away from the prayers, and the screen is off for about a minute then. True at any hour (ruling 895): the
 /// question can come near asr or isha, when the update still waits.

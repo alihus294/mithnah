@@ -1,7 +1,5 @@
 #include "integration/strings_ar.h"
 
-#include "common/count_text.h"
-
 #include "text/arabic_digits.h"
 
 namespace mithnah::integration::strings {
@@ -12,23 +10,21 @@ QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات ا
 QString usbYes() { return QStringLiteral("نعم"); }
 QString usbNo() { return QStringLiteral("لا"); }
 QString usbArrowThen(const QString& arrow, const QString& key) { return QStringLiteral("%1 ثم %2").arg(arrow, key); }
-QString usbClosesBy(int minutes) {
-    const QString span = common::minutesText(minutes);
-    return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
-}
-QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
+QString usbClosesBy() { return QStringLiteral("إن لم تُجب يُغلق السؤال ولا يتغير شيء."); }   // the operator guide quotes it
+QString usbUpdateTitle(const QString& version) { return QStringLiteral("هل تريد تثبيت الإصدار %1؟").arg(version); }
 QString usbUpdateBody(update::ClockHold clock, bool installsHere) {
     if (!installsHere)   // ruling 855 Q8: the promise clause only; the rest of the body stands
         return QStringLiteral("يُجهَّز التحديث الآن، ولا يُثبَّت حتى يُفتح التطبيق من اختصاره. تتوقف الشاشة نحو دقيقة أثناء التثبيت.");
     if (clock == update::ClockHold::Unset)
         return QStringLiteral("وقت الجهاز غير مضبوط، فلا يعرف التطبيق وقت الصلاة. إن كانت الصلاة قريبة فاضغط «لا». وإن ضغطت «نعم» يُثبَّت التحديث الآن، وتتوقف الشاشة نحو دقيقة.");
-    if (clock == update::ClockHold::LostAtRestart) return usbUpdateBody() + QStringLiteral(" بعد التثبيت اضبط الوقت من جديد.");
-    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تتوقف الشاشة نحو دقيقة أثناء التثبيت.");   // the operator guide quotes it
+    if (clock == update::ClockHold::LostAtRestart)
+        return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تتوقف الشاشة نحو دقيقة أثناء التثبيت. بعد التثبيت اضبط الوقت من جديد.");
+    return QStringLiteral("يُثبَّت بعيداً عن أوقات الصلاة، وتتوقف الشاشة نحو دقيقة.");   // the operator guide quotes it
 }
-QString usbResetTitle() { return QStringLiteral("إزالة الرقم السري"); }
+QString usbResetTitle() { return QStringLiteral("هل تريد إزالة الرقم السري؟"); }
 QString usbResetBody(bool storeUsable) {
-    if (storeUsable) return QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
-    return QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+    if (storeUsable) return QStringLiteral("تبقى الإعدادات والجوالات المقترنة كما هي.");   // the operator guide quotes it
+    return QStringLiteral("يُزال معه إقران كل الجوالات. تبقى الإعدادات كما هي.");
 }
 QString resetDoneTitle() { return QStringLiteral("أُزيل الرقم السري"); }
 QString resetDoneHint(bool phonesKept) {
@@ -48,7 +44,7 @@ QString phoneLocationName() { return QStringLiteral("موقع من الجوال"
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
+    return {evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbArrowThen(QStringLiteral("السهم الأيمن"), QStringLiteral("زر الإدخال")), usbClosesBy(), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
             usbUpdateBody(update::ClockHold::Unset), usbUpdateBody(update::ClockHold::LostAtRestart), usbStagedHint(UsbStaged::AtOnce), usbStagedHint(UsbStaged::ClockLost), usbStagedHint(UsbStaged::TimeNotKept),
             usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(true), resetDoneHint(false), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved(),
             usbUpdateBody(update::ClockHold::None, false), usbStagedHint(UsbStaged::NotHere)};
