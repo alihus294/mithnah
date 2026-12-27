@@ -3,7 +3,7 @@ import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
 
-test('slideshow controls: next, prev, first, last, goto (clamped), blank, close with two taps', async ({ page, wall }) => {
+test('slideshow controls: next, prev, goto (clamped), blank, close with two taps', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
   // nothing open: the buttons are disabled and the hint says what to do
@@ -23,12 +23,11 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
   await expect(page_(page)).toContainText(pageText(3, D.kumayl.pages));
   await page.click('#ss-prev');
   await expect(page_(page)).toContainText(pageText(2, D.kumayl.pages));
-  await page.click('#ss-last');
+  await page.fill('#ss-goto-input', String(D.kumayl.pages));
+  await page.click('#ss-goto');
   await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
   await stepAgain(page, '#ss-next');                             // at the end: stays, no error
   await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
-  await page.click('#ss-first');
-  await expect(page_(page)).toContainText(pageText(1, D.kumayl.pages));
   await page.fill('#ss-goto-input', '٧');                        // Arabic-Indic digits accepted
   await page.click('#ss-goto');
   await expect(page_(page)).toContainText(pageText(7, D.kumayl.pages));
@@ -81,11 +80,12 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
   await expect(page.locator('#tr-status')).toHaveText('مغلقة');
-  for (const id of ['#tr-close', '#tr-prev', '#tr-next', '#tr-reset']) await expect(page.locator(id)).toBeDisabled();
+  for (const id of ['#tr-close', '#tr-prev', '#tr-next', '#tr-reset']) await expect(page.locator(id)).toBeHidden();   // closed: not there, not dimmed
 
   await page.click('[data-rakahs="3"]');                 // closed: opens with 3 rakahs
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٣');
   await expect(page.locator('[data-rakahs="3"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(750);                        // the rows came and the rakah choice moved down: a press there is ignored for a double tap's length
   await page.click('#tr-next');
   await stepAgain(page, '#tr-next');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٣ من ٣');
@@ -112,6 +112,8 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await page.click('#tr-close');
   await expect(page.locator('#tr-status')).toHaveText('مغلقة');
   expect((await wall.state()).tracker.open).toBe(false);
+  await expect(page.locator('#tr-next')).toBeHidden();
+  await page.waitForTimeout(750);                        // the rows left
   await page.click('#tr-open');                          // open keeps the rakahs
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');
 });
@@ -128,6 +130,7 @@ test('commands carry ifRev only where a stale screen is dangerous (close, reset)
   await expect(page.locator('#ss-next')).toBeHidden();
   await page.waitForTimeout(750);                        // the rows left and the prayer card moved up: a press there is ignored for a double tap's length
   await page.click('#tr-open');
+  await page.waitForTimeout(750);                        // the counter's rows came
   await confirmTap(page, '#tr-reset');
   await expect(page.locator('#tr-status')).toContainText('الركعة ١');
   const cmds = wall.mock.commands;
@@ -189,27 +192,22 @@ test('no deck open: a stale next gets the friendly no_deck message', async ({ pa
   await expect(page.locator('#ss-next')).toBeDisabled();
 });
 
-// UX-C20 (ruling 539): the page is right-to-left, so «السابق» sits on the right and «التالي» on the left, and each arrow points the way its button goes:
-// back to the right, forward to the left. Before, the two arrows pointed at each other. Proven at 360 px and at 130 % and 200 % font (ruling 359).
+// Finding 29 (1.0.12, was UX-C20): the two cards' steps have different names, so no arrow is needed to tell them apart. «previous» stays before «next»: at its right, or above it when a
+// large text stacks the two. Proven at 360 px and at 130 % and 200 % font (ruling 359).
 for (const v of PHONE_VIEWS) {
-  test(`UX-C20: previous and next arrows point away from each other, in the slideshow and in the prayer tracker (${v.name})`, async ({ page, wall }) => {
+  test(`finding 29: the slideshow's and the prayer tracker's steps have distinct names, previous before next (${v.name})`, async ({ page, wall }) => {
     await phoneView(page, v);
     await pairedPage(page, wall);
     await openDeckViaLibrary(page, D.kumayl);   // UX-C18: with nothing open the slideshow's buttons are not there
     await tab(page, 'ctrl');
-    for (const [prev, next] of [['#ss-prev', '#ss-next'], ['#tr-prev', '#tr-next']]) {
+    await page.click('#tr-open');               // nor are the tracker's while it is closed
+    await expect(page.locator('#tr-next')).toBeVisible();
+    for (const [prev, next, pt, nt] of [['#ss-prev', '#ss-next', 'الصفحة السابقة', 'الصفحة التالية'], ['#tr-prev', '#tr-next', 'الركعة السابقة', 'الركعة التالية']]) {
+      await expect(page.locator(prev)).toHaveText(pt);
+      await expect(page.locator(next)).toHaveText(nt);
       await page.locator(prev).scrollIntoViewIfNeeded();
       const [p, n] = [await page.locator(prev).boundingBox(), await page.locator(next).boundingBox()];
-      expect(p.x, `${prev} is to the right of ${next}`).toBeGreaterThan(n.x);   // right-to-left: the first button is the rightmost
-      const [pt, nt] = [(await page.locator(prev).textContent()).trim(), (await page.locator(next).textContent()).trim()];
-      expect(pt, `${prev} text`).toContain('السابق');
-      expect(nt, `${next} text`).toContain('التالي');
-      expect(pt.includes('\u2192'), `${prev} points right (back): ${pt}`).toBe(true);
-      expect(nt.includes('\u2190'), `${next} points left (forward): ${nt}`).toBe(true);
-      expect(pt.includes('\u2190') || nt.includes('\u2192'), 'no arrow points at the other button').toBe(false);
-      // the arrow stands on the outer side of its word: before «السابق» (its right end) and after «التالي» (its left end)
-      expect(pt.indexOf('\u2192')).toBeLessThan(pt.indexOf('السابق'));
-      expect(nt.indexOf('\u2190')).toBeGreaterThan(nt.indexOf('التالي'));
+      expect(p.x > n.x || p.y + p.height <= n.y, `${prev} is to the right of ${next}, or above it`).toBe(true);
     }
     await expectNoSidewaysScroll(page);
   });
@@ -332,6 +330,7 @@ for (const v of PHONE_VIEWS) {
     await tab(page, 'ctrl');
     await page.click('#tr-open');
     await expect(page.locator('#tr-status')).toContainText('الركعة');
+    await page.waitForTimeout(750);                        // the counter's rows came: a press is ignored for a double tap's length
     const shown = await page.locator('#tr-status').textContent();
     expect(shown).not.toMatch(/undefined|null|NONE|none/);
     expect(shown).not.toContain(' — ');                                       // no prayer name, so no dash with nothing after it

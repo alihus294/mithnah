@@ -212,19 +212,14 @@ test('UX-C17: a dua that did not open leaves him on the list', async ({ page, wa
 });
 
 // UX-C18: with nothing open the slideshow card held seven dead buttons over the prayer card.
-test('UX-C18: with no dua open the dead buttons are gone and prayer follow-up is in reach; first and last sit by go-to-page', async ({ page, wall }) => {
+test('UX-C18: with nothing open the dead buttons are gone and prayer follow-up is in reach', async ({ page, wall }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
-  for (const id of ['#ss-prev', '#ss-next', '#ss-first', '#ss-last', '#ss-goto', '#ss-goto-input', '#ss-blank', '#ss-close']) await expect(page.locator(id)).toBeHidden();
+  for (const id of ['#ss-prev', '#ss-next', '#ss-goto', '#ss-goto-input', '#ss-blank', '#ss-close', '#tr-prev', '#tr-next', '#tr-reset', '#tr-close']) await expect(page.locator(id)).toBeHidden();
   await expect(page.locator('#ss-hint')).toBeVisible();
-  const [next, nav] = [await page.locator('#tr-next').boundingBox(), await page.locator('.nav').boundingBox()];
-  expect(next.y + next.height).toBeLessThanOrEqual(nav.y);
-  await openDeckViaLibrary(page, D.kumayl);
-  await tab(page, 'ctrl');
-  const y = async (id) => (await page.locator(id).boundingBox()).y;
-  expect(await y('#ss-first')).toBeGreaterThan(await y('#ss-goto'));
-  expect(await y('#ss-blank')).toBeGreaterThan(await y('#ss-last'));
+  const [seg, nav] = [await page.locator('[data-rakahs="2"]').boundingBox(), await page.locator('.nav').boundingBox()];
+  expect(seg.y + seg.height).toBeLessThanOrEqual(nav.y);
 });
 
 // UX-C19: help lines, status and tab labels were 13.6 px, and the body was fixed at 20 px whatever the phone's text size.
@@ -233,6 +228,8 @@ test('UX-C19: nothing is under 16 px, and larger text grows the buttons too', as
   const size = (sel) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   for (const sel of ['#conn', '.nav__btn', '.btn__word', '#hj-help', '#ann-count']) expect(await size(sel), sel).toBeGreaterThanOrEqual(16);
   expect(await size('#ss-next')).toBe(20);
+  expect(await size('.nav__btn')).toBe(20);              // finding 30: the tabs are words only, at the body's size
+  await expect(page.locator('.nav__btn')).toHaveText(['الرئيسية', 'التحكم', 'المكتبة', 'الإعدادات']);
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
   expect(await size('#ss-next')).toBe(40);
 });

@@ -1,5 +1,5 @@
-// The atomic, synced file write of the app's own modules (phase 7 ruling 119): the settings' logo and backup export, the library's export of its
-// own items, and the restore marker all write the same way, through storage::FileOps, so a test can fail or cut any step and the person never
+// The atomic, synced file write of the app's own modules (phase 7 ruling 119): the settings' logo and backup export and the
+// restore marker write the same way, through storage::FileOps, so a test can fail or cut any step and the person never
 // finds a half file.
 #pragma once
 

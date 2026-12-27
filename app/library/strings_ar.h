@@ -17,8 +17,6 @@ QString sectionAll();                  // كل العناصر
 QString sectionOwn();                  // ما أضفته أنت
 QString pages(int n);                  // صفحة واحدة، صفحتان، ٥ صفحات، ٣٤ صفحة (decision 7)
 QString close();
-QString importLabel();                 // استيراد
-QString exportLabel();                 // تصدير
 QString addLabel(int tab);             // إضافة دعاء / زيارة / تعقيب
 QString editLabel();                   // تعديل
 QString deleteLabel();                 // حذف
@@ -47,8 +45,6 @@ QString editorBadCharHint();
 QString editorGoneTitle();              // the item being edited is no longer in the library
 QString editorGoneHint();
 QString notSavedYet();                 // لم يُحفظ بعد (the editor holds typed text that is not saved; ruling 146)
-QString importDone(int added, int skipped, int rejected);
-QString exportDone();
 // the key table (help screen and the live key map; one source for both)
 QString keyUp();          // السابق في القائمة
 QString keyDown();

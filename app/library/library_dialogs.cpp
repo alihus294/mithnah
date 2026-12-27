@@ -118,10 +118,9 @@ void ConfirmOverlay::paintEvent(QPaintEvent*) {
     shell::drawTextBlock(&p, text_, bs, QRectF(l.body).translated(o));
     auto button = [&](const QRect& r, const QString& label, bool danger, bool selected) {
         const QRect rr = r.translated(o);
-        // a filled ground; the focused one has the thick ring in the highlight and its word in bold
-        p.setPen(selected ? QPen(pal.accentBright, std::max(4.0, m.px(7))) : QPen(pal.hairline, 1));
-        p.setBrush(danger ? pal.danger : selected ? pal.primaryDeep : pal.bgSurface);
-        p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        // the shape of everything pressed; the focused one has its word in bold
+        shell::paintPressable(&p, rr, danger ? pal.danger : selected ? pal.primaryDeep : pal.bgSurface, pal.hairlineBright, pal.accentBright,
+                              m.px(theme::radius::kMd), selected, static_cast<int>(m.px(7)));
         const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary);
         shell::drawCentered(&p, label, selected ? strong(st) : st, QRectF(rr));
     };

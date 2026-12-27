@@ -23,10 +23,10 @@ test('pair by code, five prayer cells, city search, one command', async ({ page 
   await page.click('#pair-submit');
   await expect(page.locator('#conn')).toHaveText('متصل');
 
-  // method Auto: the list shows the five prayers (the page also lists sunrise and midnight: seven rows, five of them the daily prayers)
+  // the list shows what the wall shows: fajr, sunrise, dhuhr, maghrib and midnight
   const rows = page.locator('#prayer-list .p');
   await expect(rows.first()).toBeVisible();
-  expect(await rows.count()).toBeGreaterThanOrEqual(5);
+  expect(await rows.count()).toBe(5);
   await expect(page.locator('#prayer-list')).not.toContainText('غير متاحة');
 
   // city search answers
