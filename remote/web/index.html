@@ -83,12 +83,16 @@
           <button id="ss-next" class="btn btn--primary" type="button">الصفحة التالية</button>
         </div>
         <div class="row row--fit">
-          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
-          <button id="ss-goto" class="btn" type="button">انتقال</button>
-        </div>
-        <div class="row row--fit">
           <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
           <button id="ss-close" class="btn btn--danger" type="button">إغلاق العرض</button>
+        </div>
+        <div id="ss-textbox" hidden>
+          <h3 class="label">الصفحة المعروضة</h3>
+          <div id="ss-text" class="pagetext"></div>
+        </div>
+        <div class="row row--fit">
+          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
+          <button id="ss-goto" class="btn" type="button">انتقال</button>
         </div>
         </div>
       </div>

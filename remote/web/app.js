@@ -826,6 +826,28 @@
   // ---------------------------------------------------------------- controls
   function setBtn(id, enabled) { $(id).disabled = !enabled; }
 
+  // The page on the wall (ruling 901). Sacred text: each string goes into its own element as it came, never trimmed, cut or changed. Redrawn only when it differs.
+  var pageShown = '';
+  function renderPageText(p) {
+    var key = p ? JSON.stringify(p) : '';
+    if (key === pageShown) return;
+    pageShown = key;
+    var box = $('ss-text');
+    clear(box);
+    function put(text, cls) {
+      if (!text) return null;
+      return box.appendChild(mk('div', cls, text));
+    }
+    if (p) {
+      put(p.heading, 'pagetext__h');
+      for (var i = 0; i < p.lines.length; i++) put(p.lines[i]);
+      put(p.subtitle, 'pagetext__s');
+      var latin = put(p.latin, 'pagetext__s');
+      if (latin) { latin.dir = 'ltr'; latin.lang = 'en'; }
+    }
+    $('ss-textbox').hidden = !box.firstChild;   // nothing to show: no heading, no empty frame
+  }
+
   function renderControls() {
     var s = data.slideshow;
     var has = !!(s && s.active && s.deck);
@@ -836,6 +858,7 @@
       $('ss-controls').hidden = !has;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
+    renderPageText(has ? s.pageText : null);
     var ids = ['ss-prev', 'ss-next', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;

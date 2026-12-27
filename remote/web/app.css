@@ -172,6 +172,12 @@ ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) *
 .nav__btn:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 .btn[aria-busy="true"], .item[aria-busy="true"] { opacity: 0.55; }
 
+/* the page on the wall, as the wall cut it (ruling 901): every line whole, in the page's own font, scrolling with the page */
+.pagetext { font-size: var(--fs-title); line-height: 2; text-align: center; white-space: pre-wrap; overflow-wrap: break-word; }
+.pagetext > div { margin-bottom: 8px; }
+.pagetext .pagetext__h { font-weight: 700; }
+.pagetext .pagetext__s { font-size: var(--fs-body); color: var(--soft); }
+
 /* text for a screen reader only (the armed sentence of a two-tap button: F4 of the page review). No negative margin: in the right-to-left page its 1 px box then lay just past the right edge, and in the settings at 200 % text the page scrolled 1 px sideways */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
