@@ -9,8 +9,8 @@
 //   B, .                    blank layer on/off
 //   Ctrl + / Ctrl - / Ctrl 0  font scale up / down / back to 100 %
 //   Esc                     closes (the router -> requestClose -> AppState); nothing else closes it
-// Chrome (close, font, prev/next buttons) shows on mouse or touch activity and hides after 10 s. Controls are painted, not widgets, so no
-// control can own Space or the arrows.
+// Chrome (close, font, prev/next buttons) shows on a click or a touch only and hides 6 s after the last one (ruling 901: the worshippers see
+// no buttons): moving the mouse, the keys and the phone show none. Controls are painted, not widgets, so no control can own Space or the arrows.
 #pragma once
 
 #include <QPointer>
@@ -27,7 +27,7 @@
 namespace mithnah::slideshow {
 
 
-inline constexpr int kChromeHideMs = 10000;
+inline constexpr int kChromeHideMs = 6000;
 inline constexpr int kFooterHoldMs = 1000;   // as the click guard of the settings (settings/click_guard.h)
 
 class SlideshowOverlay : public shell::Overlay {
@@ -56,7 +56,7 @@ public:
     QString badgeText() const;
     bool chromeVisible() const { return chromeVisible_; }
     int chromeTimeoutMs() const { return chromeTimer_.interval(); }
-    /// The chrome timer fired (tests do not wait ten seconds).
+    /// The chrome timer fired (most tests do not wait for it).
     void chromeTimedOut();
     /// The geometry the current page was cut with versus the one the window has now.
     ReadingGeometry geometry() const;
@@ -75,7 +75,6 @@ public:
 
 protected:
     void paintEvent(QPaintEvent*) override;
-    void mouseMoveEvent(QMouseEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 

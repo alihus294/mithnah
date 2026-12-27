@@ -26,7 +26,6 @@ constexpr double kSubtitlePx = theme::type::kHeading;
 constexpr double kLatinPx = theme::type::kBody;
 constexpr double kBadgePx = 34;
 constexpr double kSourcePx = 32;
-constexpr double kHintPx = 26;
 constexpr double kResumedPx = theme::type::kSmall;
 constexpr double kControlPx = theme::type::kBody;   // a label that has no room for it shrinks to fit
 
@@ -60,7 +59,6 @@ void drawChevron(QPainter* p, const QRectF& r, bool pointLeft, const QColor& c, 
 
 SlideshowOverlay::SlideshowOverlay(appstate::AppState* state, theme::ThemeController* theme, ReadingSettings* settings, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(shell::ids::kSlideshow), shell::level::kSlideshow, parent), state_(state), theme_(theme), settings_(settings) {
-    setMouseTracking(true);
     chromeTimer_.setSingleShot(true);
     chromeTimer_.setInterval(kChromeHideMs);
     connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
@@ -146,7 +144,7 @@ bool SlideshowOverlay::resumedLineShown() const { return resumed_ && resumed_->p
 
 QRect SlideshowOverlay::resumedLineRect() const {
     if (!resumedLineShown()) return QRect();
-    // the whole footer band under the page's stage (the badge, the source and the key line give way for as long as the deck has not
+    // the whole footer band under the page's stage (the badge and the source give way for as long as the deck has not
     // been touched, so that the line can be as large as two lines allow)
     const theme::Metrics m = theme_->metrics(size());
     const ReadingGeometry g = geometry();
@@ -164,8 +162,6 @@ void SlideshowOverlay::showChrome() {
     chromeTimer_.start();
     update();
 }
-
-void SlideshowOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
 
 QRect SlideshowOverlay::buttonRect(int index) const {
     // the line of a deck that came back takes the whole footer
@@ -324,7 +320,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
         }
     }
 
-    // footer: the badge (what the phone shows too), the source, the key hint; with the controls, the badge between «التالي» and «السابق»; until the first key on a deck that came back by itself, the line that says so
+    // footer: the badge (what the phone shows too) and the source; with the controls, the badge between «التالي» and «السابق»; until the first key on a deck that came back by itself, the line that says so
     if (resumedLineShown()) {
         const QRectF box = resumedLineRect();
         const QRectF inner = box.adjusted(m.px(24), m.px(2), -m.px(24), -m.px(2));
@@ -356,9 +352,6 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
             const text::LaidText t = text::layoutText(s, ss, source.width(), 1);
             t.paint(&p, source.topLeft());
         }
-        // the keys: on the first page, for who opens the deck with a keyboard; not under every page
-        if (snap.page == 0)
-            shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(kHintPx)), pal.textMuted), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
     }
 
     // chrome: the one shape of everything that is pressed, all of it off the page's stage

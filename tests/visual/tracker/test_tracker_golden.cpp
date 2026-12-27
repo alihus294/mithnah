@@ -44,6 +44,9 @@ class TestTrackerGolden : public QObject {
         if (size != QSize(1280, 720)) f.win().resize(size);
         f.key(Qt::Key_F5);
         QVERIFY(ov());
+        // the pictures show the buttons: a click where none stands brings them
+        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QVERIFY(ov()->chromeVisible());
     }
     tracker::TrackerOverlay* ov() { return qobject_cast<tracker::TrackerOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kTracker))); }
     appstate::AppState& st() { return f.rt->state(); }

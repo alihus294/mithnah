@@ -9,7 +9,6 @@ namespace mithnah::slideshow::strings {
 
 QString pageBadge(int page0, int count);    // الصفحة ٣ من ١٢
 QString sourceLine(const QString& source);  // المصدر: ...
-QString hint();                              // the key line at the bottom
 QString close();                             // إغلاق
 QString fontSmaller();                       // تصغير
 QString fontLarger();                        // تكبير
