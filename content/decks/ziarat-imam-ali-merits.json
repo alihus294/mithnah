@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 411",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-merits.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات شعر لا زيارة; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

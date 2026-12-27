@@ -5,11 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 805",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ghusl-kafan.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: نص يكتب على الكفن وفيه نقط مكان الأسماء; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [

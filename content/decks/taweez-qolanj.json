@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 739",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-qolanj.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: يكتب على لوح ولا يقرأ; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

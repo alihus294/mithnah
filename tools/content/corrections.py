@@ -1,12 +1,15 @@
 """The corrections of the prayer texts against the printed books: the only hand-decided text changes of the library.
 
-Three tables of content/review, all applied by migrate.py on every rebuild:
+Five tables of content/review, all applied by migrate.py on every rebuild:
   text-corrections.tsv  one row per change: deck, slide, word (index into slide["ar"].split(), counted in the UNCORRECTED text),
                         before, after, class, reason, witnesses (book, page and the words as printed there).
   text-slides.tsv       one row per whole slide: deck, slide (index in the UNCORRECTED deck), op, kind, before, after, reason, witnesses.
                         op `drop` leaves the slide out; `insert` puts a new slide of this kind after it (several rows: in the order of the
                         table; the slide itself may have word corrections); `replace` gives it another text and kind; `heading` another
                         heading. `before` is the whole uncorrected text (or heading) of the slide, a line feed written as U+23CE.
+  hidden-decks.tsv      one row per deck that is not offered to the reader: deck, title, reason (plain Arabic, for the owner).
+  deck-titles.tsv       one row per deck: deck, category (the tab it is on), before (the legacy title), after (the Arabic title, shown in the
+                        list and on the first slide), kind (`printed` = as the book prints it, `composed` = worded by us).
   text-sources.tsv      one row per deck: what the comparison found, and `source`, the citation the deck shows ("" = unchanged).
 
 An empty `after` in text-corrections.tsv takes the words away with the space beside them.
@@ -23,6 +26,10 @@ SOURCES_FILE = "text-sources.tsv"
 CORRECTIONS_HEADER = ["deck", "slide", "word", "before", "after", "class", "reason", "witnesses"]
 SLIDES_FILE = "text-slides.tsv"
 SLIDES_HEADER = ["deck", "slide", "op", "kind", "before", "after", "reason", "witnesses"]
+HIDDEN_FILE = "hidden-decks.tsv"
+HIDDEN_HEADER = ["deck", "title", "reason"]
+TITLES_FILE = "deck-titles.tsv"
+TITLES_HEADER = ["deck", "category", "before", "after", "kind"]
 SOURCES_HEADER = ["deck", "category", "classes", "title", "printed_heading", "book", "pages", "checked_percent",
                   "corrected", "open", "note", "source"]
 # ONE_BOOK = a change that only Mafatih al-Jinan supports, accepted by the audit of 2026-12-27 and by its independent review;
@@ -31,8 +38,8 @@ CLASSES = ("ERROR", "TYPO", "VOWEL", "INCOMPLETE", "SPACE", "ONE_BOOK", "STUB", 
 OPS = ("drop", "insert", "replace", "heading")
 LEGACY_CORPUS = "/shia-content/"   # the tables speak about the legacy corpus only, not about a deck a test makes up
 
-Tables = collections.namedtuple("Tables", "corrections sources slides", defaults=({},))
-NONE = Tables({}, {}, {})
+Tables = collections.namedtuple("Tables", "corrections sources slides hidden titles", defaults=({}, {}, {}))
+NONE = Tables({}, {})
 
 
 def read_table(name, header):
@@ -46,8 +53,16 @@ def read_table(name, header):
     return [collections.OrderedDict(zip(header, r)) for r in rows]
 
 
+def by_deck(name, header):
+    rows = read_table(name, header)
+    res = collections.OrderedDict((r["deck"], r) for r in rows)
+    if len(res) != len(rows) or not all(all(r.values()) for r in rows if header is not SOURCES_HEADER):
+        raise SystemExit("%s: a deck has two rows, or a field is empty" % name)
+    return res
+
+
 def load():
-    """-> Tables({deck: [rows]}, {deck: row})."""
+    """-> Tables: corrections and slides are {deck: [rows]}, the others {deck: row}."""
     corr = collections.OrderedDict()
     for r in read_table(CORRECTIONS_FILE, CORRECTIONS_HEADER):
         r["slide"], r["word"] = int(r["slide"]), int(r["word"])
@@ -62,7 +77,7 @@ def load():
         if r["op"] not in OPS or (r["op"] in ("insert", "replace")) != (r["kind"] in D.KINDS[1:]) or (r["op"] == "drop") != (r["after"] == ""):
             raise SystemExit("%s: %s slide %d: unknown op, or a kind or text that does not go with it" % (SLIDES_FILE, r["deck"], r["slide"]))
         slides.setdefault(r["deck"], []).append(r)
-    return Tables(corr, {r["deck"]: r for r in read_table(SOURCES_FILE, SOURCES_HEADER)}, slides)
+    return Tables(corr, by_deck(SOURCES_FILE, SOURCES_HEADER), slides, by_deck(HIDDEN_FILE, HIDDEN_HEADER), by_deck(TITLES_FILE, TITLES_HEADER))
 
 
 def correct_text(text, rows):
@@ -119,7 +134,8 @@ def apply(deck, tables):
     """-> (deck with its corrections and its citation, number of corrections)."""
     rows, srows = tables.corrections.get(deck["id"], []), tables.slides.get(deck["id"], [])
     src = tables.sources.get(deck["id"], {}).get("source", "")
-    if not rows and not srows and not src:
+    title = tables.titles.get(deck["id"])
+    if not rows and not srows and not src and not title:
         return deck, 0
     res = collections.OrderedDict(deck)
     if src:
@@ -134,4 +150,9 @@ def apply(deck, tables):
     res["slides"] = [collections.OrderedDict(s, ar=correct_text(s["ar"], by[i])) if i in by else s for i, s in enumerate(deck["slides"])]
     if srows:
         res["slides"] = edit_slides(deck, res["slides"], srows)
+    if title:
+        if title["before"] != deck["title"]:
+            raise SystemExit("title row does not match the deck: %s has %r, the table says %r" % (deck["id"], deck["title"], title["before"]))
+        res["title"] = title["after"]
+        res["slides"] = [collections.OrderedDict(res["slides"][0], ar=title["after"])] + res["slides"][1:]
     return res, len(rows) + len(srows)

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import _path  # noqa: F401
 import autohide
+import corrections
 import deckio as D
 import pack
 import validate
@@ -154,7 +155,7 @@ class RealCorpusTests(unittest.TestCase):
         """The shipped index decides visibility; the check uses an independent regex definition of both patterns."""
         by_id = {d["id"]: d for d in self.decks}
         visible = [r["id"] for r in self.index["decks"] if not r["hidden"]]
-        self.assertEqual(len(visible), 538)
+        self.assertEqual(len(visible), 478)
         for did in visible:
             for si, field, text in D.iter_text(by_id[did]):
                 self.assertEqual(regex_sites(text), 0, "%s slide %d %s" % (did, si, field))
@@ -171,10 +172,10 @@ class RealCorpusTests(unittest.TestCase):
         quran = sorted(k for k, v in hid.items() if v == "pending-quran-text-review")
         self.assertEqual(quran, EXPECTED_HIDDEN)
         self.assertEqual(sorted(k for k, v in hid.items() if v == "incomplete"),
-                         ["al-hujja", "arbaeen", "asr", "jamia-kabira"])
+                         sorted(["al-hujja", "arbaeen", "asr", "jamia-kabira"] + list(corrections.load().hidden)))   # 60 by the audit of the library
         # Phase 4-6 ruling 13: samat (hidden:true by migrate.py for U+2735, ruling 12) ships with its own reason.
         self.assertEqual(sorted(k for k, v in hid.items() if v == "missing-glyph"), ["samat"])
-        self.assertEqual(len(hid), 22)
+        self.assertEqual(len(hid), 82)
 
     def test_validate_exits_zero_on_the_corpus(self):
         errors, decks = validate.validate_dir(D.DECKS_DIR)

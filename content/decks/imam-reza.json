@@ -6,10 +6,13 @@
   "source": "مفاتيح الجنان، زيارات الإمام الرضا",
   "fiqh": "shia",
   "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: نص مركب من زيارتين، وبعضه لا يطبعه كتاب عندنا؛ زيارة الإمام الرضا الكاملة في مجموعة ziarat-imam-reza; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

@@ -134,7 +134,12 @@ class CommittedDecksTests(unittest.TestCase):
             srows = collections.defaultdict(list)
             for r in t.slides.get(old["id"], []):
                 srows[r["slide"]].append(r)
+            title = t.titles.get(old["id"], {"before": old["title"], "after": old["title"], "category": old["category"]})
+            self.assertEqual((new["title"], new["category"], old["title"]), (title["after"], title["category"], title["before"]))
             left = list(new["slides"])
+            if old["id"] in t.titles:
+                self.assertEqual(left[0]["ar"], title["after"])
+                left[0] = dict(left[0], ar=old["slides"][0]["ar"])
             for i, b in enumerate(old["slides"]):
                 ops = {r["op"]: r for r in srows[i] if r["op"] != "insert"}
                 if "drop" not in ops:
@@ -150,10 +155,25 @@ class CommittedDecksTests(unittest.TestCase):
                     if r["op"] == "insert":
                         self.assertEqual(left.pop(0), {"kind": r["kind"], "ar": r["after"]}, (old["id"], i))
             self.assertEqual(left, [], old["id"])
-            for k in ("id", "title", "category", "fiqh"):
+            for k in ("id", "fiqh"):
                 self.assertEqual(new[k], old[k])
             self.assertEqual(new["source"], t.sources[old["id"]]["source"] or old["source"])
-            self.assertEqual(new.get("hidden"), old.get("hidden"), old["id"])
+            self.assertEqual(new.get("hidden"), old.get("hidden") or (True if old["id"] in t.hidden else None), old["id"])
+
+
+class HiddenDecksTests(unittest.TestCase):
+    def test_the_audit_hides_its_decks_and_no_other(self):
+        t = C.load()
+        self.assertEqual(len(t.hidden), 60)
+        for _, d, _ in migrate.build(migrate.load_sources(), tables=C.NONE):
+            new = D.load_deck(D.DECKS_DIR / (d["id"] + ".json"))
+            self.assertEqual(new.get("hidden", False), d["id"] in t.hidden or d.get("hidden", False), d["id"])
+            if d["id"] in t.hidden:
+                self.assertTrue(any(t.hidden[d["id"]]["reason"] in n for n in new["review"]["notes"]), d["id"])
+
+    def test_decks_that_wait_for_the_owner_stay_visible(self):
+        for did in ("eidfitr-khutba1", "eidfitr-khutba2", "safar-day3", "ramadan-night19", "toilet-adaab"):
+            self.assertNotIn("hidden", D.load_deck(D.DECKS_DIR / (did + ".json")), did)
 
 
 class ApplyTests(unittest.TestCase):

@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 163",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-faraj-hujjat.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في faraj; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

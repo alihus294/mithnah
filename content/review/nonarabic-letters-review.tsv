@@ -22,12 +22,12 @@ arafah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	438	ا	0		5:a
 arafah	dua	visible	U+06D4	ARABIC FULL STOP	37	.	0		17:ar:34	ْءٍ قَدِیْرٌ۔	
 arafah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	1470	ي	0	759	1:ar:25	لّٰهِ الَّذِیْ لَیْسَ لِق	sites listed in yeh-review.tsv
 ashoor-amaal	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:11	روز عاشور كے اعمال	
-ashoor-false-ahadees	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:12	روزِ عاشور سے متعلق جهوٹي	
-ashoor-false-ahadees	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:62	ةَ الْعَرْشِ۔	
+ashoor-false-ahadees	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:12	روزِ عاشور سے متعلق جهوٹي	
+ashoor-false-ahadees	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:62	ةَ الْعَرْشِ۔	
 awal-mah	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:10	اولِ ماه كے اعمال	
 awal-mah	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:59	ْوَارِثِيْنَ۔	
-ayat-return	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	چودهواں امر۔ آيۂ با	
-ayat-return	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	چودهواں امر۔ آيۂ بازگشت	
+ayat-return	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	چودهواں امر۔ آيۂ با	
+ayat-return	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	چودهواں امر۔ آيۂ بازگشت	
 burial	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	دفن كے آداب	
 daily-12-intervals-duas	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:14	مه كي نسبت سے باره ساعتوں	
 daily-12-intervals-duas	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	4	ن	4		-1:title:26	ے باره ساعتوں كي دعائيں	
@@ -39,7 +39,7 @@ dream-issue-solution	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	ست
 dream-ziarat-masoom	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:42	يا مرحومين سے ملاقات	
 dream-ziarat-masoom	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	4	ن	4		-1:title:6	سولهواں امر۔ خواب م	
 dream-ziarat-masoom	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	سولهواں امر۔ خواب ميں مع	
-dua-adaab	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:80	ُوَ اَبْتَرْ۔	
+dua-adaab	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:80	ُوَ اَبْتَرْ۔	
 dua-after-tasbih	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:19	فاطمه زهرا كے بعد دعا و ص	
 dua-after-ziarat-imams	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		18:ar:68	رَّاحِمِيْنَ۔	
 dua-after-ziarat-imams-2	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:12	زيارت ائمه كے بعد دعا	
@@ -53,10 +53,10 @@ dua-by-imam-baqir	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۱۵۔ �
 dua-by-rasoolullah	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۱۴۔ حضرت رسول ك	
 dua-by-rasoolullah-2	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:15	 رسول الله سے منقول ايك ا	
 dua-by-rasoolullah-2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۲۴۔ رسول الله س	
-dua-conditions	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:113	ْتَجِبْ لَهْ۔	
+dua-conditions	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:113	ْتَجِبْ لَهْ۔	
 dua-debt-payment-2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۲۵۔ ادائيگئ قرض	
 dua-difficulty	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۱۔ دعاء حل مشك	
-dua-faraj-hujjat1	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:8	دعاء فرج۔ الٰهي عظم ا	
+dua-faraj-hujjat1	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:8	دعاء فرج۔ الٰهي عظم ا	
 dua-faraj-hujjat2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:8	دعاء فرج۔ اللّٰهم ارز	
 dua-faraj-hujjat3	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:8	دعاء فرج۔ الٰهي بحق م	
 dua-freedom	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	قيد سے رهائي كي دع	
@@ -71,7 +71,7 @@ dua-in-ghaibat-hujjat	dua	visible	U+06D4	ARABIC FULL STOP	17	.	0		3:ar:24	ْ ر�
 dua-khitna	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:17	واں امر۔ ختنے كے وقت دعا	
 dua-khitna	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:7	چهبيسواں امر۔ ختنے ك	
 dua-khitna	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:12	چهبيسواں امر۔ ختنے كے وقت	
-dua-locations	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	دعا كے لء مخصوص مق	
+dua-locations	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	دعا كے لء مخصوص مق	
 dua-maarifat	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	بتيسواں امر۔ دعاء م	
 dua-maarifat	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	بتيسواں امر۔ دعاء معرفت	
 dua-namaz-imam3	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:16	 امام حسين كے بعد دعا	
@@ -95,8 +95,8 @@ dua-security	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:14	۔ 
 dua-security	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۱۲۔ جن و انس سے	
 dua-study-time	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	انيسواں امر۔ وقتِ م	
 dua-study-time	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:11	انيسواں امر۔ وقتِ مطالعه	
-dua-timings	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:33	ور مقامات ميں دعا كرنا	
-dua-timings	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:174	ْ شَاءَ الله۔	
+dua-timings	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:33	ور مقامات ميں دعا كرنا	
+dua-timings	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:174	ْ شَاءَ الله۔	
 dua-towards-masjid	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:12	مسجد ميں جاتے وقت كي دعا	
 dua-towards-masjid	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:7	مسجد ميں جاتے وقت كي	
 dua-towards-masjid	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		8:ar:66	ِرْ لِاَبِيْ۔	
@@ -126,8 +126,8 @@ duas-sunset-sunrise	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title
 duas-sunset-sunrise	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:31	كے وقت دعائيں	
 duas-wusat-rizq	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:14	 وسعتِ رزق كے ليے	
 duas-wusat-rizq	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۵۔ وسعتِ رزق ك	
-eewan-kisra-visit	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:14	وان كسريٰ ميں نماز	
-eewan-kisra-visit	dua	visible	U+06D4	ARABIC FULL STOP	6	.	0		2:ar:39	ٍ وَعُيُوْنٍ۔ وَزُرُوْعٍ 	
+eewan-kisra-visit	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:14	وان كسريٰ ميں نماز	
+eewan-kisra-visit	dua	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		2:ar:39	ٍ وَعُيُوْنٍ۔ وَزُرُوْعٍ 	
 eidfitr-khutba1	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		13:ar:42	ْفٌ رَحِيْمٌ۔	
 eidfitr-khutba2	dua	visible	U+06D4	ARABIC FULL STOP	7	.	0		5:ar:74	َرِضْوَانُهٗ۔	
 fajr-to-sunrise-amaal	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		5:ar:32	ِنَ النَّارِ۔	
@@ -135,8 +135,8 @@ faraj	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	8	ا	0		4:ar:2
 faraj	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	28	ي	0	12	1:ar:6	اِلٰهِیْ عَظُمَ الْ	sites listed in yeh-review.tsv
 friday-afternoon	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:10	وقتِ عصر سے غروبِ آفتاب	
 friday-midday	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:24	 نمازِ ظهر كے مستحبات	
-friday-nafila	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:6	جمعه كے دن نافله نم	
-friday-nafila	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:22	 نافله نمازيں	
+friday-nafila	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:6	جمعه كے دن نافله نم	
+friday-nafila	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:22	 نافله نمازيں	
 friday-recommended	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:11	روزِ جمعه كے مستحبات	
 friday-recommended	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:65	لِ مُحَمَّدٍ۔	
 hadeese-kisa	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		23:ar:52	َ الْكِسَاءِ۔	
@@ -154,14 +154,14 @@ hirz-imam-naqi	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۸۔ حرز
 hirz-imam-sadiq	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۴۔ حرز امام جع	
 hirz-imam-sajjad-2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۳۔ حرز امام زي	
 hirz-imam-taqi	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۷۔ حرز امام مح	
-ibrat-from-dead	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:8	مُردوں سے عبرت پكڑنا	
-ibrat-from-dead	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:5	مُردوں سے عبرت پكڑ	
-ibrat-from-dead	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:48	لَّاحِقِيْنَ۔	
+ibrat-from-dead	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:8	مُردوں سے عبرت پكڑنا	
+ibrat-from-dead	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:5	مُردوں سے عبرت پكڑ	
+ibrat-from-dead	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:48	لَّاحِقِيْنَ۔	
 iftitah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	87	ا	0		1:ar:20	مَّ اِنِّیْ ٲَفْتَتِحُ ال	
 iftitah	dua	visible	U+06D4	ARABIC FULL STOP	16	.	0		6:ar:72	َالْعَظَمَۃِ۔	
 iftitah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	318	ي	0	133	1:ar:17	ٰهُمَّ اِنِّیْ ٲَفْتَتِحُ	sites listed in yeh-review.tsv
-imam-ali-nafs-rasool	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		1:ar:81	ْوَةَ اللهِ ۔۔۔ الخ	
-importance-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاءِ اُحَد۔	
+imam-ali-nafs-rasool	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		1:ar:81	ْوَةَ اللهِ ۔۔۔ الخ	
+importance-dua	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاءِ اُحَد۔	
 ism-azam	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		5:ar:23	الْفُرْقَانَ۔	
 istikhara	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:31	 اور تسبيح سے استخاره	
 istikhara	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:8	ستائيسواں امر۔ قرآن ا	
@@ -170,7 +170,7 @@ izn-dukhool-common	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		26:ar:53	 الرّ
 jamadi-sani-day3	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:48	لْاَرَضِيْنَ۔	
 jawshan-saghir	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	183	ا	0		4:ar:2	وَٲَرْهَفَ لِیْ	
 jawshan-saghir	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	601	ي	0	273	1:ar:29	مٰنِ الرَّحِیْمِ	sites listed in yeh-review.tsv
-juma-merits	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:16	 روزِ جمعه كے فضائل	
+juma-merits	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:16	 روزِ جمعه كے فضائل	
 karbala-haram-amaal	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:15	 امام حسين كے اعمال	
 karbala-haram-amaal	dua	visible	U+06D4	ARABIC FULL STOP	10	.	0		23:ar:66	رَّاحِمِيْنَ۔	
 khake-shifa	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:9	خاك شفا كے فوائد	
@@ -178,8 +178,8 @@ khake-shifa	dua	visible	U+06D4	ARABIC FULL STOP	6	.	0		7:ar:35	ُ وَأَحْذ
 kumayl	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	152	ا	0		1:ar:20	مَّ اِنِّیْ ٲَسْٲَلُكَ بِ	
 kumayl	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	533	ي	0	257	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 madina-masajid	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:93	رَّاحِمِيْنَ۔	
-maqbool-duas	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:11	مقبول دعائيں	
-marsiya-ummul-baneen	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:58	مِنْهُ أَحَد۔	
+maqbool-duas	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:11	مقبول دعائيں	
+marsiya-ummul-baneen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:58	مِنْهُ أَحَد۔	
 masjid-hanana	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:13	سجد حنانه ميں زيارت و دعا	
 masjid-hanana	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:55	َالْاٰخِرَةِ۔	
 masjid-kufa-center	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:10	وسط مسجد كے اعمال	
@@ -217,7 +217,7 @@ morning-evening-duas	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:titl
 morning-evening-duas	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:40	ار اور دعائيں	
 morning-evening-duas	dua	visible	U+06D4	ARABIC FULL STOP	17	.	0		4:ar:34	ْءٍ قَدِيْرٌ۔	
 muharram-day1	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		27:ar:63	 الْوَهَّابُ۔	
-mulhiqat1-intro	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الرَّحِيْمِ۔	
+mulhiqat1-intro	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الرَّحِيْمِ۔	
 munajat-3-kalmat	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:10	حضرت علي كے تين كلمات م	
 namaz-araabi	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		8:ar:52	اغْفِرْ لِيْ۔	
 namaz-asr-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:10	نماز عصر كے آداب	
@@ -232,7 +232,7 @@ namaz-hazrat-hujjat	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		18:ar:25	يَا �
 namaz-hungry	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:40	أَطْعِمْنِيْ۔	
 namaz-imam-hasnain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:75	ْءٍ قَدِيْرٌ۔	
 namaz-istighasa	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:55	 الْجَلِيْلِ۔	
-namaz-istikhara-riqaa	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةَ اِفْعَلْ۔	
+namaz-istikhara-riqaa	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةَ اِفْعَلْ۔	
 namaz-janaza	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		6:ar:13	لله أَكْبَرُ۔ أَشْهَدُ أَ	
 namaz-maghrib-adaab	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		4:ar:62	 الرَّحِيْمُ۔	
 namaz-rizq	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		9:ar:35	ٰي عِيَالِيْ۔	
@@ -252,12 +252,12 @@ praise-allah-before-dua	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:
 praise-allah-before-dua	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:12	چاليسواں امر۔ دعا سے پهلے	
 protection-from-jinns	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:6	جنات كے شر سے بچاؤ	
 protection-from-jinns	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:41	يُرْجَعُوْنَ۔	
-qasida-azariya-2	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	صيدۂ ازريه كے مزيد اشعار	
+qasida-azariya-2	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	صيدۂ ازريه كے مزيد اشعار	
 qunoot-imam-hussain	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:2	۱۱۔ قنوت امام ح	
-rabi-awal-17	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:20	ربيع الاول كے اعمال	
-rabi-awal-17	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	سترهويں ربيع الاول 	
-rabi-awal-1to14	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:6	پهلي سے چوده ربيع ا	
-rabi-awal-1to14	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:66	ْضَاتِ اللهِ۔	
+rabi-awal-17	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:20	ربيع الاول كے اعمال	
+rabi-awal-17	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	سترهويں ربيع الاول 	
+rabi-awal-1to14	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:6	پهلي سے چوده ربيع ا	
+rabi-awal-1to14	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:66	ْضَاتِ اللهِ۔	
 raghaib	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:14	لة الرغائب كے اعمال	
 rajab-common2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		15:ar:66	 الْعَظِيْمِ۔	
 rajab-daily-duas	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	4	ن	4		-1:title:6	رجب ميں روزانه كي د	
@@ -345,7 +345,7 @@ ramadan-moon-sighting	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:ti
 ramadan-moon-sighting	dua	visible	U+06D4	ARABIC FULL STOP	6	.	0		4:ar:44	ُّ وَتَرْضٰي۔	
 ramadan-night-last	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		17:ar:82	وَقِيَامَنَا۔	
 ramadan-night1	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		7:ar:48	لٍ يَتَّكِلُ۔	
-ramadan-night17	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	سترهويں رمضان كي را	
+ramadan-night17	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	سترهويں رمضان كي را	
 ramadan-night19	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	انيسويں رمضان كي را	
 ramadan-night21	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	اكيسويں رمضان كي را	
 ramadan-night21	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		18:ar:40	رَّاحِمِيْنَ۔	
@@ -378,14 +378,14 @@ ramadan-nights-common2	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	4	ن	4		-1:t
 ramadan-nights-common2	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		20:ar:43	َ فَنَجِّنَا۔	
 ramadan-nights-common3	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:15	رات كي نمازيں	
 ramadan-nights-common3	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		12:ar:59	رَّاحِمِيْنَ۔	
-rumi-months	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	ومي مهينوں كے اعمال	
-rumi-months	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:10	رومي مهينوں كے اعمال	
-rumi-months	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:73	ءُ عَقِيْمًا۔	
+rumi-months	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	ومي مهينوں كے اعمال	
+rumi-months	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:10	رومي مهينوں كے اعمال	
+rumi-months	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:73	ءُ عَقِيْمًا۔	
 ruqa-al-habib	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:1	۶۔ رقعة الحبيب	
 sabah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	53	ا	0		4:ar:2	وَٲَتْقَنَ صُنْ	
 sabah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	210	ي	0	99	1:ar:29	مٰنِ الرَّحِیْمِ	sites listed in yeh-review.tsv
 safar-common	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:9	ماه صفر كے مشتركه اعما	
-safar-day28	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:9	اٹهائيسويں صفر كا دن	
+safar-day28	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:9	اٹهائيسويں صفر كا دن	
 sajda-shukr	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		7:ar:46	ْ قَبْضَتِكَ۔	
 salawat-bibi-fatima	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		4:ar:81	ْعَالَمِيْنَ۔	
 salawat-hasnain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		44:ar:66	وَاٰخِرَتِيْ۔	
@@ -402,9 +402,9 @@ salawat-imam-taqi	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		11:ar:25	ْزٌ ح�
 salawat-rasool-by-imam-ali	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		2:ar:76	 تَسْلِيْمًا۔	
 salawat-rasoolullah	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		24:ar:50	 تَسْلِيْمًا۔	
 salawat-ziarat-imam-kazim	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		19:ar:37	ٍ مَشْرُوْبٍ۔	
-samara-basement-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:19	ميں) سرداب كے آداب	
-samara-basement-adaab	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:9	(سامره ميں) سرداب كے آ	
-samara-basement-adaab	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:58	صَّالِحِيْنَ۔	
+samara-basement-adaab	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:19	ميں) سرداب كے آداب	
+samara-basement-adaab	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:9	(سامره ميں) سرداب كے آ	
+samara-basement-adaab	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:58	صَّالِحِيْنَ۔	
 samat	dua	missing-glyph	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0		1:ar:20	مَّ اِنِّیْ ٲَسْٲَلُكَ بِ	
 samat	dua	missing-glyph	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 shaban-common	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:11	ماه شعبان كے مشتركه اعما	
@@ -430,9 +430,9 @@ sleep-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:3	سو�
 sleep-adaab	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		13:ar:40	مُسْتَقِيْمٍ۔	
 sunset-amaal	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:17	غروب آفتاب كے اعمال	
 sunset-amaal	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		6:ar:76	ِ الْبَاقِيْ۔	
-suras-ayas-merits-p1	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:32	ں اور آيات كے خواص	
-suras-ayas-merits-p1	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:20	تا دس۔ سورتوں اور آيات كے	
-suras-ayas-merits-p1	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:13	مر ايك تا دس۔ سورتوں اور 	
+suras-ayas-merits-p1	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:32	ں اور آيات كے خواص	
+suras-ayas-merits-p1	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:20	تا دس۔ سورتوں اور آيات كے	
+suras-ayas-merits-p1	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:13	مر ايك تا دس۔ سورتوں اور 	
 tahajjud	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:6	نيند سے بيداري اور 	
 tahajjud	dua	visible	U+06D4	ARABIC FULL STOP	16	.	0		5:ar:41	دَ الْمَوْتِ۔	
 talqeen	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		63:ar:42	ي الْقُبُوْر۔	
@@ -450,32 +450,32 @@ tawassul	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	32	ا	0		1:
 tawassul	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	254	ي	0	82	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 taweez-bars	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	برص كے لء دعا	
 taweez-bars	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		5:ar:40	أَحْزَنَنِيْ۔	
-taweez-chest-pain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:36	 الصُّدُوْرِ۔	
-taweez-childbirth	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:10	وضع حمل ميں آساني كا تع	
-taweez-childbirth	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:47	ْعَالَمِيْنَ۔	
-taweez-crop-protection	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:8	سينتيسواں امر۔ فصل كي	
-taweez-crop-protection	dua	visible	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:13	ينتيسواں امر۔ فصل كي حفاظ	
+taweez-chest-pain	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:36	 الصُّدُوْرِ۔	
+taweez-childbirth	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:10	وضع حمل ميں آساني كا تع	
+taweez-childbirth	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:47	ْعَالَمِيْنَ۔	
+taweez-crop-protection	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:8	سينتيسواں امر۔ فصل كي	
+taweez-crop-protection	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	2		-1:title:13	ينتيسواں امر۔ فصل كي حفاظ	
 taweez-dahdar	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:39	َلَا أَمْتًا۔	
 taweez-dysentery	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:12	پيچش دور كرنے كي دعا	
 taweez-dysentery	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:40	 لِيْ فِيْهِ۔	
 taweez-eye-pain	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		9:ar:43	بْقَيْتَنِيْ۔	
 taweez-fever	dua	visible	U+06D4	ARABIC FULL STOP	7	.	0		8:ar:49	وَرَسُوْلُهٗ۔	
 taweez-headache	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		3:ar:30	 الْعَلِيْمُ۔	
-taweez-jamaa	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:14	اع نه كر سكنے والے كا تعو	
-taweez-jamaa	dua	visible	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:51	َفَكَّرُوْنَ۔	
+taweez-jamaa	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:14	اع نه كر سكنے والے كا تعو	
+taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:51	َفَكَّرُوْنَ۔	
 taweez-kharish	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:25	رش اور پهوڑوں كا تعويذ	
 taweez-kharish	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:34	يْءٍ قدِيْرٌ۔	
 taweez-knee-pain	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:4	گهٹنے كا درد	
 taweez-knee-pain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:25	ِنْ وَجَعِيْ۔	
 taweez-leg-pain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:39	 مُلْتَحَدًا۔	
-taweez-magic-removal	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:6	جادو كے توڑ كا تعوي	
-taweez-magic-removal	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:56	َا بِاللّٰهِ۔	
+taweez-magic-removal	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:6	جادو كے توڑ كا تعوي	
+taweez-magic-removal	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:56	َا بِاللّٰهِ۔	
 taweez-mouth-ache	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:5	منه كے درد كا تعوي	
 taweez-mouth-ache	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		13:ar:27	ِيْ كُلِّهَا۔	
 taweez-nazar-bad	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:67	 الْعَظِيْمِ۔	
 taweez-private-part-pain	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:8	شرمگاه كے درد كي دعا	
 taweez-private-part-pain	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:47	يَحْزَنُوْنَ۔	
-taweez-qolanj	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:37	ْنُ اَخِيْكَ۔	
+taweez-qolanj	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:37	ْنُ اَخِيْكَ۔	
 taweez-shaqeeqa	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:25	ْمٌ قَدِيْرٌ۔	
 taweez-shaytani-waswasa	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	4	ي	4		-1:title:11	شيطاني وسوسے دور كرنے كا	
 taweez-shaytani-waswasa	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:58	هُ الدِّيْنَ۔	
@@ -492,17 +492,17 @@ wuzu-miswak	dua	visible	U+06D4	ARABIC FULL STOP	9	.	2		-1:title:9	آداب وض�
 zeeqad-common	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:11	ماه ذيقعد كے اعمال	
 zeeqad-day25	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:6	پچيسويں ذيقعد كا دن	
 zeeqad-day25	dua	visible	U+06D4	ARABIC FULL STOP	9	.	0		6:ar:33	الْاِكْرَامِ۔	
-ziarat-aaleyasin	dua	visible	U+06D4	ARABIC FULL STOP	6	.	0		54:ar:39	ِهِمَا حَقٌّ۔	
+ziarat-aaleyasin	dua	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		54:ar:39	ِهِمَا حَقٌّ۔	
 ziarat-abbas	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		27:ar:61	َالْاَلْسُنِ۔	
 ziarat-adam-nuh	dua	visible	U+06D4	ARABIC FULL STOP	10	.	0		10:ar:30	َبَرَكَاتُهٗ۔	
-ziarat-ameenullah	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		9:ar:51	ْعِ خَلْقِهٖ۔	
+ziarat-ameenullah	dua	incomplete	U+06D4	ARABIC FULL STOP	5	.	0		9:ar:51	ْعِ خَلْقِهٖ۔	
 ziarat-ameer-bethat	dua	visible	U+06D4	ARABIC FULL STOP	11	.	0		4:ar:77	لٰي خَلْقِهٖ۔	
 ziarat-ameer-maulid-nabi	dua	visible	U+06D4	ARABIC FULL STOP	9	.	0		9:ar:30	َبَرَكَاتُهٗ۔	
-ziarat-and-masoomeen	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:70	هُ الْجَنَّة۔	
+ziarat-and-masoomeen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:70	هُ الْجَنَّة۔	
 ziarat-arafa	dua	visible	U+06D4	ARABIC FULL STOP	7	.	0		25:ar:50	ِيْ قَصْدَكَ۔	
 ziarat-arbaeen	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		29:ar:32	ًا أَلِيْمًا۔	
 ziarat-ashoor-end	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		51:ar:53	ً وَسَلَامًا۔	
-ziarat-ashoora	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		3:ar:58	لِ مُحَمَّدٍ۔	
+ziarat-ashoora	dua	incomplete	U+06D4	ARABIC FULL STOP	8	.	0		3:ar:58	لِ مُحَمَّدٍ۔	
 ziarat-ashoora-2	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		18:ar:51	َهْدِيِّيْنَ۔	
 ziarat-bibi-fatima	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		45:ar:62	 وَمُثِيْبًا۔	
 ziarat-bibi-hakima	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		56:ar:66	 الْعَظِيْمِ۔	
@@ -546,7 +546,7 @@ ziarat-imam-taqi	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		16:ar:29	نْدَ ر
 ziarat-imam-taqi-2	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		22:ar:43	دَ الدِّيْنِ۔	
 ziarat-imam-taqi-3	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		15:ar:29	نْدَ رَبِّكَ۔	
 ziarat-imam-taqi-4	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		14:ar:29	َبَرَكَاتُهٗ۔	
-ziarat-imams-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	يارات ائمه كے آداب	
+ziarat-imams-adaab	dua	incomplete	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:13	يارات ائمه كے آداب	
 ziarat-imams-baqee	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		11:ar:69	 الْمَشْهَدِ۔	
 ziarat-imams-samara	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		26:ar:35	ْءٍ قَدِيْرٌ۔	
 ziarat-imams-wida	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		21:ar:44	َالٍ طَيِّبٍ۔	
@@ -554,13 +554,13 @@ ziarat-imamzadah	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		15:ar:53	َبَرَ�
 ziarat-jamia-3	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		49:ar:44	ُمْ مِنْهُمْ۔	
 ziarat-jamia-kabira	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		13:ar:30	َبَرَكَاتُهٗ۔	
 ziarat-jamia-mulhiqat	dua	visible	U+06D4	ARABIC FULL STOP	9	.	0		14:ar:80	 كَرَامَتَهٗ۔	
-ziarat-jamia-saghira	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		23:ar:39	َدٍ وَاٰلِهٖ۔	
+ziarat-jamia-saghira	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		23:ar:39	َدٍ وَاٰلِهٖ۔	
 ziarat-journey-adaab	dua	visible	U+06D4	ARABIC FULL STOP	17	.	2		-1:title:5	مقدمه۔ آداب سفرِ ز	
 ziarat-kazmain-common	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		7:ar:43	َا مَوْلَايَ۔	
 ziarat-kazmain-wida	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		4:ar:42	شَّاهِدِيْنَ۔	
 ziarat-madina-wida	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		4:ar:58	ْتَ عَلَيْهِ۔	
-ziarat-merits	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:33	 كي روشني ميں	
-ziarat-merits	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
+ziarat-merits	dua	incomplete	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:33	 كي روشني ميں	
+ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
 ziarat-muslim-bin-aqeel	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		12:ar:86	َبَرَكَاتُهٗ۔	
 ziarat-najaf-wida	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		33:ar:39	لتَّسْلِيْمِ۔	
 ziarat-nawab-arba	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		11:ar:39	ْتَ اِلَيْهِ۔	

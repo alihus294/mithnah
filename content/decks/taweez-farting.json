@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 743",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-farting.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: ناقصة: شريحة واحدة: أول الدعاء ثم «تا آخر»; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 452",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/imam-ali-nafs-rasool.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: زيارة مقطوعة بـ«الخ» بعدها أبيات شعر; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

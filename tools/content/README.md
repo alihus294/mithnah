@@ -22,7 +22,7 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 ## What migrate changes
 * Only U+06BE and U+06C1 become U+0647, in every string field. Nothing else is normalised (no NFC, no trimming).
 * The word corrections against the printed books, one row each in `content/review/text-corrections.tsv`, and the page added to the deck's citation (`source`).
-* Added per deck, before `slides`: `category` (`dua|ziyarah|taqib`, the old openShia kind), `hidden:true` (only incomplete decks),
+* Added per deck, before `slides`: `category` (`dua|ziyarah|taqib`, the old openShia kind), `hidden:true` (incomplete decks and those of `hidden-decks.tsv`),
   `review {reviewed:false, source:<legacy file>, notes:[...]}`. The book in the original `source` field is kept; only the page is added after it.
 * `tasbih.js` is not a deck (phrases and counts, no slides); it is handled by work order 1C (`content/data/tasbih.json`).
 * Slide kinds: title, text, section, context, note, opening, step (the old app's set). Observed: all seven.
@@ -48,6 +48,10 @@ of the text) and EXTRA (words no book has there, taken away).
 * `text-corrections.tsv` (input of the build): the corrections. Classes: ERROR (another word than the books), TYPO (no word at all, or a doubled one),
   VOWEL, INCOMPLETE (words restored), SPACE (only a space moved).
 * `text-slides.tsv` (input of the build): whole slides left out, added, replaced or renamed, each with its reason and its book and page.
+* `hidden-decks.tsv` (input of the build): decks that are not offered to the reader after the audit of 2026-12-27 (duplicates, incomplete texts, texts that
+  are not recited), each with its reason in plain Arabic. `migrate.py` sets `hidden:true` and writes the reason in `review.notes`; the pack index gives them the
+  reason `incomplete`, as for the other decks hidden in the file (the reader accepts three reasons only). Delete the row to show the deck again.
+* `deck-titles.tsv` (input of the build): the Arabic title of a deck and the tab (`category`) it is on. The title goes to `title` and to the first slide.
 * `text-sources.tsv` (input of the build): one row per deck. `classes` = MATCH, SPELLING, ERROR, INCOMPLETE, VARIANT, NOT_FOUND, WRONG_PLACE (all that
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.

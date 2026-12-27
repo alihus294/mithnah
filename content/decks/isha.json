@@ -5,11 +5,13 @@
   "source": "مفاتيح الجنان، تعقيبات صلاة العشاء، طبعة الأعلمي، ص 45",
   "fiqh": "shia",
   "category": "taqib",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/taqibat.js",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: مكررة: النص نفسه في taqibat-isha; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [

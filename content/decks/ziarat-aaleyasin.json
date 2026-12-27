@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 598–600",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-aaleyasin.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في aal-yasin; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

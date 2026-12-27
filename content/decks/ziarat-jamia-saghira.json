@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 619",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-saghira.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في jamia-saghira; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

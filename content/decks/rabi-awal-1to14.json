@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 444",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rabi-awal-1to14.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: آية من قصة ليلة المبيت لا دعاء كامل; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

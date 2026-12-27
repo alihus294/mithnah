@@ -5,11 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 738",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-chest-pain.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
+      "hidden after the audit of the library: ناقصة: أول الآية وأول دعاء طويل ثم نقط; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [

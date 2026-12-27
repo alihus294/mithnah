@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/suras-ayas-merits-p1.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: ثلاث كلمات من باب خواص الآيات لا دعاء كامل; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

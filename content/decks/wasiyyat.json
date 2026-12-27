@@ -5,11 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 804–805",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/wasiyyat.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: وثيقة وصية لا دعاء جماعة; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [

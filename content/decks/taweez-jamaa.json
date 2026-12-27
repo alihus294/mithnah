@@ -5,11 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 740",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-jamaa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: يكتب ويعلق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [

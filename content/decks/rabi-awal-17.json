@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 364",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rabi-awal-17.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: ناقصة: شريحة واحدة: أول الدعاء ثم «الخ»; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 736",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ayat-return.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: جزء آية من باب العلاج لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {

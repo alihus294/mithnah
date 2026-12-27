@@ -5,10 +5,13 @@
   "source": "مفاتيح الجنان، تعقيبات صلاة الصبح",
   "fiqh": "shia",
   "category": "taqib",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/taqibat.js",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: جزء من نص أكمل منها في taqibat-namaz-fajr; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
