@@ -101,8 +101,10 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.notice = visibleNotice(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.cells = s.cells.isEmpty() ? 5 : s.cells.size();
-    for (int i = 0; i < s.cells.size(); ++i)
+    for (int i = 0; i < s.cells.size(); ++i) {
         if (s.cells[i].next) in.next = i;
+        in.timeEms << timeEm(s.cells[i].wallTime);
+    }
     return in;
 }
 

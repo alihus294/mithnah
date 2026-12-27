@@ -10,6 +10,8 @@
 #include <cstdlib>
 
 #include "fonts/font_set.h"
+#include "text/text_layout.h"
+#include "text/text_style.h"
 #include "theme/tokens.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_model.h"
@@ -146,7 +148,7 @@ private slots:
                 QVector<QPair<QRectF, QColor>> parts = {{text(L.clock), pal.ink}, {text(L.mosque), pal.ink}, {text(L.date), pal.ink}, {text(L.gregorian), pal.soft}, {text(L.remaining), pal.ink},
                                                         {text(L.bottomLine), pal.ink}, {text(L.bottomLarge), pal.highlight}, {L.menu, pal.soft}};
                 for (const WallLayout::Cell& c : L.cells) {
-                    parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.soft);
+                    parts << qMakePair(text(c.name), c.next ? pal.highlight : pal.ink);
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.ink);
                 }
                 s.timeWarning = TimeWarning::ClockDoubt;
@@ -206,6 +208,25 @@ private slots:
                 QVERIFY(painter.lastPx(TextRole::NextTime) > times.first());
                 QVERIFY(painter.lastPx(TextRole::NextName) > names.first());
             }
+    }
+
+    /// The layout's table of widths (wall_layout.cpp, which knows no font) is the bold font's own: a time and a name are never wider than it says.
+    void theTableOfWidthsIsTheFonts() {
+        text::TextStyle st = text::uiStyle(200);
+        st.weight = text::kStrong;
+        const auto em = [&](const QString& s) { return text::layoutText(s, st, 100000.0, 1).lineWidth(0) / 200; };
+        const double colon = timeEm(QStringLiteral("٣:٣٣")) - 3 * em(QStringLiteral("٣"));
+        QVERIFY2(std::abs(colon - 0.22) < 0.02, qPrintable(QString::number(colon)));
+        for (int d = 0; d < 10; ++d) {
+            const QString digit = QString(QChar(0x0660 + d));
+            QVERIFY2(std::abs(timeEm(digit + QLatin1Char(':') + digit) - colon - 2 * em(digit)) < 0.02, qPrintable(digit));
+        }
+        QCOMPARE(timeEm(strings::noTime()), timeEm(QStringLiteral("٣٣:٣٣")));   // a text that is no time counts as the widest
+        const QVector<PrayerCell> cells = ordinary().cells;
+        for (int i = 0; i < cells.size(); ++i) {
+            const double w = em(cells[i].wallName);
+            QVERIFY2(w <= nameEm(i) + 0.005 && w > nameEm(i) - 0.03, qPrintable(cells[i].wallName + QStringLiteral(": %1 em").arg(w)));
+        }
     }
 
     /// The clock is three runs, hours, colon, minutes, left to right as a time is read, the colon clear of the digits; it stays inside its box with its drift.

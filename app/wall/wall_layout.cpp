@@ -1,6 +1,7 @@
 #include "wall/wall_layout.h"
 
 #include <algorithm>
+#include <initializer_list>
 
 #include "shell/floating_menu.h"
 #include "wall/wall_format.h"
@@ -13,7 +14,27 @@ namespace {
 /// the regular and the bold file). It is how the approved pages placed their lines, so the numbers of the design can be used as they are.
 constexpr double kBaselineEm = (1.069 - 0.634) / 2;
 double baseIn(double top, double lineHeight, double px) { return top + lineHeight / 2 + kBaselineEm * px; }
+
+/// The advances of the bold digits from ٠ to ٩, of the wall's round colon, and of the bold names of the five cells, in em.
+constexpr double kDigitEm[] = {0.358, 0.343, 0.453, 0.507, 0.450, 0.402, 0.476, 0.485, 0.485, 0.456};
+constexpr double kColonEm = 0.22;
+constexpr double kNameEm[] = {1.97, 2.75, 2.00, 2.57, 4.75};
+constexpr double kWidestTimeEm = 4 * 0.507 + kColonEm;
 }  // namespace
+
+double timeEm(const QString& time) {
+    double em = 0;
+    bool colon = false;
+    for (const QChar c : time) {
+        const int digit = c.unicode() - 0x0660;
+        if (digit >= 0 && digit <= 9) em += kDigitEm[digit];
+        else if (c == QLatin1Char(':') && !colon) colon = true;
+        else return kWidestTimeEm;
+    }
+    return colon ? em + kColonEm : kWidestTimeEm;
+}
+
+double nameEm(int cell) { return cell >= 0 && cell < 5 ? kNameEm[cell] : 4.75; }
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
@@ -108,43 +129,55 @@ WallLayout computeLayout(const LayoutInput& in) {
         return L;
     }
     const bool hasNext = in.next >= 0 && in.next < in.cells;
-    const double m = std::min(k, room / (hasNext ? 394.0 : 318.0));
-    L.content = m;
-    const double y0 = top + std::max(0.0, (room - 420 * m) / 2);
-    const double inner = W - 2 * kColumnsMargin;
     const int last = in.cells - 1;
-    double fixed = 0;
-    int shared = in.cells;
-    if (hasNext) {
-        fixed += kNextColumn;
-        --shared;
-    }
-    if (in.next != last) {
-        fixed += kMidnightColumn;
-        --shared;
-    }
-    const double share = shared > 0 ? (inner - fixed) / shared : 0;
-    double x = W - kColumnsMargin;                                    // from the right
+    // the rows of the block, from its top: the names, the times (one baseline for all five), and what remains under the next one
+    const double blockH = hasNext ? 350 : 248;
+    const double inner = W - 2 * kColumnsMargin;
+    // across: the same clear gap between neighbours, whatever the width of their times. The next prayer keeps the width of its remaining time while the
+    // others have room beside it, then only its own time's; if the times still stand too close, all of them get smaller (ruling 896).
+    QVector<double> timeHalf(in.cells), nameHalf(in.cells), half(in.cells);   // half widths, from the middle of the column
+    double m = std::min(k, room / blockH), gap = 0, rightHalf = 0;
+    auto place = [&](double nextHalf) {
+        for (int i = 0; i < in.cells; ++i) {
+            const bool next = hasNext && i == in.next;
+            timeHalf[i] = in.timeEms.value(i, kWidestTimeEm) / 2 * m * (next ? kNextTime : kCellTime);
+            nameHalf[i] = nameEm(i) / 2 * (next ? kNextName * m : std::min(kCellName * m, kCellNameMost));
+            half[i] = next ? std::max(timeHalf[i], nextHalf) : timeHalf[i];
+        }
+        // at the two ends a name, or what remains, may be wider than its time
+        auto end = [&](int i) { return std::max({half[i], nameHalf[i], hasNext && i == in.next ? kNextWidth / 2 : 0.0}); };
+        rightHalf = end(0);
+        double used = rightHalf - half[0] + end(last) - half[last];
+        for (double h : half) used += 2 * h;
+        gap = last > 0 ? (inner - used) / last : 0;
+        if (gap < kTimesGapEm * kCellTime * m) return false;
+        for (int i = 0; i < last; ++i)
+            if (half[i] + gap + half[i + 1] - nameHalf[i] - nameHalf[i + 1] < kNamesGap) return false;
+        return true;
+    };
+    while (!place(kNextWidth / 2) && !place(0) && m > 0.3) m -= 0.0025;
+    L.content = m;
+    const double y0 = top + std::max(0.0, (room - blockH * m) / 2);
+    double x = W - kColumnsMargin - rightHalf;                        // the middle of the first column, from the right
     L.cells.resize(in.cells);                                         // not push_back: gcc 11 warns falsely inside QVector there
     WallLayout::Cell* cells = L.cells.data();
     for (int i = 0; i < in.cells; ++i) {
         WallLayout::Cell& c = cells[i];
         c.next = hasNext && i == in.next;
-        const double w = c.next ? kNextColumn : i == last ? kMidnightColumn : share;
-        x -= w;
-        const double pad = 4;
-        auto line = [&](double from, double to, double base, double px) {
-            return slot(x + pad, y0 + m * from, w - 2 * pad, m * (to - from), y0 + m * base, m * px);
+        const double pad = 4;                                         // a glyph may reach past its advance
+        auto line = [&](double halfW, double from, double to, double base, double px) {
+            return slot(x - halfW - pad, y0 + m * from, 2 * (halfW + pad), m * (to - from), y0 + m * base, px);
         };
-        c.box = rect(x, y0, w, std::min(room - (y0 - top), 420 * m));
+        c.box = rect(x - half[i] - gap / 2, y0, 2 * half[i] + gap, blockH * m);
         if (c.next) {
-            c.name = line(2, 136, baseIn(26, 112, kNextName), kNextName);
-            c.time = line(136, 272, baseIn(138, 150, kNextTime), kNextTime);
-            L.remaining = line(274, 394, baseIn(288, 96, kRemaining), kRemaining);
+            c.name = line(nameHalf[i], 0, 100, 70, m * kNextName);
+            c.time = line(timeHalf[i], 100, 246, 232, m * kNextTime);
+            L.remaining = line(kNextWidth / 2 - pad, 248, 350, 322, m * kRemaining);
         } else {
-            c.name = line(62, 180, baseIn(76, 100, kCellName), kCellName);
-            c.time = line(182, 310, baseIn(176, 130, kCellTime), kCellTime);
+            c.name = line(nameHalf[i], 0, 118, hasNext ? 88 : 70, std::min(m * kCellName, kCellNameMost));
+            c.time = line(timeHalf[i], 118, 248, 232, m * kCellTime);
         }
+        if (i < last) x -= half[i] + gap + half[i + 1];
     }
     return L;
 }

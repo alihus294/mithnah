@@ -16,6 +16,17 @@ namespace {
 const QSize kSizes[] = {QSize(1920, 1080), QSize(1366, 768), QSize(1360, 768), QSize(1280, 720), QSize(1600, 900), QSize(1280, 1024), QSize(1024, 768), QSize(1440, 900), QSize(2560, 1080), QSize(3840, 2160)};
 const double kScales[] = {1.0, 1.25, 1.5};
 
+/// Days of Al-Ahsa in the 12-hour clock: the approved picture's, midsummer's whose digits are the widest of the year, and midwinter's.
+const QStringList kDays[] = {{QStringLiteral("٤:٣٥"), QStringLiteral("٥:٥١"), QStringLiteral("١١:٥١"), QStringLiteral("٦:٠٤"), QStringLiteral("١١:١٩")},
+                             {QStringLiteral("٣:٣٢"), QStringLiteral("٤:٤٩"), QStringLiteral("١١:٣٦"), QStringLiteral("٦:٣٧"), QStringLiteral("١٠:٥٧")},
+                             {QStringLiteral("٥:١٥"), QStringLiteral("٦:٢٧"), QStringLiteral("١١:٤٥"), QStringLiteral("٥:١٨"), QStringLiteral("١١:٠٩")}};
+
+QVector<double> widths(const QStringList& times) {
+    QVector<double> out;
+    for (const QString& t : times) out << timeEm(t);
+    return out;
+}
+
 bool isNear(double a, double b, double tol = 1.0) { return std::abs(a - b) <= tol; }
 
 QString nameOf(const LayoutInput& in) {
@@ -57,6 +68,7 @@ private slots:
         LayoutInput in;
         in.size = QSize(1920, 1080);
         in.next = 2;
+        in.timeEms = widths(kDays[0]);
         const WallLayout L = computeLayout(in);
         QVERIFY(isNear(L.channel, 500));
         QVERIFY(isNear(L.content, 1.0, 0.0001));
@@ -69,34 +81,78 @@ private slots:
         QVERIFY(isNear(L.date.base, 277.7));
         QVERIFY(isNear(L.gregorian.base, 365.7));
         QCOMPARE(L.cells.size(), 5);
-        QVERIFY(isNear(L.cells[2].box.width(), 610));
-        QVERIFY(isNear(L.cells[4].box.width(), 320));
-        QVERIFY(isNear(L.cells[4].box.left(), 72));
-        QVERIFY(isNear(L.cells[0].box.right(), 1848));
-        QVERIFY(isNear(L.cells[0].box.width(), L.cells[1].box.width(), 0.01));
-        QVERIFY(isNear(L.cells[0].name.base, 652.8));
-        QVERIFY(isNear(L.cells[0].time.base, 775.6));
-        QVERIFY(isNear(L.cells[2].name.base, 613.1));
-        QVERIFY(isNear(L.cells[2].time.base, 756.3));
-        QVERIFY(isNear(L.remaining.base, 864.1));
+        for (int i = 0; i < 5; ++i) {
+            QVERIFY(isNear(L.cells[i].time.px, i == 2 ? 192 : 136));
+            QVERIFY(isNear(L.cells[i].name.px, i == 2 ? 88 : 72));
+            QVERIFY(isNear(L.cells[i].time.base, 779, 0.1));                 // one baseline for the five times
+            QVERIFY(isNear(L.cells[i].name.base, i == 2 ? 617 : 635, 0.1));
+        }
+        QVERIFY(isNear(L.remaining.px, 74));
+        QVERIFY(isNear(L.remaining.base, 869, 0.1));
+        QVERIFY(isNear(L.cells[2].box.center().x(), 1005, 3));                // the next one stands about the middle, as in the approved picture
         QVERIFY(isNear(L.bottomLine.base, 1008.7));
         QVERIFY(isNear(L.bottomLarge.base, 1004.7));
         QVERIFY(isNear(L.bottomLine.box.right(), 1824));
     }
 
-    /// Midnight takes the wide column when it is the next one, and without a next prayer no column is wide.
-    void theColumnsFollowTheNextPrayer() {
+    /// Whichever prayer is next, it has the large time and what remains under it; without a next prayer the five are one size.
+    void theNextPrayerIsTheLargeOne() {
         LayoutInput in;
         in.size = QSize(1920, 1080);
-        in.next = 4;
-        WallLayout L = computeLayout(in);
-        QVERIFY(isNear(L.cells[4].box.width(), 610));
-        QVERIFY(isNear(L.cells[0].box.width(), (1776 - 610) / 4.0));
-        QVERIFY(!L.remaining.isEmpty());
+        in.timeEms = widths(kDays[0]);
+        for (int next = 0; next < 5; ++next) {
+            in.next = next;
+            const WallLayout L = computeLayout(in);
+            QVERIFY(!L.remaining.isEmpty());
+            QVERIFY(isNear(L.remaining.box.center().x(), L.cells[next].time.box.center().x(), 0.01));
+            for (int i = 0; i < 5; ++i) QCOMPARE(L.cells[i].next, i == next);
+        }
         in.next = -1;
-        L = computeLayout(in);
+        const WallLayout L = computeLayout(in);
         QVERIFY(L.remaining.isEmpty());
-        for (const WallLayout::Cell& c : L.cells) QVERIFY(!c.next && c.box.width() < 400);
+        for (const WallLayout::Cell& c : L.cells) QVERIFY(!c.next && isNear(c.time.px, 136, 0.01));
+    }
+
+    /// Ruling 896: neighbouring times stand at least 0.35 of the waiting size apart and neighbouring names 24 px, at every size and text size.
+    void theTimesAndNamesNeverCrowd() {
+        QString bad;
+        everyWall([&](const LayoutInput& wall, const WallLayout&) {
+            LayoutInput in = wall;
+            for (const auto& day : kDays) {
+                in.timeEms = widths(day);
+                const WallLayout L = computeLayout(in);
+                for (int i = 0; i < 4; ++i) {
+                    const auto edge = [&](int at, bool name, int side) {
+                        const Slot& s = name ? L.cells[at].name : L.cells[at].time;
+                        return s.box.center().x() + side * s.px * (name ? nameEm(at) : in.timeEms[at]) / 2;
+                    };
+                    const double times = edge(i, false, -1) - edge(i + 1, false, 1), names = edge(i, true, -1) - edge(i + 1, true, 1);
+                    const double waiting = L.cells[in.next == 0 ? 1 : 0].time.px;
+                    if (times < 0.35 * waiting - 0.01) bad = nameOf(in) + QStringLiteral(": times %1 and the next are %2 apart, waiting %3").arg(i).arg(times).arg(waiting);
+                    if (names < 24 * L.unit - 0.01) bad = nameOf(in) + QStringLiteral(": names %1 and the next are %2 apart").arg(i).arg(names);
+                }
+            }
+        });
+        QVERIFY2(bad.isEmpty(), qPrintable(bad));
+    }
+
+    /// Ruling 896: the largest text size is larger where it matters. Every time, waiting and next, is at least 1.15 of its size at "large".
+    void xLargeEnlargesTheTimes() {
+        for (const QSize& size : kSizes)
+            for (const auto& day : kDays)
+                for (int next = -1; next < 5; ++next) {
+                    LayoutInput in;
+                    in.size = size;
+                    in.next = next;
+                    in.timeEms = widths(day);
+                    const WallLayout large = computeLayout(in);
+                    in.textScale = 1.5;
+                    const WallLayout most = computeLayout(in);
+                    QCOMPARE(large.content, 1.0);
+                    for (int i = 0; i < 5; ++i)
+                        QVERIFY2(most.cells[i].time.px >= 1.15 * large.cells[i].time.px,
+                                 qPrintable(nameOf(in) + QStringLiteral(": time %1 is %2 against %3").arg(i).arg(most.cells[i].time.px).arg(large.cells[i].time.px)));
+                }
     }
 
     void nothingOverlapsOrLeavesTheWindow() {
@@ -143,9 +199,9 @@ private slots:
             for (const Slot& s : {L.timeWarning, L.notice})
                 if (!s.isEmpty() && s.px < 39.9 * L.unit) bad = nameOf(in) + QStringLiteral(": a notice of %1 px").arg(s.px);
             // At the default text size the times keep nine tenths of their approved size. One case takes more: the time's warning (817: never pushed out) and
-            // another notice at once; then three quarters.
+            // another notice at once; then four fifths.
             const bool all = in.timeWarning && in.notice;
-            if (in.textScale == 1.25 && in.prayersAvailable && L.content < (all ? 0.75 : 0.90)) bad = nameOf(in) + QStringLiteral(": the prayers at %1 of their size").arg(L.content);
+            if (in.textScale == 1.25 && in.prayersAvailable && L.content < (all ? 0.80 : 0.90)) bad = nameOf(in) + QStringLiteral(": the prayers at %1 of their size").arg(L.content);
             for (const Slot& s : {L.timeWarning, L.notice, L.date, L.gregorian, L.bottomLine})
                 if (!s.isEmpty() && s.px < floorPx) bad = nameOf(in) + QStringLiteral(": a text of %1 px").arg(s.px);
             for (const WallLayout::Cell& c : L.cells) {

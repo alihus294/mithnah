@@ -86,7 +86,7 @@ private:
     void drawLine(QPainter* p, const QString& s, bool bold, const Slot& slot, int px, const QColor& color, TextRole role, bool centred);
     /// A time in bold with its colon raised, in the middle of the slot; the ink of its runs, left to right.
     QVector<QRectF> drawTime(QPainter* p, const QString& s, const Slot& slot, int px, const QColor& color, TextRole role);
-    /// The largest size at which the widest "٣٣:٣٣" fits `width`: a time's size does not change with the minute.
+    /// The largest size at which the widest "٣٣:٣٣" fits `width`: the clock's size does not change with the minute.
     int timePx(double width, double nominal);
     void note(const QString& what, const QRectF& ink, const QRectF& box);
 

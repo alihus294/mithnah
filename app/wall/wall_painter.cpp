@@ -254,19 +254,19 @@ void WallPainter::paintPrayers(QPainter* p, const WallState& s, const WallLayout
     int namePx = 0, waitingPx = 0;
     for (int i = 0; i < n; ++i) {
         if (L.cells[i].next) continue;
-        const int a = fitPx(s.cells[i].wallName, false, L.cells[i].name), b = timePx(L.cells[i].time.box.width(), L.cells[i].time.px);
+        const int a = fitPx(s.cells[i].wallName, true, L.cells[i].name);
         namePx = namePx ? std::min(namePx, a) : a;
-        waitingPx = waitingPx ? std::min(waitingPx, b) : b;
+        waitingPx = wholePx(L.cells[i].time.px);   // the layout made it fit
     }
     for (int i = 0; i < n; ++i) {
         const WallLayout::Cell& c = L.cells[i];
         const PrayerCell& cell = s.cells[i];
         if (c.next) {
             drawLine(p, cell.wallName, true, c.name, fitPx(cell.wallName, true, c.name), pal.highlight, TextRole::NextName, true);
-            drawTime(p, cell.wallTime, c.time, timePx(c.time.box.width(), c.time.px), pal.highlight, TextRole::NextTime);
+            drawTime(p, cell.wallTime, c.time, wholePx(c.time.px), pal.highlight, TextRole::NextTime);
             drawLine(p, s.countdown, true, L.remaining, fitPx(s.countdown, true, L.remaining), pal.ink, TextRole::Remaining, true);
         } else {
-            drawLine(p, cell.wallName, false, c.name, namePx, pal.soft, TextRole::CellName, true);
+            drawLine(p, cell.wallName, true, c.name, namePx, pal.ink, TextRole::CellName, true);
             drawTime(p, cell.wallTime, c.time, waitingPx, pal.ink, TextRole::CellTime);
         }
     }

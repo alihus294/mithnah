@@ -8,6 +8,7 @@
 
 #include <QRectF>
 #include <QSize>
+#include <QString>
 #include <QVector>
 
 #include "theme/tokens.h"
@@ -21,18 +22,27 @@ namespace design {
 inline constexpr double kClock = 350;
 inline constexpr double kMosque = 72, kMosqueLong = 48, kMosqueLongest = 40;
 inline constexpr double kDate = 72, kGregorian = 54;
-inline constexpr double kCellName = 68, kCellTime = 104;
-inline constexpr double kNextName = 88, kNextTime = 144, kRemaining = 74;
+inline constexpr double kCellName = 72, kCellNameMost = 76, kCellTime = 136;   // a waiting name takes no more: the room is the times'
+inline constexpr double kNextName = 88, kNextTime = 192, kRemaining = 74;
 inline constexpr double kBottom = 54, kMartyrdom = 72, kBottomTwoLines = 48;
 inline constexpr double kNotice = 44;
 inline constexpr double kUnavailable = 68;
-inline constexpr double kNextColumn = 610, kMidnightColumn = 320, kColumnsMargin = 72, kMargin = 96;
+inline constexpr double kNextWidth = 572;                         // of the remaining time under the next prayer's
+inline constexpr double kColumnsMargin = 48, kMargin = 96;
+/// What stands clear between two prayers beside each other: of the waiting times' size between the times, in px between the names.
+inline constexpr double kTimesGapEm = 0.35, kNamesGap = 24;
 }  // namespace design
 
 /// The text size the design was drawn at: textScale 1.25 ("large") gives the numbers above, the other settings scale every text but the clock.
 inline constexpr double kDesignTextScale = 1.25;
 /// Rule R1: whatever the wall says and at every window size, the clock keeps at least this size (design px).
 inline constexpr double kClockMinDesignPx = 150;
+
+/// The width of a time as the wall draws it, in em: the bold digits' advances and the colon's. A table, so that the layout needs no font; a text that
+/// is no time gets the widest time's. The tests hold it, and the names' (nameEm), against the font.
+double timeEm(const QString& time);
+/// The width of the bold name in column `cell` (fajr, sunrise, dhuhr, maghrib, midnight), in em.
+double nameEm(int cell);
 
 struct LayoutInput {
     QSize size;
@@ -45,13 +55,14 @@ struct LayoutInput {
     int announcementLines = 1;       ///< 1 or 2: the lines one page of it takes (WallPainter::announcement)
     bool prayersAvailable = true;    ///< false: a sentence takes the prayers' place
     int cells = 5;
-    int next = -1;                   ///< which cell is the next prayer, or -1 (the time is not certain): five equal columns then
+    int next = -1;                   ///< which cell is the next prayer, or -1 (the time is not certain): five equal sizes then
+    QVector<double> timeEms;         ///< the width of each cell's time (timeEm); a cell without one counts as the widest
     /// Beside a notice an announcement shows one line at a time: the prayers come before it.
     int announcementMaxLines() const { return timeWarning || notice ? 1 : 2; }
     bool operator==(const LayoutInput& o) const {
         return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && timeWarning == o.timeWarning && notice == o.notice &&
                announcement == o.announcement &&
-               announcementLines == o.announcementLines && prayersAvailable == o.prayersAvailable && cells == o.cells && next == o.next;
+               announcementLines == o.announcementLines && prayersAvailable == o.prayersAvailable && cells == o.cells && next == o.next && timeEms == o.timeEms;
     }
     bool operator!=(const LayoutInput& o) const { return !(*this == o); }
 };
@@ -68,7 +79,7 @@ struct WallLayout {
     QSize size;
     double unit = 1;
     double textFactor = 1;   ///< the text size against the design's: 0.8, 1, 1.2
-    double content = 1;      ///< the prayers' own factor: textFactor, or less when notices take room from them
+    double content = 1;      ///< the prayers' own factor: textFactor, or less when notices take room from them or the times would crowd each other
     double channel = 0;      ///< the middle of the painted channel
 
     QRectF logo;
