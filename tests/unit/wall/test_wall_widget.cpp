@@ -89,7 +89,8 @@ struct Shadow {
 
 /// Pixels whose colour differs by more than `threshold` in some channel (and the box around them). The text rasteriser's edge pixels are not
 /// bit-stable across repaints of the same state on an opaque RGB32 target (sub-pixel glyph cache), so a stale picture is told apart by strong
-/// differences: a glyph at its old place differs by 100+, an anti-aliasing edge by at most a few tens.
+/// differences: a glyph at its old place differs by 100+, an anti-aliasing edge by less (up to 70 was seen on the
+/// digits of the clock at 1080p).
 int differingPixels(const QImage& a, const QImage& b, QRect* where = nullptr, int threshold = 0, int* maxDiff = nullptr) {
     if (a.size() != b.size()) return -1;
     int n = 0, peak = 0;
@@ -109,7 +110,7 @@ int differingPixels(const QImage& a, const QImage& b, QRect* where = nullptr, in
     return n;
 }
 
-constexpr int kStrongDiff = 64;
+constexpr int kStrongDiff = 84;
 
 void writeLogo(const QString& path, int w, int h, const QColor& c) {
     QImage img(w, h, QImage::Format_ARGB32);

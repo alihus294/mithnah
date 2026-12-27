@@ -19,7 +19,8 @@ double steppedFontScale(double scale, int direction) {
 
 namespace {
 // em of the reading font: the ink's room above the first baseline and under the last, and the least and the most between two baselines
-constexpr double kTopEm = 1.5, kBottomEm = 0.9, kLeastPitchEm = 2.02, kMostPitchEm = 2.3;
+// (at the most, no mark of a line can reach the next one: 0.88 + 1.49)
+constexpr double kTopEm = 1.5, kBottomEm = 0.9, kLeastPitchEm = 2.02, kMostPitchEm = 2.4;
 /// The largest size: this many em in the stage's height, the cap the old page of one policy line box had. The ink would allow more, but then the
 /// longest words of the decks (6.45 em) would be wider than a line and be broken.
 constexpr double kLargestSizeEm = 3.03;

@@ -1382,8 +1382,8 @@ private slots:
         QVERIFY(!readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));
     }
 
-    /// One warning at a time: while the time is in doubt the older backup is not spoken of, so opening the settings then does not end its warning.
-    void anUnseenRestoreWarningOutlivesAVisitForTheTime() {
+    /// One warning at a time: while an unfinished restore has the row the older backup is not spoken of, so opening the settings then does not end its warning.
+    void anUnseenRestoreWarningOutlivesAVisitForAnotherOne() {
         QTemporaryDir data;
         seedConfig(data.path());
         writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
@@ -1391,14 +1391,10 @@ private slots:
         App a(full_.path(), data.path());
         const QString settings = QString::fromLatin1(shell::ids::kSettings);
         QTRY_VERIFY(a.notice());
-        const int zone = a.clock.read().osOffsetSeconds;
-        a.clock.setOsOffsetSeconds(zone - 3600);
-        a.wall().tick();
-        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::Time));
+        a.wall().setRestoreIncomplete(true);
+        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreIncomplete));
         QVERIFY(a.win().overlays()->open(settings));
-        a.clock.setOsOffsetSeconds(zone);   // mended during the visit
-        a.wall().tick();
-        a.win().overlays()->forceClose(settings);
+        a.win().overlays()->forceClose(settings);   // looks at the marker again: there is none
         QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreWarning));
         QVERIFY(readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));
         QVERIFY(a.win().overlays()->open(settings));   // from the row that says it
