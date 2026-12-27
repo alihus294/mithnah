@@ -67,7 +67,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_visible_decks_have_no_missing_glyph(self):
         visible = [d for d in self.decks if G.is_visible(d)]
-        self.assertEqual(len(visible), 538)
+        self.assertEqual(len(visible), 478)
         cnt, where = G.collect(visible)
         missing, exempted = G.check(cnt, where, self.have)
         self.assertEqual(missing, {}, "a visible deck would show a box or a fallback font (ruling 12)")

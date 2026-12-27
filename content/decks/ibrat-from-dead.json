@@ -1,19 +1,22 @@
 {
   "id": "ibrat-from-dead",
-  "title": "مُردوں سے عبرت پكڑنا",
+  "title": "أبيات في الاعتبار بالموتى",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 662",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ibrat-from-dead.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات وعظ لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "مُردوں سے عبرت پكڑنا",
+      "ar": "أبيات في الاعتبار بالموتى",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -330,8 +330,13 @@ private slots:
         std::sort(sorted.begin(), sorted.end());
         QCOMPARE(rest, sorted);
 
-        // every alias resolves to a deck of the pack
+        // every alias resolves to a deck of the pack; an alias is an old id of a dua, so it does not reach a deck that is now on the
+        // ziyarah tab (monday-ziarat): no shipped file and no saved item of this app uses that old id
         for (auto it = aliases.value().begin(); it != aliases.value().end(); ++it) {
+            if (it.key() == QLatin1String("monday-ziarat")) {
+                QVERIFY(lib.findAny(DeckKind::Ziyarah, it.value()));
+                continue;
+            }
             QVERIFY2(lib.findAny(DeckKind::Dua, it.value()), qPrintable(it.value()));
             QVERIFY2(lib.findAny(DeckKind::Dua, it.key()) == lib.findAny(DeckKind::Dua, it.value()), qPrintable(it.key()));
         }

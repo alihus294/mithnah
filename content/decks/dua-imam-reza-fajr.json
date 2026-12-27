@@ -1,10 +1,10 @@
 {
   "id": "dua-imam-reza-fajr",
-  "title": "دعاء امام رضا بعدِ فجر",
+  "title": "دعاء الإمام الرضا عقيب صلاة الصبح",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 47–48",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-imam-reza-fajr.json",
@@ -13,12 +13,12 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "دعاء امام رضا بعدِ فجر",
+      "ar": "دعاء الإمام الرضا عقيب صلاة الصبح",
       "subtitle": "تعقيبات الصلاة"
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ وَصَلَّي اللهُ عَلٰي مُحَمَّدٍ وَاٰلِهٖ"
+      "ar": "بِسْمِ اللهِ وَصَلَّى اللهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ"
     },
     {
       "kind": "text",

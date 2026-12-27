@@ -1,10 +1,10 @@
 {
   "id": "sunday-ziyarah",
-  "title": "زيارة يوم الأحد للنبي والأمير",
+  "title": "زيارة أمير المؤمنين يوم الأحد",
   "subtitle": "زيارة الرسول ﷺ والإمام علي ع يوم الأحد",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 88",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/sunday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم الأحد",
+      "ar": "زيارة أمير المؤمنين يوم الأحد",
       "subtitle": "للنبي ﷺ والإمام علي ع"
     },
     {

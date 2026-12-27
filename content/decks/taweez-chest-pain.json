@@ -1,21 +1,23 @@
 {
   "id": "taweez-chest-pain",
-  "title": "درد سينه كا تعويذ",
+  "title": "عوذة لوجع الصدر",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 738",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-chest-pain.json",
     "notes": [
-      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)",
+      "hidden after the audit of the library: ناقصة: أول الآية وأول دعاء طويل ثم نقط; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "درد سينه كا تعويذ",
+      "ar": "عوذة لوجع الصدر",
       "subtitle": "باقيات الصالحات"
     },
     {

@@ -1,19 +1,22 @@
 {
   "id": "maqbool-duas",
-  "title": "مقبول دعائيں",
+  "title": "أحاديث في الدعوات المستجابة",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/maqbool-duas.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أحاديث لا دعاء، ولا توجد في كتبنا; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "مقبول دعائيں",
+      "ar": "أحاديث في الدعوات المستجابة",
       "subtitle": "مقدمة الكتاب"
     },
     {

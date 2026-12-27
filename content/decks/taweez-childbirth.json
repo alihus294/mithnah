@@ -1,21 +1,23 @@
 {
   "id": "taweez-childbirth",
-  "title": "وضع حمل ميں آساني كا تعويذ",
+  "title": "عوذة لتعسر الولادة",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 740",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-childbirth.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: يكتب في رق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "وضع حمل ميں آساني كا تعويذ",
+      "ar": "عوذة لتعسر الولادة",
       "subtitle": "باقيات الصالحات"
     },
     {

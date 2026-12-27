@@ -1,19 +1,22 @@
 {
   "id": "imam-ali-nafs-rasool",
-  "title": "امير المومنين نفس پيغمبر",
+  "title": "زيارة النبي وأبيات في شأنه",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 452",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/imam-ali-nafs-rasool.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: زيارة مقطوعة بـ«الخ» بعدها أبيات شعر; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "امير المومنين نفس پيغمبر",
+      "ar": "زيارة النبي وأبيات في شأنه",
       "subtitle": "زيارات المعصومين"
     },
     {

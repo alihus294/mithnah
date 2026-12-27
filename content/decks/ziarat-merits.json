@@ -1,21 +1,23 @@
 {
   "id": "ziarat-merits",
-  "title": "زيارت آيات اور روايات كي روشني ميں",
+  "title": "أحاديث في فضل الزيارة",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-merits.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: أحاديث لا زيارة، ونصف كلماتها ليس في كتبنا; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت آيات اور روايات كي روشني ميں",
+      "ar": "أحاديث في فضل الزيارة",
       "subtitle": "مقدمة الكتاب"
     },
     {

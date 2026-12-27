@@ -1,19 +1,22 @@
 {
   "id": "friday-nafila",
-  "title": "جمعه كے دن نافله نمازيں",
+  "title": "التسبيحات الأربع مئة مرة",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 46",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-nafila.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في shabe-ashoor; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "جمعه كے دن نافله نمازيں",
+      "ar": "التسبيحات الأربع مئة مرة",
       "subtitle": "الأعمال"
     },
     {

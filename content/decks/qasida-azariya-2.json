@@ -1,21 +1,23 @@
 {
   "id": "qasida-azariya-2",
-  "title": "قصيدۂ ازريه كے مزيد اشعار",
+  "title": "تتمة القصيدة الأزرية",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 413",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/qasida-azariya-2.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: قصيدة لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "قصيدۂ ازريه كے مزيد اشعار",
+      "ar": "تتمة القصيدة الأزرية",
       "subtitle": "زيارات المعصومين"
     },
     {

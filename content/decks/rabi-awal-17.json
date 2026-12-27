@@ -1,19 +1,22 @@
 {
   "id": "rabi-awal-17",
-  "title": "سترهويں ربيع الاول كے اعمال",
+  "title": "دعاء السابع عشر من ربيع الأول",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 364",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rabi-awal-17.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: ناقصة: شريحة واحدة: أول الدعاء ثم «الخ»; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "سترهويں ربيع الاول كے اعمال",
+      "ar": "دعاء السابع عشر من ربيع الأول",
       "subtitle": "الأعمال"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "sunday-ziarat-2",
-  "title": "زيارت حضرت فاطمه زهرا روز اتوار",
+  "title": "زيارة الزهراء يوم الأحد",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 89",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/sunday-ziarat-2.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت فاطمه زهرا روز اتوار",
+      "ar": "زيارة الزهراء يوم الأحد",
       "subtitle": "الأعمال"
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "kind": "text",
-      "ar": "صَابِرٌ عَلٰي مَا أَتٰي بِهٖ أَبُوْكِ وَوَصِيُّهٗ"
+      "ar": "صَابِرٌ عَلٰى مَا أَتٰى بِهِ أَبُوْكِ وَوَصِيُّهُ"
     },
     {
       "kind": "text",

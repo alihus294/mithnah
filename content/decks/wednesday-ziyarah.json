@@ -1,10 +1,10 @@
 {
   "id": "wednesday-ziyarah",
-  "title": "زيارة يوم الأربعاء لأربعة أئمة ع",
+  "title": "زيارة الأئمة الأربعة يوم الأربعاء",
   "subtitle": "زيارة الكاظم والرضا والجواد والهادي عليهم السلام يوم الأربعاء",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 91–92",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/wednesday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم الأربعاء",
+      "ar": "زيارة الأئمة الأربعة يوم الأربعاء",
       "subtitle": "للأئمة الأربعة عليهم السلام"
     },
     {

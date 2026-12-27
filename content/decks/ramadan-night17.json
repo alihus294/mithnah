@@ -1,19 +1,22 @@
 {
   "id": "ramadan-night17",
-  "title": "سترهويں رمضان كي رات",
+  "title": "أبيات في شأن أمير المؤمنين",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 280",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night17.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات شعر لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "سترهويں رمضان كي رات",
+      "ar": "أبيات في شأن أمير المؤمنين",
       "subtitle": "الأعمال"
     },
     {

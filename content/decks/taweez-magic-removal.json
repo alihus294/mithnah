@@ -1,21 +1,23 @@
 {
   "id": "taweez-magic-removal",
-  "title": "جادو كے توڑ كا تعويذ",
+  "title": "العوذة لإبطال السحر",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 745",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-magic-removal.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: يكتب في رق ويعلق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "جادو كے توڑ كا تعويذ",
+      "ar": "العوذة لإبطال السحر",
       "subtitle": "باقيات الصالحات"
     },
     {

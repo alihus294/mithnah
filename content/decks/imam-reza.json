@@ -1,20 +1,23 @@
 {
   "id": "imam-reza",
-  "title": "زيارة الإمام علي بن موسى الرضا عليه السلام",
+  "title": "زيارة الإمام الرضا المختصرة",
   "subtitle": "في مشهد المقدسة (خراسان)",
   "occasion": "في زيارة الإمام الرضا في طوس / مشهد",
   "source": "مفاتيح الجنان، زيارات الإمام الرضا",
   "fiqh": "shia",
   "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: نص مركب من زيارتين، وبعضه لا يطبعه كتاب عندنا؛ زيارة الإمام الرضا الكاملة في مجموعة ziarat-imam-reza; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة الإمام الرضا",
+      "ar": "زيارة الإمام الرضا المختصرة",
       "subtitle": "علي بن موسى عليه السلام"
     },
     {

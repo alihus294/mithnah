@@ -1,19 +1,22 @@
 {
   "id": "ziarat-ashoora",
-  "title": "زيارتِ يوم عاشورا",
+  "title": "زيارة عاشوراء",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 529–532",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoora.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في ashura; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ يوم عاشورا",
+      "ar": "زيارة عاشوراء",
       "subtitle": "الأعمال"
     },
     {

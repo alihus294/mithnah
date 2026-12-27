@@ -6,7 +6,9 @@ import unicodedata
 import unittest
 
 import _path  # noqa: F401
+import autohide
 import corrections as C
+import letters as shapes
 import deckio as D
 import migrate
 
@@ -36,7 +38,7 @@ class CorrectionTableTests(unittest.TestCase):
         self.assertEqual(sorted(self.t.sources), sorted(p.stem for p in D.deck_files(D.DECKS_DIR)))
         self.assertLessEqual(set(self.t.corrections), set(self.t.sources))
         for did, r in self.t.sources.items():
-            self.assertEqual(int(r["corrected"]), len(self.t.corrections.get(did, [])), did)
+            self.assertEqual(int(r["corrected"]), len(self.t.corrections.get(did, [])) + len(self.t.slides.get(did, [])), did)
 
     def test_new_letters_are_the_letters_of_a_named_book(self):
         for r in self.rows:
@@ -48,6 +50,30 @@ class CorrectionTableTests(unittest.TestCase):
             seen = [letters(q) for q in quotes(r)]
             for w in new:
                 self.assertTrue(any(w in q for q in seen), (r["deck"], r["slide"], w, seen))
+
+    def test_a_stub_row_takes_away_only_dots_and_words_that_point_elsewhere(self):
+        for r in self.rows:
+            if r["class"] == "STUB":
+                left = re.sub(r"تا آخر|سوره|بقره|آية الكرسي|آيت|\(حاشيه .\)|[.\s]", "", r["before"])
+                self.assertEqual(left, "", r)
+
+    def test_a_row_of_one_book_names_the_printing(self):
+        for r in self.rows:
+            if r["class"] == "ONE_BOOK":
+                self.assertIn("مفاتيح الجنان (الأعلمي) ص", r["witnesses"], r)
+
+    def test_every_slide_row_says_why_and_every_new_text_names_its_book(self):
+        for r in [r for rs in self.t.slides.values() for r in rs]:
+            self.assertTrue(r["reason"], r)
+            if r["op"] in ("insert", "replace") and r["deck"] != "warith":
+                self.assertRegex(r["witnesses"], r"القرآن الكريم \d+:\d+|الصحيفة السجادية دعاء \d+| ص\d+", r)
+
+    def test_a_split_slide_keeps_its_words(self):
+        """Two slides of the ziyarah of Warith held recited words inside an instruction: the words are the same, now on slides of their own."""
+        old = {d["id"]: d for _, d, _ in migrate.build(migrate.load_sources(), tables=C.NONE)}["warith"]["slides"]
+        for i in (39, 45):
+            new = " ".join(r["after"] for r in self.t.slides["warith"] if r["slide"] == i and r["op"] == "insert")
+            self.assertTrue(words(new)[:len(words(old[i]["heading"] + " " + old[i]["ar"]))] == words(old[i]["heading"] + " " + old[i]["ar"]), i)
 
     def test_a_vowel_row_changes_no_letter(self):
         for r in self.rows:
@@ -82,32 +108,185 @@ class CorrectionTableTests(unittest.TestCase):
             self.assertLessEqual(set(r["after"]), have, r)
 
 
+# Written out here on its own, not taken from letters.py: the pairs of forms that count as one letter (or mark) in two shapes.
+SHAPES = [("\u06cc", "\u064a"), ("\u0649", "\u064a"), ("\u0672", "\u0623"), ("\u06c3", "\u0629"), ("\u06d4", "."), ("\u0656", "\u0650"), ("\u0657", "\u064f"),
+        ("\u200f", ""), ("\ufdf2", "\u0627\u0644\u0644\u0647")] + [(chr(0x6F0 + i), str(i)) for i in range(10)] + [(chr(0x660 + i), str(i)) for i in range(10)]
+
+
+def plain(s):
+    s = unicodedata.normalize("NFC", re.sub("\u06cc([\u064b-\u0652]*)\u0654", "\u0626\\1", s))
+    for a, b in SHAPES:
+        s = s.replace(a, b)
+    return s
+
+
+class LettersTests(unittest.TestCase):
+    def one(self, w, table=None):
+        return shapes.word(w, table or {})
+
+    def test_each_rule(self):
+        for a, b in (("\u06ccَا", "يَا"), ("ٲَنْتَ", "أَنْتَ"), ("رَحْمَۃِ", "رَحْمَةِ"), ("الْعَظِیْمِ۔", "الْعَظِيْمِ."), ("وَﷲِ", "وَاللهِ"), ("بِهٖ", "بِهِ"), ("لَهٗ", "لَهُ"),
+                     ("۱۲", "١٢"), ("﴿12﴾", "﴿١٢﴾"), ("اِلٰهِیْ", "اِلٰهِيْ"), ("عَلَیَّ", "عَلَيَّ"), ("الْخَاطِیُٔ", "الْخَاطِئُ")):
+            self.assertEqual(unicodedata.normalize("NFC", self.one(a)), unicodedata.normalize("NFC", b))
+
+    def test_a_last_yeh_becomes_alef_maqsura_only_through_the_table(self):
+        self.assertEqual(self.one("مُوْسٰي"), "مُوْسٰي")
+        self.assertEqual(self.one("مُوْسٰي،", {"مُوْسٰي": "مُوْسٰى"}), "مُوْسٰى،")
+        self.assertEqual(self.one("عَلٰی"), "عَلٰی")   # not decided: stays as typed
+
+    def test_a_table_cannot_change_a_letter(self):
+        with self.assertRaises(SystemExit):
+            self.one("نَفْسِيْ", {"نَفْسِيْ": "نَفْسِكَ"})
+
+    def test_rows_that_do_not_fit_the_deck_stop_the_build(self):
+        deck = {"id": "d", "slides": [{"kind": "title", "ar": "x"}, {"kind": "text", "ar": "عَلَي بِهٖ"}]}
+        row = {"deck": "d", "slide": "1", "word": "0", "before": "عَلَي", "after": "عَلَى", "witnesses": "x"}
+        keep = {"deck": "d", "slide": "1", "word": "1", "text": "بِهٖ", "reason": "x"}
+        run = lambda sites, kept: shapes.apply(deck, shapes.Letters({}, {"d": sites}, {"d": kept}))["slides"][1]["ar"]
+        self.assertEqual(run([row], [keep]), "عَلَى بِهٖ")
+        self.assertEqual(run([row], []), "عَلَى بِهِ")
+        for s, k in (([dict(row, before="اِلَي")], []), ([dict(row, slide="7")], []), ([dict(row, word="1")], [keep]), ([], [dict(keep, word="0")])):
+            with self.assertRaises(SystemExit):
+                run(s, k)
+
+    def test_visible_decks_hold_the_indian_forms_only_where_a_row_says_so(self):
+        t = C.load().letters
+        openw = collections.Counter((r["deck"], r["slide"]) for r in C.read_table("letters-open.tsv", ["deck", "slide", "word", "text", "reason"]))
+        for d in map(D.load_deck, D.deck_files(D.DECKS_DIR)):
+            if autohide.visibility(d)[0]:
+                continue
+            for i, s in enumerate(d["slides"]):
+                ws = s["ar"].split()
+                for r in t.kept.get(d["id"], []):
+                    if int(r["slide"]) == i:
+                        for k in range(len(r["text"].split())):
+                            ws[int(r["word"]) + k] = ""
+                self.assertNotRegex(" ".join(ws), "[\u0672\u06c3\u06d4\u0656\u0657\ufdf2\u200f\u06f0-\u06f90-9]", (d["id"], i))
+                self.assertLessEqual(sum("\u06cc" in w for w in ws), openw[d["id"], str(i)], (d["id"], i))
+
+
 class CommittedDecksTests(unittest.TestCase):
+    def undo(self, text, rows, old):
+        """The corrected text of a slide with its rows taken back; spaces are compared too unless a row takes words away."""
+        for r in sorted(rows, key=lambda r: r["word"]):
+            at = [m.span() for m in re.finditer(r"\S+", text)] + [(len(text), len(text))]
+            first, n = r["word"], len(r["after"].split())
+            x, y = at[first][0], at[first + n - 1][1] if n else at[first][0]
+            self.assertEqual(text[x:y], r["after"], r)
+            text = text[:x] + (r["before"] if n else " " + r["before"] + " ") + text[y:]
+            # the next index counts words of the uncorrected text, which now stand before it
+        if any(not r["after"] for r in rows):
+            self.assertEqual(text.split(), old.split())
+            return old
+        return text
+
+    def only_letter_shapes_changed(self, typed, new, tables):
+        hidden = autohide.visibility(typed)[0]
+        self.assertEqual({k: v for k, v in new.items() if k not in ("slides", "review")}, {k: v for k, v in typed.items() if k not in ("slides", "review")})
+        self.assertEqual(len(new["slides"]), len(typed["slides"]))
+        for a, b in zip(typed["slides"], new["slides"]):
+            self.assertEqual(dict(a, ar=""), dict(b, ar=""))
+            if hidden:
+                self.assertEqual(a["ar"], b["ar"], typed["id"])
+            self.assertEqual(plain(a["ar"]), plain(b["ar"]), typed["id"])
+        for r in tables.kept.get(typed["id"], []):
+            i, w, n = int(r["slide"]), int(r["word"]), len(r["text"].split())
+            self.assertEqual(new["slides"][i]["ar"].split()[w:w + n], typed["slides"][i]["ar"].split()[w:w + n], r)
+
     def test_nothing_changed_but_the_rows_of_the_table(self):
         """Read the other way round: undo the table on the committed decks and the uncorrected library must come out."""
         self.assertIsNotNone(shutil.which("node"), "node is required to read the frozen legacy corpus")
         t = C.load()
+        typed = {d["id"]: d for _, d, _ in migrate.build(migrate.load_sources(), tables=t._replace(letters=None))}   # before the letter shapes
         for _, old, _ in migrate.build(migrate.load_sources(), tables=C.NONE):
             new = D.load_deck(D.DECKS_DIR / (old["id"] + ".json"))
-            self.assertEqual(len(new["slides"]), len(old["slides"]), old["id"])
             self.assertIs(new["review"]["reviewed"], False)
+            self.only_letter_shapes_changed(typed[old["id"]], new, t.letters)
+            new = typed[old["id"]]
             by = collections.defaultdict(list)
             for r in t.corrections.get(old["id"], []):
                 by[r["slide"]].append(r)
-            for i, (a, b) in enumerate(zip(new["slides"], old["slides"])):
-                text = a["ar"]
-                for r in sorted(by[i], key=lambda r: r["word"]):
-                    at = [m.span() for m in re.finditer(r"\S+", text)]
-                    first, n = r["word"], len(r["after"].split())
-                    x, y = at[first][0], at[first + n - 1][1]
-                    self.assertEqual(text[x:y], r["after"], (old["id"], i))
-                    text = text[:x] + r["before"] + text[y:]
-                    # the next index counts words of the uncorrected text, which now stand before it
-                self.assertEqual(dict(a, ar=text), dict(b), (old["id"], i))
-            for k in ("id", "title", "category", "fiqh"):
+            srows = collections.defaultdict(list)
+            for r in t.slides.get(old["id"], []):
+                srows[r["slide"]].append(r)
+            title = t.titles.get(old["id"], {"before": old["title"], "after": old["title"], "category": old["category"]})
+            self.assertEqual((new["title"], new["category"], old["title"]), (title["after"], title["category"], title["before"]))
+            left = list(new["slides"])
+            if old["id"] in t.titles:
+                self.assertEqual(left[0]["ar"], title["after"])
+                self.assertNotIn("latin", left[0])
+                left[0] = {k: v for k, v in {**left[0], "ar": old["slides"][0]["ar"], "latin": old["slides"][0].get("latin")}.items() if v is not None}
+            for i, b in enumerate(old["slides"]):
+                ops = {r["op"]: r for r in srows[i] if r["op"] != "insert"}
+                if "drop" not in ops:
+                    a = left.pop(0)
+                    if "replace" in ops:
+                        self.assertEqual((a["kind"], a["ar"]), (ops["replace"]["kind"], ops["replace"]["after"]))
+                        a = dict(a, kind=b["kind"], ar=b["ar"])
+                    if "heading" in ops:
+                        self.assertEqual(a["heading"], ops["heading"]["after"])
+                        a = dict(a, heading=b["heading"])
+                    self.assertEqual(dict(a, ar=self.undo(a["ar"], by[i], b["ar"])), dict(b), (old["id"], i))
+                for r in srows[i]:
+                    if r["op"] == "insert":
+                        self.assertEqual(left.pop(0), {"kind": r["kind"], "ar": r["after"]}, (old["id"], i))
+            self.assertEqual(left, [], old["id"])
+            for k in ("id", "fiqh"):
                 self.assertEqual(new[k], old[k])
             self.assertEqual(new["source"], t.sources[old["id"]]["source"] or old["source"])
-            self.assertEqual(new.get("hidden"), old.get("hidden"), old["id"])
+            self.assertEqual(new.get("hidden"), old.get("hidden") or (True if old["id"] in t.hidden else None), old["id"])
+
+
+class HiddenDecksTests(unittest.TestCase):
+    def test_the_audit_hides_its_decks_and_no_other(self):
+        t = C.load()
+        self.assertEqual(len(t.hidden), 60)
+        for _, d, _ in migrate.build(migrate.load_sources(), tables=C.NONE):
+            new = D.load_deck(D.DECKS_DIR / (d["id"] + ".json"))
+            self.assertEqual(new.get("hidden", False), d["id"] in t.hidden or d.get("hidden", False), d["id"])
+            if d["id"] in t.hidden:
+                self.assertTrue(any(t.hidden[d["id"]]["reason"] in n for n in new["review"]["notes"]), d["id"])
+
+    def test_decks_that_wait_for_the_owner_stay_visible(self):
+        for did in ("eidfitr-khutba1", "eidfitr-khutba2", "safar-day3", "ramadan-night19", "toilet-adaab"):
+            self.assertNotIn("hidden", D.load_deck(D.DECKS_DIR / (did + ".json")), did)
+
+
+# The letters of Arabic, its marks, digits and punctuation, and the ligature of the blessing. No Persian or Urdu letter, no Latin one.
+ARABIC_ONLY = re.compile("[\u0621-\u063A\u0641-\u0652\u0670\u0660-\u0669\uFDFA0-9 \n.:()\u060C\u061B\u061F\u00AB\u00BB\u2014!-]*")
+
+
+class TitlesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t = C.load()
+        cls.visible = [d for d in map(D.load_deck, D.deck_files(D.DECKS_DIR)) if not autohide.visibility(d)[0]]
+
+    def test_every_visible_title_is_the_reviewed_one(self):
+        """content/review/visible-titles.tsv is the list a person read; a title that changes without that list fails here."""
+        listed = C.read_table("visible-titles.tsv", ["deck", "title"])
+        self.assertEqual([(r["deck"], r["title"]) for r in listed], sorted((d["id"], d["title"]) for d in self.visible))
+        self.assertEqual({d["id"] for d in self.visible} - set(self.t.titles), set())
+        for d in self.visible:
+            self.assertEqual(d["slides"][0]["ar"], d["title"])
+
+    def test_no_two_visible_decks_have_one_title(self):
+        self.assertEqual(len({d["title"] for d in self.visible}), len(self.visible))
+
+    def test_titles_and_section_headings_hold_only_arabic_letters(self):
+        seen = 0
+        for d in self.visible:
+            texts = [d["title"], d.get("subtitle", ""), d.get("occasion", "")]
+            for s in d["slides"]:
+                texts += [s.get("heading", ""), s.get("subtitle", ""), s.get("latin", "")] + ([s["ar"]] if s["kind"] in ("title", "section") else [])
+            for x in texts:
+                seen += 1
+                self.assertRegex(x, "^(?:%s)$" % ARABIC_ONLY.pattern, d["id"])
+        self.assertGreater(seen, 1000)
+
+    def test_the_check_of_letters_refuses_persian_urdu_and_latin(self):
+        for x in ("دعای کمیل", "نماز ظہر", "ٹ", "Ziyarat", "گ"):
+            self.assertIsNone(ARABIC_ONLY.fullmatch(x), x)
 
 
 class ApplyTests(unittest.TestCase):
@@ -121,6 +300,38 @@ class ApplyTests(unittest.TestCase):
             C.correct_text("ا ب د", [self.ROW])
         with self.assertRaises(SystemExit):
             C.correct_text("ا ب", [self.ROW])
+
+    def test_an_empty_after_takes_the_words_and_one_space(self):
+        gone = dict(self.ROW, after="")
+        self.assertEqual(C.correct_text("ا ب ج د", [gone]), "ا د")
+        self.assertEqual(C.correct_text("ا ب ج", [gone]), "ا")
+        self.assertEqual(C.correct_text("ب ج\nد", [dict(gone, word=0)]), "د")
+
+    def slides(self, *rows, corrections={}):
+        deck = {"id": "d", "source": "s", "slides": [{"kind": "title", "ar": "t"}, {"kind": "step", "heading": "h", "ar": "ا ب ج"}, {"kind": "text", "ar": "د\nه"}]}
+        res, n = C.apply(deck, C.Tables(corrections, {}, {"d": [dict(zip(C.SLIDES_HEADER, ("d",) + r + ("", ""))) for r in rows]}))
+        self.assertEqual(len(deck["slides"]), 3)          # the input deck is never edited
+        return [dict(s) for s in res["slides"][1:]], n
+
+    def test_slides_are_dropped_inserted_replaced_and_renamed(self):
+        a, b = {"kind": "step", "heading": "h", "ar": "ا ب ج"}, {"kind": "text", "ar": "د\nه"}
+        self.assertEqual(self.slides((1, "drop", "", "ا ب ج", "")), ([b], 1))
+        self.assertEqual(self.slides((2, "drop", "", "د\nه", "")), ([a], 1))
+        new = [(1, "insert", "text", "ا ب ج", "و"), (1, "insert", "note", "ا ب ج", "ز")]
+        self.assertEqual(self.slides(*new), ([a, {"kind": "text", "ar": "و"}, {"kind": "note", "ar": "ز"}, b], 2))
+        self.assertEqual(self.slides(*new, corrections={"d": [self.ROW]})[0][:2], [dict(a, ar="ا ث"), {"kind": "text", "ar": "و"}])
+        self.assertEqual(self.slides((1, "replace", "text", "ا ب ج", "ح")), ([dict(a, kind="text", ar="ح"), b], 1))
+        self.assertEqual(self.slides((1, "heading", "", "h", "ط")), ([dict(a, heading="ط"), b], 1))
+
+    def test_a_slide_row_for_another_text_stops_the_build(self):
+        for r in ((1, "drop", "", "ا ب", ""), (2, "insert", "text", "ا ب ج", "و"), (3, "drop", "", "x", ""), (0, "drop", "", "t", ""),
+                  (2, "heading", "", "h", "ط"), (1, "replace", "text", "ا ب ج ", "ح")):
+            with self.assertRaises(SystemExit, msg=r):
+                self.slides(r)
+        with self.assertRaises(SystemExit):
+            self.slides((1, "drop", "", "ا ب ج", ""), corrections={"d": [self.ROW]})
+        with self.assertRaises(SystemExit):
+            self.slides((1, "drop", "", "ا ب ج", ""), (1, "replace", "text", "ا ب ج", "ح"))
 
     def test_overlapping_rows_stop_the_build(self):
         with self.assertRaises(SystemExit):

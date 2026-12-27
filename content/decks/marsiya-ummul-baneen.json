@@ -1,19 +1,22 @@
 {
   "id": "marsiya-ummul-baneen",
-  "title": "حضرت ام البنين كا مرثيه",
+  "title": "رثاء أم البنين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 511",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/marsiya-ummul-baneen.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: رثاء لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "حضرت ام البنين كا مرثيه",
+      "ar": "رثاء أم البنين",
       "subtitle": "زيارات المعصومين"
     },
     {

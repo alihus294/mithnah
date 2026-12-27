@@ -1,19 +1,23 @@
 {
   "id": "taqibat-zuhr",
-  "title": "نماز ظهر",
+  "title": "تعقيب صلاة الظهر",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 42–43",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-zuhr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: مكررة: النص نفسه في dhuhr; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز ظهر",
+      "ar": "تعقيب صلاة الظهر",
       "subtitle": "تعقيبات الصلاة"
     },
     {
@@ -50,7 +54,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا سُوْءً اِلَّا صَرَفْتَهٗ"
+      "ar": "وَلَا سُوْءاً اِلَّا صَرَفْتَهٗ"
     },
     {
       "kind": "text",

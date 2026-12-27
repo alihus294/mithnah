@@ -1,10 +1,10 @@
 {
   "id": "tuesday-ziyarah",
-  "title": "زيارة يوم الثلاثاء لأئمة البقيع ع",
+  "title": "زيارة أئمة البقيع يوم الثلاثاء",
   "subtitle": "زيارة الإمام السجاد والباقر والصادق عليهم السلام يوم الثلاثاء",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 91",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/tuesday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم الثلاثاء",
+      "ar": "زيارة أئمة البقيع يوم الثلاثاء",
       "subtitle": "لأئمة البقيع عليهم السلام"
     },
     {

@@ -1,21 +1,23 @@
 {
   "id": "namaz-istikhara-riqaa",
-  "title": "نماز استخاره ذات الرقاع",
+  "title": "صلاة الاستخارة ذات الرقاع",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-istikhara-riqaa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: نص يكتب على رقاع الاستخارة لا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز استخاره ذات الرقاع",
+      "ar": "صلاة الاستخارة ذات الرقاع",
       "subtitle": "باقيات الصالحات"
     },
     {

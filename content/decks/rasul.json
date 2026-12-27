@@ -1,20 +1,23 @@
 {
   "id": "rasul",
-  "title": "زيارة رسول الله صلى الله عليه وآله",
+  "title": "زيارة النبي المختصرة",
   "subtitle": "الزيارة المختصرة في المدينة المنورة",
   "occasion": "عند زيارة قبر النبي الأكرم في المسجد النبوي",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 384",
   "fiqh": "shia",
   "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: جزء من نص أكمل منها في ziarat-rasoolullah; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة رسول الله ﷺ",
+      "ar": "زيارة النبي المختصرة",
       "subtitle": "في المدينة المنورة"
     },
     {

@@ -1,21 +1,23 @@
 {
   "id": "dua-conditions",
-  "title": "شرائط قبوليت دعا",
+  "title": "أحاديث في شروط الدعاء",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-conditions.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: أحاديث لا دعاء، ومعظم كلماتها ليست في كتبنا; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "شرائط قبوليت دعا",
+      "ar": "أحاديث في شروط الدعاء",
       "subtitle": "مقدمة الكتاب"
     },
     {

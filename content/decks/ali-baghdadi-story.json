@@ -1,19 +1,22 @@
 {
   "id": "ali-baghdadi-story",
-  "title": "حاجي علي بغدادي كا واقعه",
+  "title": "قصة الحاج علي البغدادي",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ali-baghdadi-story.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: جمل متفرقة من قصة، وآخرها مقطوع بـ«الخ»; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "حاجي علي بغدادي كا واقعه",
+      "ar": "قصة الحاج علي البغدادي",
       "subtitle": "زيارات المعصومين"
     },
     {

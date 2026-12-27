@@ -1,19 +1,22 @@
 {
   "id": "ziarat-and-masoomeen",
-  "title": "معصومين اور زيارت",
+  "title": "أحاديث في فضل زيارة المعصومين",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-and-masoomeen.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أحاديث لا زيارة، وثلث كلماتها ليس في كتبنا; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "معصومين اور زيارت",
+      "ar": "أحاديث في فضل زيارة المعصومين",
       "subtitle": "مقدمة الكتاب"
     },
     {

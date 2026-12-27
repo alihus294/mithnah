@@ -1,19 +1,22 @@
 {
   "id": "samara-basement-adaab",
-  "title": "(سامره ميں) سرداب كے آداب",
+  "title": "أول زيارة السرداب",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/samara-basement-adaab.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: ناقصة: أسطر من أول زيارة آل ياسين والنص كامل في المجموعة aal-yasin; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "(سامره ميں) سرداب كے آداب",
+      "ar": "أول زيارة السرداب",
       "subtitle": "زيارات المعصومين"
     },
     {

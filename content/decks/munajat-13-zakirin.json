@@ -1,6 +1,6 @@
 {
   "id": "munajat-13-zakirin",
-  "title": "المناجاة الثالثة عشرة — مناجاة الذاكرين",
+  "title": "المناجاة الثالثة عشرة: مناجاة الذاكرين",
   "subtitle": "من المناجاة الخمسة عشر للإمام السجاد عليه السلام",
   "source": "مفاتيح الجنان، المناجاة الخمس عشرة، طبعة الأعلمي، ص 176–177",
   "fiqh": "shia",
@@ -8,12 +8,14 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-13-zakirin.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "مناجاة الذاكرين",
+      "ar": "المناجاة الثالثة عشرة: مناجاة الذاكرين",
       "subtitle": "المناجاة الثالثة عشرة"
     },
     {
@@ -127,6 +129,14 @@
     {
       "kind": "text",
       "ar": "إِلٰهِي أَنْتَ قُلْتَ وَقَوْلُكَ الحَقُّ"
+    },
+    {
+      "kind": "text",
+      "ar": "﴿يَا أَيُّهَا الَّذِينَ آمَنُوا اذْكُرُوا اللَّهَ ذِكْرًا كَثِيرًا وَسَبِّحُوهُ بُكْرَةً وَأَصِيلًا﴾"
+    },
+    {
+      "kind": "text",
+      "ar": "وَقُلْتَ وَقَوْلُكَ الحَقُّ: ﴿فَاذْكُرُونِي أَذْكُرْكُمْ﴾"
     },
     {
       "kind": "text",

@@ -1,21 +1,23 @@
 {
   "id": "sunday-ziarat-1",
-  "title": "زيارت حضرت اميرالمومنين روز اتوار",
+  "title": "زيارة أمير المؤمنين يوم الأحد",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 88",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/sunday-ziarat-1.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: مكررة: النص نفسه في sunday-ziyarah; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت اميرالمومنين روز اتوار",
+      "ar": "زيارة أمير المؤمنين يوم الأحد",
       "subtitle": "الأعمال"
     },
     {

@@ -12,8 +12,9 @@ Outputs:
   content/decks/<id>.json
   content/review/{yeh-review,incomplete,pending-quran-text-review,nonarabic-letters-review}.tsv
 
-Two text changes are made, and no other: U+06BE and U+06C1 -> U+0647 everywhere, and the word corrections of
-content/review/text-corrections.tsv (corrections.py: each one with the book and page it was taken from), with the citations of
+Two text changes are made, and no other: U+06BE and U+06C1 -> U+0647 everywhere, and the corrections of
+content/review/text-corrections.tsv and text-slides.tsv (corrections.py: each one with the book and page it was taken from),
+the Arabic titles and tabs of deck-titles.tsv, the Arabic letter shapes of letters.py (visible decks only), with the citations of
 text-sources.tsv. Everything else (including U+06CC, which is listed for review) is copied untouched. Run with --check to
 verify without writing.
 
@@ -34,7 +35,9 @@ import subprocess
 import sys
 import unicodedata
 
+import autohide
 import corrections
+import letters
 import deckio as D
 import glyph_coverage as G
 import reviews
@@ -230,9 +233,13 @@ def build(items, log=None, have=None, tables=None):
         cnt = [0]
         conv = convert_value(deck, cnt)
         conv = drop_decorative(conv, cat, log)
-        ncorr = 0
+        ncorr, hide, tab = 0, None, cat
         if corrections.LEGACY_CORPUS in origin:
+            hide = tables.hidden.get(did)
+            tab = tables.titles[did]["category"] if did in tables.titles else cat
             fixed, ncorr = corrections.apply(conv, tables)
+            if tables.letters and not (hide or (incomplete_info(cat, fixed) or [0])[0] or glyph_sites(fixed, have) or autohide.visibility(fixed)[0]):
+                fixed = letters.apply(fixed, tables.letters)
             log["corrected"].update(histogram(t for _, _, t in D.iter_text(fixed)))
             log["corrected"].subtract(histogram(t for _, _, t in D.iter_text(conv)))
             conv = fixed
@@ -249,7 +256,10 @@ def build(items, log=None, have=None, tables=None):
         if dropped:
             notes.append("migrate.py: %d decorative-symbol line(s) dropped (ruling 12), see content/review/%s" % (len(dropped), DROPPED_FILE))
         if ncorr:
-            notes.append("migrate.py: %d correction(s) against the printed books, see content/review/%s" % (ncorr, corrections.CORRECTIONS_FILE))
+            notes.append("migrate.py: %d correction(s) against the printed books, see content/review/%s%s" % (
+                ncorr, corrections.CORRECTIONS_FILE, " and " + corrections.SLIDES_FILE if did in tables.slides else ""))
+        if hide:
+            notes.append("hidden after the audit of the library: %s; see content/review/%s" % (hide["reason"], corrections.HIDDEN_FILE))
         gsites = glyph_sites(conv, have)
         if gsites:
             cps = collections.Counter(cp for _, _, _, cp, _, _ in gsites)
@@ -260,13 +270,13 @@ def build(items, log=None, have=None, tables=None):
         new = collections.OrderedDict()
         for k, v in conv.items():
             if k == "slides":
-                new["category"] = cat
-                if (inc and inc[0]) or gsites:
+                new["category"] = tab
+                if (inc and inc[0]) or gsites or hide:
                     new["hidden"] = True
                 new["review"] = collections.OrderedDict(
                     [("reviewed", False), ("source", origin), ("notes", notes)])
             new[k] = v
-        out.append((cat, new, inc))
+        out.append((tab, new, inc))
     return out
 
 

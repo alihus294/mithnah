@@ -1,10 +1,10 @@
 {
   "id": "taqibat-dua-maghfira",
-  "title": "دعا۔ اللهم ان مغفرتك ارجي",
+  "title": "دعاء: اللهم إن مغفرتك أرجى من عملي",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 41",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-dua-maghfira.json",
@@ -13,12 +13,12 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "دعا۔ اللهم ان مغفرتك ارجي",
+      "ar": "دعاء: اللهم إن مغفرتك أرجى من عملي",
       "subtitle": "تعقيبات الصلاة"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنَّ مَغْفِرَتَكَ أَرْجٰي مِنْ عَمَلِيْ"
+      "ar": "اَللّٰهُمَّ اِنَّ مَغْفِرَتَكَ أَرْجٰى مِنْ عَمَلِيْ"
     },
     {
       "kind": "text",

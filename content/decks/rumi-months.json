@@ -1,21 +1,23 @@
 {
   "id": "rumi-months",
-  "title": "رومي مهينوں كے اعمال",
+  "title": "ما يقرأ على ماء نيسان",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rumi-months.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: آيات وأذكار تقرأ على ماء المطر متفرقة لا نص متصل; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "رومي مهينوں كے اعمال",
+      "ar": "ما يقرأ على ماء نيسان",
       "subtitle": "الأعمال"
     },
     {

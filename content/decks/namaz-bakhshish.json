@@ -1,6 +1,6 @@
 {
   "id": "namaz-bakhshish",
-  "title": "نماز براء بخششِ گناهان",
+  "title": "ذكر بعد صلاة لغفران الذنوب",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 39",
   "fiqh": "shia",
@@ -8,17 +8,19 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-bakhshish.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز براء بخششِ گناهان",
+      "ar": "ذكر بعد صلاة لغفران الذنوب",
       "subtitle": "باقيات الصالحات"
     },
     {
       "kind": "text",
-      "ar": "لَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللّٰهِ الْعَلِيِّ۔"
+      "ar": "لَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللّٰهِ الْعَلِيِّ العَظيمِ."
     }
   ]
 }

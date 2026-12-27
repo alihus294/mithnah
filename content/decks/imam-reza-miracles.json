@@ -1,19 +1,22 @@
 {
   "id": "imam-reza-miracles",
-  "title": "معجزات امام علي رضا",
+  "title": "أبيات في شأن الإمام الرضا",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 583",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/imam-reza-miracles.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات شعر لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "معجزات امام علي رضا",
+      "ar": "أبيات في شأن الإمام الرضا",
       "subtitle": "زيارات المعصومين"
     },
     {

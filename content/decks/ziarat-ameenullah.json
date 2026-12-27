@@ -1,19 +1,22 @@
 {
   "id": "ziarat-ameenullah",
-  "title": "زيارت امين الله",
+  "title": "زيارة أمين الله",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 423–424",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ameenullah.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في ameenullah; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امين الله",
+      "ar": "زيارة أمين الله",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,19 +1,22 @@
 {
   "id": "ziarat-jamia-saghira",
-  "title": "زيارت جامعه صغيره",
+  "title": "الزيارة الجامعة الصغيرة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 619",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-saghira.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: مكررة: النص نفسه في jamia-saghira; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت جامعه صغيره",
+      "ar": "الزيارة الجامعة الصغيرة",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,19 +1,22 @@
 {
   "id": "ashoor-false-ahadees",
-  "title": "روزِ عاشور سے متعلق جهوٹي احاديث",
+  "title": "دعاء موضوع ليوم عاشوراء",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 358",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ashoor-false-ahadees.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: الكتاب يورده مثالًا على دعاء مكذوب ليوم عاشوراء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "روزِ عاشور سے متعلق جهوٹي احاديث",
+      "ar": "دعاء موضوع ليوم عاشوراء",
       "subtitle": "الأعمال"
     },
     {

@@ -1,19 +1,22 @@
 {
   "id": "ziarat-imam-ali-merits",
-  "title": "فضيلت زيارت حضرت اميرالمومنين",
+  "title": "أبيات في فضل زيارة أمير المؤمنين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 411",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-merits.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات شعر لا زيارة; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "فضيلت زيارت حضرت اميرالمومنين",
+      "ar": "أبيات في فضل زيارة أمير المؤمنين",
       "subtitle": "زيارات المعصومين"
     },
     {

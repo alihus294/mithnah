@@ -1,20 +1,23 @@
 {
   "id": "bibi-fatima",
-  "title": "زيارة السيدة فاطمة الزهراء عليها السلام",
+  "title": "زيارة فاطمة الزهراء: يا ممتحنة",
   "subtitle": "بنت رسول الله ﷺ",
   "occasion": "في كل وقت، وخاصة أيام الجمعة وأيام شهادتها",
   "source": "مفاتيح الجنان، زيارات السيدة الزهراء، طبعة الأعلمي، ص 385–387",
   "fiqh": "shia",
   "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: جزء من نص أكمل منها في ziarat-bibi-fatima; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة السيدة فاطمة الزهراء",
+      "ar": "زيارة فاطمة الزهراء: يا ممتحنة",
       "subtitle": "بنت رسول الله صلى الله عليه وآله"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "taqibat-dua-memory",
-  "title": "حافظه كي تقويت كي دعا",
+  "title": "دعاء للذاكرة بعد الصلوات",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 41",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-dua-memory.json",
@@ -13,12 +13,12 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "حافظه كي تقويت كي دعا",
+      "ar": "دعاء للذاكرة بعد الصلوات",
       "subtitle": "تعقيبات الصلاة"
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ مَنْ لَا يَعْتَدِيْ عَلٰي أَهْلِ مَمْلَكَتِهٖ"
+      "ar": "سُبْحَانَ مَنْ لَا يَعْتَدِيْ عَلٰى أَهْلِ مَمْلَكَتِهِ"
     },
     {
       "kind": "text",

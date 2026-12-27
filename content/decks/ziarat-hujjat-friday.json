@@ -1,21 +1,23 @@
 {
   "id": "ziarat-hujjat-friday",
-  "title": "زيارت امام العصر روز جمعه",
+  "title": "زيارة صاحب الزمان يوم الجمعة",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 92–93",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hujjat-friday.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "hidden after the audit of the library: مكررة: النص نفسه في hujja-friday; see content/review/hidden-decks.tsv"
     ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امام العصر روز جمعه",
+      "ar": "زيارة صاحب الزمان يوم الجمعة",
       "subtitle": "الأعمال"
     },
     {

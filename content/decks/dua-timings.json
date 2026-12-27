@@ -1,19 +1,22 @@
 {
   "id": "dua-timings",
-  "title": "مخصوص اوقات و حالات اور مقامات ميں دعا كرنا",
+  "title": "أحاديث في أوقات الدعاء",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-timings.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أحاديث لا دعاء، ونصف كلماتها ليست في كتبنا; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "مخصوص اوقات و حالات اور مقامات ميں دعا كرنا",
+      "ar": "أحاديث في أوقات الدعاء",
       "subtitle": "مقدمة الكتاب"
     },
     {

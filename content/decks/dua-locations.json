@@ -1,19 +1,22 @@
 {
   "id": "dua-locations",
-  "title": "دعا كے لء مخصوص مقامات",
+  "title": "حديث في أماكن الدعاء",
   "subtitle": "مقدمة الكتاب",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-locations.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: حديث لا دعاء، ولا يوجد في كتبنا; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "دعا كے لء مخصوص مقامات",
+      "ar": "حديث في أماكن الدعاء",
       "subtitle": "مقدمة الكتاب"
     },
     {

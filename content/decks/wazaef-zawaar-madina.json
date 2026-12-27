@@ -1,19 +1,22 @@
 {
   "id": "wazaef-zawaar-madina",
-  "title": "وظائف زوار مدينه",
+  "title": "أبيات لزائر المدينة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 409",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/wazaef-zawaar-madina.json",
-    "notes": []
+    "notes": [
+      "hidden after the audit of the library: أبيات شعر لا دعاء; see content/review/hidden-decks.tsv"
+    ]
   },
   "slides": [
     {
       "kind": "title",
-      "ar": "وظائف زوار مدينه",
+      "ar": "أبيات لزائر المدينة",
       "subtitle": "زيارات المعصومين"
     },
     {
