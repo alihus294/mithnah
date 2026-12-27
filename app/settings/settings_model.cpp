@@ -145,7 +145,8 @@ SettingDef textDef(const char* id, Tab tab, Str label, const char* leaf, int max
 
 std::vector<SettingDef> buildDefinitions() {
     std::vector<SettingDef> v;
-    auto bannerOn = [](const Config& c) { return c.features.announcementBanner; };
+    // the switch and the time to hide are there once there is a text to show or hide
+    auto hasBannerText = [](const Config& c) { return !c.announcementText.trimmed().isEmpty(); };
 
     v.push_back(textDef("mosqueName", Tab::Mosque, Str::MosqueName, "mosqueName", config::kMaxMosqueName,
                         [](const Config& c) { return c.mosqueName; }, [](Config& c, const QString& s) { c.mosqueName = s; }));
@@ -159,7 +160,11 @@ std::vector<SettingDef> buildDefinitions() {
     v.push_back(choiceDef("occasionOverride", Tab::Screen, Str::Occasion, "occasionOverride", occasionChoices,
                           [](const ModelEnv&, const Config& c) { return c.occasionOverride; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.occasionOverride = id; }));
-    v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Mosque));
+    {
+        SettingDef d = toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Mosque);
+        d.visible = hasBannerText;
+        v.push_back(d);
+    }
     // Saving a text shows it (1.0.6, S-4): the wall switches the announcement off when its time is over, and a text written after that must not stay off the
     // wall without a word. The text and the switch are one change, so one undo takes back both. An empty text has nothing to show and leaves the switch alone.
     v.push_back(textDef("announcementText", Tab::Mosque, Str::BannerText, "announcementText", config::kMaxAnnouncement,
@@ -171,7 +176,7 @@ std::vector<SettingDef> buildDefinitions() {
         SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Mosque, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
                                  [](const ModelEnv&, const Config& c) { return QString::number(c.announcementAutoHideSeconds); },
                                  [](const ModelEnv&, Config& c, const QString& id) { c.announcementAutoHideSeconds = id.toInt(); });
-        d.visible = bannerOn;
+        d.visible = [hasBannerText](const Config& c) { return hasBannerText(c) && c.features.announcementBanner; };
         v.push_back(d);
     }
 
@@ -332,7 +337,7 @@ QString SettingsModel::lastSeenText(std::int64_t lastSeenUtcMs) const {
     } else {
         wall = common::utcFieldsFromUtcMs(common::plusMs(seen, static_cast<std::int64_t>(now.osOffsetSeconds) * 1000));
     }
-    return str(Str::DeviceLastSeen).arg(formatWall(wall, false));
+    return str(Str::DeviceLastSeen).arg(wallStamp(wall));
 }
 
 bool SettingsModel::clockIsUnset() const {
@@ -457,29 +462,31 @@ void SettingsModel::expectManualSet() {
     if (TimePort* p = port()) p->expectManualSet();
 }
 
-QString SettingsModel::clockDateText(const common::CivilDateTime& t) const {
+QString clockDate(const common::CivilDateTime& t) {
     return weekdayName(common::weekday(t.date)) + QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.d)) + QLatin1Char(' ') + monthName(t.date.m) +
            QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.y));
 }
 
-QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const {
-    if (env_.config->config().clockFormat == QLatin1String("24"))
+QString clockTime(const common::CivilDateTime& t, const QString& clockFormat) {
+    if (clockFormat == QLatin1String("24"))
         return text::ltrIsolate(text::toArabicIndic(text::hourMinute(t.hour, t.minute)));
     const int h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
     return text::ltrIsolate(text::toArabicIndic(text::hourMinute(h12, t.minute))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
 }
 
-QString wallStamp(const common::CivilDateTime& t, bool withTime) {
-    auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
-    QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
-    if (withTime) s += QLatin1Char(' ') + text::hourMinute(t.hour, t.minute);
-    // its own isolate and order (not free text, ruling 630): the date, then the time, left to right as «٢٠٢٦/١٢/٢٠ ٩:٣٠»; the space between two
-    // numbers of Arabic-Indic digits would swap them in a right-to-left run
-    const QString arabic = text::toArabicIndic(s);
-    return withTime ? text::ltrIsolate(QString(QChar(0x202D)) + arabic + QString(QChar(0x202C))) : text::ltrIsolate(arabic);
+QString clockStamp(const common::CivilDateTime& t, const QString& clockFormat, bool withDate) {
+    const QString hour = clockTime(t, clockFormat);
+    return withDate ? clockDate(t) + QStringLiteral("، ") + hour : hour;
 }
 
-QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const { return wallStamp(t, withTime); }
+QString SettingsModel::clockDateText(const common::CivilDateTime& t) const { return clockDate(t); }
+QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const { return clockTime(t, env_.config->config().clockFormat); }
+
+QString wallStamp(const common::CivilDateTime& t) {
+    auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
+    const QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
+    return text::ltrIsolate(text::toArabicIndic(s));   // its own isolate (not free text, ruling 630)
+}
 
 bool SettingsModel::isDefaultLocation(const Config& c) {
     const Config d = config::defaultConfig();
@@ -553,7 +560,6 @@ QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
             info(QStringLiteral("hijri.hint"), QString(), QString(), str(Str::HijriHint));
             D("feature.maghribPivot");
             header(Str::Adjust);
-            info(QStringLiteral("adjust.hint"), QString(), QString(), str(Str::AdjustHint));
             for (const char* k : config::kPrayerKeys) D((QStringLiteral("adjust.") + QString::fromLatin1(k)).toLatin1().constData());
             break;
         }
@@ -627,16 +633,15 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         out.push_back(r);
     };
 
-    // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
-    // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
+    // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button; once it was pressed,
+    // the typed steps are beneath it for a PC where the dialog does not open (ruling 379, amended by 1.0.12). A zone warning has only the second, with the step that changes the zone.
     // A zone warning gets its step FIRST, whatever else is wrong with the time (ruling 693: a Doubt with a zone warning shows both, one launcher for both).
     auto fixBlock = [&](bool zoneStep, bool phoneStep) {
         if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
-        // no phone is paired: the words cannot be followed, so the button that pairs one stands in their place (1.0.6, E-5)
-        if (phoneStep && env_.secrets->devices().isEmpty()) action(QStringLiteral("time.pair"), str(Str::TimePair));
-        else if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
+        // no phone is paired: the words cannot be followed, so they are not there (a phone is paired from the menu)
+        if (phoneStep && !env_.secrets->devices().isEmpty()) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
-        info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
+        if (windowsNoteShown_) info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));   // whether the window opened or not: one that silently did not is not known here
     };
 
     // The date and time set here, on the wall (1.0.6, E-1b): the one way that needs no phone and no Windows password. It confirms no time by itself.
@@ -645,7 +650,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     auto setHere = [&](int essential = 0) { action(QStringLiteral("time.set"), str(Str::TimeSetOpen), false, false, essential); };
 
     auto beforeLine = [&] {
-        info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*clock_->wallBeforeChange), formatWall(clock_->wall)));
+        const common::CivilDateTime& was = *clock_->wallBeforeChange;
+        const QString format = env_.config->config().clockFormat;
+        const bool dated = !(was.date == clock_->wall.date);   // on one day the date says nothing
+        info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(clockStamp(was, format, dated), clockStamp(clock_->wall, format, dated)));
     };
 
     if (!clock_) {
@@ -721,7 +729,8 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         if (two && unset) {
             // Unset with Windows' own time after the build (a lost correction): the wall's time is certainly wrong, Windows' can be taken. A zone warning
             // alone offers no such button (ruling 690): a tied time is not mended by Windows' hour, and the zone is mended in Windows' dialog.
-            info(QStringLiteral("time.windowsline"), str(Str::TimeCapWindows) + QStringLiteral(": ") + formatWall(*v.windowsWall));
+            info(QStringLiteral("time.windowsline"), str(Str::TimeCapWindows) + QStringLiteral(": ") +
+                                                           clockStamp(*v.windowsWall, env_.config->config().clockFormat, !(v.windowsWall->date == v.wall.date)));
             action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), false, true);
         }
         if (asks) {

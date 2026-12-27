@@ -27,7 +27,7 @@ inline constexpr char kTimeConfirm[] = "time-confirm";
 class TimeConfirmPanel : public shell::Overlay {
     Q_OBJECT
 public:
-    TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeController* theme, std::function<QString(const common::CivilDateTime&)> format,
+    TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeController* theme, std::function<QString(const common::CivilDateTime&, bool withDate)> format,
                      QWidget* parent);
 
     std::uint64_t proposalId() const { return info_.id; }
@@ -88,7 +88,7 @@ private:
 
     QPointer<TimeProposalBackend> backend_;
     theme::ThemeController* theme_;
-    std::function<QString(const common::CivilDateTime&)> format_;
+    std::function<QString(const common::CivilDateTime&, bool withDate)> format_;   ///< the date is left out where both times are on one day
     TimeProposalInfo info_;
     shell::KeyMap keys_;
     bool answered_ = false;

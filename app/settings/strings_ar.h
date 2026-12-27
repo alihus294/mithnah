@@ -16,7 +16,7 @@ enum class Str {
     // window
     Title, Subtitle, TabMosque, TabScreen, TabPrayer, TabPlace, TabTime, TabPhones, TabUpdate, TabBackup, HeadAnnouncement, HeadMosque, HeadCalc, HeadSupport, Close, Cancel, Save, Back, Next, Yes, ChooseHere,
     // gate
-    GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
+    GateTitle, GateText, GateHint, GateOpen, GateFileUnreadable,
     // the card of the forgotten PIN (UX-D10)
     PinHelpStep1, PinHelpStep2, PinHelpKept, PinHelpNoWait, PinHelpUnreadable, PinHelpNewer,
     PinHelpNoStick, PinHelpNoName, PinHelpFound,
@@ -27,7 +27,7 @@ enum class Str {
     BannerHide5m, BannerHide10m, BannerHide30m, BannerHide1h, TextNone,
     // prayer
     Method, Calendar, CalJafari, CalUmmAlQura, CalCivil, HijriCorrection, HijriNone, HijriEarlier, HijriLater, HijriHint, Adjust,
-    AdjustHint, Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha, MaghribPivot, Minutes,
+    Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha, MaghribPivot, Minutes,
     // location
     LocName, LocCoords, LocZone, LocPick, LocDefaultWarning, LocHint, LocDone,
     // advanced
@@ -54,8 +54,8 @@ enum class Str {
     TimeStillOld, TimeStillZone, TimeStillWarn,
     // the question of the time tab (core/time/README.md): which time is right, the zone that changed, the answers
     TimeWarnDoubt, TimeZoneChanged, TimeBeforeChange, TimeWhich, TimeCapWall, TimeCapWindows, TimeKeepWall, TimeTakeWindows, TimeNeither, TimeKeepWallShort, TimeTakeWindowsShort, TimeTenMinutes, TimeMoved,
-    // the way to put the time right: a paired phone, or Windows' own dialog behind a button (ruling 379: the typed steps stay beneath it)
-    TimeStepPhone, TimeStepZone, TimeOpen, TimeOpenNote, TimeOpenFailed, TimeThenYes, TimeThenChoose, TimeBattery, TimePair,
+    // the way to put the time right: a paired phone, or Windows' own dialog behind a button (ruling 379: the typed steps are beneath it once it was pressed)
+    TimeStepPhone, TimeStepZone, TimeOpen, TimeOpenNote, TimeOpenFailed, TimeThenYes, TimeThenChoose, TimeBattery,
     // ruling 204: the details the other tabs do not show (the zone, the Fajr angle)
     CalcHeader, FajrAngle,
     // diagnostics: the second copy of a file is not being refreshed

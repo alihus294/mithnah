@@ -160,10 +160,14 @@ QString timeStillText(unsigned warnings);
 /// The ids in display order ("Auto" first).
 QStringList methodIds();
 
-/// «٢٠٢٦/١٢/١٢ ٠٩:٣٠» in the wall's digits (without the time when `withTime` is false): the one format of a date and time stamp on the wall (the
-/// time proposal panel, the phones' last-seen date). Written in its own LTR isolate, with the date and time forced left to right, so the date and the time keep their places: a
-/// space between two groups of Arabic-Indic digits would swap them (UAX 9 N1; the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠»).
-QString wallStamp(const common::CivilDateTime& t, bool withTime = true);
+/// «الخميس ١٢ ديسمبر ٢٠٢٦»; «٣:٥٦ م» or «١٥:٥٦» by `clockFormat` (the config's "12" or "24"); and the two together, «الخميس ١٢ ديسمبر ٢٠٢٦، ٣:٥٦ م»,
+/// or the time alone when `withDate` is false. The one way a time is written in the settings and in the panel of a phone's time.
+QString clockDate(const common::CivilDateTime& t);
+QString clockTime(const common::CivilDateTime& t, const QString& clockFormat);
+QString clockStamp(const common::CivilDateTime& t, const QString& clockFormat, bool withDate);
+
+/// «٢٠٢٦/١٢/١٢» in the wall's digits: the phones' last-seen date.
+QString wallStamp(const common::CivilDateTime& t);
 
 class SettingsModel : public QObject {
     Q_OBJECT
@@ -260,7 +264,7 @@ public:
     void cancelWallEntry();
     /// "What was read back is right". No kClockMoved here: the tab's reading is not what is saved, and core voids the entry itself when Windows is set.
     common::Status setTimeAtWall(std::uint64_t id);
-    /// The tab shows how to set Windows' clock, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
+    /// The tab is open, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
     /// asked about afterwards. In any other trust it does nothing.
     void expectManualSet();
     /// Replaces the application's clock for what the tab asks of it (tests: a fake source of the question states the real one does not give yet).
@@ -268,6 +272,8 @@ public:
     /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to mend the time are under the buttons, and the view goes to the first.
     void showClockFix() { clockFixShown_ = true; }
     bool clockFixShown() const { return clockFixShown_; }
+    /// The button of Windows' date and time was pressed: the typed steps for a window that does not open stand under it from then on.
+    void showWindowsNote() { windowsNoteShown_ = true; }
     /// True when the last reading carried a warning (the date is old or the zone disagrees).
     bool clockSuspect() const { return clock_ && clock_->warnings != 0; }
     /// The kind of screen the last reading gives (trust, question, whether two times show): when it changes under an open tab the focus goes
@@ -276,7 +282,7 @@ public:
     /// The last refreshClock() found the time moved against what the screen showed before it (a clock that was set, not the minute that passed): the
     /// overlay takes the focus off the buttons that confirm a time, so that an Enter meant for the old screen does not confirm the new one.
     bool clockMovedAtLastRefresh() const { return clockMoved_; }
-    /// «الخميس ١٢ ديسمبر ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
+    /// clockDate() and clockTime() in the wall's clock format.
     QString clockDateText(const common::CivilDateTime& t) const;
     QString clockTimeText(const common::CivilDateTime& t) const;
 
@@ -311,7 +317,6 @@ private:
     bool shownTimeMoved(const time::TimeReading& now) const;
     public:
     /// "٢٠٢٦/١٢/١٢ ٠٩:٣٠" (Arabic-Indic digits, isolated left-to-right); without the time when `withTime` is false.
-    QString formatWall(const common::CivilDateTime& t, bool withTime = true) const;
 
 private:
 
@@ -320,6 +325,7 @@ private:
     bool unlocked_ = false;
     mutable bool checkAsked_ = false;   ///< a check asked for by the button is not over yet (cleared once the status says up to date, downloading or ready)
     bool clockFixShown_ = false;
+    bool windowsNoteShown_ = false;
     bool clockMoved_ = false;
     TimePort* timePortOverride_ = nullptr;
     mutable std::unique_ptr<TimeSourcePort> sourcePort_;

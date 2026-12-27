@@ -61,6 +61,15 @@ QRect buttonRect(const Row& row, const QRect& r, const kit::Look& look, bool lar
     return r.adjusted(side, look.px(5), -side, -look.px(5));
 }
 
+/// A sentence of an information row, and the pitch of its lines. The app's own words stand close; the line of the support contact holds typed words and keeps
+/// the full room.
+bool snugSentence(const Row& row) { return row.id != QLatin1String("time.contact"); }
+double sentenceSize(const Row& row, const Sizes& z) { return row.lead ? z.label : z.note; }
+text::TextStyle sentenceStyle(const kit::Look& look, const Row& row, const Sizes& z, const QColor& color) {
+    return snugSentence(row) ? kit::noteStyle(look, sentenceSize(row, z), color) : kit::style(look, sentenceSize(row, z), color);
+}
+int sentencePitch(const kit::Look& look, const Row& row, const Sizes& z) { return std::max(1, kit::linePitch(look, sentenceSize(row, z), snugSentence(row))); }
+
 int labelCaptionHeight(const kit::Look& look, const Sizes& z) { return kit::linePitch(look, z.note); }
 
 /// The room one line of `text` takes at a design size, with a little to spare so that a box of this width never wraps it.
@@ -425,8 +434,8 @@ QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
         rep.rect = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
         if (r.kind == RowKind::Info && r.label.isEmpty()) {
             const int textW = g.rect.width() - 2 * look.px(z.inset);
-            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look, view.l.large), kit::style(look, z.note, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, z.note)));
-            rep.linePitch = std::max(1, kit::linePitch(look, z.note));
+            rep.linePitch = sentencePitch(look, r, z);
+            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look, view.l.large), sentenceStyle(look, r, z, look.pal.textMuted), textW) / rep.linePitch);
         }
         out.push_back(rep);
     }
@@ -490,9 +499,8 @@ QString SettingsOverlay::labelFor(const Row& row, int buttonWidth, const kit::Lo
 
 QString SettingsOverlay::hintFor(const Row& row, int width, const kit::Look& look, bool large) const {
     if (row.shortLabel.isEmpty() || row.kind != RowKind::Info) return row.hint;
-    const double note = sizesFor(large).note;
-    const text::TextStyle st = kit::style(look, note, look.pal.textMuted, Qt::AlignRight);
-    return kit::blockHeight(row.hint, st, width) <= kit::linePitch(look, note) ? row.hint : row.shortLabel;
+    const Sizes& z = sizesFor(large);
+    return kit::blockHeight(row.hint, sentenceStyle(look, row, z, look.pal.textMuted), width) <= sentencePitch(look, row, z) ? row.hint : row.shortLabel;
 }
 
 bool SettingsOverlay::moreLiesBelow() const {
@@ -629,7 +637,7 @@ void SettingsOverlay::goToFirstStep() {
     for (int i = 0; i < view.rows.size() && control < 0; ++i) {
         const Row& r = view.rows[i];
         const bool sentence = r.id == QLatin1String("time.fix");
-        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.pair") || r.id == QLatin1String("time.open");
+        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.open");
         if (r.id == QLatin1String("time.no")) below = true;
         if (!below) continue;
         if (step < 0 && (sentence || (button && !zone))) step = i;
@@ -640,16 +648,20 @@ void SettingsOverlay::goToFirstStep() {
     if (control < 0) return;
     focusId_ = view.rows[control].id;
     focusSeen_ = focusId_;   // the list goes to the step here, not to the control alone when it is painted
+    showSpan(view, step, control);
+}
+
+void SettingsOverlay::showSpan(const View& view, int first, int last) {
     int top = -1;
     int bottom = -1;
     for (const RowGeom& g : view.l.rows) {
-        if (g.index == step) top = g.rect.top();
-        if (g.index == control) bottom = g.rect.bottom() + 1;
+        if (g.index == first) top = g.rect.top();
+        if (g.index == last) bottom = g.rect.bottom() + 1;
     }
     if (top < 0 || bottom < 0) return;
     const int height = view.l.viewport.height();
     if (bottom > scroll_ + height) scroll_ = bottom - height;
-    if (top - view.l.band < scroll_) scroll_ = top - view.l.band;   // last: when both do not fit, the step is what he reads first
+    if (top - view.l.band < scroll_) scroll_ = top - view.l.band;   // last: when both do not fit, the first is what he reads first
     scroll_ = std::clamp(scroll_, 0, std::max(0, view.l.contentHeight - height));
 }
 
@@ -659,7 +671,7 @@ void SettingsOverlay::refreshClock() {
     const int shape = model_.clockShape();
     const int screenBefore = timeScreenKey();
     model_.refreshClock();
-    model_.expectManualSet();   // the typed steps are on the screen: a clock set by them is asked about as after the button
+    model_.expectManualSet();   // Windows' clock may be set without the button too: that is asked about as after it
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
     if (timeScreenKey() != screenBefore || model_.clockMovedAtLastRefresh()) {
@@ -1020,7 +1032,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
     // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
-    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
+    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeGuard_.refused(true)) {
         // The second press of a double click that began inside the guard is no answer either, nor does it press a step the list brought under it (ruling 890).
@@ -1088,14 +1100,21 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {
         answerTime(model_.useWindowsTime());
-    } else if (rowId == QLatin1String("time.pair")) {
-        host_.overlays().open(QString::fromLatin1(shell::ids::kPairing));   // one panel at a time: the pairing screen takes the place of this one
     } else if (rowId == QLatin1String("time.set")) {
         openTimeSet();   // confirms nothing: only «نعم، صحيحان» on its review saves
     } else if (rowId == QLatin1String("time.open")) {
-        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
+        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). From now on the typed steps stand under the button, for a PC where it does not open.
         model_.expectManualSet();   // before the dialog, whatever the launcher answers
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
+        model_.showWindowsNote();
+        stepsGuard_.hold();   // the list may move under the pointer: the second press of this one presses no step
+        const kit::Look look(&host_.theme, window()->size());
+        const View view = currentView(look);
+        int button = -1;
+        for (int i = 0; i < view.rows.size(); ++i)
+            if (view.rows[i].id == rowId) button = i;
+        if (button >= 0) showSpan(view, button, button + 1);   // the note is the row after it
+        update();
     } else if (rowId == QLatin1String("update.action")) {
         model_.noteCheckAsked();
         hub_->update()->checkNow();
@@ -1181,7 +1200,6 @@ void SettingsOverlay::answerTime(const common::Status& s) {
 
 int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look, bool large) const {
     const Sizes& z = sizesFor(large);
-    const int smallP = kit::linePitch(look, z.note);
     switch (row.kind) {
         case RowKind::Header: return look.textPx(scaled(z, kHeadHeight));
         case RowKind::Clock: return clockHeight(row, width, look, z);
@@ -1189,7 +1207,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look,
             if (row.label.isEmpty()) {
                 // measured with the same inset the painter indents by (Sizes::inset), so a sentence that wraps is given the height it is painted with
                 const int textW = width - 2 * look.px(z.inset);
-                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look, large), kit::style(look, row.lead ? z.label : z.note, look.pal.textMuted), textW)) + look.px(16);
+                return std::max(sentencePitch(look, row, z), kit::blockHeight(hintFor(row, textW, look, large), sentenceStyle(look, row, z, look.pal.textMuted), textW)) + look.px(16);
             }
             break;
         default: break;
@@ -1270,18 +1288,6 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             cy = l.band;
         }
         if (row.kind == RowKind::Header || row.newGroup) closeGroup();
-        // the word about the arrows stands on the heading's line where it fits
-        if (row.id == QLatin1String("adjust.hint") && i > 0 && rows[i - 1].kind == RowKind::Header && !l.rows.isEmpty()) {
-            const int headW = textWidth(look, z.section, rows[i - 1].label) + 2 * pad;
-            if (headW + textWidth(look, z.note, row.hint) + 2 * pad <= w) {
-                RowGeom& head = l.rows.last();
-                head.rect.setLeft(w - headW);
-                g.aside = true;
-                g.rect = QRect(0, head.rect.top(), w - headW, head.rect.height());
-                l.rows.push_back(g);
-                continue;
-            }
-        }
         if (row.kind == RowKind::Header) {
             g.rect = QRect(0, cy, w, rowHeight(row, w, look, form.large));
             l.rows.push_back(g);
@@ -1295,7 +1301,7 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             const int perColumn = (n + 1) / 2;
             const int colW = w / 2;
             const int h = rowHeight(row, colW, look, form.large);
-            const int bw = look.textPx(scaled(z, 59)), bh = look.textPx(scaled(z, 53)), vw = look.textPx(z.value);
+            const int bw = look.textPx(scaled(z, 84)), bh = look.textPx(scaled(z, 66)), vw = look.textPx(z.value);
             for (int k = 0; k < n; ++k) {
                 RowGeom cell;
                 cell.index = i + k;
@@ -1408,12 +1414,13 @@ QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
     if (!moreLiesBelow(l)) return clip;
     // rows 16 and 18: the list starts and ends on a whole line, never through letters (the scroll mark says more lies above or below). A row cut by an edge
     // of the view is left for the scroll; a wrapped sentence (drawn from r.top() + 4) keeps its whole lines. Never the focused row, nor a row taller than the view.
-    const int pitch = std::max(1, kit::linePitch(look, sizesFor(l.large).note));
+    const Sizes& z = sizesFor(l.large);
     int top = area.top(), bottom = area.bottom();
     for (const RowGeom& g : l.rows) {
         const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
         const Row& row = view.rows[g.index];
         const bool sentence = row.kind == RowKind::Info && row.label.isEmpty();
+        const int pitch = sentence ? sentencePitch(look, row, z) : 1;
         if (row.id == focusId_ || (r.top() <= area.top() && r.bottom() >= area.bottom())) continue;
         if (r.top() < area.top() && r.bottom() >= area.top()) {   // cut by the top
             int start = r.bottom() + 1;
@@ -1504,10 +1511,9 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
 
     if (drawnAsButton(row)) {
         const QRect b = buttonRect(row, r, look, l.large);
-        if (focused) kit::drawRowGround(p, look, b, true);
-        else fillRounded(p, b, look.m.px(theme::radius::kMd), look.pal.bgSurface);
-        const int in = look.px(12), clear = std::max(in, look.px(kit::kFocusBar));
-        drawWords(p, look, b.adjusted(in, 0, -clear, 0), labelFor(row, b.width() - in - clear, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
+        kit::drawPressable(p, look, b, focused ? look.pal.primaryDeep : look.pal.bgSurface, focused);
+        const int in = look.px(12);
+        drawWords(p, look, b.adjusted(in, 0, -in, 0), labelFor(row, b.width() - 2 * in, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
         return;
     }
     if (g.band) {
@@ -1536,8 +1542,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
             if (row.label.isEmpty()) {
                 const QColor color = (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted;
                 const QRect box = r.adjusted(pad, 4, -pad, 0);
-                if (g.aside) kit::drawLine(p, r.adjusted(pad, 0, -pad, 0), row.hint, kit::style(look, z.note, color, Qt::AlignLeft));
-                else kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), kit::style(look, row.lead ? z.label : z.note, color, Qt::AlignRight));
+                kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), sentenceStyle(look, row, z, color));
                 return;
             }
             break;
@@ -1550,8 +1555,8 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
         for (const bool more : {true, false}) {
             const QRect b = (more ? g.plus : g.minus).translated(o);
             const bool can = more ? row.step < row.max : row.step > row.min;
-            if (can) fillRounded(p, b, look.m.px(theme::radius::kMd), look.pal.bgSurface);
-            drawWords(p, look, b, more ? QStringLiteral("+") : QStringLiteral("-"), z.label, minNote, can ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
+            if (can) kit::drawPressable(p, look, b, look.pal.bgSurface, false);
+            kit::drawSign(p, look, b, more, can ? look.pal.textPrimary : look.pal.textFaint);
         }
         const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
         drawWords(p, look, vr.translated(o), row.value, z.label, minNote, look.pal.accentBright, Qt::AlignHCenter);
@@ -1646,14 +1651,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 
     const Sizes& z = sizesFor(l.large);
     paintSide(&p, l, look);
-    fillRounded(&p, l.close, look.m.px(theme::radius::kMd), look.pal.bgSurface);
+    kit::drawPressable(&p, look, l.close, look.pal.bgSurface, false);
     drawWords(&p, look, l.close, str(Str::Close), z.label, kClose.note, look.pal.textPrimary, Qt::AlignHCenter);
 
     p.save();
     p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const QPoint origin(l.viewport.left(), l.viewport.top() - scroll_);
     const double radius = look.m.px(theme::radius::kLg);
-    for (const QRect& group : l.groups) fillRounded(&p, group.translated(origin), radius, look.pal.bgAlt);   // the rows of a group lie on one ground
+    for (const QRect& group : l.groups) fillRounded(&p, group.translated(origin), radius, look.pal.bgSurface);   // the rows of a group lie on one ground
     for (const RowGeom& g : l.rows) {
         const QRect r = g.rect.translated(origin);
         if (r.bottom() < l.viewport.top() || r.top() > l.viewport.bottom()) continue;

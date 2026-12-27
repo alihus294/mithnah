@@ -5,7 +5,6 @@
 #include "settings/strings_ar.h"
 #include "shell/error_presenter.h"
 #include "shell/pin_pad.h"
-#include "shell/secrets_status.h"
 
 namespace mithnah::settings {
 
@@ -29,7 +28,7 @@ PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind, const QString& supp
             break;
         case security::PinState::Unavailable:
             stage_ = Stage::Failed;
-            message_ = shell::secretsUnavailableMessage(secrets_, supportContact_);   // no PIN attempt is made to find out (FIX-QUEUE 4)
+            message_ = unusableStoreMessage(secrets_, supportContact_);   // no PIN attempt is made to find out (FIX-QUEUE 4)
             break;
     }
 }
@@ -53,7 +52,7 @@ void PinFlow::cancel() {
 }
 
 void PinFlow::fail(const security::PinResult& r) {
-    message_ = r.outcome == security::PinOutcome::Unavailable ? shell::secretsUnavailableMessage(secrets_, supportContact_) : messageForPinResult(r, supportContact_);
+    message_ = r.outcome == security::PinOutcome::Unavailable ? unusableStoreMessage(secrets_, supportContact_) : messageForPinResult(r, supportContact_);
     current_.clear();
     new_.clear();
     // a wrong or locked current PIN may be tried again (the limiter decides); anything else ends the flow: the store is the truth

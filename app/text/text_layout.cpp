@@ -135,7 +135,7 @@ LaidText layoutText(const QStringList& paragraphs, const TextStyle& style, doubl
     out.style_ = style;
     out.width_ = width;
     const QFont font = makeFont(style);
-    out.geometry_ = lineGeometry(font);
+    out.geometry_ = lineGeometry(font, style.snug);
     const LineGeometry& g = out.geometry_;
     const double px = style.pixelSize;
 

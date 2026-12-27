@@ -110,9 +110,9 @@ private slots:
             {"unset, Windows offered", readingOf(in2027(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, in2027(13, 0)), "time.windows", "time.set"},
             {"doubt", doubt(), "time.confirm", "time.no"},
             {"doubt, two times", readingOf(in2027(12, 0), kDoubtBits, time::TimeQuestion::Confirm, in2027(13, 0)), "time.no", "time.no"},
-            {"trusted", trusted(), "time.fix2", "time.confirm"},
-            {"trusted, two times", readingOf(in2027(12, 0), 0, time::TimeQuestion::None, in2027(13, 0)), "time.fix2", "time.no"},
-            {"zone alone", readingOf(in2027(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None), "time.fix2", "time.open"},
+            {"trusted", trusted(), "time.open", "time.confirm"},
+            {"trusted, two times", readingOf(in2027(12, 0), 0, time::TimeQuestion::None, in2027(13, 0)), "time.open", "time.no"},
+            {"zone alone", readingOf(in2027(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None), "time.open", "time.open"},
         };
         for (const Case& c : cases) {
             FakePort port;
@@ -312,6 +312,7 @@ private slots:
         f.startSettings();
         TimeSetDialog* d = openOn(f, &port);
         QVERIFY(d);
+        for (const Box b : {Box::Day, Box::Month, Box::Year, Box::Hour, Box::Minute}) QVERIFY(d->plusRect(b).right() < d->minusRect(b).left());   // as in the settings
         for (int i = 0; i < 31 && boxValue(d, Box::Day) != 15; ++i) click(d, d->plusRect(Box::Day));
         for (int i = 0; i < 12 && boxValue(d, Box::Month) != 3; ++i) click(d, d->plusRect(Box::Month));
         for (int i = 0; i < 20 && boxValue(d, Box::Year) != 2027; ++i) click(d, d->plusRect(Box::Year));

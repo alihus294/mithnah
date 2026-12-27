@@ -788,7 +788,7 @@ private slots:
         QVERIFY(s->currentRows().isEmpty());
         QVERIFY(s->gateStatus().kind != GateStatus::Kind::Open);
         // the reason is asked of the store without any PIN attempt (the old authorize(QString()) could count an empty PIN as wrong)
-        const QString reason = shell::secretsUnavailableMessage(&f.secrets());
+        const QString reason = unusableStoreMessage(&f.secrets(), QString());
         QVERIFY(!reason.isEmpty());
         QCOMPARE(s->gateStatus().message, reason);
         submitGate(s, QStringLiteral("1234"));
@@ -893,6 +893,7 @@ private slots:
             device = QStringLiteral("device:") + paired.value().info.id;
             QVERIFY(f.cfg().update([](config::Config& c) {
                         c.features.announcementBanner = true;
+                        c.announcementText = QStringLiteral("مجلس عزاء الليلة");
                         c.method = QStringLiteral("JafariWide");
                         c.zone = QStringLiteral("Asia/Baghdad");
                         c.locationSource = QStringLiteral("manual");
@@ -910,7 +911,7 @@ private slots:
         };
         in(Tab::Mosque, {"announcementText", "feature.announcementBanner", "announcementAutoHideSeconds", "mosqueName", "logo.choose", "logo.remove", "imamName", "imam.list"});
         in(Tab::Screen, {"textSize", "clockFormat", "occasionOverride", "feature.autoContentToday"});
-        in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.hint", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
+        in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
                          "adjust.asr", "adjust.maghrib", "adjust.isha"});
         in(Tab::Place, {"loc.warning", "location.name", "loc.coords", "loc.pick", "loc.hint", "loc.zone", "method.angle"});
         in(Tab::Phones, {"pin.set", "pin.status", "pin.change", "pin.clear", "pin.hint", "devices.none"});
@@ -943,6 +944,22 @@ private slots:
             QCOMPARE(left[i].left(), left[0].left());
             if (i) QVERIFY(right[i].top() > right[i - 1].bottom());
         }
+        // «+» at the left, as the Left key adds and as in the form of the date and time (finding 4): a click on the button at the row's left end adds
+        const kit::Look look(&f.rt->host().theme, f.win().size());
+        const QRect fajr = at("fajr");
+        const int plusX = fajr.left() + look.px(28) + look.textPx(84) / 2, minusX = plusX + look.textPx(84) + look.textPx(67);
+        const auto minutes = [s] {
+            for (const Row& r : s->currentRows())
+                if (r.id == QLatin1String("adjust.fajr")) return r.step;
+            return -99;
+        };
+        const int before = minutes();
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(plusX, fajr.center().y()));
+        QCOMPARE(minutes(), before + 1);
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(minusX, fajr.center().y()));
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(minusX, fajr.center().y()));
+        QCOMPARE(minutes(), before - 1);
+
         s->focusRow(QStringLiteral("adjust.dhuhr"));
         f.key(Qt::Key_Down);
         QCOMPARE(s->focusedRowId(), QStringLiteral("adjust.asr"));
@@ -1387,6 +1404,7 @@ private slots:
         f.key(Qt::Key_Left);   // left = more: the minutes keep their arrows
         s->setTab(Tab::Mosque);   // writes the pending minute
         QCOMPARE(minutes(), 1);
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("مجلس عزاء الليلة"); }).ok());   // the switch is there with a text
         s->focusRow(QStringLiteral("feature.announcementBanner"));
         f.key(Qt::Key_Return);
         QVERIFY(f.cfg().config().features.announcementBanner);
@@ -1675,8 +1693,15 @@ private slots:
         };
         QCOMPARE(first().id, QStringLiteral("announcementText"));
         QVERIFY(first().value.isEmpty());   // no text is stored: nothing is kept back, the row says «لا شيء»
-        QVERIFY(!has("announcementAutoHideSeconds"));
+        // finding 18: without a text there is nothing to show or hide, so neither row is there, whatever the switch says
+        for (const bool on : {true, false}) {
+            QVERIFY(m.setBool(QStringLiteral("feature.announcementBanner"), on).ok());
+            QVERIFY(!has("feature.announcementBanner"));
+            QVERIFY(!has("announcementAutoHideSeconds"));
+        }
         QVERIFY(f.cfg().update([&](config::Config& c) { c.announcementText = words; }).ok());
+        QVERIFY(has("feature.announcementBanner"));
+        QVERIFY(!has("announcementAutoHideSeconds"));
         QCOMPARE(first().id, QStringLiteral("announcementText"));
         QCOMPARE(first().value, notShown);
         QCOMPARE(m.textSpec(QStringLiteral("announcementText")).initial, words);   // the words are kept, and the dialog opens on them
@@ -2705,17 +2730,18 @@ private slots:
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
 
-    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
-    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
-    /// and the digits of each group run left to right, as laid out by the product's own text layout.
-    void theWallStampKeepsTheDateLeftOfTheTime() {
-        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
-        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٩:٣٠\u202c\u2069"));
-        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
-        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
-        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٩"), QStringLiteral("٣٠")});
+    /// Rulings 581, 585 (the sweep): the digits of a stamp run left to right, as laid out by the product's own text layout. One time format (finding 20): a
+    /// time is written by the wall's clock format, after its date in words (to the date's left, as the line is read), and alone where the date says nothing.
+    void aTimeIsWrittenInTheWallsFormatAfterItsDate() {
+        const common::CivilDateTime t{{2026, 12, 20}, 15, 10, 0};
+        QCOMPARE(clockStamp(t, QStringLiteral("12"), true), QStringLiteral("الأحد ٢٠ ديسمبر ٢٠٢٦، \u2066٣:١٠\u2069 م"));
+        QCOMPARE(clockStamp(t, QStringLiteral("24"), true), QStringLiteral("الأحد ٢٠ ديسمبر ٢٠٢٦، \u2066١٥:١٠\u2069"));
+        QCOMPARE(clockStamp(t, QStringLiteral("12"), false), QStringLiteral("\u2066٣:١٠\u2069 م"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + clockStamp(t, QStringLiteral("24"), true);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("١٥:١٠")});
         QVERIFY2(why.isEmpty(), qPrintable(why));
-        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t);
         const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
         QVERIFY2(why2.isEmpty(), qPrintable(why2));
     }
@@ -2994,6 +3020,32 @@ private slots:
         QCOMPARE(durationText(61 * 60000LL), QStringLiteral("ساعة ودقيقة"));
         QCOMPARE(durationText(30000), QStringLiteral("دقيقة"));          // never "0 minutes"
         QCOMPARE(durationText(3 * 1440 * 60000LL + 59 * 60000LL), QStringLiteral("٣ أيام"));   // days drop the minutes
+    }
+
+    /// Finding 20: the panel wrote «١٥:١٠» on a wall that says «٣:١٠ م». It writes a time as the wall does, with the date only where the two days differ
+    /// or where the question is about the time shown alone.
+    void thePanelWritesTheTimesAsTheWallDoes() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 6;
+        info.expiresInMs = 45000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 15, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 15, 10, 0};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        const QString format = f.cfg().config().clockFormat;
+        const auto now = [&](bool dated) { return str(Str::TimeNow) + QStringLiteral(": ") + clockStamp(fake.info->currentWall, format, dated); };
+        const auto proposed = [&](bool dated) { return str(Str::TimeProposed) + QStringLiteral(": ") + clockStamp(fake.info->proposedWall, format, dated); };
+        QCOMPARE(p->texts().now, now(false));
+        QCOMPARE(p->texts().proposed, proposed(false));
+        fake.info->proposedWall.date.d = 10;
+        p->refresh();
+        QCOMPARE(p->texts().now, now(true));
+        QCOMPARE(p->texts().proposed, proposed(true));
     }
 
     // Red before: the panel read the proposal once, when the backend said `changed`: the seconds could not count down and the times stood still (F10).
@@ -3846,6 +3898,7 @@ private slots:
             PinHelpOverlay* c = helpCard(f);
             QVERIFY(c);
             QCOMPARE(c->textOf(Part::Title), shell::strings::pinHelp());
+            QVERIFY(c->lines().at(1).part == Part::Contact);   // whom to call stands right under the title (finding 5)
             QVERIFY(c->textOf(Part::Name).contains(QStringLiteral("mithnah-reset-pin")));
             QCOMPARE(c->textOf(Part::Removes), str(Str::PinHelpKept));
             QCOMPARE(c->textOf(Part::Stick), str(Str::PinHelpNoStick));
@@ -4047,10 +4100,36 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s && s->isLocked());
         const QString said = s->gatePanel()->message();
+        // 1.0.12, finding 11: the wall no longer says that the security file cannot be read, so the prompt does, first, and names its own button
+        const QString file = QStringLiteral("تعذّرت قراءة ملف الأمان. اضغط «نسيت الرقم السري؟» أو اتصل بالدعم.");
+        QVERIFY2(said.startsWith(file + QLatin1Char('\n')), qPrintable(said));
+        QVERIFY(file.contains(QStringLiteral("«%1»").arg(shell::strings::pinHelp())));
+        QVERIFY(s->gatePanel()->helpOffered());
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            f.rt->host().theme.setTextSize(QLatin1String(textSize));
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                QCoreApplication::processEvents();
+                QVERIFY2(s->gatePanel()->messageShown().startsWith(file), qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(textSize)).arg(size.width())));
+                QVERIFY(s->gatePanel()->rect().contains(s->gatePanel()->cardRect()));
+            }
+        }
         QVERIFY2(said.contains(errors::describe(security::kErrUnavailable).hint), qPrintable(said));
         QVERIFY2(said.contains(shell::strings::supportCodeLabel()), qPrintable(said));
         QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()) || said.contains(shell::strings::supportContactLine(f.rt->config().config().supportContact)),
                  qPrintable(said));
+    }
+
+    /// The line about the file is for a file that cannot be read alone: one of a newer version, and a store that works, say what they said.
+    void onlyAnUnreadableFileIsCalledUnreadable() {
+        SettingsFixture works;
+        works.startSettings();
+        QVERIFY(unusableStoreMessage(&works.secrets(), QString()).isEmpty());
+        SettingsFixture newer;
+        newer.start({{"settings", &mithnah::app::registerFeature_settings}},
+                    [](const QString& dir) { QVERIFY(!writeFileAt(dir + QStringLiteral("/secrets.json"), "{\"schema\":2,\"devices\":[]}").isEmpty()); });
+        QCOMPARE(unusableStoreMessage(&newer.secrets(), QString()), shell::secretsUnavailableMessage(&newer.secrets()));
+        QVERIFY(!unusableStoreMessage(&newer.secrets(), QString()).contains(str(Str::GateFileUnreadable)));
     }
 
     /// UX-D1: a PIN that is not 4 to 8 digits says what to type, not only «this is not a valid PIN»; the PIN that was never set (hint repeats the title) stays title-only.
@@ -4551,7 +4630,7 @@ private slots:
         QCOMPARE(value(), QString());   // not set: no day to name
         f.clock.advanceMs(24 * 3600000LL);
         QVERIFY(ts.confirmProposal(ts.proposeFromPhone(utcAt(2026, 12, 12, 21, 30)).id).ok());
-        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(m.formatWall(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0}, false)));   // a day before the wall's 13th
+        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(wallStamp(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0})));   // a day before the wall's 13th
     }
 
     /// The zone's offset is the one of the clock the model is given: never of the machine the app runs on.
@@ -4605,7 +4684,7 @@ private slots:
         QCOMPARE(yes->label, str(Str::TimeYes));
         QCOMPARE(questions, 1);
         // three buttons, all wanted: the answer, the date and time set here (last on a trusted time, 1.0.6), and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
-        // Phase 3 B; the typed steps stay under it for a PC where the dialog does not open). Named by id, not counted.
+        // Phase 3 B; once it was pressed the typed steps are under it for a PC where the dialog does not open). Named by id, not counted.
         QStringList buttons;
         for (const Row& r : rows)
             if (r.kind == RowKind::Action) buttons << r.id;
@@ -5113,7 +5192,10 @@ private slots:
             const QVector<Row> rows = s->currentRows();
             const Row* before = rowNamed(rows, "time.before");
             QVERIFY(before && rowNamed(rows, "time.zonechanged"));
-            QCOMPARE(before->hint, str(Str::TimeBeforeChange).arg(s->model()->formatWall(wallAt(9, 0)), s->model()->formatWall(wallAt(12, 0))));
+            // one day: the two times alone, as the wall writes them; and the button it sends to is on the screen, by its label
+            QCOMPARE(before->hint, str(Str::TimeBeforeChange).arg(s->model()->clockTimeText(wallAt(9, 0)), s->model()->clockTimeText(wallAt(12, 0))));
+            QVERIFY(rowNamed(rows, "time.set"));
+            QVERIFY(before->hint.contains(QStringLiteral("«%1»").arg(rowNamed(rows, "time.set")->label)));
             QCOMPARE(rowNamed(rows, "time.windows") != nullptr, withWindows);
             for (const Row& r : rows) QVERIFY2(r.kind != RowKind::Action || r.id != QLatin1String("time.before"), "the old time has no button");
             QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
@@ -5672,7 +5754,7 @@ private slots:
         const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("<button id=\"time-sync\"[^>]*>([^<]+)</button>")).match(QString::fromUtf8(page.readAll()));
         QVERIFY2(m.hasMatch(), "the phone page has no button with id time-sync");
         QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«") + m.captured(1).trimmed() + QStringLiteral("»")));
-        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("صفحة الجوال")) && !str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
+        QVERIFY(!str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
         QVERIFY(!str(Str::TimeStepZone).contains(QStringLiteral("«")));
         QVERIFY(str(Str::TimeOpenFailed).endsWith(QLatin1Char('.')));
     }
@@ -5856,7 +5938,7 @@ private slots:
         bool warned = false, step2 = false;
         for (const Row& r : s->currentRows()) {
             warned = warned || r.id == QLatin1String("time.warn");
-            step2 = step2 || r.id == QLatin1String("time.fix2");
+            step2 = step2 || r.id == QLatin1String("time.open");
         }
         QVERIFY2(warned, "the warning is still there");
         QVERIFY2(step2, "«no» shows the rest of the steps in place");
@@ -6056,7 +6138,7 @@ private slots:
                     const bool zone = variant == FitVariant::ZoneWarning;
                     const QString where = fitWhere(variant, twoTimes, QSize(1280, 720), text);
                     SettingsFixture f;
-                    f.startSettings();   // no paired phone: «إقران الجوال» stands between the zone's step and its control
+                    f.startSettings();   // no paired phone: no word of one
                     f.win().resize(1280, 720);
                     f.rt->host().theme.setTextSize(QString::fromLatin1(text));
                     int launched = 0;
@@ -6150,7 +6232,7 @@ private slots:
         f.key(Qt::Key_Down);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the steps are reached with the arrow keys");
+        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix"))), "the steps are reached with the arrow keys");
         f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
@@ -6187,6 +6269,8 @@ private slots:
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
         s->refreshClock();
+        QVERIFY(rowNamed(s->currentRows(), "time.open") && !rowNamed(s->currentRows(), "time.fix2"));   // the typed steps come with the press (finding 19)
+        s->activateRow(QStringLiteral("time.open"));
         const QVector<Row> rows = s->currentRows();
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
         QCOMPARE(rowNamed(rows, "time.open")->label, str(Str::TimeOpen));
@@ -6223,13 +6307,15 @@ private slots:
         const QVector<Row> rows = s->currentRows();
         QCOMPARE(rowNamed(rows, "time.battery")->hint, str(Str::TimeBattery));
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
-        QVERIFY(rowNamed(rows, "time.open") && rowNamed(rows, "time.fix2"));
+        QVERIFY(rowNamed(rows, "time.open") && !rowNamed(rows, "time.fix2"));
         QVERIFY(!rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.no") && !rowNamed(rows, "time.fix3"));
         QCOMPARE(launches, 0);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // the way that needs neither a phone nor Windows
         s->activateRow(QStringLiteral("time.open"));
         QCOMPARE(launches, 1);
         QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
+        QCOMPARE(rowNamed(s->currentRows(), "time.fix2")->hint, str(Str::TimeOpenNote));   // on every press: a window that silently did not open is not known
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);   // and nothing was confirmed
     }
 
     // ---- 1.0.6: E-1a, E-5 and the battery line --------------------------------------------------------------------------------------------------
@@ -6295,15 +6381,9 @@ private slots:
 
     /// E-5: with no paired phone the step «من جوال مقترن» cannot be followed; its place has the button that opens the pairing screen. Once a phone is paired
     /// the step is back. A zone warning alone is not mended from a phone: no button there.
-    void withNoPairedPhoneTheTimeTabOffersPairingInsteadOfThePhoneStep() {
+    void withNoPairedPhoneTheTimeTabLeavesThePhoneStepOut() {
         SettingsFixture f;
         f.startSettings();
-        int opened = 0;
-        // (outside the panel group: the real screen takes the place of the settings, here the settings stay to be looked at)
-        f.ov().registerFactory(QString::fromLatin1(shell::ids::kPairing), [&opened](QWidget* parent) -> shell::Overlay* {
-            ++opened;
-            return new shell::Overlay(QString::fromLatin1(shell::ids::kPairing), shell::level::kSettings + 2, parent);
-        });
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
         SettingsOverlay* s = f.openSettings();
@@ -6322,26 +6402,20 @@ private slots:
             port.reading = r;
             s->refreshClock();
             const QVector<Row> rows = s->currentRows();
-            const Row* pair = rowNamed(rows, "time.pair");
-            QVERIFY(pair);
-            QCOMPARE(pair->kind, RowKind::Action);
-            QCOMPARE(pair->label, shell::strings::menuPairing());   // the name the menu gives the screen
-            QVERIFY(!pair->answersTime);
+            QVERIFY(rowNamed(rows, "time.set") && rowNamed(rows, "time.open"));   // the two ways that need no phone
+            for (const Row& row : rows) QVERIFY(row.label != shell::strings::menuPairing());   // a phone is paired from the menu
             QVERIFY(!phoneWords());
         }
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // Unset: the first thing to do
         port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
         s->refreshClock();
-        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
-        port.reading = withPhoneStep.last();
-        s->refreshClock();
-        QCOMPARE(opened, 0);
-        s->activateRow(QStringLiteral("time.pair"));
-        QCOMPARE(opened, 1);
-        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
-        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
-        QVERIFY(phoneWords());
+        QVERIFY(!phoneWords());   // a zone warning alone is not mended from a phone
+        for (const time::TimeReading& r : withPhoneStep) {
+            port.reading = r;
+            s->refreshClock();
+            QVERIFY(phoneWords());
+        }
     }
 
     /// The battery line says what to do, and whom to call stands under it: the written contact, else the line that names whoever installed the device.
@@ -6453,6 +6527,7 @@ private slots:
         f.rt->host().setTimeSource(&ts);
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
+        s->activateRow(QStringLiteral("time.open"));   // the note comes with the press
         const QVector<Row> rows = s->currentRows();
         QStringList order;
         for (const Row& r : rows) order << r.id;
@@ -6476,6 +6551,7 @@ private slots:
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
+            s->activateRow(QStringLiteral("time.open"));   // the note comes with the press
             const QVector<Row> rows = s->currentRows();
             QStringList order;
             int launchers = 0;
@@ -6514,11 +6590,15 @@ private slots:
             f.rt->host().setTimeSource(&ts);
             SettingsOverlay* s = f.openSettings();
             s->setTab(Tab::Time);
+            s->focusRow(QStringLiteral("time.open"));
+            s->grab();
             s->activateRow(QStringLiteral("time.open"));
             const shell::ToastSpec* t = f.win().toasts()->current();
             QVERIFY(t);
             QCOMPARE(t->title, str(Str::TimeOpenFailed));
             QVERIFY(rowNamed(s->currentRows(), "time.fix2"));
+            s->grab();
+            QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the message sends to the steps under the button: they are in sight");
         }
     }
 

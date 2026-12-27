@@ -45,10 +45,10 @@ const Entry kTable[] = {
     {Str::GateText, "أدخل الرقم السري لفتح الإعدادات"},
     {Str::GateHint, "٤ إلى ٨ أرقام"},
     {Str::GateOpen, "فتح"},
-    {Str::GateUnavailable, "تعذّر التحقق من الرقم السري الآن"},
+    {Str::GateFileUnreadable, "تعذّرت قراءة ملف الأمان. اضغط «نسيت الرقم السري؟» أو اتصل بالدعم."},
 
-    {Str::PinHelpStep1, "١. على جهاز آخر، ركّب فلاشاً وأنشئ فيه مجلداً جديداً، واكتب اسمه بالإنجليزية كما هنا:"},
-    {Str::PinHelpStep2, "٢. ركّب الفلاش في هذا الجهاز، وانتظر سؤال «إزالة الرقم السري»، ثم اختر «نعم»."},
+    {Str::PinHelpStep1, "١. ركّب فلاش الرقم السري في هذا الجهاز. إن لم يكن عندك، فأنشئ على جهاز آخر في أي فلاش مجلداً بهذا الاسم:"},
+    {Str::PinHelpStep2, "٢. انتظر السؤال على الشاشة، ثم اختر «نعم»."},
     {Str::PinHelpKept, "تبقى الإعدادات والجوالات المقترنة كما هي."},
     {Str::PinHelpNoWait, "لا يلزم أن تنتظر انتهاء المهلة."},
     {Str::PinHelpUnreadable, "تعذّرت قراءة ملف الأمان. ارجع وحاول مرة أخرى أولاً. فإن لم ينفع، فهذه الخطوات تزيل الرقم السري وإقران كل الجوالات."},
@@ -74,7 +74,7 @@ const Entry kTable[] = {
     {Str::ImamListFooter, "اضغط على اسم لحذفه من القائمة"},
     {Str::ImamListFull, "القائمة ممتلئة. احذف اسماً ثم أضف الاسم الجديد."},
     {Str::Clock, "شكل الساعة"},
-    {Str::Clock12, "١٢ ساعة (ص / م)"},
+    {Str::Clock12, "١٢ ساعة"},
     {Str::Clock24, "٢٤ ساعة"},
     {Str::TextSize, "حجم الخط"},
     {Str::TextNormal, "عادي"},
@@ -111,7 +111,6 @@ const Entry kTable[] = {
     {Str::HijriLater, "اليوم الهجري أكثر بيوم"},
     {Str::HijriHint, "يُستعمل عند اختلاف رؤية الهلال عن التقويم"},
     {Str::Adjust, "تعديل الأوقات بالدقائق"},
-    {Str::AdjustHint, "اليسار يزيد واليمين ينقص"},
     {Str::Fajr, prayer::names::kFajr.ar},
     {Str::Sunrise, prayer::names::kSunrise.ar},
     {Str::Dhuhr, prayer::names::kDhuhr.ar},
@@ -197,7 +196,7 @@ const Entry kTable[] = {
     {Str::UpdWaitPrayer, "يُثبَّت التحديث بعد الصلاة. أغلق الإعدادات."},
     {Str::On, "مفعّل"},
     {Str::Off, "معطّل"},
-    {Str::SettingsKeysHint, "%1: الأزرار"},
+    {Str::SettingsKeysHint, "المساعدة: %1"},
 
     {Str::FlowCurrentTitle, "الرقم السري الحالي"},
     {Str::FlowCurrentText, "أدخل الرقم السري الحالي"},
@@ -264,7 +263,7 @@ const Entry kTable[] = {
     {Str::TimeStillWarn, "ما زال هناك تنبيه عن الوقت. اقرأ السطر أعلاه"},
     {Str::TimeWarnDoubt, "الوقت غير مؤكد، وأوقات الصلاة قد تكون خاطئة"},
     {Str::TimeZoneChanged, "أصبحت المنطقة الزمنية في ويندوز كمنطقة المسجد، فتغيّر الوقت."},
-    {Str::TimeBeforeChange, "كان الوقت قبل التغيير %1 وهو الآن %2. إن كان الوقت السابق صحيحاً فصحّح الوقت في ويندوز."},
+    {Str::TimeBeforeChange, "كان الوقت %1 وصار %2. إن كان الأول هو الصحيح فاضغط «اضبط التاريخ والوقت هنا»."},
     {Str::TimeWhich, "أيّ الوقتين صحيح؟"},
     {Str::TimeCapWall, "وقت الشاشة"},
     {Str::TimeCapWindows, "وقت ويندوز"},
@@ -277,7 +276,7 @@ const Entry kTable[] = {
     // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
     {Str::TimeTenMinutes, "عشر دقائق"},
     {Str::TimeMoved, "تغيّرت الشاشة قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر."},   // wherever the guard refuses a press (ruling 734): one sentence
-    {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الجوال»، ثم وافق على الاقتراح هنا."},
+    {Str::TimeStepPhone, "أو من الجوال: اضغط «اقتراح وقت هذا الجوال»، ثم وافق هنا."},
     {Str::TimeStepZone, "لتصحيح المنطقة الزمنية: افتح ضبط التاريخ والوقت، ثم غيّر المنطقة الزمنية إلى منطقة المسجد."},
     {Str::TimeOpen, "افتح ضبط التاريخ والوقت في ويندوز"},
     {Str::TimeOpenNote, "إن لم تفتح النافذة فاضغط زر ويندوز في لوحة المفاتيح، واكتب «التاريخ والوقت»، واضغط زر الإدخال (Enter). وقد يطلب ويندوز «نعم» أو كلمة سر المدير."},
@@ -285,7 +284,6 @@ const Entry kTable[] = {
     {Str::TimeThenYes, "بعد التصحيح ارجع إلى هنا واضغط «نعم، صحيحان»."},
     {Str::TimeThenChoose, "بعد التصحيح ارجع إلى هنا واختر الوقت الصحيح."},
     {Str::TimeBattery, "قد تكون بطارية ساعة الجهاز فارغة، ويلزم تغييرها."},   // whom to call stands under it (time.contact)
-    {Str::TimePair, "إقران الجوال"},   // the menu's name of the screen it opens; in place of the phone step while no phone is paired (1.0.6, E-5)
     {Str::CalcHeader, "تفاصيل الحساب"},
     {Str::FajrAngle, "زاوية الفجر الفلكي"},
 

@@ -64,7 +64,7 @@ QRect TimeConfirmPanel::declineButtonRect() const {
 }
 
 TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeController* theme,
-                                   std::function<QString(const common::CivilDateTime&)> format, QWidget* parent)
+                                   std::function<QString(const common::CivilDateTime&, bool withDate)> format, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(dialog_ids::kTimeConfirm), shell::level::kCritical - 1, parent),
       backend_(backend),
       theme_(theme),
@@ -132,9 +132,10 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
     Texts t;
     t.title = str(info_.ackOnly ? Str::TimeAckTitle : Str::TimeTitle);
     t.body = str(info_.ackOnly ? Str::TimeAckText : Str::TimeText).arg(info_.deviceName);
-    t.now = str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall);
+    const bool dated = info_.ackOnly || !(info_.currentWall.date == info_.proposedWall.date);   // two times of one day differ in the hour alone
+    t.now = str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall, dated);
     if (!info_.ackOnly) {
-        t.proposed = str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall);
+        t.proposed = str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall, dated);
         if (differenceMs_ != 0)
             t.difference = str(differenceMs_ > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(differenceMs_ < 0 ? -differenceMs_ : differenceMs_));
     }

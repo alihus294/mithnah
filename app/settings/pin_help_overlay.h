@@ -21,7 +21,7 @@ namespace mithnah::settings {
 class PinHelpOverlay final : public shell::Overlay {
     Q_OBJECT
 public:
-    enum class Part { Title, Step1, Name, Step2, Removes, Stick, Contact };
+    enum class Part { Title, Contact, Step1, Name, Step2, Removes, Stick };
     struct Line {
         Part part;
         QString text;

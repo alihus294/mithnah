@@ -34,6 +34,10 @@ struct GateStatus {
 /// empty: none registered). The lockout, "try again" and "busy" are the shell's own sentences, each of which already says what to do.
 QString messageForPinResult(const security::PinResult& result, const QString& supportContact = QString());
 
+/// What a prompt says while the store cannot be used (shell::secretsUnavailableMessage; empty when it can). For a security file that cannot be read the first line
+/// names the file and what to press: the wall does not say it, the prompt does.
+QString unusableStoreMessage(security::SecretsStore* secrets, const QString& supportContact);
+
 class PinGate {
 public:
     using Done = std::function<void(const GateStatus&)>;

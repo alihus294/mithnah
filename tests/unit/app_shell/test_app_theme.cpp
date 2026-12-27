@@ -74,6 +74,15 @@ private slots:
         }
     }
 
+    /// 1.0.12, finding 31: grounds this close cannot part a button from the group it lies on, so the full edge round everything pressed does (3:1).
+    void theEdgeOfAButtonIsSeenOnTheGroundOfAGroup() {
+        for (Occasion o : kLooks) {
+            const Palette& p = paletteFor(o);
+            const QColor edge = over(p.hairlineBright, p.hairlineBright.alphaF(), p.bgSurface);
+            QVERIFY2(ratio(edge, p.bgSurface) >= 3.0, qPrintable(QStringLiteral("look %1: %2").arg(QLatin1String(occasionName(o))).arg(ratio(edge, p.bgSurface))));
+        }
+    }
+
     /// Row 25 (the notice's warning colour does not follow the occasion): two fixed tokens, the same in all four looks.
     void theNoticeTokensAreTheSameInEveryLook() {
         const Palette& normal = paletteFor(Occasion::Normal);
