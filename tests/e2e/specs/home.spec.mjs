@@ -69,7 +69,7 @@ test('out-of-order pushes: each topic keeps its own rev (README section 2)', asy
   await pairedPage(page, wall);
   const m = wall.mock;
   const dash = (text) => ({ ...m._dashboard(), announcement: { text, enabled: true } });
-  const ss = (page_) => ({ active: true, deck: { kind: 'dua', id: 'tawassul', titleAr: 'دعاء التوسل' }, page: page_, pageCount: 40, blanked: false });
+  const ss = (page_) => ({ active: true, deck: { kind: 'dua', id: 'tawassul', titleAr: 'دعاء التوسل' }, page: page_, pageCount: 40, blanked: false, pageText: null, fontPercent: 100 });
   // dashboard 1000 arrives first, then slideshow 999 (lower rev, other topic): both must be applied
   m.pushTopicAt('dashboard', 1000, dash('إعلان أول'));
   m.pushTopicAt('slideshow', 999, ss(3));

@@ -263,6 +263,18 @@
           "maxLength": 600,
           "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
         },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "latin": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
         "lines": {
           "type": "array",
           "maxItems": 12,
