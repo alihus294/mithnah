@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 
 #include "fonts/font_set.h"
+#include "shell/strings_ar.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "theme/tokens.h"
@@ -32,18 +33,6 @@ private slots:
                 QVERIFY2(fam == QLatin1String(theme::kUiFamily), qPrintable(QStringLiteral("%1 uses %2").arg(s, fam)));
         }
         QVERIFY(glyphs > 500);
-    }
-
-    /// UX-B6 (ruling 817): the words of the row, exactly, from the glossary's name for the file, the key, the button by its label (ruling 738) and the support.
-    /// The row is only ever shown while the store cannot be read, and then F3 opens the PIN prompt with that button (test_int_usb, aSecurityFileThatCannotBeRead...).
-    void theSecurityFileRowSaysWhatToDo() {
-        const QString s = wall::strings::securityFile();
-        QCOMPARE(s, QStringLiteral("تعذّرت قراءة ملف الأمان. اضغط F3 ثم «نسيت الرقم السري؟»، أو اتصل بالدعم."));
-        QVERIFY(wall::strings::all().contains(s));
-        QVERIFY(s.contains(QStringLiteral("ملف الأمان")));   // ruling 635f: the glossary's name
-        QVERIFY(s.contains(QStringLiteral("F3")));
-        QVERIFY(!s.contains(QStringLiteral("حاسوب")) && !s.contains(QStringLiteral("خزنة")) && !s.contains(QStringLiteral("سري.json")));
-        QVERIFY2(s.size() <= 82, qPrintable(s));   // the longest sentence this row has had
     }
 
     /// Row 74: the seven cells' names as the wall has always shown them, written out here (never read from the shared table). The night is the short «الليل»;
@@ -86,50 +75,29 @@ private slots:
         }
     }
 
-    /// Ruling 85: the clock warning says where to go (F3, then the time tab by its name); the restore warning says F3 too.
+    /// Ruling 896: the one row says first what a worshipper needs, the same words in every state, then one thing for the operator to do, by the menu's own label and
+    /// never by a key.
     void theWarningsSayWhereToGo() {
-        for (const QString& clock : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) {
-            QVERIFY2(clock.endsWith(QStringLiteral("من F3 ثم «") + wall::strings::timeTabName() + QStringLiteral("»")), qPrintable(clock));
-            QVERIFY2(clock.size() <= 82, qPrintable(clock));   // the longest sentence this row has had
-            QVERIFY(wall::strings::all().contains(clock));
-        }
-        QVERIFY(wall::strings::all().contains(wall::strings::clockUnsetSentence()));
-        // ruling 684: one word for one thing, «وقت الجهاز»; «ساعة» is only the clock itself (its battery)
-        for (const QString& s : {wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning(), wall::strings::clockUnsetSentence()}) {
-            QVERIFY2(s.contains(QStringLiteral("وقت الجهاز")), qPrintable(s));
-            QVERIFY2(!s.contains(QStringLiteral("ساعة")), qPrintable(s));
-        }
-        QVERIFY(wall::strings::all().contains(wall::strings::timeUnconfirmed()));
-        // UX-D26: a time nobody confirmed (a lost or damaged time file) is never called an old date: the date may be right
-        QVERIFY(!wall::strings::clockDoubtWarning().contains(QStringLiteral("تاريخ")));
-        QVERIFY(!wall::strings::timeZoneWarning().contains(QStringLiteral("خاطئ")));   // ruling 625
-        QVERIFY(wall::strings::restoreWarning().contains(QLatin1String("F3")));
-        // UX-A13, ruling 858 point 1: the one line every new wall shows names the route of a mouse («القائمة» then «الإعدادات») and the key of a keyboard (F3)
-        const QString d = wall::strings::defaultLocationWarning();
-        QVERIFY2(d.contains(QStringLiteral("«القائمة» ثم «الإعدادات»")) && d.endsWith(QStringLiteral("أو اضغط F3")), qPrintable(d));
-        QVERIFY(wall::strings::all().contains(d));
-        QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
-        QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));
-        QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));
-        // ruling 155: the "unavailable" screen says what to do next
-        QVERIFY(wall::strings::prayersUnavailable().contains(QLatin1String("F3")));
-        // ruling 155: the incomplete-restore warning names the key and says when it goes away (the same words as the settings notice)
-        QVERIFY(wall::strings::restoreIncomplete().contains(QLatin1String("(F3)")));
-        QVERIFY(wall::strings::restoreIncomplete().contains(QStringLiteral("سيزول")));
+        const QString doubt = QStringLiteral("قد تكون أوقات الصلاة خاطئة. "), menu = QStringLiteral("من «") + shell::strings::menuTrigger() + QStringLiteral("»");
+        QCOMPARE(wall::strings::timeInDoubt(), doubt + QStringLiteral("راجع وقت الجهاز ") + menu);
+        QCOMPARE(wall::strings::placeInDoubt(), doubt + QStringLiteral("راجع الموقع ") + menu);
+        QCOMPARE(wall::strings::restoreIncomplete(), doubt + QStringLiteral("أعد الاستعادة ") + menu);
+        QCOMPARE(wall::strings::noTimeData(), doubt + QStringLiteral("اتصل بالدعم"));   // nothing in the settings can fix it
+        // in the prayers' place there are no times to doubt: what to do, and that they come back
+        QCOMPARE(wall::strings::clockUnsetSentence(), QStringLiteral("وقت الجهاز غير مضبوط. اضبطه ") + menu + QStringLiteral(" لتظهر أوقات الصلاة"));
+        QCOMPARE(wall::strings::prayersUnavailable(), QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّر الموقع ") + menu);
         QVERIFY(wall::strings::prayersNoData().contains(QStringLiteral("الدعم")));
-        // ruling 110: "run it again" says where (the settings) and is not the older-backup text
-        const QString incomplete = wall::strings::restoreIncomplete();
-        QVERIFY(wall::strings::all().contains(incomplete));
-        QVERIFY(incomplete != wall::strings::restoreWarning());
-        QVERIFY(incomplete.contains(QStringLiteral("الإعدادات")) && incomplete.contains(QStringLiteral("استعادة")));
-        QVERIFY2(incomplete.size() <= wall::strings::restoreWarning().size() + 10, "one row, as long as its neighbour at most");
+        const QStringList all = wall::strings::all();
+        for (const QString& s : {wall::strings::timeInDoubt(), wall::strings::placeInDoubt(), wall::strings::restoreIncomplete(), wall::strings::noTimeData(),
+                                 wall::strings::clockUnsetSentence(), wall::strings::prayersUnavailable(), wall::strings::prayersNoData(), wall::strings::timeUnconfirmed()})
+            QVERIFY2(all.contains(s), qPrintable(s));
+        for (const QString& s : all) QVERIFY2(!s.contains(QLatin1String("F3")), qPrintable(s));
     }
 
     void noStringCarriesAnEmojiOrALatinDigit() {
         for (const QString& s : wall::strings::all())
             for (const QChar c : s) {
                 QVERIFY2(c.unicode() < 0xD800 || c.unicode() > 0xDFFF, qPrintable(QStringLiteral("surrogate (emoji?) in: ") + s));
-                if (s.contains(QLatin1String("F3"))) continue;   // the key's own name on the keyboard
                 QVERIFY2(!(c.unicode() >= '0' && c.unicode() <= '9'), qPrintable(QStringLiteral("latin digit in: ") + s));
             }
     }

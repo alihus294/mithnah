@@ -1,5 +1,5 @@
 // The approved wall as it is drawn (ruling 887): every text can be read from across a hall on a small screen (20 px or more at 1280x720, whatever else is on
-// the wall), every text colour keeps 7:1 on the plate under it, the notices are drawn in their order and in the wall's highlight, and the clock and the times
+// the wall), every text colour keeps 7:1 on the plate under it, the warning is drawn, in its own colour, and the clock and the times
 // keep one size and their digits' order.
 #include <QImage>
 #include <QPainter>
@@ -72,10 +72,6 @@ int pixelsOfColour(const QImage& img, const QRectF& box, const QColor& c, int to
     return n;
 }
 
-QString noticeText(NoticeRow row) {
-    return row == NoticeRow::RestoreIncomplete ? strings::restoreIncomplete() : row == NoticeRow::SecurityFile ? strings::securityFile() : strings::restoreWarning();
-}
-
 WallState ordinary() { return computeWall(walltest::contextFor(walltest::najafConfig()), walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state; }
 
 }  // namespace
@@ -85,52 +81,37 @@ class TestWallReadable : public QObject {
 private slots:
     void initTestCase() { QVERIFY(fonts::loadUiFont().ok()); }
 
-    /// Every combination of notices, a long announcement, the logo and the text sizes at 1280x720: no text under 20 px, and every notice that is due is drawn, in
-    /// the order of ruling 834.
-    void everyTextIsAtLeast20pxAt720pAndEveryNoticeIsDrawn() {
+    /// Every warning, a long announcement and the text sizes at 1280x720: no text under 20 px, and the warning that is due is drawn.
+    void everyTextIsAtLeast20pxAt720pAndEveryWarningIsDrawn() {
         const TextRole roles[] = {TextRole::MosqueName, TextRole::Date, TextRole::Gregorian, TextRole::CellName, TextRole::CellTime, TextRole::NextName, TextRole::NextTime,
                                   TextRole::Remaining, TextRole::Bottom, TextRole::Notice};
         WallPainter painter;
         int smallest = 1000;
         for (double scale : {1.0, 1.25, 1.5})
-            for (int bits = 0; bits < 8; ++bits)
-                for (const QString& announcement : {QString(), shortNotice(), twoLineNotice()})
-                    for (NoticeRow row : {NoticeRow::RestoreIncomplete, NoticeRow::SecurityFile, NoticeRow::RestoreWarning}) {
-                        WallState s = ordinary();
-                        s.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي");
-                        QStringList want;
-                        if (bits & 1) {
-                            s.timeWarning = TimeWarning::ClockDoubt;
-                            want << timeWarningText(s.timeWarning);
-                        }
-                        if (bits & 2) {
-                            s.restoreIncomplete = row == NoticeRow::RestoreIncomplete;
-                            s.securityFile = row == NoticeRow::SecurityFile;
-                            s.restoreWarning = row == NoticeRow::RestoreWarning;
-                            QCOMPARE(int(noticeRowFor(s)), int(row));
-                            want << noticeText(row);
-                        }
-                        if (bits & 4) {   // it shares the line above: alone it has it, else in its turn
-                            s.defaultLocation = true;
-                            if (bits & 2) want.removeLast();
-                            for (bool minor : {true, false}) {
-                                s.minorNoticeTurn = minor;
-                                QCOMPARE(visibleNotice(s) == NoticeRow::DefaultLocation, !(bits & 2) || minor);
-                            }
-                            want << (bits & 2 ? noticeText(row) : strings::defaultLocationWarning());
-                        }
-                        s.secondTurn = !announcement.isEmpty();   // the minute of the announcement
-                        const Shot shot = paint(&painter, s, QSize(1280, 720), scale, announcement);
-                        QCOMPARE(painter.warningTexts(), want);
-                        for (TextRole r : roles) {
-                            const int px = painter.lastPx(r);
-                            if (px < 0) continue;
-                            smallest = std::min(smallest, px);
-                            QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("scale %1 notices %2 role %3: %4 px").arg(scale).arg(bits).arg(int(r)).arg(px)));
-                        }
-                        for (const Slot& slot : {shot.layout.timeWarning, shot.layout.notice})
-                            if (!slot.isEmpty()) QVERIFY(pixelsOfColour(shot.image, slot.box, warningColour()) >= 20);
+            for (const QString& announcement : {QString(), shortNotice(), twoLineNotice()})
+                for (NoticeRow row : {NoticeRow::None, NoticeRow::Time, NoticeRow::NoTimeData, NoticeRow::RestoreIncomplete, NoticeRow::RestoreWarning, NoticeRow::DefaultLocation}) {
+                    WallState s = ordinary();
+                    s.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي");
+                    if (row == NoticeRow::Time) s.timeWarning = TimeWarning::ClockDoubt;
+                    if (row == NoticeRow::NoTimeData) s.timeWarning = TimeWarning::NoTimeSource;
+                    s.restoreIncomplete = row == NoticeRow::RestoreIncomplete;
+                    s.restoreWarning = row == NoticeRow::RestoreWarning;
+                    s.defaultLocation = row == NoticeRow::DefaultLocation;
+                    QCOMPARE(int(noticeRowFor(s)), int(row));
+                    s.secondTurn = !announcement.isEmpty();   // the minute of the announcement
+                    const Shot shot = paint(&painter, s, QSize(1280, 720), scale, announcement);
+                    QCOMPARE(painter.warningTexts(), row == NoticeRow::None ? QStringList() : QStringList{noticeText(row)});
+                    for (TextRole r : roles) {
+                        const int px = painter.lastPx(r);
+                        if (px < 0) continue;
+                        smallest = std::min(smallest, px);
+                        QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("scale %1 warning %2 role %3: %4 px").arg(scale).arg(int(row)).arg(int(r)).arg(px)));
                     }
+                    if (row != NoticeRow::None) {
+                        QCOMPARE(painter.lastPx(TextRole::Notice), 42);   // 64 of the design: not one of the sentences is made smaller to fit
+                        QVERIFY(pixelsOfColour(shot.image, shot.layout.notice.box, warningColour()) >= 20);
+                    }
+                }
         qInfo("smallest text at 1280x720: %d px", smallest);
     }
 
@@ -154,10 +135,9 @@ private slots:
                     parts << qMakePair(text(c.time), c.next ? pal.highlight : pal.soft);   // its colon
                 }
                 s.timeWarning = TimeWarning::ClockDoubt;
-                s.securityFile = true;   // both rows a warning can stand on
                 const WallLayout W = computeLayout(layoutInputFor(s, size, 1.5, false, false));
-                QVERIFY(!W.timeWarning.isEmpty() && !W.notice.isEmpty());
-                parts << qMakePair(text(W.timeWarning), warningColour()) << qMakePair(text(W.notice), warningColour());
+                QVERIFY(!W.notice.isEmpty());
+                parts << qMakePair(text(W.notice), warningColour());
                 for (const auto& part : parts) {
                     const double text = luminance(part.second.rgb());
                     const QRect r = part.first.toAlignedRect().intersected(plate.rect());
@@ -179,7 +159,7 @@ private slots:
             WallState s = ordinary();
             s.look = look;
             const QColor pal = warningColour();
-            s.securityFile = true;
+            s.restoreWarning = true;
             const Shot shot = paint(&painter, s, QSize(1920, 1080), 1.25);
             const Slot& slot = shot.layout.notice;
             // the middle column of where a triangle stands: solid highlight with the dark mark inside it

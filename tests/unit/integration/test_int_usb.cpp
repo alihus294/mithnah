@@ -33,7 +33,6 @@
 #include "wall/wall_controller.h"
 #include "wall/wall_state.h"
 #include "wall/wall_widget.h"
-#include "wall/wall_strings.h"
 #include "../update/update_test_support.h"
 
 #ifdef Q_OS_WIN
@@ -241,11 +240,10 @@ class TestIntUsb : public QObject {
         if (!first.settled() || !day) return 0;   // the caller's app then starts in 1970 and its question does not come as expected
         return (prayer == QLatin1String("fajr") ? day->fajr : prayer == QLatin1String("dhuhr") ? day->dhuhr : prayer == QLatin1String("asr") ? day->asr : day->maghrib).ms;
     }
-    /// UX-B6 (ruling 817), the condition of the row's sentence, with the keys of the person at the wall: F3 (the real key, MainWindow binds it) opens the settings screen,
-    /// and while the store cannot be read its gate is shut and shows the PIN prompt with the button «نسيت الرقم السري؟» the row names; Down and Enter on that button
+    /// UX-B6 (ruling 817), with the keys of the person at the wall: F3 (the real key, MainWindow binds it) opens the settings screen,
+    /// and while the store cannot be read its gate is shut and shows the PIN prompt with the button «نسيت الرقم السري؟»; Down and Enter on that button
     /// reach the card of the forgotten PIN. Nothing opens without the prompt.
     void f3AsksForThePinAndOffersTheHelp(App& a) {
-        QVERIFY(wall::strings::securityFile().contains(QStringLiteral("«") + shell::strings::pinHelp() + QStringLiteral("»")));
         shell::OverlayManager& ov = *a.win().overlays();
         const QString settingsId = QString::fromLatin1(shell::ids::kSettings), helpId = QString::fromLatin1(shell::ids::kPinHelp);
         QVERIFY(!ov.isOpen(settingsId));
@@ -664,14 +662,14 @@ private slots:
         QCOMPARE(a.win().toasts()->current()->hint, strings::resetDoneHint(false));
     }
 
-    /// UX-B6 (ruling 817): a security file that is damaged (or a newer version's) is not busy: after one more read the wall says so at once, in the shared notice row, and
-    /// F3 then opens the PIN prompt with its help button. The row goes when the file reads again, with no countdown and nothing to press.
-    void aSecurityFileThatCannotBeReadIsSaidOnTheWallAndGoesWhenItReads_data() {
+    /// UX-B6 (ruling 817): a security file that is damaged (or a newer version's) is not busy: after one more read it is known at once, and F3 opens the PIN
+    /// prompt with its help button; the wall itself says nothing of it (ruling 896). It is over when the file reads again, with no countdown and nothing to press.
+    void aSecurityFileThatCannotBeReadIsKnownAndNotSaidOnTheWall_data() {
         QTest::addColumn<QByteArray>("secrets");
         QTest::newRow("damaged") << QByteArray("{ this is not json");
         QTest::newRow("a newer version's") << QByteArray("{\"schema\":2,\"devices\":[]}");
     }
-    void aSecurityFileThatCannotBeReadIsSaidOnTheWallAndGoesWhenItReads() {
+    void aSecurityFileThatCannotBeReadIsKnownAndNotSaidOnTheWall() {
         QFETCH(QByteArray, secrets);
         QTemporaryDir data;
         seedConfig(data.path());
@@ -683,19 +681,17 @@ private slots:
         QVERIFY(a.settled());
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
         QTRY_VERIFY(a.wall().state().securityFile);
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
-        auto* widget = a.win().findChild<wall::WallWidget*>();
-        QVERIFY(widget);
-        QVERIFY2(!widget->layout().notice.isEmpty(), "the row is in the layout that is painted");
+        // ruling 896: nothing of it is on the wall; the row is the default place's alone, where the place was never set
+        const auto wallSaysNothingOfIt = [&] {
+            return wall::noticeRowFor(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None);
+        };
+        QVERIFY(wallSaysNothingOfIt());
         QTRY_VERIFY(logOf(data.path()).contains("security file: unreadable, said on the wall"));
         f3AsksForThePinAndOffersTheHelp(a);
         QVERIFY(a.wall().state().securityFile);   // the prompt's own tries do not mend a damaged file
         QVERIFY(QFile::remove(data.filePath(QStringLiteral("secrets.json"))));   // no file: an empty store, usable
         QTRY_VERIFY(!a.wall().state().securityFile);
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
-        // the line is the default place's alone again, where the place was never set; else there is no line
-        QVERIFY(wall::visibleNotice(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None));
-        QCOMPARE(widget->layout().notice.isEmpty(), !a.wall().state().defaultLocation);
+        QVERIFY(wallSaysNothingOfIt());
         QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
     }
 
@@ -728,7 +724,6 @@ private slots:
         if (refusedWhenSaid < 0) refusedWhenSaid = int(files.triesAt.size());
         // the test's own refused read, the look that found it busy and the four re-reads, each refused, came before the row (other readers of the file may have added more)
         QVERIFY2(refusedWhenSaid >= 6, qPrintable(QString::number(refusedWhenSaid)));
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
         f3AsksForThePinAndOffersTheHelp(a);
         files.busy = false;
         QTRY_VERIFY(!a.wall().state().securityFile);
@@ -789,7 +784,6 @@ private slots:
         QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
         QTRY_VERIFY(a.wall().state().securityFile);
         QVERIFY2(files.triesAt.size() >= 6, qPrintable(QString::number(files.triesAt.size())));   // two readers: at least the one reader's six
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
         key(a, Qt::Key_Escape);   // «لا»: the stick stays in
         QTRY_VERIFY(!prompt(a));
         files.busy = false;
@@ -819,7 +813,6 @@ private slots:
         pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
         QVERIFY2(!a.wall().state().securityFile, "the row is gone when the toast is there");
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
         QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
         // one chain: from now on the look comes every 20 ms, not twice as often (the reset's own look is the first of them)

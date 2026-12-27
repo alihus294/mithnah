@@ -678,8 +678,6 @@ private slots:
         QVERIFY(overlays.close(QString::fromLatin1(shell::ids::kSettings)));
         QTRY_VERIFY(a.wall().restoreIncomplete());
     }
-    /// The wall keeps its own copy of the sentence; the two must not drift.
-    void theWallSaysWhatTheSettingsSayAboutTheRestore() { QCOMPARE(wall::strings::restoreIncomplete(), settings::restoreIncompleteNotice()); }
 
     /// Ruling 893: the wall says nothing about an update, neither its success nor a rollback, also with the notice a ledger of 1.0.8 still holds: no line, and
     /// nothing that takes the place of the coming event. Before the change: a line for a whole day of the wall.
@@ -704,7 +702,7 @@ private slots:
         QTRY_VERIFY(a.integration->updates());
         QCOMPARE(a.integration->updates()->status().failedVersion, failed);   // the settings say it
         QCOMPARE(a.integration->updates()->ledger().lastVersion, QStringLiteral("1.1.0"));
-        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None));
         QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::None);
         auto* widget = a.win().findChild<wall::WallWidget*>();
         QVERIFY(widget);
@@ -1281,8 +1279,8 @@ private slots:
         writeAll(data.filePath(QStringLiteral("time.json")), "ruined");
         App a(full_.path(), data.path());
         QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
-        QCOMPARE(wall::timeWarningText(a.wall().state().timeWarning), wall::strings::clockDoubtWarning());
-        QVERIFY(!wall::timeWarningText(a.wall().state().timeWarning).contains(QStringLiteral("تاريخ")));
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::Time);
+        QVERIFY(!wall::noticeText(wall::NoticeRow::Time).contains(QStringLiteral("تاريخ")));
         QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::Available);   // the times stay
         QCOMPARE(a.wall().state().countdown, wall::strings::timeUnconfirmed());
         QVERIFY(a.integration->timeSource()->acknowledgeClock().ok());
@@ -1307,7 +1305,6 @@ private slots:
         const QString name = o->pending()->displayName();
         o->confirmYes();
         QCOMPARE(a.rt->config().config().location.name, name);
-        QCOMPARE(place_confirm::str(place_confirm::Str::ClockUnset), wall::strings::clockUnsetSentence());   // one sentence, two tables
     }
 
     /// The first-run question stands while somebody sets the clock: its card gets the day's times then.

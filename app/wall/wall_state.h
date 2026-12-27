@@ -51,8 +51,6 @@ QString eventLineText(const EventLine& event);
 /// Today's event is a martyrdom: the line is drawn at its largest.
 bool isMartyrdom(const EventLine& event);
 
-/// The sentence of the warning row; empty for None.
-QString timeWarningText(TimeWarning warning);
 /// The sentence in the place of the prayer times; empty for Available.
 QString prayersMissingText(PrayerAvailability prayers);
 
@@ -79,9 +77,9 @@ struct WallState {
     bool defaultLocation = false;
     TimeWarning timeWarning = TimeWarning::None;
     bool restoreWarning = false;   ///< the settings on the wall are an older backup or the defaults (WallController::setRestoreWarning)
-    bool restoreIncomplete = false;   ///< a backup restore was cut off (ruling 110, WallController::setRestoreIncomplete); wins the shared notice row
-    /// The security file cannot be read (UX-B6, ruling 817), said only after the quiet re-reads failed (Integration::lookAtSecurityFile). It shares the notice
-    /// row: below an unfinished restore, above the restore warning. It never hides a time warning and is never hidden by one.
+    bool restoreIncomplete = false;   ///< a backup restore was cut off (ruling 110, WallController::setRestoreIncomplete)
+    /// The security file cannot be read (Integration::lookAtSecurityFile, which reads this back). Not drawn: the prayer times are right then, and the PIN prompt
+    /// says it to whoever it concerns (ruling 896).
     bool securityFile = false;
     QString hijri;
     QString gregorian;
@@ -107,7 +105,6 @@ struct WallState {
     // event strip
     bool hasEvent = false;
     EventLine event;
-    bool minorNoticeTurn = false;   ///< the less serious of two notices has the shared line now (wall_turns.h, visibleNotice)
     bool secondTurn = false;      ///< whose minute it is on the bottom line (wall_turns.h bottomLineFor)
 
     // look
@@ -138,14 +135,12 @@ enum Group : unsigned {
 
 unsigned changedGroups(const WallState& before, const WallState& after);
 
-/// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, a security file
-/// that cannot be read (ruling 817), then an older backup. Beside the default place it takes turns (visibleNotice). None: the row does not exist.
-enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, DefaultLocation };
+/// The one warning row, under the channel, said only when the prayer times may be wrong (ruling 896), in the order of what has to be put right first; the next one
+/// shows when the first is solved. An unset clock has no row while its sentence stands in the prayers' place. None: the row does not exist.
+enum class NoticeRow { None, Time, NoTimeData, RestoreIncomplete, RestoreWarning, DefaultLocation };
 NoticeRow noticeRowFor(const WallState& state);
-/// What the one shared line says at this minute: noticeRowFor or the default location. When both are due they take turns, so neither is dropped and the prayers
-/// keep their room: the more serious one (the fault) has two minutes of three. A warning about the
-/// time is not among them: it has a line of its own, always (rulings 817, 887).
-NoticeRow visibleNotice(const WallState& state);
+/// The sentence of the row; empty for None.
+QString noticeText(NoticeRow row);
 
 /// Which optional rows a state needs: the one place that turns a WallState into a LayoutInput (the widget and the golden tests use it).
 LayoutInput layoutInputFor(const WallState& state, const QSize& size, double textScale, bool bannerVisible, bool hasLogo);

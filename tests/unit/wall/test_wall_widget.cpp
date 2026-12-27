@@ -69,12 +69,12 @@ struct Shadow {
         paint(&img);
         return img;
     }
-    /// UX-B6: the same with the unreadable security file taken away (the row stays where the widget has it and is left empty).
-    QImage withoutSecurity() {
+    /// The same with the unfinished restore taken away (the row stays where the widget has it and is left empty).
+    QImage withoutNotice() {
         const WallState& real = controller->state();
         const WallLayout layout = painter.layoutFor(layoutInputFor(real, widget->size(), rig->theme.textScale(), widget->banner().visible(), widget->hasLogo()), widget->banner().text());
         WallState st = real;
-        st.securityFile = false;
+        st.restoreIncomplete = false;
         QImage img(widget->size(), QImage::Format_RGB32);
         img.fill(Qt::black);
         QPainter p(&img);
@@ -219,31 +219,31 @@ private slots:
         }
     }
 
-    /// UX-B6 (ruling 817): the unreadable security file gets the shared notice row at once and gives it back, on the widget itself. What the widget shows is what a plain
+    /// A warning gets its row at once and gives it back, on the widget itself. What the widget shows is what a plain
     /// paint of the state shows; it differs from the same layout without the row inside the row and nowhere else; and the older-backup warning, which this row
     /// wins, adds nothing to it.
-    void theSecurityFileRowComesAndGoesOnTheWidget() {
+    void theWarningComesAndGoesOnTheWidget() {
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), najafConfig(), QString(), sz);
             Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
             const QString why = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
             QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
             const QImage plain = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            f.controller->setSecurityFile(true);
+            f.controller->setRestoreIncomplete(true);
             settle();
             QVERIFY2(!f.widget->layout().notice.isEmpty(), qPrintable(why));
             const QRect row = f.widget->layout().notice.box.toAlignedRect();
             const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
             QRect where;
-            QVERIFY2(differingPixels(with, shadow.withoutSecurity(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
+            QVERIFY2(differingPixels(with, shadow.withoutNotice(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
             QVERIFY2(row.adjusted(-1, -1, 1, 1).contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));   // 1 px for the antialiasing edge
             int peak = 0;
             QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
-            f.controller->setRestoreWarning(true);   // loses to the security row: the same picture
+            f.controller->setRestoreWarning(true);   // loses to the unfinished restore: the same picture
             settle();
             QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), with, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(": the older backup showed through")));
             f.controller->setRestoreWarning(false);
-            f.controller->setSecurityFile(false);
+            f.controller->setRestoreIncomplete(false);
             settle();
             QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
             QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
@@ -384,13 +384,13 @@ private slots:
     void aNoticeTurnsTwoLinesIntoTwoPages() {
         Fixture f(baghdadUtc(2027, 3, 15, 10, 1, 0), bannerConfig(0, QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء في القاعة الكبيرة من المسجد، والدعوة عامة للرجال والنساء")));
         QVERIFY(!f.widget->pagesTurning());
-        f.controller->setSecurityFile(true);
+        f.controller->setRestoreWarning(true);
         QVERIFY(f.widget->pagesTurning());
         QTest::mouseMove(f.widget.get(), f.widget->layout().bottom.center().toPoint());   // the pointer holds the page, with no time to end it either
         QTRY_VERIFY(!f.widget->pagesTurning());
         QTest::mouseMove(f.widget.get(), QPoint(5, 5));
         QTRY_VERIFY(f.widget->pagesTurning());
-        f.controller->setSecurityFile(false);
+        f.controller->setRestoreWarning(false);
         QVERIFY(!f.widget->pagesTurning());
     }
 

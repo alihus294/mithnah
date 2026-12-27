@@ -174,7 +174,6 @@ void WallWidget::onState(unsigned groups) {
     // a notice that comes or goes changes the layout; here only its words can have changed
     if (groups & kGroupMasthead) {
         add(layout_.mosque.box);
-        add(layout_.timeWarning.box);
         add(layout_.notice.box);
     }
     if (groups & kGroupDates) add(layout_.date.box.united(layout_.gregorian.box));

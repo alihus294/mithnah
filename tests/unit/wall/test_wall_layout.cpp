@@ -1,4 +1,4 @@
-// The approved wall's geometry (ruling 887): the design's own numbers at 1920x1080, and for every window, text size and combination of notices that nothing
+// The approved wall's geometry (ruling 887): the design's own numbers at 1920x1080, and for every window and text size, with and without a warning, that nothing
 // overlaps, nothing leaves the window, the clock keeps its size and every text keeps a size that can be read.
 #include <QtTest>
 
@@ -30,8 +30,8 @@ QVector<double> widths(const QStringList& times) {
 bool isNear(double a, double b, double tol = 1.0) { return std::abs(a - b) <= tol; }
 
 QString nameOf(const LayoutInput& in) {
-    return QStringLiteral("%1x%2 scale %3 next %4 notices %5%6 announcement %7")
-        .arg(in.size.width()).arg(in.size.height()).arg(in.textScale).arg(in.next).arg(int(in.timeWarning)).arg(int(in.notice))
+    return QStringLiteral("%1x%2 scale %3 next %4 notice %5 announcement %6")
+        .arg(in.size.width()).arg(in.size.height()).arg(in.textScale).arg(in.next).arg(int(in.notice))
         .arg(in.announcement ? in.announcementLines : 0);
 }
 
@@ -41,16 +41,15 @@ void everyWall(Check check) {
     for (const QSize& size : kSizes)
         for (double scale : kScales)
             for (int next = -1; next < 5; ++next)
-                for (int bits = 0; bits < 8; ++bits)
+                for (int bits = 0; bits < 4; ++bits)
                     for (int lines = 0; lines < 3; ++lines) {
                         LayoutInput in;
                         in.size = size;
                         in.textScale = scale;
                         in.next = next;
-                        in.timeWarning = bits & 1;
-                        in.notice = bits & 2;
+                        in.notice = bits & 1;
                         in.cells = 5;
-                        in.hasLogo = bits & 4;
+                        in.hasLogo = bits & 2;
                         in.logoAspect = next == 0 ? 3.0 : 1.0;
                         in.announcement = lines > 0;
                         in.announcementLines = lines > 1 ? 2 : 1;
@@ -189,20 +188,17 @@ private slots:
         QVERIFY2(bad.isEmpty(), qPrintable(bad));
     }
 
-    /// Rule R1 and the readable floor: the clock is never the one to yield, and with every notice at once the smallest text is 20 px on a 720p wall.
+    /// Rule R1 and the readable floor: the clock is never the one to yield, and beside a warning the smallest text is 20 px on a 720p wall.
     void nothingBecomesTooSmall() {
         QString bad;
         double least = 1e9;
         everyWall([&](const LayoutInput& in, const WallLayout& L) {
             if (L.clock.px < 349 * L.unit || L.clock.px < kClockMinDesignPx * L.unit) bad = nameOf(in) + QStringLiteral(": the clock yielded");
             const double floorPx = 38 * L.unit;
-            for (const Slot& s : {L.timeWarning, L.notice})
-                if (!s.isEmpty() && s.px < 39.9 * L.unit) bad = nameOf(in) + QStringLiteral(": a notice of %1 px").arg(s.px);
-            // At the default text size the times keep nine tenths of their approved size. One case takes more: the time's warning (817: never pushed out) and
-            // another notice at once; then four fifths.
-            const bool all = in.timeWarning && in.notice;
-            if (in.textScale == 1.25 && in.prayersAvailable && L.content < (all ? 0.80 : 0.90)) bad = nameOf(in) + QStringLiteral(": the prayers at %1 of their size").arg(L.content);
-            for (const Slot& s : {L.timeWarning, L.notice, L.date, L.gregorian, L.bottomLine})
+            if (!L.notice.isEmpty() && !isNear(L.notice.px, 64 * L.unit, 0.01)) bad = nameOf(in) + QStringLiteral(": a warning of %1 px").arg(L.notice.px);
+            // at the default text size the times keep nine tenths of their size, whatever else is on the wall
+            if (in.textScale == 1.25 && in.prayersAvailable && L.content < 0.90) bad = nameOf(in) + QStringLiteral(": the prayers at %1 of their size").arg(L.content);
+            for (const Slot& s : {L.date, L.gregorian, L.bottomLine})
                 if (!s.isEmpty() && s.px < floorPx) bad = nameOf(in) + QStringLiteral(": a text of %1 px").arg(s.px);
             for (const WallLayout::Cell& c : L.cells) {
                 least = std::min(least, c.name.px / L.unit);
@@ -213,17 +209,12 @@ private slots:
         QVERIFY2(bad.isEmpty(), qPrintable(bad));
     }
 
-    /// Every notice that is due has its row, in the order of ruling 834, and none takes the bottom line (ruling 893).
-    void theNoticesAreAllThereAndInOrder() {
+    /// The one warning row stands right under the channel, above the prayers (ruling 896); it never takes the bottom line (ruling 893).
+    void theWarningStandsUnderTheChannel() {
         QString bad;
         everyWall([&](const LayoutInput& in, const WallLayout& L) {
-            if (L.timeWarning.isEmpty() == in.timeWarning || L.notice.isEmpty() == in.notice) bad = nameOf(in) + QStringLiteral(": a notice has no row");
-            double y = 0;
-            for (const Slot& s : {L.timeWarning, L.notice, L.bottomUpper, L.bottomLine}) {
-                if (s.isEmpty()) continue;
-                if (s.base <= y) bad = nameOf(in) + QStringLiteral(": the order of the lines");
-                y = s.base;
-            }
+            if (L.notice.isEmpty() == in.notice) bad = nameOf(in) + QStringLiteral(": the warning's row");
+            if (in.notice && (L.notice.box.top() < L.channel + 10 * L.unit || L.notice.box.bottom() > L.prayerRow.top() + 0.01)) bad = nameOf(in) + QStringLiteral(": the warning's place");
             if (L.bottomLine.isEmpty()) bad = nameOf(in) + QStringLiteral(": the bottom line is gone");
             if (in.announcement == L.bottomClose.isEmpty()) bad = nameOf(in) + QStringLiteral(": the close mark");
         });
@@ -242,7 +233,7 @@ private slots:
         LayoutInput in;
         in.size = QSize(1280, 720);
         in.prayersAvailable = false;
-        in.timeWarning = in.notice = true;
+        in.notice = true;
         in.textScale = 1.5;
         const WallLayout L = computeLayout(in);
         QVERIFY(L.cells.isEmpty() && L.remaining.isEmpty());

@@ -75,9 +75,10 @@ private slots:
             for (const wall::PrayerCell& c : by[n.first].cells) QCOMPARE(c.next, c.key == QLatin1String(n.second));
         }
         QVERIFY(by["clock-unset"].prayers == wall::PrayerAvailability::ClockUnset && by["unavailable"].prayers == wall::PrayerAvailability::UnavailableHere);
-        for (const char* n : {"clock-doubt", "clock-unset", "zone-only", "restored", "crowded"}) QVERIFY2(by[n].timeWarning != wall::TimeWarning::None, n);
+        for (const char* n : {"clock-doubt", "clock-unset", "zone-only", "crowded"}) QVERIFY2(by[n].timeWarning != wall::TimeWarning::None, n);
         for (const wall::PrayerCell& c : by["clock-doubt"].cells) QVERIFY(!c.next);
-        QVERIFY(wall::noticeRowFor(by["security-file"]) == wall::NoticeRow::SecurityFile && wall::noticeRowFor(by["crowded"]) == wall::NoticeRow::SecurityFile);
+        QVERIFY(wall::noticeRowFor(by["crowded"]) == wall::NoticeRow::Time && wall::noticeRowFor(by["default-location"]) == wall::NoticeRow::DefaultLocation);
+        QVERIFY(wall::noticeRowFor(by["clock-unset"]) == wall::NoticeRow::None);   // its sentence stands in the prayers' place
         QVERIFY(wall::noticeRowFor(by["restored"]) == wall::NoticeRow::RestoreWarning && wall::noticeRowFor(by["restore-incomplete"]) == wall::NoticeRow::RestoreIncomplete);
         for (const char* n : {"default-location", "restored", "crowded"}) QVERIFY2(by[n].defaultLocation, n);
     }

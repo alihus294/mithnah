@@ -15,17 +15,6 @@ TimeWarning timeWarningFor(unsigned bits) {
     return TimeWarning::ClockDoubt;
 }
 
-QString timeWarningText(TimeWarning w) {
-    switch (w) {
-        case TimeWarning::ZoneOffset: return strings::timeZoneWarning();
-        case TimeWarning::ClockDoubt: return strings::clockDoubtWarning();
-        case TimeWarning::ClockUnset: return strings::clockUnsetWarning();
-        case TimeWarning::NoTimeSource: return strings::noTimeSourceWarning();
-        case TimeWarning::None: break;
-    }
-    return QString();
-}
-
 QString prayersMissingText(PrayerAvailability a) {
     switch (a) {
         case PrayerAvailability::UnavailableHere: return strings::prayersUnavailable();
@@ -61,7 +50,7 @@ QString eventLineText(const EventLine& e) {
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;
     if (a.mosqueName != b.mosqueName || a.locationName != b.locationName || a.defaultLocation != b.defaultLocation || a.timeWarning != b.timeWarning ||
-        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.securityFile != b.securityFile || visibleNotice(a) != visibleNotice(b))
+        noticeRowFor(a) != noticeRowFor(b))
         g |= kGroupMasthead;
     if (a.hijri != b.hijri || a.gregorian != b.gregorian || a.wallDate != b.wallDate || a.wallGregorian != b.wallGregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix || a.wallClock != b.wallClock) g |= kGroupClock;
@@ -78,17 +67,28 @@ unsigned changedGroups(const WallState& a, const WallState& b) {
 }
 
 NoticeRow noticeRowFor(const WallState& s) {
+    switch (s.timeWarning) {
+        case TimeWarning::ZoneOffset:
+        case TimeWarning::ClockDoubt: return NoticeRow::Time;
+        case TimeWarning::ClockUnset: return s.prayers == PrayerAvailability::ClockUnset ? NoticeRow::None : NoticeRow::Time;
+        case TimeWarning::NoTimeSource: return NoticeRow::NoTimeData;
+        case TimeWarning::None: break;
+    }
     if (s.restoreIncomplete) return NoticeRow::RestoreIncomplete;
-    if (s.securityFile) return NoticeRow::SecurityFile;
     if (s.restoreWarning) return NoticeRow::RestoreWarning;
-    return NoticeRow::None;
+    return s.defaultLocation ? NoticeRow::DefaultLocation : NoticeRow::None;
 }
 
-NoticeRow visibleNotice(const WallState& s) {
-    const NoticeRow row = noticeRowFor(s);
-    if (!s.defaultLocation) return row;
-    if (row == NoticeRow::None) return NoticeRow::DefaultLocation;
-    return s.minorNoticeTurn ? NoticeRow::DefaultLocation : row;
+QString noticeText(NoticeRow row) {
+    switch (row) {
+        case NoticeRow::Time: return strings::timeInDoubt();
+        case NoticeRow::NoTimeData: return strings::noTimeData();
+        case NoticeRow::RestoreIncomplete: return strings::restoreIncomplete();
+        case NoticeRow::RestoreWarning:
+        case NoticeRow::DefaultLocation: return strings::placeInDoubt();
+        case NoticeRow::None: break;
+    }
+    return QString();
 }
 
 LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textScale, bool bannerVisible, bool hasLogo) {
@@ -97,8 +97,7 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.textScale = textScale;
     in.announcement = bannerVisible;
     in.hasLogo = hasLogo;
-    in.timeWarning = s.timeWarning != TimeWarning::None;
-    in.notice = visibleNotice(s) != NoticeRow::None;        // one row, whatever it says (rulings 817, 834)
+    in.notice = noticeRowFor(s) != NoticeRow::None;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.cells = s.cells.isEmpty() ? 5 : s.cells.size();
     for (int i = 0; i < s.cells.size(); ++i) {

@@ -280,7 +280,7 @@ private slots:
     }
 
     /// Item 70 (M-J plan 2.8): a phone's time that is kept is nobody's zone's, so a zone warning says nothing against it: the wall counts down to it
-    /// and points at the next cell, with the warning row still up. A plain wall under the same warning does not (above); a Doubt never does.
+    /// and points at the next cell, and no warning is up: the time is right (ruling 896). A plain wall under the same warning does not (above); a Doubt never does.
     void aPhoneTimeUnderAZoneWarningCountsDown() {
         const WallContext ctx = contextFor(najafConfig());
         const common::UtcMs at = common::plusMs(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0))).schedule.maghrib.value(), -9500);
@@ -288,7 +288,8 @@ private slots:
         Moment m = momentAt(at, time::kTimeWarningOsOffsetDisagrees);
         m.tied = true;
         const WallComputation c = computeWall(ctx, m);
-        QCOMPARE(c.state.timeWarning, TimeWarning::ZoneOffset);
+        QCOMPARE(c.state.timeWarning, TimeWarning::None);
+        QVERIFY(noticeRowFor(c.state) == NoticeRow::None);
         QCOMPARE(c.state.countdown, sure.state.countdown);
         QVERIFY(c.state.countdown != strings::timeUnconfirmed());
         QVERIFY(c.nextChangeMs <= 1000);
@@ -298,6 +299,7 @@ private slots:
         Moment doubt = momentAt(at, time::kTimeWarningOsOffsetDisagrees | time::kTimeWarningCorrectionUnconfirmed);
         doubt.tied = true;
         QCOMPARE(computeWall(ctx, doubt).state.countdown, strings::timeUnconfirmed());
+        QVERIFY(noticeRowFor(computeWall(ctx, doubt).state) == NoticeRow::Time);
     }
 
     /// Phase 2, ruling 624: a clock before the build is certainly wrong, so nothing that comes from it is on the wall.
@@ -362,26 +364,54 @@ private slots:
         QCOMPARE(s.clockTime, QStringLiteral("١٠:٠٠"));
     }
 
-    /// UX-B6 (ruling 817): the unreadable security file is said whatever else the wall says: with every time warning, with no prayer times, with no time
-    /// source. It is never hidden (it is the operator's matter and the prayer times may be sound), and it never hides the other.
-    void theSecurityFileRowIsNeverHidden() {
+    /// Ruling 896: every state in which the prayer times may be wrong says so. All sixteen combinations of the time bits, tied and not, and the time certainly wrong
+    /// with and without readable data: the row, or the sentence of the unset clock in the prayers' place. Another zone is left out only while the time is tied and right.
+    void everyWrongTimeIsSaid() {
         const common::UtcMs at = baghdadUtc(2027, 3, 15, 10, 0);
-        WallContext ctx = contextFor(najafConfig());
-        QVERIFY(!computeWall(ctx, momentAt(at)).state.securityFile);   // never set: nothing
-        ctx.securityFile = true;
-        QVERIFY(computeWall(ctx, momentAt(at)).state.securityFile);
-        for (unsigned bits = 1; bits < 16; ++bits) {
-            const WallState s = computeWall(ctx, momentAt(at, bits)).state;
-            QVERIFY2(s.timeWarning != TimeWarning::None && s.securityFile, qPrintable(QString::number(bits)));
-        }
+        const WallContext ctx = contextFor(najafConfig());
+        config::Config autoMethod = najafConfig();
+        autoMethod.method = QStringLiteral("Auto");
+        WallData broken = data();
+        broken.regions.reset();
+        WallContext noData = contextFor(autoMethod);
+        noData.data = &broken;
+        for (unsigned bits = 1; bits < 16; ++bits)
+            for (const bool tied : {false, true}) {
+                Moment m = momentAt(at, bits);
+                m.tied = tied;
+                const QByteArray why = QByteArray::number(bits) + (tied ? " tied" : "");
+                const bool unset = bits & time::kTimeWarningBeforeBuild, right = tied && bits == time::kTimeWarningOsOffsetDisagrees;
+                const WallState s = computeWall(ctx, m).state;
+                QVERIFY2(noticeRowFor(s) == (unset || right ? NoticeRow::None : NoticeRow::Time), why.constData());
+                QVERIFY2((s.prayers == PrayerAvailability::ClockUnset) == unset, why.constData());
+                const WallState n = computeWall(noData, m).state;   // the sentence there is about the data: the row keeps the time's
+                QVERIFY2(n.prayers == PrayerAvailability::NoData, why.constData());
+                QVERIFY2(noticeRowFor(n) == (right ? NoticeRow::None : NoticeRow::Time), why.constData());
+            }
         Moment m = momentAt(at);
         m.noTimeSource = true;
-        QVERIFY(computeWall(ctx, m).state.securityFile);
-        WallContext polar = ctx;
-        polar.config.location.lat = 78.2;
-        polar.config.location.lng = 15.6;
-        const WallState p = computeWall(polar, momentAt(baghdadUtc(2027, 6, 21, 12, 0))).state;
-        QVERIFY(p.prayers == PrayerAvailability::UnavailableHere && p.securityFile);
+        QVERIFY(noticeRowFor(computeWall(ctx, m).state) == NoticeRow::NoTimeData);
+    }
+
+    /// Ruling 896: one row, in the order of what has to be put right first; the next shows when the first is solved.
+    void theRowSaysTheFirstThingToPutRight() {
+        WallState s = computeWall(contextFor(najafConfig()), momentAt(baghdadUtc(2027, 3, 15, 10, 0))).state;
+        s.timeWarning = TimeWarning::ClockDoubt;
+        s.restoreIncomplete = s.restoreWarning = s.defaultLocation = s.securityFile = true;
+        QVERIFY(noticeRowFor(s) == NoticeRow::Time);
+        s.timeWarning = TimeWarning::NoTimeSource;
+        QVERIFY(noticeRowFor(s) == NoticeRow::NoTimeData);
+        s.timeWarning = TimeWarning::None;
+        QVERIFY(noticeRowFor(s) == NoticeRow::RestoreIncomplete);
+        s.restoreIncomplete = false;
+        QVERIFY(noticeRowFor(s) == NoticeRow::RestoreWarning);
+        s.restoreWarning = false;
+        QVERIFY(noticeRowFor(s) == NoticeRow::DefaultLocation);
+        s.defaultLocation = false;
+        QVERIFY(noticeRowFor(s) == NoticeRow::None);   // the security file alone
+        for (const NoticeRow row : {NoticeRow::Time, NoticeRow::NoTimeData, NoticeRow::RestoreIncomplete, NoticeRow::RestoreWarning, NoticeRow::DefaultLocation})
+            QVERIFY(noticeText(row).startsWith(QStringLiteral("قد تكون أوقات الصلاة خاطئة. ")));
+        QVERIFY(noticeText(NoticeRow::None).isEmpty());
     }
 
     void polarLatitudeShowsTheFriendlyStateNotAFault() {

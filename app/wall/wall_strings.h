@@ -24,15 +24,10 @@ QString eventKindEid();                   // عيد
 QString eventKindOther();                 // مناسبة
 QString upcomingEventLabel();             // المناسبة القادمة
 
-QString defaultLocationWarning();         // موقع افتراضي — لضبط موقع مسجدك افتح «القائمة» ثم «الإعدادات» أو اضغط F3 (UX-A13, ruling 858 point 1: the route for a mouse, and the key)
-QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)
-QString restoreIncomplete();             // a backup restore was cut off: open the settings and run it again (same wording as settings::restoreIncompleteNotice())
-QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
-QString securityFile();                  // UX-B6 (ruling 817): the security file cannot be read; F3 then «نسيت الرقم السري؟» leads to the help, or the support
-QString timeZoneWarning();                // Windows' zone is not the mosque's: says F3, then the time tab (ruling 625; it does not say the prayer times are wrong)
-QString noTimeSourceWarning();            // the zone data did not load: reinstall or call support (nothing in the settings can fix it; ruling 105)
-QString clockDoubtWarning();              // nobody confirmed the time, and it may be wrong: says F3, then the time tab. Never "the date is old" (UX-D26)
-QString clockUnsetWarning();              // the PC's date is older than this program: set it from the phone, or F3, then the time tab
+QString timeInDoubt();                    // the warning row: the time may be wrong, or it is another zone's
+QString placeInDoubt();                   // the warning row: the default place, or settings of an older backup
+QString restoreIncomplete();              // the warning row: a backup restore was cut off, run it again
+QString noTimeData();                     // the warning row: the zone data did not load (nothing in the settings can fix it; ruling 105)
 QString clockUnsetSentence();             // in the place of the prayer times while the clock is not set
 QString timeUnconfirmed();                // in the place of the countdown while the time is not confirmed
 QString prayersUnavailable();             // no prayer times at this latitude

@@ -278,12 +278,12 @@ private slots:
         QCOMPARE(groups[0], kGroupMasthead);
         const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
         QVERIFY2(one.notice, "it takes the shared notice row");
-        // the older-backup warning joins: still one row, and only the text decides (the incomplete one wins)
+        // the older-backup warning joins: still one row, and the incomplete one has it
         groups.clear();
         c->setRestoreWarning(true);
         const LayoutInput both = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
         QVERIFY(both.notice);
-        QVERIFY(computeLayout(both).notice.box == computeLayout(one).notice.box);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete);
         // the restore is run again: the marker is gone, the older-backup warning is shown as before
         groups.clear();
         c->setRestoreIncomplete(false);
@@ -293,71 +293,28 @@ private slots:
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
     }
 
-    /// UX-B6 (ruling 817): the unreadable security file is an input of the wall. Off at first; a change repaints the masthead rows only; the same value does nothing;
-    /// it takes the shared notice row (never a second one), is second in the order (an unfinished restore wins it, it wins the older-backup warning and the update's
-    /// note), and a time warning neither hides it nor is hidden by it.
-    void theSecurityFileRowIsAnInputOfTheWall() {
+    /// Ruling 896: the controller keeps the integration's answer about the security file, and the wall draws nothing for it: no row, no repaint. A warning that is
+    /// due stays as it is.
+    void theSecurityFileIsKeptAndNotDrawn() {
         Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
         auto c = rig.make();
         std::vector<unsigned> groups;
         connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
         c->start();
         QVERIFY(!c->state().securityFile && !c->securityFile());
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
-        QVERIFY(noticeRowFor(c->state()) != NoticeRow::SecurityFile);
         groups.clear();
         const int ticks = c->tickCount();
         c->setSecurityFile(false);   // no change: no work
         QCOMPARE(c->tickCount(), ticks);
-        QVERIFY(groups.empty());
         c->setSecurityFile(true);
         QVERIFY(c->state().securityFile && c->securityFile());
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
-        QCOMPARE(int(groups.size()), 1);
-        QCOMPARE(groups[0], kGroupMasthead);
-        const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY2(one.notice, "its own flag, in the row of the restore warning");
-        const QRectF row = computeLayout(one).notice.box;
-        QVERIFY(!row.isEmpty());
-        // the order: restore incomplete, security file, older backup
+        QVERIFY(groups.empty());
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
         c->setRestoreWarning(true);
-        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "it wins the older-backup warning");
-        c->setRestoreIncomplete(true);
-        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete, "an unfinished restore wins it");
-        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).notice.box == row);   // always the one row
-        c->setRestoreIncomplete(false);
-        c->setSecurityFile(false);
         QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
-        c->setRestoreWarning(false);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
-        groups.clear();
-        c->setSecurityFile(true);
-        QCOMPARE(int(groups.size()), 1);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
-        c->setSecurityFile(false);   // the store reads again: the row is gone
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
-    }
-
-    /// UX-B6: with a time warning the time row keeps its place and the security row is drawn with it (both fit: test_wall_readable). A config
-    /// change does not clear it.
-    void theSecurityFileRowIsDrawnWithATimeWarning() {
-        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));   // OS offset +3 h
-        auto c = rig.make();
-        c->start();
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());   // Windows' zone is not the mosque's
-        QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
-        c->setSecurityFile(true);
-        QVERIFY(c->state().securityFile);
-        const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
-        QVERIFY(in.timeWarning && in.notice);
-        const WallLayout L = computeLayout(in);
-        QVERIFY2(!L.timeWarning.isEmpty() && !L.notice.isEmpty(), "both rows");
-        QVERIFY2(L.timeWarning.box.bottom() <= L.notice.box.top() + 0.01, "and they do not overlap");
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
-        QVERIFY(c->state().securityFile);
-        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again: the row stays
-        QVERIFY(c->state().securityFile);
-        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
+        c->setSecurityFile(false);
+        QVERIFY(!c->state().securityFile);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
     }
 
     void aClockBeforeTheBuildIsAWarning() {
@@ -432,7 +389,7 @@ private slots:
     }
 
     /// Item 70 through the controller (M-J plan 2.8, Phase 2): the reading's `tied` reaches the model, so a phone's time under a zone warning is
-    /// counted down to, with the warning row up; the same wall without the phone's time is not.
+    /// counted down to and has no warning (ruling 896); the same wall without the phone's time warns and is not.
     void aPhoneTimeUnderAZoneWarningIsCountedDownOnTheWall() {
         for (const bool phone : {true, false}) {
             Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
@@ -442,7 +399,8 @@ private slots:
             rig.clock.setOsOffsetSeconds(14400);   // Windows' zone is not the mosque's
             auto c = rig.make(&shared);
             c->start();
-            QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
+            QCOMPARE(c->state().timeWarning, phone ? TimeWarning::None : TimeWarning::ZoneOffset);
+            QCOMPARE(noticeRowFor(c->state()) == NoticeRow::Time, !phone);
             QCOMPARE(c->state().countdown == strings::timeUnconfirmed(), !phone);
         }
     }

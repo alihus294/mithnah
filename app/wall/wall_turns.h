@@ -31,9 +31,6 @@ inline std::int64_t remainingNextChangeMs(common::UtcMs now, common::UtcMs at) {
 /// Whose minute it is when two things share the bottom line: false in even minutes of the UTC time, true in odd ones.
 inline bool secondTurn(common::UtcMs now) { return common::floorMod(common::floorDiv(now.ms, common::kMsPerMinute), 2) == 1; }
 
-/// When two notices share one line: the less serious one has every third minute, the other one the rest.
-inline bool minorNoticeTurn(common::UtcMs now) { return common::floorMod(common::floorDiv(now.ms, common::kMsPerMinute), 3) == 2; }
-
 /// A coming event this near (days, inclusive) has the bottom line alone; a farther one takes turns with the salawat (ruling 893).
 inline constexpr int kNearEventDays = 14;
 

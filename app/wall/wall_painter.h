@@ -33,7 +33,7 @@ struct BannerFrame {
 struct AnnouncementLines {
     QStringList lines;
     int px = 0;
-    int maxLines = 2;              ///< of one page: 2, or 1 beside several notices
+    int maxLines = 2;              ///< of one page: 2, or 1 beside a warning
     int perPage() const { return maxLines; }
     int pages() const { return (lines.size() + maxLines - 1) / maxLines; }
 };
@@ -72,7 +72,7 @@ public:
     QList<int> drawnPx(TextRole role) const { return pxDrawn_.value(static_cast<int>(role)); }
     /// The ink of the clock's three runs the last paint drew (hours, colon, minutes, left to right), or nothing if it is no time.
     const QVector<QRectF>& clockRuns() const { return clockRuns_; }
-    /// The notices the last paint drew, from the top.
+    /// The warning the last paint drew, or nothing.
     QStringList warningTexts() const { return warningTexts_; }
     /// What the last paint drew on the bottom line (every line of an announcement's page).
     QStringList bottomTexts() const { return bottomTexts_; }
@@ -93,7 +93,6 @@ private:
     void paintName(QPainter* p, const WallState& s, const WallLayout& L, const QColor& ink);
     void paintPrayers(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal);
     void paintNotice(QPainter* p, const Slot& slot, const QString& text);
-    void paintNotices(QPainter* p, const WallState& s, const WallLayout& L);
     void paintBottom(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal, const BannerFrame& banner);
     void paintLogo(QPainter* p, const WallLayout& L);
 

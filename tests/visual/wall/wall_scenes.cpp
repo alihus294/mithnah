@@ -17,14 +17,11 @@ namespace {
 
 const QSize k720(1280, 720), k768(1366, 768), k1080(1920, 1080), k54(1280, 1024), k43(1024, 768), k4K(3840, 2160);
 
-Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, const QVector<QSize>& sizes, unsigned warnings = 0,
-            bool securityFile = false) {
+Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, const QVector<QSize>& sizes, unsigned warnings = 0) {
     Scene s;
     s.name = name;
     s.sizes = sizes;
-    wall::WallContext ctx = walltest::contextFor(cfg);
-    ctx.securityFile = securityFile;
-    s.state = wall::computeWall(ctx, walltest::momentAt(t, warnings)).state;
+    s.state = wall::computeWall(walltest::contextFor(cfg), walltest::momentAt(t, warnings)).state;
     return s;
 }
 
@@ -72,35 +69,32 @@ QVector<Scene> extraScenes() {
     out << scene(QStringLiteral("clock-doubt"), cfg, march15(10, 24), usual, time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen)
         << scene(QStringLiteral("clock-unset"), cfg, march15(10, 24), usual, time::kTimeWarningBeforeBuild)
         << scene(QStringLiteral("zone-only"), cfg, march15(10, 24), {k768}, time::kTimeWarningOsOffsetDisagrees);
-    // one notice alone, above the coming event
-    out << scene(QStringLiteral("security-file"), cfg, march15(10, 24), {k768}, 0, true)
-        << scene(QStringLiteral("default-location"), factory, march15(10, 24), {k1080});
+    // the place was never set: the times count down, under the warning
+    out << scene(QStringLiteral("default-location"), factory, march15(10, 24), {k1080});
     // an event near enough to have the line alone, also in the minute of the salawat
     out << scene(QStringLiteral("near-event"), cfg, baghdadUtc(2027, 4, 10, 10, 25), {k1080});
-    {   // the settings were restored from a backup: with the warning about the time and the default location, the three rows
-        Scene s = scene(QStringLiteral("restored"), factory, baghdadUtc(2027, 1, 23, 9, 15), usual, time::kTimeWarningBeforeLastSeen);
+    {   // the settings were restored from a backup, at the default location
+        Scene s = scene(QStringLiteral("restored"), factory, baghdadUtc(2027, 1, 23, 9, 15), usual);
         s.state.restoreWarning = true;
-        s.state.minorNoticeTurn = false;
         s.logo = true;
         out << s;
     }
     {   // a restore was cut off (ruling 110): the row says that instead
-        Scene s = scene(QStringLiteral("restore-incomplete"), factory, baghdadUtc(2027, 1, 23, 9, 15), {k720}, time::kTimeWarningBeforeLastSeen);
+        Scene s = scene(QStringLiteral("restore-incomplete"), factory, baghdadUtc(2027, 1, 23, 9, 15), {k720});
         s.state.restoreWarning = s.state.restoreIncomplete = true;
-        s.state.minorNoticeTurn = false;
         out << s;
     }
-    {   // everything at once, at the largest text: the three notices, a martyrdom, an announcement of more than two lines, the logo, a long name
+    {   // everything at once, at the largest text: a warning, a martyrdom, an announcement of more than two lines, the logo, a long name
         config::Config c = withAnnouncement(factory, threePages());
         c.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
         c.clockFormat = QStringLiteral("24");
-        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees, true);
+        Scene s = scene(QStringLiteral("crowded"), c, baghdadUtc(2027, 1, 3, 15, 30), {k1080, k720, k54, k43}, time::kTimeWarningOsOffsetDisagrees);
         s.textScale = 1.5;
         s.banner = s.logo = true;
-        s.state.secondTurn = s.state.minorNoticeTurn = false;
+        s.state.secondTurn = false;
         out << s;
         s.name = QStringLiteral("crowded-second-turn");
-        s.state.secondTurn = s.state.minorNoticeTurn = true;
+        s.state.secondTurn = true;
         s.sizes = {k1080};
         out << s;
     }

@@ -27,9 +27,9 @@ struct WallContext {
     const WallData* data = nullptr;                  ///< required
     const hijri::HijriCalendar* calendar = nullptr;  ///< null: no Hijri date, no events
     const time::Zone* zone = nullptr;                ///< null: prayer times are shown in the OS offset of the reading
-    bool restoreWarning = false;                     ///< the settings were restored from a backup or reset to the defaults: a warning row
-    bool restoreIncomplete = false;                  ///< a backup restore was cut off (marker file): the same row says "run it again" and wins over restoreWarning
-    bool securityFile = false;                       ///< the security file cannot be read after the quiet re-reads (UX-B6, ruling 817): the same row, second in its order
+    bool restoreWarning = false;                     ///< the settings were restored from a backup or reset to the defaults
+    bool restoreIncomplete = false;                  ///< a backup restore was cut off (marker file)
+    bool securityFile = false;                       ///< the security file cannot be read after the quiet re-reads (UX-B6, ruling 817); not drawn
 };
 
 /// One reading of the application's time (core/time TimeReading reduced to what the wall uses).

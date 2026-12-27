@@ -285,18 +285,6 @@ void WallPainter::paintNotice(QPainter* p, const Slot& slot, const QString& text
     drawLine(p, text, true, words, fitPx(text, true, words), warning, TextRole::Notice, false);
 }
 
-void WallPainter::paintNotices(QPainter* p, const WallState& s, const WallLayout& L) {
-    // the order of the rows is the layout's (ruling 834): the time's first, then the one shared line
-    paintNotice(p, L.timeWarning, timeWarningText(s.timeWarning));
-    switch (visibleNotice(s)) {
-        case NoticeRow::RestoreIncomplete: paintNotice(p, L.notice, strings::restoreIncomplete()); break;
-        case NoticeRow::SecurityFile: paintNotice(p, L.notice, strings::securityFile()); break;
-        case NoticeRow::RestoreWarning: paintNotice(p, L.notice, strings::restoreWarning()); break;
-        case NoticeRow::DefaultLocation: paintNotice(p, L.notice, strings::defaultLocationWarning()); break;
-        case NoticeRow::None: break;
-    }
-}
-
 void WallPainter::paintBottom(QPainter* p, const WallState& s, const WallLayout& L, const WallPalette& pal, const BannerFrame& banner) {
     if (L.bottom.isEmpty() || !dirty(p, L.bottom)) return;
     auto line = [&](const QString& text, bool bold, const Slot& slot, int px, const QColor& color) {
@@ -388,7 +376,7 @@ void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& L
     if (dirty(p, L.gregorian.box) && !state.wallGregorian.isEmpty())
         drawLine(p, state.wallGregorian, false, L.gregorian, fitPx(state.wallGregorian, false, L.gregorian), pal.soft, TextRole::Gregorian, false);
     paintPrayers(p, state, L, pal);
-    paintNotices(p, state, L);
+    paintNotice(p, L.notice, noticeText(noticeRowFor(state)));
     paintBottom(p, state, L, pal, banner);
 }
 

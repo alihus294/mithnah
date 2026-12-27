@@ -73,7 +73,6 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.clockSuffix = clk.suffix;
     s.wallClock = wallTimeText(now.wall.hour, now.wall.minute, s.twelveHour);
     s.secondTurn = secondTurn(now.utc);
-    s.minorNoticeTurn = minorNoticeTurn(now.utc);
     s.drift = burnInDrift(now.utc);
     // typed free text: a telephone number in it keeps its typed order (text::keepPhoneNumbers, ruling 629); any other text is unchanged
     s.mosqueName = text::keepPhoneNumbers(cfg.mosqueName);
@@ -81,11 +80,12 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.defaultLocation = isDefaultLocation(cfg);
     s.restoreWarning = ctx.restoreWarning;
     s.restoreIncomplete = ctx.restoreIncomplete;
-    s.securityFile = ctx.securityFile;   // drawn with a time warning too, never in its place (ruling 817; the layout holds both at 20 px)
+    s.securityFile = ctx.securityFile;
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
     // nobody confirmed this time (or it is another zone's): the times stay, but nothing is counted down to them and no cell is pointed at. One
     // function says it for the wall and the phone (item 70, rulings 549 and 807): a phone's time that is kept counts down under a zone warning.
     const bool unsure = !now.noTimeSource && !time::countsDown(time::trustOf(now.warnings), now.tied);
+    if (s.timeWarning == TimeWarning::ZoneOffset && !unsure) s.timeWarning = TimeWarning::None;   // the time is right: the settings and the phone say the zone (ruling 896)
     s.gregorian = gregorianText(now.wall.date);
     s.wallGregorian = wallGregorianText(now.wall.date);
     s.wallDate = strings::weekdayName(common::weekday(now.wall.date));   // until the calendar gives the Hijri day below

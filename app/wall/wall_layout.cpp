@@ -38,7 +38,7 @@ double nameEm(int cell) { return cell >= 0 && cell < 5 ? kNameEm[cell] : 4.75; }
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
-    for (const QRectF& r : {logo, clock.box, mosque.box, date.box, gregorian.box, prayerRow, timeWarning.box, notice.box, bottom, menu})
+    for (const QRectF& r : {logo, clock.box, mosque.box, date.box, gregorian.box, notice.box, prayerRow, bottom, menu})
         if (!r.isEmpty()) out.push_back(r);
     return out;
 }
@@ -85,43 +85,36 @@ WallLayout computeLayout(const LayoutInput& in) {
     L.date = slot(sideLeft, 206 + dy, sideW, 112, baseIn(212, 100, kDate) + dy + (k - 1) * 15, kDate * k);
     L.gregorian = slot(sideLeft, 320 + dy, sideW, 110, baseIn(316, 76, kGregorian) + dy + (k - 1) * 30, kGregorian * k);
 
-    // ---- the bottom line and the notices above it, from the window's lower edge ----
+    // ---- the bottom line, from the window's lower edge ----
     L.menu = QRectF(shell::menuPillRect(in.size));
     const double textLeft = L.menu.right() / u + 24, textW = right - textLeft;
     const double lastBase = H - 1080 + baseIn(962, 70, kBottom);
-    const int notices = int(in.timeWarning) + int(in.notice);
-    const double kb = notices >= 2 ? std::min(k, 1.0) : k;            // several notices do not grow with the text size: the prayers need the room
-    const double pitch = 62 * kb;                                     // between an announcement's two lines
+    const double pitch = 62 * k;                                      // between an announcement's two lines
     const bool two = in.announcement && in.announcementLines > 1 && L.announcementMaxLines > 1;
     const double lineTop = H - 148, lineBottom = H - 8;
     const double bottomTop = lineTop - (two ? pitch : 0);
     const double closeW = in.announcement ? 76 : 0;
     L.bottom = rect(textLeft, bottomTop, textW, lineBottom - bottomTop);
-    L.bottomLine = slot(textLeft, two ? lineTop + 4 : bottomTop, textW, lineBottom - (two ? lineTop + 4 : bottomTop), lastBase, kBottom * kb);
-    L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kMartyrdom), kMartyrdom * kb);
+    L.bottomLine = slot(textLeft, two ? lineTop + 4 : bottomTop, textW, lineBottom - (two ? lineTop + 4 : bottomTop), lastBase, kBottom * k);
+    L.bottomLarge = slot(textLeft, lineTop, textW, lineBottom - lineTop, H - 1080 + baseIn(954, 70, kMartyrdom), kMartyrdom * k);
     if (in.announcement) {
         L.bottomClose = rect(textLeft, lastBase - 52, 64, 64);
         const QRectF line = rect(textLeft + closeW, bottomTop, textW - closeW, lineBottom - bottomTop);
         L.bottomLine.box = line;                                  // the two lines share the box; each stands on its own baseline
         if (two) {
-            L.bottomLine.px = kBottomTwoLines * kb * u;
-            L.bottomUpper = Slot{line, (lastBase - pitch) * u, kBottomTwoLines * kb * u};
-        }
-    }
-    double stackTop = bottomTop;                                        // where the prayers must end
-    if (notices > 0) {
-        const double rowH = std::max(54.0, 62 * kb);
-        const double noticePx = std::max(40.0, kNotice * kb);         // a warning is read from across the hall at every text size
-        double y = stackTop = bottomTop - notices * rowH;                   // above the bottom line, which no notice takes (ruling 893)
-        for (auto item : {std::make_pair(in.timeWarning, &L.timeWarning), std::make_pair(in.notice, &L.notice)}) {
-            if (!item.first) continue;
-            *item.second = slot(kMargin, y, W - 2 * kMargin, rowH, baseIn(y, rowH, noticePx), noticePx);
-            y += rowH;
+            L.bottomLine.px = kBottomTwoLines * k * u;
+            L.bottomUpper = Slot{line, (lastBase - pitch) * u, kBottomTwoLines * k * u};
         }
     }
 
-    // ---- the prayers: between the channel and what stands at the bottom ----
-    const double top = channel + 12, room = stackTop - top;
+    // ---- the warning under the channel, then the prayers down to the bottom line ----
+    double top = channel + 12;
+    if (in.notice) {
+        const double rowH = 84;
+        L.notice = slot(kMargin, top, W - 2 * kMargin, rowH, top + 63, kNotice);
+        top += rowH;
+    }
+    const double room = bottomTop - top;
     L.prayerRow = rect(0, top, W, room);
     if (!in.prayersAvailable) {
         L.unavailable = rect(kMargin, top + 10, W - 2 * kMargin, room - 20);

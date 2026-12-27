@@ -25,7 +25,7 @@ inline constexpr double kDate = 72, kGregorian = 54;
 inline constexpr double kCellName = 72, kCellNameMost = 76, kCellTime = 136;   // a waiting name takes no more: the room is the times'
 inline constexpr double kNextName = 88, kNextTime = 192, kRemaining = 74;
 inline constexpr double kBottom = 54, kMartyrdom = 72, kBottomTwoLines = 48;
-inline constexpr double kNotice = 44;
+inline constexpr double kNotice = 64;   // a warning is read from across the hall: the same at every text size
 inline constexpr double kUnavailable = 68;
 inline constexpr double kNextWidth = 572;                         // of the remaining time under the next prayer's
 inline constexpr double kColumnsMargin = 48, kMargin = 96;
@@ -49,8 +49,7 @@ struct LayoutInput {
     double textScale = kDesignTextScale;
     bool hasLogo = false;
     double logoAspect = 1;           ///< width / height of the logo
-    bool timeWarning = false;
-    bool notice = false;             ///< the one shared notice line (visibleNotice)
+    bool notice = false;             ///< the one warning row (noticeRowFor)
     bool announcement = false;       ///< an announcement is on the wall
     int announcementLines = 1;       ///< 1 or 2: the lines one page of it takes (WallPainter::announcement)
     bool prayersAvailable = true;    ///< false: a sentence takes the prayers' place
@@ -58,9 +57,9 @@ struct LayoutInput {
     int next = -1;                   ///< which cell is the next prayer, or -1 (the time is not certain): five equal sizes then
     QVector<double> timeEms;         ///< the width of each cell's time (timeEm); a cell without one counts as the widest
     /// Beside a notice an announcement shows one line at a time: the prayers come before it.
-    int announcementMaxLines() const { return timeWarning || notice ? 1 : 2; }
+    int announcementMaxLines() const { return notice ? 1 : 2; }
     bool operator==(const LayoutInput& o) const {
-        return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && timeWarning == o.timeWarning && notice == o.notice &&
+        return size == o.size && textScale == o.textScale && hasLogo == o.hasLogo && logoAspect == o.logoAspect && notice == o.notice &&
                announcement == o.announcement &&
                announcementLines == o.announcementLines && prayersAvailable == o.prayersAvailable && cells == o.cells && next == o.next && timeEms == o.timeEms;
     }
@@ -79,7 +78,7 @@ struct WallLayout {
     QSize size;
     double unit = 1;
     double textFactor = 1;   ///< the text size against the design's: 0.8, 1, 1.2
-    double content = 1;      ///< the prayers' own factor: textFactor, or less when notices take room from them or the times would crowd each other
+    double content = 1;      ///< the prayers' own factor: textFactor, or less when a warning takes room from them or the times would crowd each other
     double channel = 0;      ///< the middle of the painted channel
 
     QRectF logo;
@@ -95,10 +94,10 @@ struct WallLayout {
     };
     QVector<Cell> cells;              ///< fajr first, at the right
     Slot remaining;                   ///< under the next prayer's time
-    QRectF prayerRow;                 ///< everything under the channel and above the notices
+    Slot notice;                      ///< the warning row, right under the channel
+    QRectF prayerRow;                 ///< everything under it and above the bottom line
     QRectF unavailable;               ///< the sentence in the prayers' place
     double unavailablePx = 0;
-    Slot timeWarning, notice;   ///< in this order, from the top
     QRectF bottom;                    ///< the bottom line's whole area, both lines of an announcement
     Slot bottomLine, bottomUpper;     ///< its line, and the line above it for an announcement in two
     Slot bottomLarge;                 ///< a martyrdom
