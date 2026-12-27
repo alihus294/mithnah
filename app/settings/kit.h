@@ -73,6 +73,8 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
 void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised = true);
 /// An on/off switch drawn in `r` (RTL: "on" is at the left, the direction the thumb moves is irrelevant to the operator: the label says it).
 void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled = true);
+/// The «+» or «-» of a button that adds or takes away, in the middle of `r`: drawn, not written (the font has no minus sign to rely on).
+void drawSign(QPainter* p, const Look& look, const QRect& r, bool plus, const QColor& color);
 /// The ground of a row or a list item: a lighter ground and no frame. The focused one is lighter still and carries a thick bar in the highlight at its start
 /// (the right), so it is seen from across the room and not by colour alone; its text is drawn bold by the caller. `pressable` adds a button's lower edge.
 void drawRowGround(QPainter* p, const Look& look, const QRect& r, bool focused, bool pressable = false);

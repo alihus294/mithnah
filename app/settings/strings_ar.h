@@ -27,7 +27,7 @@ enum class Str {
     BannerHide5m, BannerHide10m, BannerHide30m, BannerHide1h, TextNone,
     // prayer
     Method, Calendar, CalJafari, CalUmmAlQura, CalCivil, HijriCorrection, HijriNone, HijriEarlier, HijriLater, HijriHint, Adjust,
-    AdjustHint, Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha, MaghribPivot, Minutes,
+    Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha, MaghribPivot, Minutes,
     // location
     LocName, LocCoords, LocZone, LocPick, LocDefaultWarning, LocHint, LocDone,
     // advanced

@@ -290,8 +290,8 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
                     continue;
                 }
                 l.caption[i] = QRect(x, top, col, captionH);
-                l.plus[i] = QRect(row.right() + 1 - target, row.top(), target, valueH);
-                l.minus[i] = QRect(row.left(), row.top(), target, valueH);
+                l.plus[i] = QRect(row.left(), row.top(), target, valueH);   // at the left, as in the settings, where the Left key adds
+                l.minus[i] = QRect(row.right() + 1 - target, row.top(), target, valueH);
                 l.item[i] = row.adjusted(target + look.px(6), 0, -target - look.px(6), 0);
             }
             y += 2 * (captionH + valueH + gap);
@@ -366,10 +366,7 @@ void TimeSetDialog::paintEvent(QPaintEvent*) {
             for (const bool up : {true, false}) {
                 const QRect b = up ? l.plus[i] : l.minus[i];
                 kit::drawButton(&p, look, b, QString(), kit::ButtonKind::Normal, false);
-                const int arm = b.width() / 5;   // the signs are drawn, not written: the font has no minus sign to rely on
-                const int thick = std::max(3, look.px(6));
-                p.fillRect(QRect(b.center().x() - arm, b.center().y() - thick / 2, 2 * arm + 1, thick), look.pal.textPrimary);
-                if (up) p.fillRect(QRect(b.center().x() - thick / 2, b.center().y() - arm, thick, 2 * arm + 1), look.pal.textPrimary);
+                kit::drawSign(&p, look, b, up, look.pal.textPrimary);
             }
         }
     }

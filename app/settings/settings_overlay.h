@@ -142,7 +142,6 @@ private:
         QRect plus, minus, sw;
         int group = -1;       ///< the ground it lies on (Layout::groups); -1: a heading, or a word on the heading's line
         bool band = false;    ///< the first heading, on the line of «إغلاق»
-        bool aside = false;   ///< a sentence on the heading's line, at its left
         bool ruleTop = false, ruleSide = false;   ///< the hairlines that part it from the row above and from the column at its left
     };
     /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used. The update section takes the close sizes too where its panel needs them.

@@ -162,6 +162,14 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     p->restore();
 }
 
+void drawSign(QPainter* p, const Look& look, const QRect& r, bool plus, const QColor& color) {
+    const int arm = r.width() / 5;
+    const int thick = std::max(3, look.px(6));
+    const QPoint c = r.center();
+    p->fillRect(QRect(c.x() - arm, c.y() - thick / 2, 2 * arm + 1, thick), color);
+    if (plus) p->fillRect(QRect(c.x() - thick / 2, c.y() - arm, thick, 2 * arm + 1), color);
+}
+
 void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled) {
     p->save();
     p->setRenderHint(QPainter::Antialiasing);

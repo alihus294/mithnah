@@ -312,6 +312,7 @@ private slots:
         f.startSettings();
         TimeSetDialog* d = openOn(f, &port);
         QVERIFY(d);
+        for (const Box b : {Box::Day, Box::Month, Box::Year, Box::Hour, Box::Minute}) QVERIFY(d->plusRect(b).right() < d->minusRect(b).left());   // as in the settings
         for (int i = 0; i < 31 && boxValue(d, Box::Day) != 15; ++i) click(d, d->plusRect(Box::Day));
         for (int i = 0; i < 12 && boxValue(d, Box::Month) != 3; ++i) click(d, d->plusRect(Box::Month));
         for (int i = 0; i < 20 && boxValue(d, Box::Year) != 2027; ++i) click(d, d->plusRect(Box::Year));

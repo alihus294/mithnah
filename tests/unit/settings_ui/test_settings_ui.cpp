@@ -910,7 +910,7 @@ private slots:
         };
         in(Tab::Mosque, {"announcementText", "feature.announcementBanner", "announcementAutoHideSeconds", "mosqueName", "logo.choose", "logo.remove", "imamName", "imam.list"});
         in(Tab::Screen, {"textSize", "clockFormat", "occasionOverride", "feature.autoContentToday"});
-        in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.hint", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
+        in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
                          "adjust.asr", "adjust.maghrib", "adjust.isha"});
         in(Tab::Place, {"loc.warning", "location.name", "loc.coords", "loc.pick", "loc.hint", "loc.zone", "method.angle"});
         in(Tab::Phones, {"pin.set", "pin.status", "pin.change", "pin.clear", "pin.hint", "devices.none"});
@@ -943,6 +943,22 @@ private slots:
             QCOMPARE(left[i].left(), left[0].left());
             if (i) QVERIFY(right[i].top() > right[i - 1].bottom());
         }
+        // «+» at the left, as the Left key adds and as in the form of the date and time (finding 4): a click on the button at the row's left end adds
+        const kit::Look look(&f.rt->host().theme, f.win().size());
+        const QRect fajr = at("fajr");
+        const int plusX = fajr.left() + look.px(28) + look.textPx(84) / 2, minusX = plusX + look.textPx(84) + look.textPx(67);
+        const auto minutes = [s] {
+            for (const Row& r : s->currentRows())
+                if (r.id == QLatin1String("adjust.fajr")) return r.step;
+            return -99;
+        };
+        const int before = minutes();
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(plusX, fajr.center().y()));
+        QCOMPARE(minutes(), before + 1);
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(minusX, fajr.center().y()));
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, QPoint(minusX, fajr.center().y()));
+        QCOMPARE(minutes(), before - 1);
+
         s->focusRow(QStringLiteral("adjust.dhuhr"));
         f.key(Qt::Key_Down);
         QCOMPARE(s->focusedRowId(), QStringLiteral("adjust.asr"));
@@ -2705,17 +2721,18 @@ private slots:
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
 
-    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
-    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
-    /// and the digits of each group run left to right, as laid out by the product's own text layout.
-    void theWallStampKeepsTheDateLeftOfTheTime() {
-        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
-        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٩:٣٠\u202c\u2069"));
-        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
-        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
-        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٩"), QStringLiteral("٣٠")});
+    /// Rulings 581, 585 (the sweep): the digits of a stamp run left to right, as laid out by the product's own text layout. One time format (finding 20): a
+    /// time is written by the wall's clock format, after its date in words (to the date's left, as the line is read), and alone where the date says nothing.
+    void aTimeIsWrittenInTheWallsFormatAfterItsDate() {
+        const common::CivilDateTime t{{2026, 12, 20}, 15, 10, 0};
+        QCOMPARE(clockStamp(t, QStringLiteral("12"), true), QStringLiteral("الأحد ٢٠ ديسمبر ٢٠٢٦، \u2066٣:١٠\u2069 م"));
+        QCOMPARE(clockStamp(t, QStringLiteral("24"), true), QStringLiteral("الأحد ٢٠ ديسمبر ٢٠٢٦، \u2066١٥:١٠\u2069"));
+        QCOMPARE(clockStamp(t, QStringLiteral("12"), false), QStringLiteral("\u2066٣:١٠\u2069 م"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + clockStamp(t, QStringLiteral("24"), true);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("١٥:١٠")});
         QVERIFY2(why.isEmpty(), qPrintable(why));
-        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t);
         const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
         QVERIFY2(why2.isEmpty(), qPrintable(why2));
     }
@@ -2994,6 +3011,32 @@ private slots:
         QCOMPARE(durationText(61 * 60000LL), QStringLiteral("ساعة ودقيقة"));
         QCOMPARE(durationText(30000), QStringLiteral("دقيقة"));          // never "0 minutes"
         QCOMPARE(durationText(3 * 1440 * 60000LL + 59 * 60000LL), QStringLiteral("٣ أيام"));   // days drop the minutes
+    }
+
+    /// Finding 20: the panel wrote «١٥:١٠» on a wall that says «٣:١٠ م». It writes a time as the wall does, with the date only where the two days differ
+    /// or where the question is about the time shown alone.
+    void thePanelWritesTheTimesAsTheWallDoes() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 6;
+        info.expiresInMs = 45000;
+        info.currentWall = common::CivilDateTime{{2025, 10, 9}, 15, 0, 0};
+        info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 15, 10, 0};
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        const QString format = f.cfg().config().clockFormat;
+        const auto now = [&](bool dated) { return str(Str::TimeNow) + QStringLiteral(": ") + clockStamp(fake.info->currentWall, format, dated); };
+        const auto proposed = [&](bool dated) { return str(Str::TimeProposed) + QStringLiteral(": ") + clockStamp(fake.info->proposedWall, format, dated); };
+        QCOMPARE(p->texts().now, now(false));
+        QCOMPARE(p->texts().proposed, proposed(false));
+        fake.info->proposedWall.date.d = 10;
+        p->refresh();
+        QCOMPARE(p->texts().now, now(true));
+        QCOMPARE(p->texts().proposed, proposed(true));
     }
 
     // Red before: the panel read the proposal once, when the backend said `changed`: the seconds could not count down and the times stood still (F10).
@@ -4551,7 +4594,7 @@ private slots:
         QCOMPARE(value(), QString());   // not set: no day to name
         f.clock.advanceMs(24 * 3600000LL);
         QVERIFY(ts.confirmProposal(ts.proposeFromPhone(utcAt(2026, 12, 12, 21, 30)).id).ok());
-        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(m.formatWall(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0}, false)));   // a day before the wall's 13th
+        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(wallStamp(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0})));   // a day before the wall's 13th
     }
 
     /// The zone's offset is the one of the clock the model is given: never of the machine the app runs on.
@@ -5113,7 +5156,10 @@ private slots:
             const QVector<Row> rows = s->currentRows();
             const Row* before = rowNamed(rows, "time.before");
             QVERIFY(before && rowNamed(rows, "time.zonechanged"));
-            QCOMPARE(before->hint, str(Str::TimeBeforeChange).arg(s->model()->formatWall(wallAt(9, 0)), s->model()->formatWall(wallAt(12, 0))));
+            // one day: the two times alone, as the wall writes them; and the button it sends to is on the screen, by its label
+            QCOMPARE(before->hint, str(Str::TimeBeforeChange).arg(s->model()->clockTimeText(wallAt(9, 0)), s->model()->clockTimeText(wallAt(12, 0))));
+            QVERIFY(rowNamed(rows, "time.set"));
+            QVERIFY(before->hint.contains(QStringLiteral("«%1»").arg(rowNamed(rows, "time.set")->label)));
             QCOMPARE(rowNamed(rows, "time.windows") != nullptr, withWindows);
             for (const Row& r : rows) QVERIFY2(r.kind != RowKind::Action || r.id != QLatin1String("time.before"), "the old time has no button");
             QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));

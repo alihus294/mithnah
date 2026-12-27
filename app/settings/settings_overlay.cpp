@@ -1270,18 +1270,6 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             cy = l.band;
         }
         if (row.kind == RowKind::Header || row.newGroup) closeGroup();
-        // the word about the arrows stands on the heading's line where it fits
-        if (row.id == QLatin1String("adjust.hint") && i > 0 && rows[i - 1].kind == RowKind::Header && !l.rows.isEmpty()) {
-            const int headW = textWidth(look, z.section, rows[i - 1].label) + 2 * pad;
-            if (headW + textWidth(look, z.note, row.hint) + 2 * pad <= w) {
-                RowGeom& head = l.rows.last();
-                head.rect.setLeft(w - headW);
-                g.aside = true;
-                g.rect = QRect(0, head.rect.top(), w - headW, head.rect.height());
-                l.rows.push_back(g);
-                continue;
-            }
-        }
         if (row.kind == RowKind::Header) {
             g.rect = QRect(0, cy, w, rowHeight(row, w, look, form.large));
             l.rows.push_back(g);
@@ -1295,7 +1283,7 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             const int perColumn = (n + 1) / 2;
             const int colW = w / 2;
             const int h = rowHeight(row, colW, look, form.large);
-            const int bw = look.textPx(scaled(z, 59)), bh = look.textPx(scaled(z, 53)), vw = look.textPx(z.value);
+            const int bw = look.textPx(scaled(z, 84)), bh = look.textPx(scaled(z, 66)), vw = look.textPx(z.value);
             for (int k = 0; k < n; ++k) {
                 RowGeom cell;
                 cell.index = i + k;
@@ -1536,8 +1524,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
             if (row.label.isEmpty()) {
                 const QColor color = (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted;
                 const QRect box = r.adjusted(pad, 4, -pad, 0);
-                if (g.aside) kit::drawLine(p, r.adjusted(pad, 0, -pad, 0), row.hint, kit::style(look, z.note, color, Qt::AlignLeft));
-                else kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), kit::style(look, row.lead ? z.label : z.note, color, Qt::AlignRight));
+                kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), kit::style(look, row.lead ? z.label : z.note, color, Qt::AlignRight));
                 return;
             }
             break;
@@ -1551,7 +1538,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
             const QRect b = (more ? g.plus : g.minus).translated(o);
             const bool can = more ? row.step < row.max : row.step > row.min;
             if (can) fillRounded(p, b, look.m.px(theme::radius::kMd), look.pal.bgSurface);
-            drawWords(p, look, b, more ? QStringLiteral("+") : QStringLiteral("-"), z.label, minNote, can ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
+            kit::drawSign(p, look, b, more, can ? look.pal.textPrimary : look.pal.textFaint);
         }
         const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
         drawWords(p, look, vr.translated(o), row.value, z.label, minNote, look.pal.accentBright, Qt::AlignHCenter);
