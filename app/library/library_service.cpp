@@ -1,8 +1,6 @@
 #include "library/library_service.h"
 
-#include "library/atomic_write.h"
 
-#include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -265,45 +263,6 @@ std::optional<content::CustomItem> LibraryService::customItem(const Row& row) co
     for (const content::CustomItem& it : custom_.items(tabOf(row.customTab)))
         if (it.id == row.storeId) return it;
     return std::nullopt;
-}
-
-QByteArray LibraryService::exportBytes() const {
-    QJsonObject root;
-    root.insert(QStringLiteral("format"), QStringLiteral("mithnah.custom-content"));
-    root.insert(QStringLiteral("version"), 2);
-    root.insert(QStringLiteral("exportedAt"), QDateTime::fromMSecsSinceEpoch(d_.osClock->nowUtc().ms, Qt::UTC).toString(Qt::ISODateWithMs));
-    for (int t = 0; t < kTabCount; ++t) {
-        QJsonArray arr;
-        for (const content::CustomItem& it : custom_.items(tabOf(t))) {
-            QJsonObject o;
-            o.insert(QStringLiteral("id"), it.id);
-            o.insert(QStringLiteral("title_ar"), it.title);
-            o.insert(QStringLiteral("source"), it.source);
-            o.insert(QStringLiteral("body"), it.body);
-            arr.append(o);
-        }
-        root.insert(QString::fromLatin1(content::customTabKey(tabOf(t))), arr);
-    }
-    return QJsonDocument(root).toJson(QJsonDocument::Indented);
-}
-
-common::Status LibraryService::exportToFile(const QString& path) {
-    // the atomic, synced write (ruling 119): a failed export leaves an earlier file of the same name whole and no half file
-    storage::FileOps& ops = d_.fileOps ? *d_.fileOps : storage::platformFileOps();
-    if (!writeFileAtomically(ops, path, exportBytes()).ok()) return common::Error{storage::kErrIo, "cannot write export file"};
-    return common::Status::success();
-}
-
-common::Result<content::ImportReport> LibraryService::importFromFile(const QString& path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return common::Error{storage::kErrIo, "cannot open import file"};
-    if (f.size() > content::kImportMaxBytes) return common::Error{content::kErrImportTooLarge, "import file too large"};
-    const QByteArray bytes = f.readAll();
-    auto r = custom_.importLegacyExport(bytes);
-    if (!r.ok()) return r;
-    rebuildIndex();
-    emit changed();
-    return r;
 }
 
 // ---- the settings backup --------------------------------------------------------------------------------------------------------------

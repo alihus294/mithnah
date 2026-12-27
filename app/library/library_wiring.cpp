@@ -13,7 +13,6 @@ LibraryWiring wireLibrary(shell::FeatureHost& host, const ContentPaths& paths) {
     ServiceDeps deps;
     deps.files = &host.files;
     deps.clock = &host.clock;
-    deps.osClock = &host.osClock;
     deps.logger = &host.logger;
     deps.config = &host.config;
     deps.state = &host.state;
@@ -23,7 +22,7 @@ LibraryWiring wireLibrary(shell::FeatureHost& host, const ContentPaths& paths) {
     LibraryWiring w;
     w.service = service;
 
-    const LibraryUi ui{&host.overlays(), &host.toasts(), &host.errors(), &host.config};
+    const LibraryUi ui{&host.overlays(), &host.errors(), &host.config};
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kLibrary), [&host, service, ui](QWidget* parent) -> shell::Overlay* {
         return new LibraryOverlay(service, &host.theme, ui, false, parent);
     });

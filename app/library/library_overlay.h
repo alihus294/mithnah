@@ -14,14 +14,11 @@
 #include <QLineEdit>
 #include <QTimer>
 
-#include <functional>
-
 #include "config/config_store.h"
 #include "library/library_service.h"
 #include "shell/error_presenter.h"
 #include "shell/overlay.h"
 #include "shell/overlay_manager.h"
-#include "shell/toast_host.h"
 #include "theme/theme_controller.h"
 
 namespace mithnah::library {
@@ -30,7 +27,6 @@ inline constexpr int kSearchDebounceMs = 150;
 
 struct LibraryUi {
     shell::OverlayManager* overlays = nullptr;
-    shell::ToastHost* toasts = nullptr;
     shell::ErrorPresenter* errors = nullptr;
     config::ConfigStore* config = nullptr;   ///< where the support contact the error toasts name is read (null: none)
 };
@@ -38,9 +34,6 @@ struct LibraryUi {
 class LibraryOverlay : public shell::Overlay {
     Q_OBJECT
 public:
-    /// Pick a file: `save` true asks where to write the export, false which file to import. Empty string: cancelled.
-    using FilePicker = std::function<QString(bool save)>;
-
     LibraryOverlay(LibraryService* service, theme::ThemeController* theme, LibraryUi ui, bool favouritesOnly, QWidget* parent = nullptr);
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
@@ -56,8 +49,6 @@ public:
     void aboutToOpen() override;
     void aboutToClose() override;
     ~LibraryOverlay() override;
-
-    void setFilePicker(FilePicker picker) { picker_ = std::move(picker); }
 
     // --- state (tests read these) ------------------------------------------------------------------------------------------------------
     bool favouritesOnly() const { return favouritesOnly_; }
@@ -85,8 +76,6 @@ public:
     void deleteAt(int deckIndex);
     void addNew();
     void openToday();
-    void importFile();
-    void exportFile();
     // click targets in widget coordinates (a row must be visible; scroll first)
     QRect rowRect(int deckIndex) const;
     QRect starRect(int deckIndex) const;
@@ -112,7 +101,7 @@ private:
         Row row;
     };
     struct Layout {
-        QRect title, close, importBtn, exportBtn, tabs[3], search, today, todayOpen, list, add;
+        QRect title, close, tabs[3], search, today, todayOpen, list, add;
         int rowH = 0, headerH = 0;
     };
     Layout layout() const;
@@ -128,7 +117,6 @@ private:
     void dropOwnPageCounts();   // after an edit or a delete: the cached count of an own item is stale
     void computeNextPageCount();
     void applyQuery();
-    void toast(const QString& key, const QString& title);
     void show(const common::Error& e);
     QString supportContact() const;   ///< the config's contact now (empty: none registered): what a toast or an editor says to call
     struct Parts {
@@ -141,7 +129,6 @@ private:
     LibraryUi ui_;
     bool favouritesOnly_;
     shell::KeyMap keys_;
-    FilePicker picker_;
     QLineEdit* search_;
     QTimer searchTimer_;
     QTimer pageTimer_;

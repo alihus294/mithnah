@@ -1,6 +1,5 @@
 #include "library/library_overlay.h"
 
-#include <QFileDialog>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -151,10 +150,7 @@ LibraryOverlay::Layout LibraryOverlay::layout() const {
     if (!favouritesOnly_) {
         const int tabW = static_cast<int>(m.px(250));
         for (int i = 0; i < kTabCount; ++i) l.tabs[i] = QRect(right - (i + 1) * tabW - i * gap, y, tabW, ctl);
-        const int addW = static_cast<int>(m.px(270)), smallW = static_cast<int>(m.px(190));
-        l.exportBtn = QRect(left, y, smallW, ctl);
-        l.importBtn = QRect(l.exportBtn.right() + gap, y, smallW, ctl);
-        l.add = QRect(l.importBtn.right() + gap, y, addW, ctl);
+        l.add = QRect(left, y, static_cast<int>(m.px(270)), ctl);
         y += ctl + gap;
     }
     l.search = QRect(left, y, right - left, ctl);
@@ -476,15 +472,6 @@ void LibraryOverlay::moveSelection(int delta, bool absolute, int target) {
 
 // ---- actions ------------------------------------------------------------------------------------------------------------------------------
 
-void LibraryOverlay::toast(const QString& key, const QString& title) {
-    if (!ui_.toasts) return;
-    shell::ToastSpec s;
-    s.key = key;
-    s.title = title;
-    s.durationMs = 5000;
-    ui_.toasts->post(s);
-}
-
 QString LibraryOverlay::supportContact() const { return ui_.config ? ui_.config->config().supportContact : QString(); }
 
 void LibraryOverlay::show(const common::Error& e) {
@@ -566,31 +553,6 @@ void LibraryOverlay::deleteAt(int d) {
                                  },
                                  parentWidget());
     ui_.overlays->open(c);
-}
-
-void LibraryOverlay::importFile() {
-    const QString path = picker_ ? picker_(false)
-                                 : QFileDialog::getOpenFileName(this, strings::importLabel(), QString(), QStringLiteral("JSON (*.json)"));
-    if (path.isEmpty()) return;
-    const auto r = service_->importFromFile(path);
-    if (!r.ok()) {
-        show(r.error());
-        return;
-    }
-    toast(QStringLiteral("library.import"), strings::importDone(r.value().added(), r.value().skipped(), r.value().rejected()));
-}
-
-void LibraryOverlay::exportFile() {
-    const QString path = picker_ ? picker_(true)
-                                 : QFileDialog::getSaveFileName(this, strings::exportLabel(), QStringLiteral("mithnah-custom-content.json"),
-                                                                QStringLiteral("JSON (*.json)"));
-    if (path.isEmpty()) return;
-    const common::Status s = service_->exportToFile(path);
-    if (!s.ok()) {
-        show(s.error());
-        return;
-    }
-    toast(QStringLiteral("library.export"), strings::exportDone());
 }
 
 // ---- keys -----------------------------------------------------------------------------------------------------------------------------------
@@ -711,14 +673,6 @@ void LibraryOverlay::mousePressEvent(QMouseEvent* e) {
             addNew();
             return;
         }
-        if (l.importBtn.contains(pt)) {
-            importFile();
-            return;
-        }
-        if (l.exportBtn.contains(pt)) {
-            exportFile();
-            return;
-        }
         if (today_ && l.todayOpen.isValid() && (l.todayOpen.contains(pt) || l.today.contains(pt))) {
             openToday();
             return;
@@ -760,14 +714,8 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const QString e = elided(s, st, r.width());
         shell::drawCentered(&p, e, st, QRectF(r));
     };
-    // a button: a filled ground with a lower edge, so it looks pressable; no frame
-    auto ground = [&](const QRect& r, const QColor& fill) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(fill);
-        p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-        const int lip = std::max(2, static_cast<int>(m.px(5)));
-        const int inset = static_cast<int>(m.px(theme::radius::kMd));
-        p.fillRect(QRect(r.left() + inset, r.bottom() - lip + 1, r.width() - 2 * inset, lip), pal.hairlineBright);
+    auto ground = [&](const QRect& r, const QColor& fill) {   // the one shape of everything pressed; no button here takes the key focus
+        shell::paintPressable(&p, r, fill, pal.hairlineBright, pal.accentBright, m.px(theme::radius::kMd), false, static_cast<int>(m.px(7)));
     };
     auto button = [&](const QRect& r, const QString& label, bool primary = false) {
         ground(r, primary ? pal.primaryDim : pal.bgSurface);
@@ -881,12 +829,7 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
     }
     p.restore();
 
-    // the add / import / export buttons share the tabs' row
-    if (!favouritesOnly_) {
-        button(l.add, strings::addLabel(tab_), true);
-        button(l.importBtn, strings::importLabel());
-        button(l.exportBtn, strings::exportLabel());
-    }
+    if (!favouritesOnly_) button(l.add, strings::addLabel(tab_), true);   // the add button shares the tabs' row
 }
 
 }  // namespace mithnah::library

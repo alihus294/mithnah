@@ -66,21 +66,17 @@ struct TodayCard {
 struct ServiceDeps {
     storage::DurableFiles* files = nullptr;
     const common::Clock* clock = nullptr;     ///< the wall's time: which day «today's dua» is for
-    const common::Clock* osClock = nullptr;   ///< the PC's own: the export's stamp
     log::Logger* logger = nullptr;
     config::ConfigStore* config = nullptr;
     appstate::AppState* state = nullptr;
     const slideshow::Paginator* paginator = nullptr;   ///< for page counts on the cards (the same one AppState uses)
     QString dataDir;
-    storage::FileOps* fileOps = nullptr;   ///< the export of the own items is written through this (ruling 119); null: the real file system
 };
 
 class LibraryService : public QObject {
     Q_OBJECT
 public:
     LibraryService(ServiceDeps deps, ContentPaths paths, QObject* parent = nullptr);
-    /// Tests: where the export is written (null: the real file system).
-    void setFileOps(storage::FileOps* ops) { d_.fileOps = ops; }
     ~LibraryService() override;
 
     /// The service of this window (a child of it), or nullptr when the library feature is not built in.
@@ -130,9 +126,6 @@ public:
     common::Status removeCustom(int tab, const QString& storeId);
     /// The item behind a row (nullopt when it is gone).
     std::optional<content::CustomItem> customItem(const Row& row) const;
-    QByteArray exportBytes() const;
-    common::Status exportToFile(const QString& path);
-    common::Result<content::ImportReport> importFromFile(const QString& path);
     bool customReadOnly() const { return custom_.readOnly(); }
 
     // --- the settings backup (one file with the config, the own items and the favourites; never a secret) ---------------------------------

@@ -25,8 +25,6 @@ QString pages(int n) {
     return n >= 3 && n <= 10 ? number + QStringLiteral(" صفحات") : number + QStringLiteral(" صفحة");
 }
 QString close() { return QStringLiteral("إغلاق"); }
-QString importLabel() { return QStringLiteral("استيراد"); }
-QString exportLabel() { return QStringLiteral("تصدير"); }
 QString addLabel(int tab) {
     static const char* const k[3] = {"إضافة دعاء", "إضافة زيارة", "إضافة تعقيب"};
     return QString::fromUtf8(k[tab < 0 ? 0 : tab > 2 ? 2 : tab]);
@@ -61,13 +59,6 @@ QString editorGoneTitle() { return QStringLiteral("هذا العنصر لم يع
 QString editorGoneHint() { return QStringLiteral("ربما حُذف. أغلق هذه الشاشة ثم افتح القائمة من جديد."); }
 QString notSavedYet() { return QStringLiteral("لم يُحفظ بعد"); }
 QString bodyCounter(int used, int max) { return text::arabicIndicNumber(used) + QStringLiteral(" / ") + text::arabicIndicNumber(max); }
-QString importDone(int added, int skipped, int rejected) {
-    QString s = QStringLiteral("تمت إضافة ") + text::arabicIndicNumber(added);
-    if (skipped > 0) s += QStringLiteral(" · موجود سابقاً ") + text::arabicIndicNumber(skipped);
-    if (rejected > 0) s += QStringLiteral(" · مرفوض ") + text::arabicIndicNumber(rejected);
-    return s;
-}
-QString exportDone() { return QStringLiteral("تم حفظ الملف"); }
 
 QString keyUp() { return QStringLiteral("السابق في القائمة"); }
 QString keyDown() { return QStringLiteral("التالي في القائمة"); }
@@ -88,10 +79,10 @@ QStringList all() {
     QStringList l;
     for (int t = 0; t < 3; ++t) l << tabName(t) << addLabel(t) << editorTitleEdit(t);
     l << title() << favouritesTitle() << searchPlaceholder() << sectionFavourites() << sectionRecents() << sectionAll() << sectionOwn() << pages(1) << pages(2) << pages(5) << pages(34)
-      << close() << importLabel() << exportLabel() << editLabel() << deleteLabel() << favouriteLabel(true) << favouriteLabel(false) << todayTitle()
+      << close() << editLabel() << deleteLabel() << favouriteLabel(true) << favouriteLabel(false) << todayTitle()
       << openLabel() << noResults() << noFavourites() << libraryUnavailable() << deleteConfirmTitle() << deleteConfirmText(QStringLiteral("دعاء كميل"))
       << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save() << editorBadCharTitle() << editorBadCharHint() << editorGoneTitle() << editorGoneHint() << notSavedYet() << discardTitle() << discardText() << discardYes()
-      << bodyCounter(123, content::kBodyMax) << importDone(2, 1, 1) << exportDone() << keyUp() << keyDown() << keyPageUp() << keyPageDown() << keyFirst() << keyLast()
+      << bodyCounter(123, content::kBodyMax) << keyUp() << keyDown() << keyPageUp() << keyPageDown() << keyFirst() << keyLast()
       << keyOpen() << keyTabNext() << keyTabPrev() << keyFavourite() << keyNew() << keyEdit() << keyDelete() << keySearch();
     return l;
 }
