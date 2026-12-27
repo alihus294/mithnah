@@ -292,7 +292,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
             if (st.codeBlockedForMs > 0) para(str(Str::CodeLocked), kit::kNoteText, look.pal.dangerText);
             else if (st.attemptsLeft > 0 && st.attemptsLeft <= 2 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), kit::kNoteText, look.pal.textMuted);
             if (!st.lastPairedDevice.isEmpty()) para(str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
-            if (hub_->firewallStatus() == FirewallStatus::Blocked) {
+            if (hub_->firewallStatus() == FirewallStatus::Blocked && st.lastPairedDevice.isEmpty()) {   // a phone that was paired opened the page
                 para(str(Str::FirewallBlocked), kit::kNoteText, look.pal.dangerText);
                 para(shell::ErrorPresenter::contactLine(host_.config.config().supportContact, false), kit::kNoteText, look.pal.dangerText);
             }
@@ -300,7 +300,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
             return y - qRound(look.px(10) * k);   // without the gap under the last line
         };
         double k = 1.0;
-        while (k > 0.7 && column(k, false) > textLimit()) k -= 0.05;
+        while (k > 0.65 && column(k, false) > textLimit()) k -= 0.05;
         textBottom_ = column(k, true);
         // the QR (dark on white), centred in its area, whole pixels per module
         if (const auto& q = qr()) {

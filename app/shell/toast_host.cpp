@@ -113,13 +113,13 @@ void ToastHost::layoutToast() {
     const int actionW = current_->actionLabel.isEmpty() ? 0 : static_cast<int>(m.px(260));
     const int textW = maxW - 2 * pad - (actionW ? actionW + pad : 0);
     int h = 0;
-    // a long support contact (up to 200 characters) steps down rather than let the message cover more than half the window
+    // a long support contact (up to 200 characters) steps down rather than let the message cover more than two thirds of the window
     for (const double design : {48.0, theme::type::kBody, theme::type::kSmall}) {
         contactDesign_ = design;
         h = 2 * pad;
         for (const Block& b : blocksOf(*current_, theme_->palette(), m, design))
             h += static_cast<int>(text::layoutText(b.words, b.style, textW).height());
-        if (h <= win.height() / 2) break;
+        if (h <= win.height() * 2 / 3) break;
     }
     setGeometry((room - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
     const int btnH = static_cast<int>(m.px(96));

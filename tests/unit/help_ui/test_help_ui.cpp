@@ -35,12 +35,6 @@ const Section* sectionFor(const HelpContent& c, const QString& overlayId) {
     return nullptr;
 }
 
-bool hasRow(const Section& s, const QString& description) {
-    for (const KeyRow& r : s.rows)
-        if (r.description == description) return true;
-    return false;
-}
-
 }  // namespace
 
 class TestHelpUi : public QObject {
@@ -85,15 +79,24 @@ private slots:
         QCOMPARE(overlayTitle(QStringLiteral("never-heard-of-it")), QStringLiteral("never-heard-of-it"));
     }
 
-    /// Finding 15: with nothing open the page is the support line, what to do, one line of keys and «إغلاق»; at 1280x720 and the normal size it
-    /// needs no scrolling, with a contact written and without.
-    void thePageIsOneScreenAtTheNormalSize() {
-        for (const QString& contact : {QStringLiteral("0770 123 4567"), QString()}) {
+    /// Finding 15: with nothing open the page is the support line, what to do, one line of keys and «إغلاق»; at 1280x720 it needs no scrolling at the
+    /// normal size, with a contact written and without, nor at "large" (the default) once a contact is written.
+    void thePageIsOneScreen_data() {
+        QTest::addColumn<QString>("textSize");
+        QTest::addColumn<QString>("contact");
+        QTest::newRow("normal") << QStringLiteral("normal") << QStringLiteral("0770 123 4567");
+        QTest::newRow("normal, no contact") << QStringLiteral("normal") << QString();
+        QTest::newRow("large") << QStringLiteral("large") << QStringLiteral("0770 123 4567");
+    }
+    void thePageIsOneScreen() {
+        QFETCH(QString, textSize);
+        QFETCH(QString, contact);
+        {
             HelpFixture f;
             f.startHelp();
             f.win().resize(1280, 720);
-            QVERIFY(f.cfg().update([&contact](config::Config& c) {
-                        c.textSize = QStringLiteral("normal");
+            QVERIFY(f.cfg().update([&](config::Config& c) {
+                        c.textSize = textSize;
                         c.supportContact = contact;
                     }).ok());
             HelpOverlay* h = f.openHelp();

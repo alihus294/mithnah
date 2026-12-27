@@ -124,8 +124,8 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
             kit::blockHeight(note, kit::style(look, kSupportNotePx, look.pal.textMuted, Qt::AlignHCenter), width) + look.px(16));
     add(Line::Kind::Heading, str(Str::Heading), QString(), kit::linePitch(look, kit::kRowText));
     for (const Str task : {Str::TaskAnnounce, Str::TaskTime, Str::TaskDua, Str::TaskTracker, Str::TaskPhone})
-        add(Line::Kind::Task, str(task), QString(), kit::blockHeight(str(task), kit::style(look, kit::kRowText, look.pal.textPrimary), width));
-    add(Line::Kind::Keys, str(Str::KeysLine), QString(), kit::blockHeight(str(Str::KeysLine), kit::style(look, kit::kNoteText, look.pal.textMuted), width) + look.px(16));
+        add(Line::Kind::Task, str(task), QString(), kit::blockHeight(str(task), kit::noteStyle(look, kit::kRowText, look.pal.textPrimary), width));
+    add(Line::Kind::Keys, str(Str::KeysLine), QString(), kit::blockHeight(str(Str::KeysLine), kit::noteStyle(look, kit::kNoteText, look.pal.textMuted), width) + look.px(16));
     for (const Section& s : content_.sections) {
         add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
         for (const KeyRow& r : s.rows) {
@@ -170,10 +170,10 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                 kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.accent, Qt::AlignRight));
                 break;
             case Line::Kind::Task:
-                kit::drawBlock(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
+                kit::drawBlock(&p, r, l.a, kit::noteStyle(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
                 break;
             case Line::Kind::Keys:
-                kit::drawBlock(&p, r.adjusted(0, look.px(16), 0, 0), l.a, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignRight));
+                kit::drawBlock(&p, r.adjusted(0, look.px(16), 0, 0), l.a, kit::noteStyle(look, kit::kNoteText, look.pal.textMuted, Qt::AlignRight));
                 break;
             case Line::Kind::Section:
                 kit::drawLine(&p, r.adjusted(0, look.px(10), 0, 0), l.a, kit::style(look, kit::kRowText, look.pal.accent, Qt::AlignRight));

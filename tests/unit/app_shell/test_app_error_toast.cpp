@@ -210,7 +210,7 @@ private slots:
     }
 
     /// Finding 25: whom to call is the large line of the message (48), and steps down only where a long contact would make the message cover more than
-    /// half the window.
+    /// two thirds of the window: with an ordinary number no error of the catalogue is taller, at the largest text either.
     void theContactLineIsTheLargeLine() {
         theme::ThemeController theme;
         theme.setTextSize(QStringLiteral("normal"));
@@ -225,6 +225,11 @@ private slots:
         host.dismissCurrent();
         theme.setTextSize(QStringLiteral("x-large"));
         parent.resize(1280, 720);
+        for (const errors::Entry& e : errors::allEntries()) {
+            presenter.show(e.code, QStringLiteral("0770 123 4567"));
+            QVERIFY2(host.contactDesign() == 48.0, e.code.c_str());
+            host.dismissCurrent();
+        }
         presenter.show(std::string("security.pin_wrong"), words(40));   // 40 words, 199 characters
         QVERIFY(host.contactDesign() < 48.0);
         QVERIFY(parent.rect().contains(host.geometry()));
