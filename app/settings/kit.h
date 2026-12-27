@@ -34,10 +34,12 @@ struct Look {
 
 /// A style for one line or block. `align` is physical (Qt::AlignRight is where Arabic starts).
 text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt::Alignment align = Qt::AlignRight);
+/// style() for a sentence that explains, in the app's own words: its lines stand closer (TextStyle::snug). Never for words somebody typed.
+text::TextStyle noteStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align = Qt::AlignRight);
 /// A screen's or a dialog's title: the strong weight. Measure it with this too.
 text::TextStyle titleStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align = Qt::AlignHCenter);
 /// Height of one line of a UI text of design size `designPx` (the policy pitch).
-int linePitch(const Look& look, double designPx);
+int linePitch(const Look& look, double designPx, bool snug = false);
 
 /// Where the ink of a set of texts lies around the BASELINE of their line: `above` rows above it, `below` rows below it, each rounded outwards to whole pixels plus
 /// kInkMargin row for antialiasing. The union over every text in `samples`, each drawn alone by the painter's own layout (text::rasterInk) at the pixel size of
@@ -65,7 +67,9 @@ void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s,
              Qt::Alignment align = Qt::AlignRight, bool strong = false, bool raised = false);
 
 enum class ButtonKind { Normal, Primary, Danger, Chosen };   ///< Chosen: the one of a pair that holds now, filled with the highlight
-/// A button with a filled ground and a lower edge (it looks pressable) and a centred label. `focused` (keyboard focus) draws the thick ring in the highlight
+/// The ground of everything that is pressed: shell::paintPressable in this palette.
+void drawPressable(QPainter* p, const Look& look, const QRect& r, const QColor& fill, bool focused);
+/// A button: drawPressable with a centred label. `focused` (keyboard focus) draws the thick ring in the highlight
 /// and the label in bold.
 void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& label, ButtonKind kind, bool focused, bool enabled = true,
                 double designPx = theme::type::kBody);
@@ -76,7 +80,7 @@ void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool foc
 /// The «+» or «-» of a button that adds or takes away, in the middle of `r`: drawn, not written (the font has no minus sign to rely on).
 void drawSign(QPainter* p, const Look& look, const QRect& r, bool plus, const QColor& color);
 /// The ground of a row or a list item: a lighter ground and no frame. The focused one is lighter still and carries a thick bar in the highlight at its start
-/// (the right), so it is seen from across the room and not by colour alone; its text is drawn bold by the caller. `pressable` adds a button's lower edge.
+/// (the right), so it is seen from across the room and not by colour alone; its text is drawn bold by the caller. `pressable`: it is drawPressable.
 void drawRowGround(QPainter* p, const Look& look, const QRect& r, bool focused, bool pressable = false);
 /// A line edit that ACCEPTS Enter/Return after handling it. QLineEdit ignores those keys so a parent can use them; MainWindow then routes the
 /// propagated key again, and by then the screen has already moved on (a stage changed, a dialog closed), so Enter would act twice

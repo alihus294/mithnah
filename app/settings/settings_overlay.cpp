@@ -61,6 +61,15 @@ QRect buttonRect(const Row& row, const QRect& r, const kit::Look& look, bool lar
     return r.adjusted(side, look.px(5), -side, -look.px(5));
 }
 
+/// A sentence of an information row, and the pitch of its lines. The app's own words stand close; the line of the support contact holds typed words and keeps
+/// the full room.
+bool snugSentence(const Row& row) { return row.id != QLatin1String("time.contact"); }
+double sentenceSize(const Row& row, const Sizes& z) { return row.lead ? z.label : z.note; }
+text::TextStyle sentenceStyle(const kit::Look& look, const Row& row, const Sizes& z, const QColor& color) {
+    return snugSentence(row) ? kit::noteStyle(look, sentenceSize(row, z), color) : kit::style(look, sentenceSize(row, z), color);
+}
+int sentencePitch(const kit::Look& look, const Row& row, const Sizes& z) { return std::max(1, kit::linePitch(look, sentenceSize(row, z), snugSentence(row))); }
+
 int labelCaptionHeight(const kit::Look& look, const Sizes& z) { return kit::linePitch(look, z.note); }
 
 /// The room one line of `text` takes at a design size, with a little to spare so that a box of this width never wraps it.
@@ -425,8 +434,8 @@ QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
         rep.rect = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
         if (r.kind == RowKind::Info && r.label.isEmpty()) {
             const int textW = g.rect.width() - 2 * look.px(z.inset);
-            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look, view.l.large), kit::style(look, z.note, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, z.note)));
-            rep.linePitch = std::max(1, kit::linePitch(look, z.note));
+            rep.linePitch = sentencePitch(look, r, z);
+            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look, view.l.large), sentenceStyle(look, r, z, look.pal.textMuted), textW) / rep.linePitch);
         }
         out.push_back(rep);
     }
@@ -490,9 +499,8 @@ QString SettingsOverlay::labelFor(const Row& row, int buttonWidth, const kit::Lo
 
 QString SettingsOverlay::hintFor(const Row& row, int width, const kit::Look& look, bool large) const {
     if (row.shortLabel.isEmpty() || row.kind != RowKind::Info) return row.hint;
-    const double note = sizesFor(large).note;
-    const text::TextStyle st = kit::style(look, note, look.pal.textMuted, Qt::AlignRight);
-    return kit::blockHeight(row.hint, st, width) <= kit::linePitch(look, note) ? row.hint : row.shortLabel;
+    const Sizes& z = sizesFor(large);
+    return kit::blockHeight(row.hint, sentenceStyle(look, row, z, look.pal.textMuted), width) <= sentencePitch(look, row, z) ? row.hint : row.shortLabel;
 }
 
 bool SettingsOverlay::moreLiesBelow() const {
@@ -1181,7 +1189,6 @@ void SettingsOverlay::answerTime(const common::Status& s) {
 
 int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look, bool large) const {
     const Sizes& z = sizesFor(large);
-    const int smallP = kit::linePitch(look, z.note);
     switch (row.kind) {
         case RowKind::Header: return look.textPx(scaled(z, kHeadHeight));
         case RowKind::Clock: return clockHeight(row, width, look, z);
@@ -1189,7 +1196,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look,
             if (row.label.isEmpty()) {
                 // measured with the same inset the painter indents by (Sizes::inset), so a sentence that wraps is given the height it is painted with
                 const int textW = width - 2 * look.px(z.inset);
-                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look, large), kit::style(look, row.lead ? z.label : z.note, look.pal.textMuted), textW)) + look.px(16);
+                return std::max(sentencePitch(look, row, z), kit::blockHeight(hintFor(row, textW, look, large), sentenceStyle(look, row, z, look.pal.textMuted), textW)) + look.px(16);
             }
             break;
         default: break;
@@ -1396,12 +1403,13 @@ QRect SettingsOverlay::listClip(const View& view, const kit::Look& look) const {
     if (!moreLiesBelow(l)) return clip;
     // rows 16 and 18: the list starts and ends on a whole line, never through letters (the scroll mark says more lies above or below). A row cut by an edge
     // of the view is left for the scroll; a wrapped sentence (drawn from r.top() + 4) keeps its whole lines. Never the focused row, nor a row taller than the view.
-    const int pitch = std::max(1, kit::linePitch(look, sizesFor(l.large).note));
+    const Sizes& z = sizesFor(l.large);
     int top = area.top(), bottom = area.bottom();
     for (const RowGeom& g : l.rows) {
         const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
         const Row& row = view.rows[g.index];
         const bool sentence = row.kind == RowKind::Info && row.label.isEmpty();
+        const int pitch = sentence ? sentencePitch(look, row, z) : 1;
         if (row.id == focusId_ || (r.top() <= area.top() && r.bottom() >= area.bottom())) continue;
         if (r.top() < area.top() && r.bottom() >= area.top()) {   // cut by the top
             int start = r.bottom() + 1;
@@ -1492,10 +1500,9 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
 
     if (drawnAsButton(row)) {
         const QRect b = buttonRect(row, r, look, l.large);
-        if (focused) kit::drawRowGround(p, look, b, true);
-        else fillRounded(p, b, look.m.px(theme::radius::kMd), look.pal.bgSurface);
-        const int in = look.px(12), clear = std::max(in, look.px(kit::kFocusBar));
-        drawWords(p, look, b.adjusted(in, 0, -clear, 0), labelFor(row, b.width() - in - clear, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
+        kit::drawPressable(p, look, b, focused ? look.pal.primaryDeep : look.pal.bgSurface, focused);
+        const int in = look.px(12);
+        drawWords(p, look, b.adjusted(in, 0, -in, 0), labelFor(row, b.width() - 2 * in, look, l.large), z.label, minNote, labelColor, Qt::AlignHCenter, focused);
         return;
     }
     if (g.band) {
@@ -1524,7 +1531,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
             if (row.label.isEmpty()) {
                 const QColor color = (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted;
                 const QRect box = r.adjusted(pad, 4, -pad, 0);
-                kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), kit::style(look, row.lead ? z.label : z.note, color, Qt::AlignRight));
+                kit::drawBlock(p, box, hintFor(row, box.width(), look, l.large), sentenceStyle(look, row, z, color));
                 return;
             }
             break;
@@ -1537,7 +1544,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
         for (const bool more : {true, false}) {
             const QRect b = (more ? g.plus : g.minus).translated(o);
             const bool can = more ? row.step < row.max : row.step > row.min;
-            if (can) fillRounded(p, b, look.m.px(theme::radius::kMd), look.pal.bgSurface);
+            if (can) kit::drawPressable(p, look, b, look.pal.bgSurface, false);
             kit::drawSign(p, look, b, more, can ? look.pal.textPrimary : look.pal.textFaint);
         }
         const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
@@ -1633,14 +1640,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 
     const Sizes& z = sizesFor(l.large);
     paintSide(&p, l, look);
-    fillRounded(&p, l.close, look.m.px(theme::radius::kMd), look.pal.bgSurface);
+    kit::drawPressable(&p, look, l.close, look.pal.bgSurface, false);
     drawWords(&p, look, l.close, str(Str::Close), z.label, kClose.note, look.pal.textPrimary, Qt::AlignHCenter);
 
     p.save();
     p.setClipRect(listClip(view, look));   // the viewport, ending on a whole line where the list goes on below (rows 16 and 18)
     const QPoint origin(l.viewport.left(), l.viewport.top() - scroll_);
     const double radius = look.m.px(theme::radius::kLg);
-    for (const QRect& group : l.groups) fillRounded(&p, group.translated(origin), radius, look.pal.bgAlt);   // the rows of a group lie on one ground
+    for (const QRect& group : l.groups) fillRounded(&p, group.translated(origin), radius, look.pal.bgSurface);   // the rows of a group lie on one ground
     for (const RowGeom& g : l.rows) {
         const QRect r = g.rect.translated(origin);
         if (r.bottom() < l.viewport.top() || r.top() > l.viewport.bottom()) continue;

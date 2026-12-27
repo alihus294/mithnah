@@ -52,6 +52,7 @@ struct LineGeometry {
     double baseline() const { return extraTop + ascent; }
 };
 
-LineGeometry lineGeometry(const QFont& font);
+/// `snug` leaves out the room for full tashkeel above and below the native box: only for a sentence of the app's own words, which carry none.
+LineGeometry lineGeometry(const QFont& font, bool snug = false);
 
 }  // namespace mithnah::text

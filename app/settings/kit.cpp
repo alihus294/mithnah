@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shell/paint_util.h"
 #include "text/ink.h"
 #include "text/text_style.h"
 
@@ -19,20 +20,28 @@ text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt
     return s;
 }
 
+text::TextStyle noteStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align) {
+    text::TextStyle st = style(look, designPx, color, align);
+    st.snug = true;
+    return st;
+}
+
 text::TextStyle titleStyle(const Look& look, double designPx, const QColor& color, Qt::Alignment align) {
     text::TextStyle st = style(look, designPx, color, align);
     st.weight = text::kStrong;
     return st;
 }
 
-int linePitch(const Look& look, double designPx) {
-    static QHash<int, int> cache;  // pitch by pixel size: a pure function of the bundled font, so caching is safe
-    const int px = look.textPx(designPx);
-    auto it = cache.constFind(px);
+int linePitch(const Look& look, double designPx, bool snug) {
+    static QHash<int, int> cache;  // pitch by pixel size (negative: snug): a pure function of the bundled font, so caching is safe
+    text::TextStyle st = text::uiStyle(look.textPx(designPx));
+    st.snug = snug;
+    const int key = snug ? -st.pixelSize : st.pixelSize;
+    auto it = cache.constFind(key);
     if (it != cache.constEnd()) return it.value();
-    const text::LaidText t = text::layoutText(QStringLiteral("ا"), text::uiStyle(px), 1000, 1);
+    const text::LaidText t = text::layoutText(QStringLiteral("ا"), st, 1000, 1);
     const int h = static_cast<int>(t.height());
-    cache.insert(px, h);
+    cache.insert(key, h);
     return h;
 }
 
@@ -109,23 +118,21 @@ void styleLineEdit(QLineEdit* edit, const Look& look, double designPx) {
     edit->setPalette(pal);
 }
 
-namespace {
-/// The lower edge that makes a filled ground look like a button.
-void drawLip(QPainter* p, const Look& look, const QRect& r) {
-    const int h = std::max(2, look.px(5));
-    const int inset = look.px(theme::radius::kMd);
-    p->fillRect(QRect(r.left() + inset, r.bottom() - h + 1, r.width() - 2 * inset, h), look.pal.hairlineBright);
+void drawPressable(QPainter* p, const Look& look, const QRect& r, const QColor& fill, bool focused) {
+    shell::paintPressable(p, r, fill, look.pal.hairlineBright, look.pal.accentBright, look.m.px(theme::radius::kMd), focused, look.px(7));
 }
-}  // namespace
 
 void drawRowGround(QPainter* p, const Look& look, const QRect& r, bool focused, bool pressable) {
+    if (pressable) {
+        drawPressable(p, look, r, focused ? look.pal.primaryDeep : look.pal.bgSurface, focused);
+        return;
+    }
     p->save();
     p->setRenderHint(QPainter::Antialiasing);
     const double rad = look.m.px(theme::radius::kMd);
     p->setPen(Qt::NoPen);
-    p->setBrush(focused ? look.pal.primaryDeep : (pressable ? look.pal.bgSurface : look.pal.bgAlt));
+    p->setBrush(focused ? look.pal.primaryDeep : look.pal.bgAlt);
     p->drawRoundedRect(r, rad, rad);
-    if (pressable) drawLip(p, look, r);
     if (focused) {
         const int w = std::max(6, look.px(kFocusBar));
         p->fillRect(QRect(r.right() - w + 1, r.top(), w, r.height()), look.pal.accentBright);
@@ -151,12 +158,9 @@ void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& la
     if (kind == ButtonKind::Danger) fill = look.pal.danger;
     const bool chosen = kind == ButtonKind::Chosen && enabled;
     if (chosen) fill = look.pal.accent;
-    // one that does nothing now has no ground and no lower edge: its words stay readable, so their colour cannot say it
-    p->setBrush(enabled ? QBrush(fill) : QBrush(Qt::NoBrush));
-    p->setPen(focused ? QPen(chosen ? look.pal.textPrimary : look.pal.accentBright, std::max(4, look.px(7))) : QPen(look.pal.hairline, 1));
-    const int in = focused ? std::max(2, look.px(4)) : 1;
-    p->drawRoundedRect(r.adjusted(in, in, -in, -in), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
-    if (!focused && enabled) drawLip(p, look, r);
+    // one that does nothing now has no ground and a faint edge: its words stay readable, so their colour cannot say it
+    shell::paintPressable(p, r, enabled ? fill : QColor(Qt::transparent), enabled ? look.pal.hairlineBright : look.pal.hairline,
+                          chosen ? look.pal.textPrimary : look.pal.accentBright, look.m.px(theme::radius::kMd), focused, look.px(7));
     drawFit(p, look, r.adjusted(look.px(12), 0, -look.px(12), 0), label, designPx, std::min(designPx, kButtonMinText),
             chosen ? look.pal.bgBase : enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter, focused || chosen);
     p->restore();

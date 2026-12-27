@@ -20,6 +20,7 @@ struct TextStyle {
     Qt::Alignment align = Qt::AlignHCenter;                 ///< within the block width; AlignLeft/AlignRight are PHYSICAL (measured: Qt does not flip them for RTL)
     Qt::LayoutDirection direction = Qt::RightToLeft;        ///< base direction of every paragraph (the app is RTL; the "latin" line is LTR)
     QFont::Weight weight = QFont::Normal;                   ///< Normal, or Bold in the UI family (its own bold file; the reading family has Regular only)
+    bool snug = false;                                      ///< lines without the room for full tashkeel (text/line_box.h): never for a dua, the salawat, a title or typed words
 };
 
 inline TextStyle readingStyle(int pixelSize, QColor color = QColor(0xf5, 0xec, 0xd2)) {

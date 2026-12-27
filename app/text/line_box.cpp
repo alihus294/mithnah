@@ -14,15 +14,15 @@ LineBoxPolicy lineBoxPolicy(const QString& family) {
     return {0.70, 0.35, 0.05};
 }
 
-LineGeometry lineGeometry(const QFont& font) {
+LineGeometry lineGeometry(const QFont& font, bool snug) {
     const QFontMetricsF fm(font);
     const LineBoxPolicy p = lineBoxPolicy(font.family());
     const double px = font.pixelSize() > 0 ? font.pixelSize() : fm.height();
     LineGeometry g;
     g.ascent = fm.ascent();
     g.descent = fm.descent();
-    g.extraTop = p.topEm * px;
-    g.extraBottom = p.bottomEm * px;
+    g.extraTop = snug ? 0 : p.topEm * px;
+    g.extraBottom = snug ? 0 : p.bottomEm * px;
     g.side = p.sideEm * px;
     g.inset = kInkInsetEm * px;
     g.pitch = std::ceil(g.extraTop + g.ascent + g.descent + g.extraBottom);
