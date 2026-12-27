@@ -1086,7 +1086,8 @@ private slots:
         QVERIFY(f.rt->session().flush().ok());
         QVERIFY(!storedPlace().point.has_value());
     }
-    /// The line hides the footer's two buttons; the click that ends it does not turn the page through one of them, and the next click does.
+    /// The first click on a deck that came back ends its line and shows the buttons; neither it nor the second press of a double click turns
+    /// the page through a button nobody saw, and the next click does.
     void theClickThatEndsTheLineDoesNotTurnThePage() {
         restartWithADeckOpen(60 * 1000);
         QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
@@ -1095,12 +1096,13 @@ private slots:
         QVERIFY(s && s->resumedLineShown());
         QTest::mouseMove(s, QPoint(200, 200));
         QTest::mouseMove(s, QPoint(210, 210));
-        QTRY_VERIFY(!s->closeButtonRect().isEmpty());
-        QVERIFY(s->prevButtonRect().isEmpty() && s->nextButtonRect().isEmpty());
+        QVERIFY(!s->chromeVisible() && s->resumedLineShown());   // moving the mouse shows nothing and ends nothing
         const theme::Metrics m = f.rt->host().theme.metrics(s->size());
         const QPoint prev(s->width() - static_cast<int>(m.px(36 + 150)), s->height() - static_cast<int>(m.px(34 + 48)));
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, prev);
         QVERIFY(!s->resumedLineShown());
+        QVERIFY(!s->closeButtonRect().isEmpty());
+        QVERIFY(s->prevButtonRect().isEmpty() && s->nextButtonRect().isEmpty());
         QCOMPARE(st().slideshow().page(), 1);
         QTest::mouseDClick(s, Qt::LeftButton, Qt::NoModifier, prev);   // the second press of a double click, long after the event loop has turned
         QCOMPARE(st().slideshow().page(), 1);

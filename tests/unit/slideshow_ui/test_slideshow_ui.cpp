@@ -76,6 +76,8 @@ class TestSlideshowUi : public QObject {
     slideshow::SlideshowOverlay* ov() { return qobject_cast<slideshow::SlideshowOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow))); }
     int page() { return st().slideshow().page(); }
     QStringList shown() { return st().slideshow().currentPage() ? st().slideshow().currentPage()->lines : QStringList(); }
+    /// A click where no button ever stands: it shows the buttons, or starts their six seconds again.
+    void reveal() { QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(200, 200)); }
 
 private slots:
     void init() { f.rt.reset(); }
@@ -375,27 +377,81 @@ private slots:
     }
 
     // --- chrome ----------------------------------------------------------------------------------------------------------------------
-    void chromeShowsOnMouseActivityAndHidesAfterTenSeconds() {
+    void movingTheMouseShowsNothing() {   // ruling 901
         startWall();
         QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
         auto* o = ov();
         QVERIFY(!o->chromeVisible());
         QVERIFY(o->closeButtonRect().isNull());
-        QCOMPARE(o->chromeTimeoutMs(), 10000);
         QTest::mouseMove(o, QPoint(200, 200));
         QTest::mouseMove(o, QPoint(210, 210));
-        QVERIFY(o->chromeVisible());
-        QVERIFY(!o->closeButtonRect().isNull());
-        o->chromeTimedOut();
+        QMouseEvent move(QEvent::MouseMove, QPointF(300, 300), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(o, &move);
         QVERIFY(!o->chromeVisible());
+        QVERIFY(o->closeButtonRect().isNull() && o->smallerButtonRect().isNull() && o->largerButtonRect().isNull());
+        QVERIFY(o->prevButtonRect().isNull() && o->nextButtonRect().isNull());
+    }
+
+    void theKeyboardDrivesTheDeckWithoutShowingButtons() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        for (int k : {Qt::Key_Left, Qt::Key_Space, Qt::Key_Right, Qt::Key_End, Qt::Key_Home, Qt::Key_B, Qt::Key_B}) {
+            f.key(k);
+            QVERIFY(!ov()->chromeVisible());
+        }
+        f.key(Qt::Key_Left);
+        QCOMPARE(page(), 1);
+        f.key(Qt::Key_Equal, Qt::ControlModifier);
+        f.key(Qt::Key_0, Qt::ControlModifier);
+        QVERIFY(!ov()->chromeVisible());
+    }
+
+    /// The real timer, not a call of the test: six seconds after the last click, and every click starts them again.
+    void aClickShowsTheButtonsForSixSeconds() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        auto* o = ov();
+        QCOMPARE(o->chromeTimeoutMs(), 6000);
+        reveal();
+        QVERIFY(!o->closeButtonRect().isNull());
+        QTest::qWait(3000);
+        reveal();
+        QTest::qWait(4000);   // seven seconds after the first click, four after the second
+        QVERIFY(o->chromeVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!o->chromeVisible(), 4000);
+        QVERIFY(o->closeButtonRect().isNull());
+    }
+
+    void theFirstClickOnlyShowsAndTheSecondPresses() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        auto* o = ov();
+        reveal();
+        const QPoint next = o->nextButtonRect().center();
+        o->chromeTimedOut();
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, next);
+        QVERIFY(o->chromeVisible());
+        QCOMPARE(page(), 0);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, next);
+        QCOMPARE(page(), 1);
+    }
+
+    void aClickOnABlankPageBringsItBack() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        f.key(Qt::Key_B);
+        QVERIFY(st().slideshow().snapshot().blanked);
+        QTest::mouseMove(ov(), QPoint(210, 210));
+        QVERIFY(st().slideshow().snapshot().blanked);
+        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(200, 200));
+        QVERIFY(!st().slideshow().snapshot().blanked);
     }
 
     void clickingTheChromeButtonsCommandsTheState() {
         startWall();
         QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
         auto* o = ov();
-        QTest::mouseMove(o, QPoint(200, 200));
-        QTest::mouseMove(o, QPoint(210, 210));
+        reveal();
         QVERIFY(o->chromeVisible());
         QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->nextButtonRect().center());
         QCOMPARE(page(), 1);
@@ -423,8 +479,7 @@ private slots:
                 o->resize(window);
                 o->chromeTimedOut();
                 const QRect hidden = o->deckTitleRect();
-                QTest::mouseMove(o, QPoint(200, 200));
-                QTest::mouseMove(o, QPoint(210, 210));
+                reveal();
                 QVERIFY(o->chromeVisible());
                 const QRect name = o->deckTitleRect();
                 QCOMPARE(name, hidden);
@@ -446,8 +501,7 @@ private slots:
             for (const QSize& window : {QSize(1280, 720), QSize(1024, 768), QSize(1366, 768), QSize(1920, 1080)}) {
                 auto* o = ov();
                 o->resize(window);
-                QTest::mouseMove(o, QPoint(200, 200));
-                QTest::mouseMove(o, QPoint(210, 210));
+                reveal();
                 const QRect stage = o->geometry().stage;
                 const QVector<QRect> buttons{o->closeButtonRect(), o->smallerButtonRect(), o->largerButtonRect(), o->prevButtonRect(), o->nextButtonRect()};
                 for (int i = 0; i < buttons.size(); ++i) {

@@ -12,8 +12,6 @@ QString pageBadge(int page0, int count) {
     return QStringLiteral("الصفحة %1 من %2").arg(text::arabicIndicNumber(page0 + 1), text::arabicIndicNumber(count));
 }
 QString sourceLine(const QString& source) { return QStringLiteral("المصدر: ") + source; }
-// matches the key map in slideshow_overlay.cpp (RTL: the left arrow is "next")
-QString hint() { return QStringLiteral("السهم الأيسر: التالي · السهم الأيمن: السابق · زر الخروج (\u2066Esc\u2069): إغلاق"); }
 QString close() { return QStringLiteral("إغلاق"); }
 QString fontSmaller() { return QStringLiteral("تصغير الخط"); }
 QString fontLarger() { return QStringLiteral("تكبير الخط"); }
@@ -39,7 +37,7 @@ QString keyFontReset() { return QStringLiteral("حجم الخط الأصلي"); 
 QString keyClose() { return QStringLiteral("إغلاق"); }
 
 QStringList all() {
-    return {pageBadge(2, 12), sourceLine(QStringLiteral("مفاتيح الجنان")), hint(),      close(),
+    return {pageBadge(2, 12), sourceLine(QStringLiteral("مفاتيح الجنان")), close(),
             fontSmaller(),    fontLarger(),                                     fontScaleLabel(1.15), prev(),
             next(),           blankLabel(),     keyNext(),            keyPrev(),
             keyFirst(),       keyLast(),        keyBlank(),           keyFontUp(),          keyFontDown(),
