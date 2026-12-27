@@ -51,7 +51,6 @@ QString tasbihPhraseFallback(int order) {
 }
 QString tasbihProgress() { return QStringLiteral("ثم التسبيح"); }
 
-QString helpTitle() { return QStringLiteral("متابعة الصلاة"); }
 QString keyNext() { return QStringLiteral("الركعة التالية"); }
 QString keyPrev() { return QStringLiteral("الركعة السابقة"); }
 QString keyReset() { return QStringLiteral("العودة إلى الركعة الأولى"); }
@@ -62,7 +61,7 @@ QStringList all() {
     for (Prayer p : {Prayer::Fajr, Prayer::Dhuhr, Prayer::Jumuah, Prayer::Asr, Prayer::Maghrib, Prayer::Isha}) l << prayerName(p) << presetLabel(p) << QStringLiteral("صلاة ") + prayerName(p);
     for (int r = 1; r <= 4; ++r) l << ordinal(r) << progress(r, 4) << rakahCount(r);
     l << modeTrack() << modeDisplay() << imamLabel() << imamPlaceholder() << imamEmptyHint() << imamLine(QStringLiteral("الشيخ محمد"))
-      << prev() << next() << reset() << resetArmed() << close() << tasbihTitleFallback() << times(34) << times(33) << tasbihProgress() << helpTitle() << keyNext() << keyPrev() << keyReset() << keyLast();
+      << prev() << next() << reset() << resetArmed() << close() << tasbihTitleFallback() << times(34) << times(33) << tasbihProgress() << keyNext() << keyPrev() << keyReset() << keyLast();
     for (int i = 1; i <= 3; ++i) l << tasbihPhraseFallback(i);
     return l;
 }

@@ -115,7 +115,7 @@ public:
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
     const shell::KeyMap* keyMap() const override { return open_ ? &keys_ : nullptr; }
-    /// The key table, for the help screen while settings are closed (the live map is a copy of it).
+    /// The key table (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
     /// The value a two-line row draws at the left. The support contact goes through text::contactText (ruling 630); every typed text (the
     /// announcement, the mosque, imam and place names; the imam is a Choice row) through text::keepPhoneNumbers, so a telephone number in it keeps

@@ -51,7 +51,7 @@ protected:
 class LocationOverlay : public shell::Overlay {
     Q_OBJECT
 public:
-    /// The keys of the first screen (the city list), for the help screen while no location screen is open.
+    /// The keys of the first screen (the city list); the live map is a copy of it.
     static const shell::KeyMap& searchKeys();
     enum class Mode { Onboarding, Settings };
     enum class Stage { Search, Confirm, Coords, SkipConfirm, Region };

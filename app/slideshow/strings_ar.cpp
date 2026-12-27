@@ -28,7 +28,6 @@ QString resumedLine() {
         .arg(text::arabicIndicNumber(kResumedGiveBackMs / common::kMsPerMinute));
 }
 
-QString helpTitle() { return QStringLiteral("عرض الأدعية"); }
 QString keyNext() { return QStringLiteral("الصفحة التالية"); }
 QString keyPrev() { return QStringLiteral("الصفحة السابقة"); }
 QString keyFirst() { return QStringLiteral("أول صفحة"); }
@@ -42,7 +41,7 @@ QString keyClose() { return QStringLiteral("إغلاق"); }
 QStringList all() {
     return {pageBadge(2, 12), sourceLine(QStringLiteral("مفاتيح الجنان")), hint(),      close(),
             fontSmaller(),    fontLarger(),                                     fontScaleLabel(1.15), prev(),
-            next(),           blankLabel(),     helpTitle(),          keyNext(),            keyPrev(),
+            next(),           blankLabel(),     keyNext(),            keyPrev(),
             keyFirst(),       keyLast(),        keyBlank(),           keyFontUp(),          keyFontDown(),
             keyFontReset(),   keyClose(),       resumedLine()};
 }

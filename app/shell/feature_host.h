@@ -70,23 +70,11 @@ public:
     void setBuildTime(common::UtcMs buildTime) { buildTime_ = buildTime; }
     common::UtcMs buildTime() const { return buildTime_; }
 
-    /// A key table that help lists while the screen of the feature is closed (its keys cannot be read from a screen that does not exist).
-    /// Each feature registers its own at start; `overlayId` (optional) hides the entry while that screen is open, because the open screen
-    /// shows its live table. `map` is called each time help opens and may return null.
-    struct HelpKeySource {
-        QString title;
-        std::function<const KeyMap*()> map;
-        QString overlayId;
-    };
-    void addHelpSource(const HelpKeySource& source) { helpSources_.push_back(source); }
-    const std::vector<HelpKeySource>& helpSources() const { return helpSources_; }
-
 private:
     std::function<QWidget*(QWidget*)> wallFactory_;
     time::TimeSource* timeSource_ = nullptr;
     std::function<time::TimeSource*(const QString& zone)> timeSourceMaker_;
     common::UtcMs buildTime_{1767225600000LL};   // 2026-01-01T00:00:00Z
-    std::vector<HelpKeySource> helpSources_;
 };
 
 /// One feature module's entry point.
