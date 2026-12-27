@@ -1,5 +1,5 @@
 // Ruling 901: the phone shows the text of the page on the wall, changes its size, and chooses the prayer and the imam, so that the operator need not look at the wall.
-import { test, expect, pairedPage, tab, requireMock, openDeckViaLibrary, waitOutTwoTapGap, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, openDeckViaLibrary, waitOutTwoTapGap, expectNoSidewaysScroll, phoneView } from '../harness/fixtures.mjs';
 import { D } from '../harness/data.mjs';
 
 /** The drawn strings of the page's text, exactly as they are in the document (toHaveText would fold the spaces). */
@@ -251,10 +251,10 @@ test('imam: refused (not_found, busy, internal), the list goes back to what the 
   expect(wall.mock.imamName).toBe('الشيخ أحمد');
 });
 
-for (const [width, height] of [[320, 640], [375, 812], [412, 915]]) {
-  test(`at ${width} px: a dua and the counter open, nothing sideways, the new targets 56 px or more`, async ({ page, wall }) => {
+for (const [width, height, font] of [[320, 640, 100], [375, 812, 100], [412, 915, 100], [320, 640, 200]]) {
+  test(`at ${width} px and ${font} % text: a dua and the counter open, nothing sideways, no word outside its button, the new targets 56 px or more`, async ({ page, wall }) => {
     requireMock(test);
-    await page.setViewportSize({ width, height });
+    await phoneView(page, { width, height, font });
     await openOnCtrl(page, wall);
     wall.mock.pageTextOf = () => ({ heading: '', lines: [MARKED.repeat(3), 'ـ'.repeat(120)] });
     await wall.wallDo('next');
@@ -266,6 +266,7 @@ for (const [width, height] of [[320, 640], [375, 812], [412, 915]]) {
       expect(box.height, id).toBeGreaterThanOrEqual(56);
       expect(box.width, id).toBeGreaterThanOrEqual(56);
     }
+    expect(await page.locator('#panel-ctrl button:visible').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.id || e.textContent))).toEqual([]);
     expect(await page.locator('#ss-text').evaluate((e) => [e.scrollHeight - e.clientHeight, getComputedStyle(e).overflowY]), 'no scrolling box of its own').toEqual([0, 'visible']);
   });
 }

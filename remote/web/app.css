@@ -87,12 +87,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 #ss-next, #tr-next { min-height: 72px; }
 
 .row { display: flex; gap: 10px; margin-top: 10px; }
-/* the prayers, two to a row; tall enough for the armed sentence, so that arming moves nothing */
-.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* the prayers, two to a row on a phone (one at large text); tall enough for the armed sentence, so that arming moves nothing */
+.pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); gap: 6px; }
 .pick .btn { min-height: 76px; line-height: 1.35; }
 .pick .btn.armed { background: var(--danger-fill); border-color: var(--danger); color: var(--ink); }
-.row--font { align-items: center; }
-.row--font .btn { padding-inline: 4px; }
+.row--font { align-items: center; flex-wrap: wrap; }   /* large text: a button goes under, its words stay inside it */
+.row--font .btn { padding-inline: 4px; min-width: min-content; }
 #ss-font { font-weight: 700; min-width: 3em; text-align: center; }
 .row--wrap { flex-wrap: wrap; margin: 12px 14px; }
 .row--seg { gap: 6px; }
@@ -178,7 +178,7 @@ ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) *
 .btn[aria-busy="true"], .item[aria-busy="true"] { opacity: 0.55; }
 
 /* the page on the wall, as the wall cut it (ruling 901): every line whole, in the page's own font, scrolling with the page */
-.pagetext { font-size: var(--fs-title); line-height: 2; text-align: center; white-space: pre-wrap; overflow-wrap: break-word; }
+.pagetext { font-size: var(--fs-title); line-height: 2; text-align: center; white-space: pre-wrap; text-wrap: balance; overflow-wrap: break-word; }
 .pagetext > div { margin-bottom: 8px; }
 .pagetext .pagetext__h { font-weight: 700; }
 .pagetext .pagetext__s { font-size: var(--fs-body); color: var(--soft); }

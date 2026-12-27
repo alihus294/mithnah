@@ -25,6 +25,7 @@ carry no query string (the server answers a query string with 400). Size: 149,62
   Coming back to the page (visibility, `online`) probes the socket with `state.get` and replaces it if it stays silent for 4 s.
 - State: pushes are applied per topic by `rev`; a snapshot applies to a topic when `rev >= lastRev`; a new `epoch` resets all three.
 - Destructive actions (end slideshow, close/reset tracker, clear announcement, forget this phone) need two taps; close and reset carry `ifRev`.
+- Ruling 901, on the controls tab: the text of the page on the wall (`pageText`, each string as it came, `textContent`, never trimmed), the text size, the prayer of the open counter and the imam from the wall's list. «الجمعة» is offered on the wall's Friday, when the wall has no date, or when it is the one chosen. Another prayer takes two taps once the count is past the first rakah. A control that waits for its command is `aria-disabled`, so it keeps the focus.
   Blank always sends an explicit `on`. Navigation does not carry `ifRev` (a double tap must not produce a conflict).
 - Text is shown with `textContent` only. Free text is cleaned of the code points WallText refuses (bidi marks, zero-width, controls) and trimmed
   before sending; the wall stays the judge of the rest.
