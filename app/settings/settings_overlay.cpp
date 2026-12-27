@@ -340,7 +340,7 @@ SettingsOverlay::Fit SettingsOverlay::fit() const {
         const QVector<Row> rows = model_.rows(tab_);
         const Layout l = computeLayout(rows, look, {0, true});
         int top = -1, bottom = -1;
-        for (int i = 0; i < rows.size() && i < l.rows.size(); ++i) {
+        for (int i = 0; i < rows.size() && i < static_cast<int>(l.rows.size()); ++i) {
             if (rows[i].id == QLatin1String("update.status")) top = l.rows[i].rect.top();
             if (top >= 0 && rows[i].id.startsWith(QLatin1String("update."))) bottom = l.rows[i].rect.bottom();
         }
@@ -1452,9 +1452,9 @@ void SettingsOverlay::resizeEvent(QResizeEvent*) {
 
 QRect SettingsOverlay::followedArea(const Layout& l, const QVector<Row>& rows) const {
     const int i = focusPlace(rows);
-    if (i < 0 || i >= l.rows.size()) return QRect();
+    if (i < 0 || i >= static_cast<int>(l.rows.size())) return QRect();
     QRect r = l.rows[i].rect;
-    if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
+    if (rows[i].id != focusId_) r = r.united(l.rows.back().rect);   // the update's line: with the button that may stand under it
     return r;
 }
 
@@ -1464,7 +1464,7 @@ QRect SettingsOverlay::followedShape(const Layout& l, const QVector<Row>& rows) 
     // The top is counted from the top of the update's status line: a row that comes in (or goes) above the update panel moves the whole panel down (up) the
     // list and changes neither the height nor this top, so it does not bring the list back; a line of the panel that wraps, or the wait line that takes the
     // button's place, changes one of them and does (1.0.4 row 38).
-    for (int i = 0; i < rows.size() && i < l.rows.size(); ++i)
+    for (int i = 0; i < rows.size() && i < static_cast<int>(l.rows.size()); ++i)
         if (rows[i].id == QLatin1String("update.status")) return r.translated(0, -l.rows[i].rect.top());
     return r;
 }

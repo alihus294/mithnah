@@ -5139,7 +5139,7 @@ private slots:
     }
 
     // Rulings 675-677: after a restart, and when Windows' UTC moved meanwhile, core gives no wallBeforeChange; the question still reads and fits
-    // without the line «كان الوقت قبل التغيير ...», in both forms (one time, two times) and at every text size.
+    // without the line «كان الوقت ...», in both forms (one time, two times) and at every text size.
     void theZoneChangedQuestionReadsAndFitsWithoutTheLineOfTheTimeBefore_data() {
         QTest::addColumn<bool>("withWindows");
         QTest::addColumn<QByteArray>("textSizeName");
@@ -6377,8 +6377,8 @@ private slots:
         }
     }
 
-    /// E-5: with no paired phone the step «من جوال مقترن» cannot be followed; its place has the button that opens the pairing screen. Once a phone is paired
-    /// the step is back. A zone warning alone is not mended from a phone: no button there.
+    /// E-5: with no paired phone the step «من جوال مقترن» cannot be followed; the tab says nothing of phones. Once a phone is paired
+    /// the step is back. A zone warning alone is not mended from a phone: no word of it there.
     void withNoPairedPhoneTheTimeTabLeavesThePhoneStepOut() {
         SettingsFixture f;
         f.startSettings();
@@ -6513,6 +6513,31 @@ private slots:
         for (const Row& r : rows) QVERIFY2(r.hint != str(Str::TimeStepPhone), "a zone warning is not mended from a phone");
         f.key(Qt::Key_Return);   // the tab opens on the launcher: the thing there is to do
         QCOMPARE(launches, 1);
+    }
+
+    /// The Windows note opens a row under the pointer: the second press of a double click presses no step, and a second later the steps work again.
+    void afterTheWindowsButtonTheStepsWaitASecond() {
+        SettingsFixture f;
+        f.startSettings();
+        int launches = 0;
+        f.hub->services.openWindowsTime = [&launches] {
+            ++launches;
+            return true;
+        };
+        f.clock.setOsOffsetSeconds(0);
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        f.guardRuns = true;
+        f.guardNowMs += kClickGuardMs;
+        s->activateRow(QStringLiteral("time.open"));
+        s->activateRow(QStringLiteral("time.open"));
+        QCOMPARE(launches, 1);
+        f.guardNowMs += kClickGuardMs;
+        s->activateRow(QStringLiteral("time.open"));
+        QCOMPARE(launches, 2);
     }
 
     void aDoubtShowsThePhoneStepTheLauncherTheNoteAndThenTheReturnToYesInThatOrder() {

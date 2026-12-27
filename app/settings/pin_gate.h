@@ -35,7 +35,7 @@ struct GateStatus {
 QString messageForPinResult(const security::PinResult& result, const QString& supportContact = QString());
 
 /// What a prompt says while the store cannot be used (shell::secretsUnavailableMessage; empty when it can). For a security file that cannot be read the first line
-/// names the file and what to press: the wall does not say it, the prompt does.
+/// names the file and what to press: the wall does not say it, the settings' and the pairing's prompts do (the quit dialog keeps the catalogue's title).
 QString unusableStoreMessage(security::SecretsStore* secrets, const QString& supportContact);
 
 class PinGate {

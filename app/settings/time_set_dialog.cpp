@@ -290,7 +290,7 @@ TimeSetDialog::Layout TimeSetDialog::computeLayout() const {
                     continue;
                 }
                 l.caption[i] = QRect(x, top, col, captionH);
-                l.plus[i] = QRect(row.left(), row.top(), target, valueH);   // at the left, as in the settings, where the Left key adds
+                l.plus[i] = QRect(row.left(), row.top(), target, valueH);   // at the left, as in the settings (there the Left key adds; here Up does)
                 l.minus[i] = QRect(row.right() + 1 - target, row.top(), target, valueH);
                 l.item[i] = row.adjusted(target + look.px(6), 0, -target - look.px(6), 0);
             }

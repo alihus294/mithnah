@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <vector>
 
 #include "settings/click_guard.h"
 #include "settings/dialogs.h"
@@ -153,7 +154,7 @@ private:
         bool large = true;
         QRect side, title, subtitle, close, viewport, footer;
         QRect tabs[kTabCount];
-        QVector<RowGeom> rows;
+        std::vector<RowGeom> rows;   ///< not a QVector: gcc 11 and later take its append for an overflow (-Wstringop-overflow)
         QVector<QRect> groups;   ///< content coordinates
         int band = 0;            ///< the height of the line of «إغلاق»
         int contentHeight = 0;

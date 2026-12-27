@@ -315,10 +315,6 @@ private:
     void addTimeRows(QVector<Row>& rows, int timeFit) const;
     TimePort* port() const;   ///< the override, else the real source of the app (null without one)
     bool shownTimeMoved(const time::TimeReading& now) const;
-    public:
-    /// "٢٠٢٦/١٢/١٢ ٠٩:٣٠" (Arabic-Indic digits, isolated left-to-right); without the time when `withTime` is false.
-
-private:
 
     ModelEnv env_;
     std::optional<ClockView> clock_;
