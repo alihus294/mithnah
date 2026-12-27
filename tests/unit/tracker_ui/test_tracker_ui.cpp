@@ -69,6 +69,13 @@ class TestTrackerUi : public QObject {
         QVERIFY(ov());
     }
     void click(const QRect& r) { QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, r.center()); }
+    /// The second press of «إعادة» does not count before a second has passed.
+    static void waitForTheSecondPress() { QTest::qWait(tracker::kResetGuardMs + 50); }
+    void resetByHome() {
+        f.key(Qt::Key_Home);
+        waitForTheSecondPress();
+        f.key(Qt::Key_Home);
+    }
     void wake() {
         QTest::mouseMove(ov(), QPoint(5, 5));
         QTest::mouseMove(ov(), QPoint(9, 9));
@@ -138,7 +145,7 @@ private slots:
         QCOMPARE(snap().rakah, 3);
         f.key(Qt::Key_PageUp);
         QCOMPARE(snap().rakah, 2);
-        f.key(Qt::Key_Home);
+        resetByHome();
         QCOMPARE(snap().rakah, 1);
         f.key(Qt::Key_Right);   // at the first rakah: nothing
         QCOMPARE(snap().rakah, 1);
@@ -154,10 +161,10 @@ private slots:
         f.key(Qt::Key_Right);
         QCOMPARE(snap().phase, Phase::Rakah);
         QCOMPARE(snap().rakah, 2);
-        f.key(Qt::Key_Home);
+        resetByHome();
         f.key(Qt::Key_End);
         QCOMPARE(snap().phase, Phase::Tasbih);
-        f.key(Qt::Key_Home);
+        resetByHome();
         QCOMPARE(snap().phase, Phase::Rakah);
         QCOMPARE(snap().rakah, 1);
     }
@@ -380,10 +387,76 @@ private slots:
         click(ov()->prevRect());
         QCOMPARE(snap().rakah, 2);
         click(ov()->resetRect());
+        waitForTheSecondPress();
+        click(ov()->resetRect());
         QCOMPARE(snap().rakah, 1);
         click(ov()->closeRect());
         QVERIFY(!ov());
         QVERIFY(!snap().open);
+    }
+
+    /// Finding 22: in the middle of a prayer one press never sends the count back.
+    void goingBackToTheFirstRakahTakesTwoPresses() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Left);
+        click(ov()->resetRect());
+        QVERIFY(ov()->resetArmed());
+        QCOMPARE(snap().rakah, 3);
+        click(ov()->resetRect());   // a double click
+        QVERIFY(ov()->resetArmed());
+        QCOMPARE(snap().rakah, 3);
+        waitForTheSecondPress();
+        click(ov()->resetRect());
+        QVERIFY(!ov()->resetArmed());
+        QCOMPARE(snap().rakah, 1);
+
+        // any other press disarms it: a button, a key, the phone, the controls hiding
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Left);
+        click(ov()->resetRect());
+        click(ov()->prevRect());
+        QVERIFY(!ov()->resetArmed());
+        QCOMPARE(snap().rakah, 2);
+        click(ov()->resetRect());
+        f.key(Qt::Key_Left);
+        QVERIFY(!ov()->resetArmed());
+        QCOMPARE(snap().rakah, 3);
+        click(ov()->resetRect());
+        QVERIFY(st().trackerPrev().accepted());
+        QVERIFY(!ov()->resetArmed());
+        click(ov()->resetRect());
+        ov()->chromeTimedOut();
+        QVERIFY(!ov()->resetArmed());
+        QCOMPARE(snap().rakah, 2);
+
+        // Home is the same button: it shows itself armed, and a held one is one press
+        f.sendKey(QEvent::KeyPress, Qt::Key_Home, false);
+        QVERIFY(ov()->chromeVisible());
+        QVERIFY(ov()->resetArmed());
+        waitForTheSecondPress();
+        f.repeatKey(Qt::Key_Home);
+        f.sendKey(QEvent::KeyRelease, Qt::Key_Home, false);
+        QCOMPARE(snap().rakah, 2);
+        f.key(Qt::Key_Home);
+        QCOMPARE(snap().rakah, 1);
+    }
+
+    /// Finding 22: «إعادة» is not beside «السابق», has room for its armed words at every text size, and nothing on the row overlaps.
+    void theResetButtonStandsAwayAndHoldsItsArmedWords() {
+        startWall();
+        openTracker();
+        for (const char* size : {"normal", "large", "x-large"}) {
+            QVERIFY(f.rt->config().update([&](config::Config& c) { c.textSize = QLatin1String(size); }).ok());
+            wake();
+            const QRect next = ov()->nextRect(), prev = ov()->prevRect(), imam = ov()->imamCombo()->geometry(), reset = ov()->resetRect(), mode = ov()->modeRect();
+            QVERIFY2(next.right() < prev.left() && prev.right() < imam.left() && imam.right() < reset.left() && reset.right() < mode.left(), size);
+            const int px = static_cast<int>(f.rt->theme().metrics(ov()->size()).textPx(theme::type::kBody));
+            const text::LaidText t = text::layoutText(tracker::strings::resetArmed(), text::uiStyle(px), 4000, 1);
+            QVERIFY2(t.lineWidth(0) + 2 * t.lineInset(0) <= reset.width(), size);
+        }
     }
 
     // --- tasbih -------------------------------------------------------------------------------------------------------------------------------------

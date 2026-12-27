@@ -80,6 +80,7 @@ TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     });
     connect(d_.state, &appstate::AppState::changed, this, [this](int topic, qint64) {
         if (topic == static_cast<int>(appstate::Topic::Tracker)) {
+            disarmReset();
             applyChromeVisibility();
             update();
         }
@@ -87,6 +88,7 @@ TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     connect(d_.config, &config::ConfigStore::changed, this, [this] { refreshImam(); });
     connect(d_.theme, &theme::ThemeController::changed, this, [this] {
         restyle();
+        applyChromeVisibility();
         update();
     });
     restyle();
@@ -173,10 +175,38 @@ QVector<Prayer> TrackerOverlay::shownPresets() const {
 
 // ---- commands -----------------------------------------------------------------------------------------------------------------------------
 
+bool TrackerOverlay::handleKey(QKeyEvent* event) {
+    if (event->isAutoRepeat() && helpKeys().actionFor(event) == QLatin1String("reset")) return true;   // a held Home is one press, not two
+    return shell::Overlay::handleKey(event);
+}
+
+/// The first press arms the button, the second goes back to the first rakah, as on the phone.
+void TrackerOverlay::pressReset() {
+    if (d_.state->tracker().snapshot().displayOnly) return;
+    showChrome();
+    if (!resetArmed_) {
+        resetArmed_ = true;
+        resetArmedAt_.start();
+    } else if (resetArmedAt_.elapsed() >= kResetGuardMs) {
+        disarmReset();
+        d_.state->trackerReset();
+    }
+}
+
+void TrackerOverlay::disarmReset() {
+    if (!resetArmed_) return;
+    resetArmed_ = false;
+    update();
+}
+
 bool TrackerOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("reset")) {
+        pressReset();
+        return true;
+    }
+    disarmReset();
     if (a == QLatin1String("next")) d_.state->trackerNext();
     else if (a == QLatin1String("prev")) d_.state->trackerPrev();
-    else if (a == QLatin1String("reset")) d_.state->trackerReset();
     else if (a == QLatin1String("last")) d_.state->trackerLast();
     else return false;
     return true;
@@ -196,6 +226,7 @@ bool TrackerOverlay::requestClose() {
 }
 
 void TrackerOverlay::chooseImam(const QString& name) {
+    disarmReset();
     if (name == currentImam()) {
         setFocus();
         return;
@@ -233,14 +264,15 @@ void TrackerOverlay::restyle() {
     const theme::Palette& pal = d_.theme->palette();
     const theme::Metrics m = d_.theme->metrics(size().isEmpty() ? QSize(1280, 720) : size());
     const QFont f = text::makeFont(text::uiStyle(static_cast<int>(m.textPx(kControlPx))));
-    imam_->setFont(f);
     imam_->view()->setFont(f);
     auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
-    imam_->setStyleSheet(QStringLiteral("QComboBox { background: %1; color: %2; border: none; border-bottom: 2px solid %3; padding: 2px 14px; }"
+    // the ground and the edge of the buttons beside it (shell::paintPressable)
+    imam_->setStyleSheet(QStringLiteral("QComboBox { background: %6; color: %2; border: 2px solid %3; border-radius: %7px; padding: 0px 12px; }"
                                         "QComboBox::drop-down { border: none; width: 0px; }"
                                         "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %1; "
                                         "border: 2px solid %3; outline: 0; }")
-                             .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent)));
+                             .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent), css(pal.bgSurface))
+                             .arg(static_cast<int>(m.px(theme::radius::kMd))));
 }
 
 // ---- chrome ------------------------------------------------------------------------------------------------------------------------------
@@ -258,13 +290,22 @@ void TrackerOverlay::chromeTimedOut() {
         return;
     }
     chromeVisible_ = false;
+    disarmReset();
     applyChromeVisibility();
     update();
 }
 
 void TrackerOverlay::applyChromeVisibility() {
     const bool show = chromeVisible_ && !imamEmpty_;
-    if (show) imam_->setGeometry(layout().imam);
+    if (show) {
+        const QRect r = layout().imam;
+        imam_->setGeometry(r);
+        // a long name shrinks to its place, as every label here: the list would cut it
+        const theme::Metrics m = d_.theme->metrics(size());
+        const int px = static_cast<int>(m.textPx(kControlPx));
+        const text::FitResult fit = text::fitToBox(imam_->currentText(), text::uiStyle(px), QSizeF(r.width() - 28, 10.0 * px), 14, px, 1);
+        imam_->setFont(text::makeFont(text::uiStyle(fit.pixelSize)));
+    }
     imam_->setVisible(show);
 }
 
@@ -294,6 +335,11 @@ void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
     const QPoint pt = e->pos();
     const Layout l = layout();
     const bool tracking = !d_.state->tracker().snapshot().displayOnly;
+    if (tracking && l.reset.contains(pt)) {
+        pressReset();
+        return;
+    }
+    disarmReset();
     if (l.close.contains(pt)) {
         d_.state->trackerClose();
     } else if (l.mode.contains(pt)) {
@@ -302,8 +348,6 @@ void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
         d_.state->trackerNext();
     } else if (tracking && l.prev.contains(pt)) {
         d_.state->trackerPrev();
-    } else if (tracking && l.reset.contains(pt)) {
-        d_.state->trackerReset();
     } else {
         const QVector<Prayer> shown = shownPresets();
         for (int i = 0; i < shown.size(); ++i)
@@ -347,12 +391,16 @@ TrackerOverlay::Layout TrackerOverlay::layout() const {
     l.close = QRect(static_cast<int>(m.px(36)), static_cast<int>(m.px(36)), static_cast<int>(m.px(250)), static_cast<int>(m.px(84)));
     const int modeW = static_cast<int>(m.px(330));
     l.mode = QRect(width() - margin - modeW, rowY, modeW, ctl);
-    const int btnW = static_cast<int>(m.px(200));
+    // «إعادة» stands away from «التالي» and «السابق» (finding 22): the imam list is between them
+    const int btnW = static_cast<int>(m.px(260)), btnGap = static_cast<int>(m.px(24));
     l.next = QRect(margin, rowY, btnW, ctl);
-    l.prev = QRect(l.next.right() + gap, rowY, btnW, ctl);
-    l.reset = QRect(l.prev.right() + gap, rowY, static_cast<int>(m.px(170)), ctl);
-    const int imamLeft = l.reset.right() + gap;
-    l.imam = QRect(imamLeft, rowY, std::max(50, l.mode.left() - gap - imamLeft), ctl);
+    l.prev = QRect(l.next.right() + btnGap, rowY, btnW, ctl);
+    // as wide as its armed label, so that nothing moves when it is armed
+    const text::LaidText armed = text::layoutText(strings::resetArmed(), text::uiStyle(smallPx), 100.0 * smallPx, 1);
+    const int resetW = static_cast<int>(std::ceil(armed.lineWidth(0) + 2 * armed.lineInset(0) + m.px(32)));
+    l.reset = QRect(l.mode.left() - btnGap - resetW, rowY, resetW, ctl);
+    const int imamLeft = l.prev.right() + btnGap;
+    l.imam = QRect(imamLeft, rowY, std::max(50, l.reset.left() - btnGap - imamLeft), ctl);
 
     l.hero = QRect(margin, y + gap, inner, std::max(0, barTop - gap - (y + gap)));
     return l;
@@ -451,33 +499,34 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     }
 
     if (!chromeVisible_) return;
-    // words on the plain ground, no box: the chosen one is highlighted and bold, one that does nothing now is faint
+    // one shape for everything that is pressed; the chosen one is highlighted and bold
     auto labelPx = [&](const QString& label, const QSizeF& box, bool active) {
         text::TextStyle st = text::uiStyle(controlPx);
         if (active) st.weight = text::kStrong;
         return text::fitToBox(label, st, box, 14, controlPx, 1).pixelSize;
     };
-    auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int leftPad = 0, int rightPad = 0, int px = 0) {
+    auto button = [&](const QRect& r, const QString& label, bool active, int leftPad = 0, int rightPad = 0, int px = 0) {
+        shell::paintPressable(&p, r, pal.bgSurface, pal.hairlineBright, pal.accentBright, m.px(theme::radius::kMd), false, 0);
         const QRectF box(r.adjusted(leftPad, 0, -rightPad, 0));
-        text::TextStyle st = text::uiStyle(px > 0 ? px : labelPx(label, box.size(), active), !enabled ? pal.textFaint : active ? pal.accentText : pal.textPrimary);
+        text::TextStyle st = text::uiStyle(px > 0 ? px : labelPx(label, box.size(), active), active ? pal.accentText : pal.textPrimary);
         if (active) st.weight = text::kStrong;
         centred(label, box, st);
     };
     const QVector<Prayer> shown = shownPresets();
     int presetPx = controlPx;   // one size for the row
     for (int i = 0; i < shown.size(); ++i) presetPx = std::min(presetPx, labelPx(strings::presetLabel(shown[i]), QSizeF(l.presets[i].size()), true));
-    for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, 0, 0, presetPx);
+    for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], 0, 0, presetPx);
     const bool tracking = !s.displayOnly;
-    button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking, true);
+    button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking);
     if (tracking) {   // display only counts nothing: these three would do nothing, so they are not there
         const int chevW = static_cast<int>(l.next.height() * 0.7) + 8;
-        button(l.next, strings::next(), false, true, chevW, 0);   // the chevron sits at the left edge
-        button(l.prev, strings::prev(), false, true, 0, chevW);   // and at the right edge
-        button(l.reset, strings::reset(), false, true);
+        button(l.next, strings::next(), false, chevW, 0);   // the chevron sits at the left edge
+        button(l.prev, strings::prev(), false, 0, chevW);   // and at the right edge
+        button(l.reset, resetArmed_ ? strings::resetArmed() : strings::reset(), false);
         chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, pal.textPrimary);
         chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, pal.textPrimary);
     }
-    button(l.close, strings::close(), false, true);
+    button(l.close, strings::close(), false);
     if (imamEmpty_) {
         fitted(strings::imamEmptyHint(), QRectF(l.imam), 14, controlPx, pal.textMuted, false, 2);
     }

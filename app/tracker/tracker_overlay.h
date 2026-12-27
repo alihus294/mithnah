@@ -7,14 +7,16 @@
 //   display only   the prayer name and the imam, nothing to track (a prayer in progress shown to the hall)
 //
 // Keys (offered by the router when no text field and no focused control has the keyboard; also what help prints):
-//   Left, PageDown, Space   next        Right, PageUp   previous        Home   back to the first rakah        End   to the tasbih
+//   Left, PageDown, Space   next        Right, PageUp   previous        Home   back to the first rakah (two presses)        End   to the tasbih
 //   Esc closes (requestClose -> AppState); F5 (shell) toggles.
 // Chrome (presets, mode, imam, prev/next/reset, close top left where the clock is otherwise) shows on mouse or touch activity and hides after 10 s; it stays while the imam list is
-// open. Everything on it is mouse-only (Qt::NoFocus), so a control can never own Space or the arrows (old defect 3: after choosing an imam the
+// open. Going back to the first rakah takes two presses, by its button or by Home: the first arms it, the second acts, and any other press disarms it.
+// Everything on it is mouse-only (Qt::NoFocus), so a control can never own Space or the arrows (old defect 3: after choosing an imam the
 // <select> kept focus and ate the arrow keys).
 #pragma once
 
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QTimer>
 
 #include <functional>
@@ -33,6 +35,8 @@
 namespace mithnah::tracker {
 
 inline constexpr int kChromeHideMs = 10000;
+/// The second press of «إعادة» counts from here on: a double click must not send the count back.
+inline constexpr int kResetGuardMs = 1000;
 
 struct TrackerDeps {
     appstate::AppState* state = nullptr;
@@ -53,6 +57,7 @@ public:
     const shell::KeyMap* keyMap() const override { return &keys_; }
     /// The key table, for the help screen while the tracker is closed (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
+    bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;
     void aboutToOpen() override;
     /// Commands AppState to close the tracker; the overlay is removed by the manager or by the feature reacting to the state change.
@@ -84,6 +89,7 @@ public:
     QRect prevRect() const;
     QRect nextRect() const;
     QRect resetRect() const;
+    bool resetArmed() const { return resetArmed_; }
     QRect closeRect() const;
     /// The imam picked from the list: writes config.imamName; on failure shows the error and puts the previous choice back.
     void chooseImam(const QString& name);
@@ -103,6 +109,8 @@ private:
     };
     Layout layout() const;
     void showChrome();
+    void pressReset();
+    void disarmReset();
     void refreshImam();
     void applyChromeVisibility();
     void restyle();
@@ -114,6 +122,8 @@ private:
     QTimer chromeTimer_;
     wall::CornerClock clock_{[this] { update(); }};
     bool chromeVisible_ = true;
+    bool resetArmed_ = false;   ///< «إعادة» was pressed once
+    QElapsedTimer resetArmedAt_;
     QComboBox* imam_;
     bool imamEmpty_ = false;   ///< the roster has no names (the hint is shown instead of the list)
     bool refreshing_ = false;
