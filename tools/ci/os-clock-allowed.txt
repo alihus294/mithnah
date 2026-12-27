@@ -37,9 +37,6 @@ core/diagnostics/export.cpp | raw | 2 | the stamp of the support file lies besid
 app/settings/settings_model.h | raw | 1 | the stamps of the exports; secrets.json is stamped with this clock (ruling 622)
 app/settings/settings_model.cpp | raw | 3 | the stamps of the exports; the last contact of a phone is the difference between the two clocks (ruling 622)
 app/settings/settings_overlay.cpp | raw | 1 | hands the model its two clocks
-app/library/library_service.h | raw | 1 | the stamp of the own items' export
-app/library/library_service.cpp | raw | 1 | the stamp of the own items' export
-app/library/library_wiring.cpp | raw | 1 | hands the service its two clocks
 
 # --- measuring and testing ---
 app/shell/run_probe.cpp | raw | 2 | the lateness of a timer on this PC; there may be no host and no time source

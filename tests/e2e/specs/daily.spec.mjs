@@ -160,6 +160,8 @@ test('P-M4: a toast, neutral or error, leaves the prayer follow-up buttons clear
   await page.setViewportSize({ width: 360, height: 740 });
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
+  await page.click('#tr-open');
+  await expect(page.locator('#tr-next')).toBeVisible();
   for (const end of [false, true]) {
     await page.click('#btn-refresh');
     await expect(page.locator('#toast')).toHaveClass(/show/);
@@ -310,13 +312,32 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
+// Finding 29: the counter's rows come under the finger that pressed «فتح»: the second half of a double tap does nothing.
+test('finding 29: a press right after the counter opens is ignored, and «فتح» is dimmed while it is open', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  await page.evaluate(() => {                               // pressed in the same instant as the rows come
+    new MutationObserver((_, o) => { o.disconnect(); document.getElementById('tr-next').click(); }).observe(document.getElementById('tr-controls'), { attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.click('#tr-open');
+  await expect(page.locator('#tr-next')).toBeVisible();
+  await expect(page.locator('#tr-open')).toBeDisabled();
+  await page.waitForTimeout(750);
+  expect(wall.mock.tracker.rakah).toBe(1);
+  await page.click('#tr-next');
+  await expect.poll(() => wall.mock.tracker.rakah).toBe(2);
+  wall.mock.wallTracker((t) => { t.displayOnly = true; });
+  await expect(page.locator('#tr-open')).toBeEnabled();
+});
+
 // UX-C18: when the dua's buttons leave, the prayer card moves up under the finger.
 test('UX-C18: a press right after the dua closes does not move the prayer card', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
   await page.click('#tr-open');
-  await expect(page.locator('#tr-next')).toBeEnabled();
+  await expect(page.locator('#tr-next')).toBeVisible();
   await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
   await expect(page.locator('#ss-controls')).toBeVisible();

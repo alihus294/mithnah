@@ -851,6 +851,7 @@
       if (t.displayOnly) txt += ' (عرض فقط)';
     }
     $('tr-status').textContent = txt;
+    setBtn('tr-open', !(open && !t.displayOnly));   // open already: nothing to press; from «عرض فقط» it is the way back
     if ($('tr-controls').hidden === open) {                                  // as the dua's: a closed counter shows «فتح» and the rakah choice only
       $('tr-controls').hidden = !open;
       $('tr-close').hidden = !open;
