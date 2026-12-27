@@ -252,9 +252,9 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
 
 SettingsOverlay::Fit SettingsOverlay::fit() const {
-    if (!open_ || (tab_ != Tab::Time && tab_ != Tab::Advanced)) return {0, true};
+    if (!open_ || (tab_ != Tab::Time && tab_ != Tab::Update)) return {0, true};
     const kit::Look look(&host_.theme, window()->size());
-    if (tab_ == Tab::Advanced) {
+    if (tab_ == Tab::Update) {
         // The update's status line, the line under it and its button are read together: where the large sizes make them higher than the list, the close ones.
         // This hangs on the rows that are there, never on the focus, so the size does not change as the focus moves.
         const QVector<Row> rows = model_.rows(tab_);

@@ -223,7 +223,7 @@ private:
     PinEntryPanel* panel_;
     GateStatus gate_status_;
     bool open_ = false;
-    Tab tab_ = Tab::Basics;
+    Tab tab_ = Tab::Mosque;
     QString focusId_;
     /// The buttons that confirm a time wait after the tab found the time moved, or its screen changed or came back under the operator (rulings 735, 890).
     ClickGuard timeGuard_{{ClickGuard::Counts::FromHold, ClickGuard::SafeAnswer::Waits, ClickGuard::Refusal::StartsAgain}};

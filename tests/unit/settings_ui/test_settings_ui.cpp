@@ -400,7 +400,7 @@ private slots:
         m.unlock();
         auto ids = [&m] {
             QStringList out;
-            for (const Row& r : m.rows(Tab::Advanced)) out << r.id;
+            for (const Row& r : m.rows(Tab::Backup)) out << r.id;
             return out;
         };
         QVERIFY(f.cfg().config().features.configBackup);
@@ -425,7 +425,7 @@ private slots:
         m.unlock();
         int n = 0;
         bool on = false;
-        for (const Row& r : m.rows(Tab::Advanced))
+        for (const Row& r : m.rows(Tab::Update))
             if (r.id == QLatin1String("update.auto")) {
                 ++n;
                 QCOMPARE(r.kind, RowKind::Toggle);
@@ -459,7 +459,7 @@ private slots:
         QVERIFY(m.toggle(QStringLiteral("update.auto")).ok());
         QVERIFY(f.cfg().undoList().size() >= 10);
         int items = 0;
-        for (const Row& r : m.rows(Tab::Advanced))
+        for (const Row& r : m.rows(Tab::Backup))
             if (r.id.startsWith(QLatin1String("undo.item."))) ++items;
         QCOMPARE(items, 10);
     }
@@ -649,7 +649,7 @@ private slots:
 
     // ---- ruling 152: a place is written for the operator, never as an id, a code or Latin digits --------------------------------------------
 
-    void aNamedPlaceShowsItsNameOnlyAndTheZoneAndAngleLiveInTheAdvancedPart() {   // rulings 152 and 204
+    void aNamedPlaceShowsItsNameOnlyAndTheZoneAndAngleLiveUnderThePlace() {   // rulings 152 and 204
         qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
         SettingsFixture f;
         f.startSettings();
@@ -669,29 +669,29 @@ private slots:
                 if (r.id == QLatin1String(id)) return &r;
             return nullptr;
         };
-        QVERIFY2(!find(Tab::Location, "loc.coords"), "a named place shows no coordinates");
-        QVERIFY2(!find(Tab::Location, "loc.zone"), "the zone is not on the location tab");
+        QVERIFY2(!find(Tab::Place, "loc.coords"), "a named place shows no coordinates");
+        QVERIFY2(!find(Tab::Phones, "loc.zone") && !find(Tab::Backup, "loc.zone") && !find(Tab::Update, "loc.zone"), "the zone is under the place only");
         for (const Row& r : m.rows(Tab::Prayer)) QVERIFY2(!r.value.contains(QStringLiteral("°")) && !r.label.contains(QStringLiteral("°")), qPrintable(r.id));
-        const Row* zone = find(Tab::Advanced, "loc.zone");
+        const Row* zone = find(Tab::Place, "loc.zone");
         QVERIFY(zone);
         QCOMPARE(zone->label, QStringLiteral("المنطقة الزمنية"));
         QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
-        const Row* angle = find(Tab::Advanced, "method.angle");
+        const Row* angle = find(Tab::Place, "method.angle");
         QVERIFY(angle);
         QVERIFY2(angle->value.contains(QStringLiteral("١٨°")), qPrintable(angle->value));
-        for (const Row& r : m.rows(Tab::Advanced)) {
+        for (const Row& r : m.rows(Tab::Place)) {
             QVERIFY2(!r.value.contains(QLatin1String("Asia/")) && !r.value.contains(QLatin1String("Baghdad")), qPrintable(r.id));
             if (r.id == QLatin1String("loc.zone"))
                 for (QChar ch : r.value) QVERIFY2(!(ch.unicode() >= '0' && ch.unicode() <= '9') && !(ch.unicode() >= 'A' && ch.unicode() <= 'z'), qPrintable(r.value));
         }
         // a place typed in by hand shows its coordinates, written by the one shared writer
         QVERIFY(f.cfg().update([](config::Config& c) { c.locationSource = QStringLiteral("manual"); }).ok());
-        const Row* coords = find(Tab::Location, "loc.coords");
+        const Row* coords = find(Tab::Place, "loc.coords");
         QVERIFY(coords);
         QCOMPARE(coords->value, shell::place::coordinatesText(32.0256, 44.3269));
         // a zone the rules do not know leaves the row out: the id is never the fallback
         QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Nowhere/Atlantis"); }).ok());
-        QVERIFY2(!find(Tab::Advanced, "loc.zone"), "no zone row without readable rules");
+        QVERIFY2(!find(Tab::Place, "loc.zone"), "no zone row without readable rules");
     }
 
     void locationWarningIsTruthNotANameComparison() {
@@ -701,7 +701,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         auto hasWarning = [&] {
-            for (const Row& r : m.rows(Tab::Location))
+            for (const Row& r : m.rows(Tab::Place))
                 if (r.id == QLatin1String("loc.warning")) return true;
             return false;
         };
@@ -942,7 +942,7 @@ private slots:
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
         QVERIFY(!s->isLocked());
-        QCOMPARE(s->tab(), Tab::Basics);
+        QCOMPARE(s->tab(), Tab::Mosque);
     }
 
     // ---- defect 3: the PIN state and the PIN flow -----------------------------------------------------------------------------------------
@@ -954,7 +954,7 @@ private slots:
         m.unlock();
         auto ids = [&] {
             QStringList l;
-            for (const Row& r : m.rows(Tab::Advanced)) l << r.id;
+            for (const Row& r : m.rows(Tab::Phones)) l << r.id;
             return l;
         };
         QVERIFY(ids().contains(QStringLiteral("pin.set")));
@@ -1004,7 +1004,7 @@ private slots:
         m.unlock();
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         bool hasClear = false;
-        for (const Row& r : m.rows(Tab::Advanced)) hasClear = hasClear || r.id == QLatin1String("pin.clear");
+        for (const Row& r : m.rows(Tab::Phones)) hasClear = hasClear || r.id == QLatin1String("pin.clear");
         QVERIFY(hasClear);
     }
 
@@ -1012,7 +1012,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.set"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -1151,7 +1151,7 @@ private slots:
         QCOMPARE(it->label, str(Str::UndoLast));
 
         // by keys alone, the toast still showing: the tabs by PageDown, the rows by Down, then Enter
-        s->setTab(Tab::Basics);
+        s->setTab(Tab::Mosque);
         for (int i = 0; i < kTabCount && s->tab() != kUndoRowTab; ++i) f.key(Qt::Key_PageDown);
         QCOMPARE(s->tab(), kUndoRowTab);
         for (int i = 0; i < 200 && s->focusedRowId() != QLatin1String("undo.last"); ++i) f.key(Qt::Key_Down);
@@ -1222,14 +1222,14 @@ private slots:
         f.key(Qt::Key_Up);
         QCOMPARE(s->focusedRowId(), first);
         f.key(Qt::Key_PageDown);
-        QCOMPARE(s->tab(), Tab::Prayer);
+        QCOMPARE(s->tab(), Tab::Screen);
         f.key(Qt::Key_PageUp);
-        QCOMPARE(s->tab(), Tab::Basics);
+        QCOMPARE(s->tab(), Tab::Mosque);
         const auto minutes = [&f] { return f.cfg().config().adjustmentsMinutes[0]; };
         s->setTab(Tab::Prayer);
         s->focusRow(QStringLiteral("adjust.fajr"));
         f.key(Qt::Key_Left);   // left = more: the minutes keep their arrows
-        s->setTab(Tab::Basics);   // writes the pending minute
+        s->setTab(Tab::Mosque);   // writes the pending minute
         QCOMPARE(minutes(), 1);
         s->focusRow(QStringLiteral("feature.announcementBanner"));
         f.key(Qt::Key_Return);
@@ -1243,7 +1243,7 @@ private slots:
     /// Before the change: one arrow on «طريقة الحساب» saved the next method, and a held one walked to the end of the list.
     void anArrowOnAChoiceRowOpensItsListAndChangesNothing() {
         const std::vector<std::pair<Tab, const char*>> choiceRows = {
-            {Tab::Basics, "clockFormat"}, {Tab::Basics, "textSize"},  {Tab::Basics, "occasionOverride"},
+            {Tab::Screen, "clockFormat"}, {Tab::Screen, "textSize"},  {Tab::Screen, "occasionOverride"},
             {Tab::Prayer, "method"},      {Tab::Prayer, "calendar"},  {Tab::Prayer, "hijriCorrection"},
         };
         for (const auto& c : choiceRows) {
@@ -1353,6 +1353,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Screen);
         s->focusRow(QStringLiteral("clockFormat"));
         s->activateRow(QStringLiteral("clockFormat"));
         QVERIFY(qobject_cast<ListDialog*>(f.ov().top()));
@@ -1367,6 +1368,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Screen);
         s->activateRow(QStringLiteral("textSize"));
         auto* d = qobject_cast<ListDialog*>(f.ov().top());
         QVERIFY(d);
@@ -1508,9 +1510,9 @@ private slots:
         const QString words = QStringLiteral("مجلس عزاء الليلة");
         SettingsModel m(f.env());
         m.unlock();
-        const auto first = [&m] { return m.rows(Tab::Basics).first(); };
+        const auto first = [&m] { return m.rows(Tab::Mosque).at(1); };   // under the section's heading
         const auto has = [&m](const char* id) {
-            for (const Row& r : m.rows(Tab::Basics))
+            for (const Row& r : m.rows(Tab::Mosque))
                 if (r.id == QLatin1String(id)) return true;
             return false;
         };
@@ -2012,7 +2014,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         auto row = [&]() -> Row {
-            for (const Row& r : m.rows(Tab::Advanced))
+            for (const Row& r : m.rows(Tab::Phones))
                 if (r.id == QStringLiteral("device:") + id) return r;
             return Row();
         };
@@ -2032,7 +2034,7 @@ private slots:
         f.startSettings();
         const QString id = f.secrets().addDevice(QStringLiteral("هاتف")).value().info.id;
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("device:") + id);
         auto* d = qobject_cast<ListDialog*>(f.ov().top());
         QVERIFY(d);
@@ -2053,7 +2055,7 @@ private slots:
         const QString typed = QStringLiteral("جوال 055 123 4567");
         const QString id = f.secrets().addDevice(typed).value().info.id;
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("device:") + id);
         auto* d = qobject_cast<ListDialog*>(f.ov().top());
         QVERIFY(d);
@@ -2088,7 +2090,7 @@ private slots:
         FakeUpdate fake;
         f.hub->setUpdateBackend(&fake);
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         auto rowOf = [&](const QString& id) -> const Row* { return s->model()->findRow(id); };
         fake.set(UpdateStatus::Phase::Idle);
         QVERIFY(rowOf(QStringLiteral("update.action")));
@@ -2177,7 +2179,7 @@ private slots:
         FakeUpdate fake;
         f.hub->setUpdateBackend(&fake);
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         auto statusText = [&](const char* code) {
             fake.st.errorCode = code;
             fake.set(UpdateStatus::Phase::Failed);
@@ -2216,7 +2218,7 @@ private slots:
         FakeUpdate fake;
         f.hub->setUpdateBackend(&fake);
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         fake.set(UpdateStatus::Phase::Idle);
         s->activateRow(QStringLiteral("update.action"));   // a check asked for by the button: its failure is answered in full, whatever the code (UX-D14)
         auto statusText = [&](const char* code) {
@@ -2254,7 +2256,7 @@ private slots:
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
         s->focusRow(button);
         s->grab();   // the list scrolls to the focus as it is painted
@@ -2307,7 +2309,7 @@ private slots:
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Idle);
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         s->focusRow(QStringLiteral("update.action"));
         s->grab();
         f.key(Qt::Key_Return);
@@ -2345,7 +2347,7 @@ private slots:
                 QVERIFY(s);
                 QCoreApplication::processEvents();
                 QCOMPARE(s->size(), size);
-                s->setTab(Tab::Advanced);
+                s->setTab(Tab::Update);
                 using W = UpdateStatus::Wait;
                 for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff, W::NotHere}) {   // NotHere: ruling 725
                     s->focusRow(QStringLiteral("update.install"));
@@ -2393,7 +2395,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         s->focusRow(QStringLiteral("update.install"));
         s->grab();
         QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
@@ -2432,7 +2434,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         const QString button = QStringLiteral("update.install");
         s->focusRow(button);
         s->grab();
@@ -2463,7 +2465,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Idle);
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         const QString button = QStringLiteral("update.action");
         s->focusRow(button);
         s->grab();
@@ -2491,7 +2493,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Update);
         s->focusRow(QStringLiteral("update.install"));
         s->grab();
         QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
@@ -2502,7 +2504,7 @@ private slots:
         QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
         const auto undoLines = [&] {
             int n = 0;
-            for (const Row& r : s->model()->rows(Tab::Advanced))
+            for (const Row& r : s->model()->rows(Tab::Update))
                 if (r.id.startsWith(QLatin1String("undo.item."))) ++n;
             return n;
         };
@@ -3437,7 +3439,7 @@ private slots:
         qint64 now = 0;
         f.ov().setIdleClock([&] { return now; });
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.set"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -3472,7 +3474,7 @@ private slots:
         if (!row.isEmpty()) {
             submitGate(s, QStringLiteral("2468"));
             QVERIFY(!s->isLocked());
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Phones);
             s->activateRow(row);
             auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
             QVERIFY(d);
@@ -3519,7 +3521,7 @@ private slots:
         if (!row.isEmpty()) {
             submitGate(s, QStringLiteral("2468"));
             QVERIFY(!s->isLocked());
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Phones);
             s->activateRow(row);
             QVERIFY(qobject_cast<PinFlowDialog*>(f.ov().top()));
         }
@@ -3547,7 +3549,7 @@ private slots:
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s && s->gatePanel()->helpOffered());
             submitGate(s, QStringLiteral("2468"));
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Phones);
             s->activateRow(QStringLiteral("pin.change"));
             auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
             QVERIFY(d && d->panel()->helpOffered());
@@ -3603,7 +3605,7 @@ private slots:
         PinEntryPanel* panel = s->gatePanel();
         if (!row.isEmpty()) {
             submitGate(s, QStringLiteral("2468"));
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Phones);
             s->activateRow(row);
             auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
             QVERIFY(d);
@@ -4042,7 +4044,7 @@ private slots:
             FakeUpdate fake;
             f.hub->setUpdateBackend(&fake);
             SettingsOverlay* s = f.openSettings();
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             fake.st.errorCode = "update.not_a_package";
             fake.set(UpdateStatus::Phase::Failed);
             const Row* row = s->model()->findRow(QStringLiteral("update.status"));
@@ -4267,7 +4269,7 @@ private slots:
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         SettingsOverlay* s = f.openSettings();
         submitGate(s, QStringLiteral("2468"));
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.change"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -4285,7 +4287,7 @@ private slots:
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         SettingsOverlay* s = f.openSettings();
         submitGate(s, QStringLiteral("2468"));
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.clear"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -4301,7 +4303,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.set"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -4318,7 +4320,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Phones);
         s->activateRow(QStringLiteral("pin.set"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
@@ -4384,7 +4386,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         const auto value = [&]() -> QString {
-            for (const Row& r : m.rows(Tab::Advanced))
+            for (const Row& r : m.rows(Tab::Phones))
                 if (r.id.startsWith(QLatin1String("device:"))) return r.value;
             return QStringLiteral("no row");
         };
@@ -4402,7 +4404,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         const auto value = [&]() -> QString {
-            for (const Row& r : m.rows(Tab::Advanced))
+            for (const Row& r : m.rows(Tab::Place))
                 if (r.id == QLatin1String("loc.zone")) return r.value;
             return QString();
         };
@@ -4416,8 +4418,8 @@ private slots:
 
     void timeTabHasTheNameTheWallWarningGives() {
         QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
-        QCOMPARE(kTabCount, 5);
-        QCOMPARE(static_cast<int>(Tab::Time), 3);   // between the location and the advanced tab
+        QCOMPARE(kTabCount, 8);
+        QCOMPARE(static_cast<int>(Tab::Time), 4);   // between the place and the phones
         for (const QString& s : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) QVERIFY(s.contains(str(Str::TabTime)));
     }
 
@@ -4468,7 +4470,7 @@ private slots:
         QCOMPARE(s->currentRows().at(1).value, first);
         s->refreshClock();   // the minute timer's job
         QVERIFY(s->currentRows().at(1).value != first);
-        s->setTab(Tab::Basics);
+        s->setTab(Tab::Mosque);
         f.clock.advanceMs(3600LL * 1000);
         s->setTab(Tab::Time);   // entering the tab reads again
         QVERIFY(s->currentRows().at(1).value != first);
@@ -6127,7 +6129,7 @@ private slots:
             QCOMPARE(time::trustOf(ts.read().warnings), doubt ? time::TimeTrust::Doubt : time::TimeTrust::Trusted);
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
-            QCOMPARE(int(s->tab()), int(Tab::Basics));
+            QCOMPARE(int(s->tab()), int(Tab::Mosque));
         }
     }
 
@@ -6394,7 +6396,7 @@ private slots:
         {
             SettingsModel m(clean.env());
             m.unlock();
-            for (const Row& r : m.rows(Tab::Advanced)) QVERIFY2(!r.id.startsWith(QLatin1String("diag.lastgood")), qPrintable(r.id));
+            for (const Row& r : m.rows(Tab::Backup)) QVERIFY2(!r.id.startsWith(QLatin1String("diag.lastgood")), qPrintable(r.id));
         }
         SettingsFixture f;
         f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) { QDir().mkpath(dir + QStringLiteral("/config.json.last-good")); });
@@ -6403,7 +6405,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         const Row* row = nullptr;
-        const QVector<Row> rows = m.rows(Tab::Advanced);
+        const QVector<Row> rows = m.rows(Tab::Backup);
         for (const Row& r : rows)
             if (r.id == QLatin1String("diag.lastgood.config")) row = &r;
         QVERIFY(row);
@@ -6423,7 +6425,7 @@ private slots:
         SettingsModel m(f.env());
         m.unlock();
         bool found = false, configRow = false;
-        for (const Row& r : m.rows(Tab::Advanced)) {
+        for (const Row& r : m.rows(Tab::Backup)) {
             if (r.id == QLatin1String("diag.lastgood.custom")) {
                 found = true;
                 QCOMPARE(r.hint, str(Str::DiagLastGoodCustom));
@@ -6866,12 +6868,12 @@ private slots:
             SettingsFixture f;
             f.startSettings();
             SettingsOverlay* s = f.openSettings();
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             s->focusRow(QStringLiteral("update.auto"));
             QVERIFY(f.cfg().config().updateAuto);
             f.hold(key);
             QVERIFY(!f.cfg().config().updateAuto);
-            s->setTab(Tab::Basics);
+            s->setTab(Tab::Screen);
             s->focusRow(QStringLiteral("textSize"));
             ChangeLog log(f.cfg());
             f.hold(key);
@@ -6927,7 +6929,7 @@ private slots:
             fake.st.version = QStringLiteral("9.9.9");
             fake.set(UpdateStatus::Phase::Idle);
             SettingsOverlay* s = f.openSettings();
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             s->focusRow(QStringLiteral("update.action"));
             f.sendKey(QEvent::KeyPress, key, false);
             f.repeatKey(key);
@@ -6947,7 +6949,7 @@ private slots:
             FakeTime fake;
             f.hub->setTimeProposalBackend(&fake);
             SettingsOverlay* s = f.openSettings();
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             s->focusRow(QStringLiteral("update.auto"));
             TimeProposalInfo info;
             info.id = 7;

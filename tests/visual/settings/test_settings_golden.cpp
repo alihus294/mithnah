@@ -111,17 +111,17 @@ private slots:
         s->setTab(Tab::Prayer);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-prayer");
-        s->setTab(Tab::Location);
+        s->setTab(Tab::Place);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-location-default-warning");
-        s->setTab(Tab::Advanced);
+        s->setTab(Tab::Backup);
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
         // 1.0.6, S-4: a stored announcement that is switched off (its time is over): the row says that the wall does not show it
         QVERIFY(f.cfg().update([](config::Config& c) { c.features.announcementBanner = false; }).ok());
-        s->setTab(Tab::Basics);
+        s->setTab(Tab::Mosque);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics-announcement-off");
         // 1.0.6, S-3 and row 37: the imam list, with the line that says what a press on a name does and «إغلاق» under it
@@ -177,11 +177,11 @@ private slots:
             QString name;
         };
         const QVector<Shot> shots = {
-            {Tab::Basics, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
-            {Tab::Basics, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
-            {Tab::Basics, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
-            {Tab::Location, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
-            {Tab::Advanced, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
+            {Tab::Mosque, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
+            {Tab::Mosque, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
+            {Tab::Mosque, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
+            {Tab::Place, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
+            {Tab::Backup, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
         };
         for (const Shot& shot : shots) {
             s->setTab(shot.tab);
@@ -229,7 +229,7 @@ private slots:
             QCOMPARE(s->size(), size);
             QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-basics-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             settle(f);
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
@@ -460,7 +460,7 @@ private slots:
             f.win().resize(size);
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             s->focusRow(focus);
             settle(f);
             QCOMPARE(s->size(), size);

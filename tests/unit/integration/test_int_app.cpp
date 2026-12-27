@@ -216,7 +216,7 @@ private slots:
         auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
         QVERIFY(s);
         if (other == QLatin1String("files")) {
-            s->setTab(settings::Tab::Basics);
+            s->setTab(settings::Tab::Mosque);
             s->activateRow(QStringLiteral("logo.choose"));
             QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(settings::dialog_ids::kFiles)));
         } else if (other == QLatin1String("prayer")) {
@@ -230,7 +230,7 @@ private slots:
         a.integration->updates()->installNow();
         QCOMPARE(int(a.integration->updates()->status().wait), wait);
         QCOMPARE(a.exits, std::vector<int>());
-        s->setTab(settings::Tab::Advanced);
+        s->setTab(settings::Tab::Update);
         QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) != nullptr, wait != int(W::None));
         QCOMPARE(s->model()->findRow(QStringLiteral("update.install")) != nullptr, wait == int(W::None));
     }
@@ -1429,7 +1429,7 @@ private slots:
         QVERIFY(openScreen(a, id));
         auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
         QVERIFY(s);
-        s->setTab(settings::Tab::Advanced);
+        s->setTab(settings::Tab::Update);
         const QString version = text::ltrIsolate(QStringLiteral("99.0.0"));
         for (const bool on : {true, false, true}) {
             if (on != a.rt->config().config().updateAuto) s->activateRow(QStringLiteral("update.auto"));

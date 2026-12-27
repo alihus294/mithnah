@@ -944,7 +944,7 @@ private slots:
             QVERIFY(screen);
             screen->submitGatePin(QStringLiteral("2468"));
             QTRY_VERIFY(!screen->isLocked());
-            screen->setTab(settings::Tab::Advanced);
+            screen->setTab(settings::Tab::Phones);
             screen->activateRow(QStringLiteral("pin.change"));
         } else {
             QVERIFY(ov.open(from));
