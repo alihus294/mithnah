@@ -1,10 +1,13 @@
 // Small painting helpers shared by the shell's custom-painted widgets. All text goes through text::layoutText (policy line boxes).
 #pragma once
 
+#include <QColor>
 #include <QPainter>
+#include <QPen>
 #include <QRect>
 #include <QRectF>
 #include <QString>
+#include <algorithm>
 
 #include "text/text_layout.h"
 #include "theme/tokens.h"
@@ -31,6 +34,21 @@ inline void drawCentered(QPainter* p, const QString& s, const text::TextStyle& s
     st.align = Qt::AlignHCenter;
     const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
     t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - t.height()) / 2));
+}
+
+/// The one shape of everything that is pressed: a filled ground with a full edge, and a thick ring when it has the focus. Never used on the
+/// wall, where nothing stands in a box (ruling 887). `edge` is the palette's hairlineBright, `ring` its accentBright; `radius` and `ringWidth`
+/// are pixels.
+inline void paintPressable(QPainter* p, const QRect& r, const QColor& fill, const QColor& edge, const QColor& ring, double radius, bool focused,
+                           int ringWidth) {
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    const int w = focused ? std::max(4, ringWidth) : 2;
+    const double in = w / 2.0;   // the line stays inside the rectangle
+    p->setBrush(fill);
+    p->setPen(QPen(focused ? ring : edge, w));
+    p->drawRoundedRect(QRectF(r).adjusted(in, in, -in, -in), radius, radius);
+    p->restore();
 }
 
 /// The largest design size, from `design` down to `smallest` in steps of 2, at which `s` stays on one line of `width`. `textPx` gives the pixels
