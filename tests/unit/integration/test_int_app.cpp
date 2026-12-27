@@ -1394,6 +1394,7 @@ private slots:
         a.wall().setRestoreIncomplete(true);
         QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreIncomplete));
         QVERIFY(a.win().overlays()->open(settings));
+        a.wall().setRestoreIncomplete(false);   // gone during the visit: what counts is the row that stood as the settings opened
         a.win().overlays()->forceClose(settings);   // looks at the marker again: there is none
         QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreWarning));
         QVERIFY(readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice"));

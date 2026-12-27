@@ -192,7 +192,9 @@ private slots:
             const double scale = std::max(in.size.width() / 1920.0, in.size.height() / 1080.0);
             if (in.size.width() <= in.size.height() * 16 / 9 + 2 && L.clock.box.left() < 285 * scale) bad = nameOf(in) + QStringLiteral(": the clock's box is on the star");
             if (L.clock.box.bottom() > L.channel - 10 * L.unit || L.gregorian.box.bottom() > L.channel - 10 * L.unit) bad = nameOf(in) + QStringLiteral(": a text is on the channel");
-            if (L.prayerRow.top() < L.channel + 10 * L.unit) bad = nameOf(in) + QStringLiteral(": the prayers are on the channel");
+            // the painted water is as large as the plate, which a window taller than 16:9 scales more than the texts
+            const double clear = 14 * scale - 2 * L.unit - 0.01;
+            if (L.prayerRow.top() < L.channel + clear || (!L.notice.isEmpty() && L.notice.box.top() < L.channel + clear)) bad = nameOf(in) + QStringLiteral(": a text is on the water");
         });
         QVERIFY2(bad.isEmpty(), qPrintable(bad));
     }

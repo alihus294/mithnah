@@ -1102,6 +1102,8 @@ private slots:
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, prev);
         QVERIFY(!s->resumedLineShown());
         QCOMPARE(st().slideshow().page(), 1);
+        QTest::mouseDClick(s, Qt::LeftButton, Qt::NoModifier, prev);   // the second press of a double click, long after the event loop has turned
+        QCOMPARE(st().slideshow().page(), 1);
         QTRY_VERIFY(s->prevButtonRect().contains(prev));
         QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, prev);
         QCOMPARE(st().slideshow().page(), 0);

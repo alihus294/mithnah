@@ -64,6 +64,11 @@ SlideshowOverlay::SlideshowOverlay(appstate::AppState* state, theme::ThemeContro
     chromeTimer_.setSingleShot(true);
     chromeTimer_.setInterval(kChromeHideMs);
     connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
+    footerHold_.setSingleShot(true);
+    connect(&footerHold_, &QTimer::timeout, this, [this] {
+        footerJustFreed_ = false;
+        update();
+    });
     connect(state_, &appstate::AppState::changed, this, [this](int, qint64) { update(); });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
 
@@ -129,12 +134,9 @@ void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
     resumed_ = resumed;
     if (resumed)
         connect(resumed, &ResumedDeck::changed, this, [this] {
-            // the click that ends the line reaches this screen after the line is gone: it must not press a button that nobody saw
+            // the click that ends the line reaches this screen after the line is gone, and a double click sends a second one: neither may press a button that nobody saw
             footerJustFreed_ = true;
-            QTimer::singleShot(0, this, [this] {
-                footerJustFreed_ = false;
-                update();
-            });
+            footerHold_.start(kFooterHoldMs);
             update();
         });
     update();
@@ -333,7 +335,7 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
         const text::LaidText t = text::layoutText(strings::resumedLine(), st, inner.width());
         t.paint(&p, QPointF(inner.left(), inner.top() + std::max(0.0, (inner.height() - t.height()) / 2)));
     } else if (chromeVisible_) {
-        const QRect nx = nextButtonRect(), pv = prevButtonRect();
+        const QRect nx = buttonPlace(kNext), pv = buttonPlace(kPrev);   // where they stand, also in the second in which they are not there yet
         shell::drawCentered(&p, badgeText(), text::uiStyle(static_cast<int>(m.textPx(kBadgePx)), pal.textSecondary), QRectF(nx.right(), nx.top(), pv.left() - nx.right(), nx.height()));
     } else {
         const double y0 = height() - m.px(170) + m.px(20);

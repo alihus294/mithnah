@@ -110,7 +110,25 @@ int differingPixels(const QImage& a, const QImage& b, QRect* where = nullptr, in
     return n;
 }
 
-constexpr int kStrongDiff = 84;
+constexpr int kStrongDiff = 64;
+
+/// The strong differences of two pictures of the whole wall. Only the large digits of the clock, whose edges alone were seen to differ by up to 70, are let
+/// off up to 84.
+int strongDifferences(const QImage& a, const QImage& b, const QRectF& clock, QRect* where = nullptr, int* maxDiff = nullptr) {
+    if (a.size() != b.size()) return -1;
+    const QRect c = clock.toAlignedRect().adjusted(-3, -3, 3, 3).intersected(a.rect());
+    QImage x = a.copy(), y = b.copy();
+    if (!c.isEmpty()) {
+        const int n = differingPixels(a.copy(c), b.copy(c), where, 84, maxDiff);
+        if (n != 0) {
+            if (where) where->translate(c.topLeft());
+            return n;
+        }
+        QPainter(&x).fillRect(c, Qt::black);
+        QPainter(&y).fillRect(c, Qt::black);
+    }
+    return differingPixels(x, y, where, kStrongDiff, maxDiff);
+}
 
 void writeLogo(const QString& path, int w, int h, const QColor& c) {
     QImage img(w, h, QImage::Format_ARGB32);
@@ -210,7 +228,7 @@ private slots:
             const QImage direct = shadow.full();
             QRect where;
             int peak = 0;
-            const int n = differingPixels(grabbed, direct, &where, kStrongDiff, &peak);
+            const int n = strongDifferences(grabbed, direct, f.widget->layout().clock.box, &where, &peak);
             QVERIFY2(n == 0, qPrintable(QStringLiteral("%1x%2: %3 pixels differ, inside %4,%5 %6x%7")
                                             .arg(sz.width()).arg(sz.height()).arg(n).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
             QSet<QRgb> colours;
@@ -236,18 +254,18 @@ private slots:
             const QRect row = f.widget->layout().notice.box.toAlignedRect();
             const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
             QRect where;
-            QVERIFY2(differingPixels(with, shadow.withoutNotice(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
+            QVERIFY2(strongDifferences(with, shadow.withoutNotice(), f.widget->layout().clock.box, &where) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
             QVERIFY2(row.adjusted(-1, -1, 1, 1).contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));   // 1 px for the antialiasing edge
             int peak = 0;
-            QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
+            QVERIFY2(strongDifferences(with, shadow.full(), f.widget->layout().clock.box, &where, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
             f.controller->setRestoreWarning(true);   // loses to the unfinished restore: the same picture
             settle();
-            QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), with, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(": the older backup showed through")));
+            QVERIFY2(strongDifferences(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), with, f.widget->layout().clock.box, &where) == 0, qPrintable(why + QStringLiteral(": the older backup showed through")));
             f.controller->setRestoreWarning(false);
             f.controller->setRestoreIncomplete(false);
             settle();
             QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-            const int left = differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff, &peak);
+            const int left = strongDifferences(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, f.widget->layout().clock.box, &where, &peak);
             QVERIFY2(left == 0, qPrintable(why + QStringLiteral(" left a trace: %1 pixels, at most %2, inside %3,%4 %5x%6").arg(left).arg(peak).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
         }
     }
@@ -273,7 +291,7 @@ private slots:
             const QImage truth = fresh.full();
             QRect where;
             int peak = 0;
-            const int strong = differingPixels(canvas, truth, &where, kStrongDiff, &peak);
+            const int strong = strongDifferences(canvas, truth, f.widget->layout().clock.box, &where, &peak);
             ++steps;
             if (strong == 0 && differingPixels(canvas, truth) > 0) ++weakOnly;
             if (strong != 0 && firstFailure.isEmpty()) {
@@ -423,7 +441,7 @@ private slots:
             QImage canvas = truth;
             shadow.paint(&canvas, QRegion(g.second.adjusted(-3, -3, 3, 3).toAlignedRect()));   // what WallWidget::onState asks for
             QRect where;
-            const int stale = differingPixels(canvas, truth, &where, kStrongDiff);
+            const int stale = strongDifferences(canvas, truth, L.clock.box, &where);
             QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 repainted alone: %2 stale pixels inside %3,%4 %5x%6")
                                                 .arg(QLatin1String(g.first)).arg(stale).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
         }

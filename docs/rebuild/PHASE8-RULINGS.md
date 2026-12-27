@@ -2377,17 +2377,17 @@ Open:
      - One text at any hour: «... ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تتوقف الشاشة نحو دقيقة أثناء التثبيت.» The text «ويُثبَّت بعد الصلاة» and the words «تعود الشاشة بعد دقيقة تقريباً» are gone: near asr and isha the question comes and the update still waits, so the second was not true there (review).
 
 896. **The wall for eyes far away** (the owner, 2026-12-27, after the critique for old people and people who know little of computers: «شوفو الحل الافضل كلل شي و طبقه على طول»; the decisions of 896 to 900: Fable, the same day; 1.0.12). Amends 625, 817, 834, 887 and 889, and the sizes of 893.
-     - The times of the prayers are larger and their names bold, in the colour of the text; the size falls only where the gap between two times would close (at the largest text a time is at least 1.10 of the one at "large"). The colon is round on the wall and in the corner clock, so that it is not taken for «٠». «القائمة» has three lines beside it. An event of today stands at 72, a birth as a martyrdom.
-     - One warning at most, in one row under the channel, in one of four sentences that name «القائمة». The unreadable security file is said where the PIN is asked, and the zone of a time that is tied in the section of the time and on the phone. The older backup counts as read only when its sentence was on the wall as the settings opened (review).
+     - The times of the prayers are larger and their names bold, in the colour of the text; the size falls only where the gap between two times or two names would close, or where the row of a warning leaves less height (with no warning a time at the largest text is at least 1.15 of the one at "large" with the 12-hour clock, 1.08 with the 24-hour one). The colon is round on the wall and in the corner clock, so that it is not taken for «٠». «القائمة» has three lines beside it. An event of today stands at 72, a birth as a martyrdom.
+     - One warning at most, in one row under the channel, in one of four sentences: three name «القائمة», the fourth sends to the support. The unreadable security file is said where the settings and the pairing ask for the PIN (the question of stopping the program keeps its own words), and the zone of a time that is tied in the section of the time and on the phone. The older backup counts as read only when its sentence was on the wall as the settings opened (review).
      - Refused: dimming what the warning speaks of, a frame or a ground behind «القائمة», ص and م on the wall.
 
 897. **The pages of a dua, and one shape for what is pressed** (2026-12-27; 1.0.12).
-     - Three lines a page, two at the largest text; a phrase that fits a page is not split over two; the last word of a phrase does not stand alone. Two lines are at least 2.15 em apart, so that no mark meets the line under it: the plan's 2.02 was not enough on one page of 10 thousand (the corpus test), and the default size gives 3 % for it.
-     - Previous and next stand under the page, never over it. Everything that is pressed has one ground and one edge. «إعادة» of the counter takes two presses.
+     - Three lines a page, two at the largest text on 16:9; a phrase that fits a page is not split over two; the last word of a phrase does not stand alone. Two lines are at least 2.15 em apart, so that no mark meets the line under it: the plan's 2.02 was not enough on one page of 10 thousand (the corpus test), and the default size gives 3 % for it.
+     - Previous and next stand under the page, never over it. What is pressed has one ground and one edge, except the keys of the PIN, the question of stopping the program, the button of a message and «القائمة». «إعادة» of the counter takes two presses.
 
 898. **The screens for work** (2026-12-27; 1.0.12). Amends 107, 204, 379, 434, 559 and 769.
      - «+» is at the left; explanations stand closer; one form of the time; the rows of an announcement show when there is a text. The section of the time says what to do in Windows after its button is pressed, and has no pairing button.
-     - The help is whom to call and five things people want to do. In an error the number is the largest line. The question of a stick is its title. Pairing is three steps.
+     - The help is whom to call and five things people want to do. In an error an ordinary number is the largest line. The question of a stick is its title. Pairing is three steps.
      - The card of the forgotten PIN says first to use the stick that was made for it.
 
 899. **The library is what the books confirm, in Arabic** (the owner, 2026-12-27: «انا طلبت انه يسوي بحث و يتاكد ان كل الاذعية صحيحة من لمصادر الرسمية و عربية ١٠٠٪؜»; 1.0.12). In place of 878's "the library stays as it is".
@@ -2396,4 +2396,4 @@ Open:
      - Not done: printed pages, the vowels one by one, a scholar's reading (`text-open.tsv`).
      - The library screen has no import or export; own duas travel with the backup of the settings. The phone's list has the five times of the wall; its steps say «الصفحة» or «الركعة»; first, last and the icons of the four tabs are gone.
 
-900. **Kept as it is in 1.0.12** (2026-12-27): the six corrections and every row of 894; the guide is corrected, not rewritten; the PIN is still removed only by a stick with the folder made for it.
+900. **Kept as it is in 1.0.12** (2026-12-27): the six corrections, and every row of 894 except what 898 names; the guide is corrected, not rewritten; the PIN is still removed only by a stick with the folder made for it.

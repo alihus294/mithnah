@@ -914,7 +914,7 @@ def step_kill_hang(ctx, st):
         return bool(wait) and time.time() < wait[0] + wait[1] and started() == 5 and proc.poll() is None
 
     def way_out():
-        """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
+        """What the guide (section 8) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
         osx.press_chord(0x5B)
         time.sleep(1)
         st.note("the Windows key in the wait: in front is '%s' (splash-windows-key.png)" % osx.foreground()[1])

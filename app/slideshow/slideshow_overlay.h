@@ -28,6 +28,7 @@ namespace mithnah::slideshow {
 
 
 inline constexpr int kChromeHideMs = 10000;
+inline constexpr int kFooterHoldMs = 1000;   // as the click guard of the settings (settings/click_guard.h)
 
 class SlideshowOverlay : public shell::Overlay {
     Q_OBJECT
@@ -89,11 +90,12 @@ private:
     ReadingSettings* settings_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    QTimer footerHold_;
     wall::CornerClock clock_{[this] { update(); }};
     QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;
-    bool footerJustFreed_ = false;   ///< the line of a deck that came back left in this very turn of the event loop
+    bool footerJustFreed_ = false;   ///< the line of a deck that came back left within the last kFooterHoldMs: the second press of a double click turns no page
     QSize paginatedFor_;
 };
 
