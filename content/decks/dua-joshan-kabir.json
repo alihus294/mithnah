@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-joshan-kabir.json",
     "notes": [
-      "migrate.py: 10 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -364,7 +364,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا غَافِرَالْمُذْنِبِيْنَ، يَا مُجِيْبَ دَعْوَةِ الْمُضْطَرِّيْنَ"
+      "ar": "يَا غَافِرَ الْمُذْنِبِيْنَ، يَا مُجِيْبَ دَعْوَةِ الْمُضْطَرِّيْنَ"
     },
     {
       "kind": "text",

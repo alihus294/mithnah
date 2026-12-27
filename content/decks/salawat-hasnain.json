@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/salawat-hasnain.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -146,7 +148,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِأَبِيْ أَنْتَ وَأُمِّيْ يَاأَبَا عَبْدِ اللهِ"
+      "ar": "بِأَبِيْ أَنْتَ وَأُمِّيْ يَا أَبَا عَبْدِ اللهِ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-sickness.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -48,11 +48,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَاخْتَارَ لِنَفْسِهِ أَحْسَنَ الْاَسْمَاء"
+      "ar": "وَاخْتَارَ لِنَفْسِهِ أَحْسَنَ الْاَسْمَاءِ"
     },
     {
       "kind": "text",
-      "ar": "ِصَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -104,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَيَامَنْ لَا يَمْلِك كَشْفَ ضُرِّيْ"
+      "ar": "فَيَا مَنْ لَا يَمْلِك كَشْفَ ضُرِّيْ"
     },
     {
       "kind": "text",
@@ -248,7 +248,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَيَامَنْ قَلَّ صَبْرِيْ عِنْدَ بَلَائِهِ فَلَمْ يَخْذُلْنِيْ"
+      "ar": "وَيَا مَنْ قَلَّ صَبْرِيْ عِنْدَ بَلَائِهِ فَلَمْ يَخْذُلْنِيْ"
     },
     {
       "kind": "text",

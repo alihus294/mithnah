@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ameer-bethat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -922,7 +924,7 @@
     },
     {
       "kind": "text",
-      "ar": "رَحِمَكَ اللهُ يَا أَبَاالْحَسَنِ، كُنْتَ أَوَّلَ الْقَوْمِ اِسْلَامًا"
+      "ar": "رَحِمَكَ اللهُ يَا أَبَا الْحَسَنِ، كُنْتَ أَوَّلَ الْقَوْمِ اِسْلَامًا"
     },
     {
       "kind": "text",

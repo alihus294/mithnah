@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoora-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -116,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "بَرِيْتُ اِلَى اللهِ عَزَّوَجَلَّ وَاِلَيْكُمْ"
+      "ar": "بَرِيْتُ اِلَى اللهِ عَزَّ وَجَلَّ وَاِلَيْكُمْ"
     },
     {
       "kind": "text",
@@ -164,7 +164,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَسْأَلُ اللهَ عَزَّوَجَلَّ بِحَقِّكُمْ"
+      "ar": "وَأَسْأَلُ اللهَ عَزَّ وَجَلَّ بِحَقِّكُمْ"
     },
     {
       "kind": "text",
@@ -524,7 +524,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَارَبَّ الْعَالَمِيْنَ."
+      "ar": "يَا رَبَّ الْعَالَمِيْنَ."
     },
     {
       "kind": "text",
@@ -588,7 +588,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ لَطِيْفٌ لِمَا تَشَاءُ يَاأَرْحَمَ الرَّاحِمِيْنَ."
+      "ar": "اِنَّكَ لَطِيْفٌ لِمَا تَشَاءُ يَا أَرْحَمَ الرَّاحِمِيْنَ."
     }
   ]
 }

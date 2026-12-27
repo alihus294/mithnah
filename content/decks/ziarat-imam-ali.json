@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَخِيْ نَبِيِّكَ أَمِيْرِالْمُؤْمِنِيْنَ وَقَصْدَهُ"
+      "ar": "وَأَخِيْ نَبِيِّكَ أَمِيْرِ الْمُؤْمِنِيْنَ وَقَصْدَهُ"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-3.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَامَوْلَايَ يَا أَمِيْرَالْمُؤْمِنِيْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَوْلَايَ يَا أَمِيْرَ الْمُؤْمِنِيْنَ"
     },
     {
       "kind": "text",

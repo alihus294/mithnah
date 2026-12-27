@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-fatima-binte-asad.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -154,7 +156,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ لَاتَجْعَلْهُ اٰخِرَ الْعَهْدِ مِنْ زِيَارَتِيْ اِيَّاهَا"
+      "ar": "اَللّٰهُمَّ لَا تَجْعَلْهُ اٰخِرَ الْعَهْدِ مِنْ زِيَارَتِيْ اِيَّاهَا"
     },
     {
       "kind": "text",
@@ -174,7 +176,7 @@
     },
     {
       "kind": "text",
-      "ar": "اغْفِرْلِيْ وَلِوَالِدَيَّ وَلِجَمِيْعِ الْمُؤْمِنِيْنَ وَالْمُؤْمِنَاتِ"
+      "ar": "اغْفِرْ لِيْ وَلِوَالِدَيَّ وَلِجَمِيْعِ الْمُؤْمِنِيْنَ وَالْمُؤْمِنَاتِ"
     },
     {
       "kind": "text",

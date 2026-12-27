@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-afternoon.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا بَدِيْعَ السَّمَاوَاتِ وَالْاَرْضِ يَا ذَاالْجَلَالِ وَالْاِكْرَامِ"
+      "ar": "يَا بَدِيْعَ السَّمَاوَاتِ وَالْاَرْضِ يَا ذَا الْجَلَالِ وَالْاِكْرَامِ"
     }
   ]
 }

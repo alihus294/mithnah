@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/eidfitr-khutba1.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -112,11 +112,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَسَارَ فِيْ جَوِّ السَّمَاءِ السَّحَاب"
+      "ar": "وَسَارَ فِيْ جَوِّ السَّمَاءِ السَّحَابُ"
     },
     {
       "kind": "text",
-      "ar": "ُ وَقَامَتْ عَلٰى حُدُوْدِهَا الْبِحَارُ، وَهُوَ اِلٰهٌ لَهَا"
+      "ar": "وَقَامَتْ عَلٰى حُدُوْدِهَا الْبِحَارُ، وَهُوَ اِلٰهٌ لَهَا"
     },
     {
       "kind": "text",

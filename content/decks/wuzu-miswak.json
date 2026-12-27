@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/wuzu-miswak.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -84,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ سَعْيِيْ فِيْمَا يُرْضِيْكَ عَنِّيْ يَا ذَاالْجَلَالِ وَالْاِكرَام"
+      "ar": "وَاجْعَلْ سَعْيِيْ فِيْمَا يُرْضِيْكَ عَنِّيْ يَا ذَا الْجَلَالِ وَالْاِكرَام"
     },
     {
       "kind": "text",

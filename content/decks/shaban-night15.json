@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-night15.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -486,7 +488,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاغْفِرْلِيَ الذَّنْبَ الَّذِيْ يَحْبِسُ عَلَيَّ الْخُلُقَ"
+      "ar": "وَاغْفِرْ لِيَ الذَّنْبَ الَّذِيْ يَحْبِسُ عَلَيَّ الْخُلُقَ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-rizq.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -104,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَاِنِّيْ يَارَبِّ مُنْتَظِرٌ لِاِنْعَامِكَ بِحَذْفِ المَضِيْقِ"
+      "ar": "فَاِنِّيْ يَا رَبِّ مُنْتَظِرٌ لِاِنْعَامِكَ بِحَذْفِ المَضِيْقِ"
     },
     {
       "kind": "text",
@@ -184,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ ذُوالطَّوْلِ الْعَظِيْمِ وَالْفَضْلِ الْعَمِيْمِ وَالْمَنِّ الْجَسِيْمِ"
+      "ar": "اِنَّكَ ذُو الطَّوْلِ الْعَظِيْمِ وَالْفَضْلِ الْعَمِيْمِ وَالْمَنِّ الْجَسِيْمِ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
     "notes": [
-      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 13 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -64,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "ذُوالْجَلَالِ وَالْاِكْرَامِ وَأَتُوْبُ اِلَيْهِ"
+      "ar": "ذُو الْجَلَالِ وَالْاِكْرَامِ وَأَتُوْبُ اِلَيْهِ"
     },
     {
       "kind": "text",
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُعِيْذُ نَفْسِيْ وَمَارَزَقَنِيْ رَبِّيْ بِرَبِّ الْفَلَقِ"
+      "ar": "وَأُعِيْذُ نَفْسِيْ وَمَا رَزَقَنِيْ رَبِّيْ بِرَبِّ الْفَلَقِ"
     },
     {
       "kind": "text",
@@ -312,7 +312,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا وَاهِبَ الْعَطَايَا يَامُطْلِقَ الْاُسَارٰى، يَافَكَّاكَ الرِّقَابِ مِنَ النَّارِ"
+      "ar": "يَا وَاهِبَ الْعَطَايَا يَا مُطْلِقَ الْاُسَارٰى، يَا فَكَّاكَ الرِّقَابِ مِنَ النَّارِ"
     },
     {
       "kind": "text",

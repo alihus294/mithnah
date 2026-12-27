@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-abbas.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -278,7 +280,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا حَاجَةً مِنْ حَوَائِجِ الدُّنْيَا وَالْاٰخِرَة ِ"
+      "ar": "وَلَا حَاجَةً مِنْ حَوَائِجِ الدُّنْيَا وَالْاٰخِرَةِ"
     },
     {
       "kind": "text",
@@ -290,7 +292,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا أَبَاالْفَضْلِ الْعَبَّاسَ ابْنَ أَمِيْرِ الْمُؤْمِنِيْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا أَبَا الْفَضْلِ الْعَبَّاسَ ابْنَ أَمِيْرِ الْمُؤْمِنِيْنَ"
     },
     {
       "kind": "text",

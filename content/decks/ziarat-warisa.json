@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-warisa.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -528,7 +528,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَيَالَيْتَنِيْ كُنْتُ مَعَكُمْ فَأَفُوْزَ مَعَكُمْ."
+      "ar": "فَيَا لَيْتَنِيْ كُنْتُ مَعَكُمْ فَأَفُوْزَ مَعَكُمْ."
     }
   ]
 }

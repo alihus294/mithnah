@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/fajr-to-sunrise-amaal.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,11 +24,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَفْضِلْ عَلَيْنَا اَللّٰهُمَّ بِنِعْمَتِكَ تَتِمُّ الصَّالِحَات"
+      "ar": "وَأَفْضِلْ عَلَيْنَا اَللّٰهُمَّ بِنِعْمَتِكَ تَتِمُّ الصَّالِحَاتُ"
     },
     {
       "kind": "text",
-      "ar": "ُ فَصَلِّ عَلٰى مُحَمَّدٍ وَاٰلِهِ وَأَتْمِمْهَا عَلَيْنَا"
+      "ar": "فَصَلِّ عَلٰى مُحَمَّدٍ وَاٰلِهِ وَأَتْمِمْهَا عَلَيْنَا"
     },
     {
       "kind": "text",

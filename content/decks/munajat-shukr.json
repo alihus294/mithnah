@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-shukr.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَكَ الْحَمْدُ يَارَبِّ عَلٰى تَثْمِيْرِكَ قَلِيْلَ الشُّكْرِ"
+      "ar": "وَلَكَ الْحَمْدُ يَا رَبِّ عَلٰى تَثْمِيْرِكَ قَلِيْلَ الشُّكْرِ"
     },
     {
       "kind": "text",

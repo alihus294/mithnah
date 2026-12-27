@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/adaab-namaz.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -196,7 +196,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اغْفِرْلِيْ وَارْحَمْنِيْ"
+      "ar": "اَللّٰهُمَّ اغْفِرْ لِيْ وَارْحَمْنِيْ"
     },
     {
       "kind": "text",
@@ -248,7 +248,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَارْحَمْ ضَعْفِيْ وَمَسْكَنَتِيْ وَقِلَّةَحِيْلَتِيْ"
+      "ar": "وَارْحَمْ ضَعْفِيْ وَمَسْكَنَتِيْ وَقِلَّةَ حِيْلَتِيْ"
     },
     {
       "kind": "text",

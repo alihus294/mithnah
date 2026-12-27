@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-askari.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -106,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "ذُوالْجَلَالِ وَالْاِكْرَامِ وَذُو الطَّوْلِ وَذُو الْعِزَّةِ وَذُو السُّلْطَانِ"
+      "ar": "ذُو الْجَلَالِ وَالْاِكْرَامِ وَذُو الطَّوْلِ وَذُو الْعِزَّةِ وَذُو السُّلْطَانِ"
     },
     {
       "kind": "text",

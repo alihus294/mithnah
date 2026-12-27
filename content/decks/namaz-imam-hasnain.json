@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-hasnain.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَنْ تُصَلِّيَ عَلٰى مُحَمَّدٍعَبْدِكَ وَرَسُوْلِكَ وَعَلٰى اٰلِ مُحَمَّدٍ"
+      "ar": "أَنْ تُصَلِّيَ عَلٰى مُحَمَّدٍ عَبْدِكَ وَرَسُوْلِكَ وَعَلٰى اٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

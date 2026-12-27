@@ -11,7 +11,7 @@
     "notes": [
       "migrate.py: 280 x U+06BE/U+06C1 mapped to U+0647",
       "U+06CC left untouched: 14 occurrences, see content/review/yeh-review.tsv",
-      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1026,7 +1026,7 @@
     },
     {
       "kind": "text",
-      "ar": "سَيِّدِيْ أَنَا الصَّغِيْرُالَّذِيْ رَبَّيْتَهُ"
+      "ar": "سَيِّدِيْ أَنَا الصَّغِيْرُ الَّذِيْ رَبَّيْتَهُ"
     },
     {
       "kind": "text",
@@ -1382,7 +1382,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَمَنْ يَكُوْنُ أَسْوَأَحَالًا مِنِّيْ"
+      "ar": "فَمَنْ يَكُوْنُ أَسْوَأَ حَالًا مِنِّيْ"
     },
     {
       "kind": "text",
@@ -1794,7 +1794,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَاغْفِرْلِيْ وَأَلْبِسْنِيْ مِنْ نَظَرِكَ ثَوْبًا"
+      "ar": "فَاغْفِرْ لِيْ وَأَلْبِسْنِيْ مِنْ نَظَرِكَ ثَوْبًا"
     },
     {
       "kind": "text",
@@ -2022,7 +2022,7 @@
     },
     {
       "kind": "text",
-      "ar": "فِيْ عَامِنَاهٰذَا وَفِيْ كُلِّ عَامٍ"
+      "ar": "فِيْ عَامِنَا هٰذَا وَفِيْ كُلِّ عَامٍ"
     },
     {
       "kind": "text",

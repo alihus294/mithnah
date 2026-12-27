@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-fajr-2.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَم ْيَكُنْ لَهٗ وَلِيٌّ مِنَ الذُّلِّ وَكَبِّرْهُ تَكْبِيْرًا"
+      "ar": "وَلَمْ يَكُنْ لَهٗ وَلِيٌّ مِنَ الذُّلِّ وَكَبِّرْهُ تَكْبِيْرًا"
     },
     {
       "kind": "text",

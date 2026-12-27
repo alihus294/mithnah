@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-namaz-imam3.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -164,7 +164,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاحْفَظْنِيْ يَارَبِّ بِدُعَائِيْ"
+      "ar": "وَاحْفَظْنِيْ يَا رَبِّ بِدُعَائِيْ"
     },
     {
       "kind": "text",
@@ -224,7 +224,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَسْأَلُكَ بِعَظَمَةِوَجْهِكَ الْعَظِيْمِ"
+      "ar": "أَسْأَلُكَ بِعَظَمَةِ وَجْهِكَ الْعَظِيْمِ"
     },
     {
       "kind": "text",

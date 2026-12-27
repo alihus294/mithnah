@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-kufa.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰـهُمَّ اِنِّيْ اَسْاَلُكَ الْاَمَانَ يَوْمَ لَا يَنْفَعُ مَالٌ وَلَابَنُوْنَ"
+      "ar": "اَللّٰـهُمَّ اِنِّيْ اَسْاَلُكَ الْاَمَانَ يَوْمَ لَا يَنْفَعُ مَالٌ وَلَا بَنُوْنَ"
     },
     {
       "kind": "text",
@@ -240,7 +240,7 @@
     },
     {
       "kind": "text",
-      "ar": "مَوْلَايَ يَامَوْلَايَ اَنْتَ السُّلْطَانُ وَاَنَا الْمُمْتَحَنُ"
+      "ar": "مَوْلَايَ يَا مَوْلَايَ اَنْتَ السُّلْطَانُ وَاَنَا الْمُمْتَحَنُ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-morning-evening.json",
     "notes": [
-      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 18 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -136,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ شَرَقًا، أَوْ قَوَدًا، أَوْصَبْرًا، أَوْ مُسَمًّا"
+      "ar": "أَوْ شَرَقًا، أَوْ قَوَدًا، أَوْ صَبْرًا، أَوْ مُسَمًّا"
     },
     {
       "kind": "text",
@@ -232,7 +232,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ اللهِ رَبِّ السَّمٰوَات ِوَالْاَرَضِيْن"
+      "ar": "سُبْحَانَ اللهِ رَبِّ السَّمٰوَاتِ وَالْاَرَضِيْن"
     },
     {
       "kind": "text",
@@ -292,7 +292,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَهُ الْحَمْدُ فِي السَّمٰوَات ِوَالْاَرْضِ وَعَشِيًّا وَحِيْنَ تُظْهِرُوْنَ"
+      "ar": "وَلَهُ الْحَمْدُ فِي السَّمٰوَاتِ وَالْاَرْضِ وَعَشِيًّا وَحِيْنَ تُظْهِرُوْنَ"
     },
     {
       "kind": "text",

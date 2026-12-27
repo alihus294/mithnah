@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-araabi.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,11 +32,11 @@
     },
     {
       "kind": "text",
-      "ar": "يَارَبِّ يَارَبِّ يَارَبِّ يَارَبِّ"
+      "ar": "يَا رَبِّ يَا رَبِّ يَا رَبِّ يَا رَبِّ"
     },
     {
       "kind": "text",
-      "ar": "يَارَبِّ يَارَبِّ يَارَبِّ"
+      "ar": "يَا رَبِّ يَا رَبِّ يَا رَبِّ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-before-after-namaz.json",
     "notes": [
-      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 16 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -308,7 +308,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَسْئَلُكَ يَارَبِّ قَلْبًا سَلِيْمًا وَلِسَانًا صَادِقًا"
+      "ar": "وأَسْئَلُكَ يَا رَبِّ قَلْبًا سَلِيْمًا وَلِسَانًا صَادِقًا"
     },
     {
       "kind": "text",

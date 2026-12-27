@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-kabira.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -680,7 +680,7 @@
     },
     {
       "kind": "text",
-      "ar": "مُسْتَشْفِعٌ اِلَى اللهِ عَزَّوَجَلَّ بِكُمْ"
+      "ar": "مُسْتَشْفِعٌ اِلَى اللهِ عَزَّ وَجَلَّ بِكُمْ"
     },
     {
       "kind": "text",
@@ -740,7 +740,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبَرِئْتُ اِلَى اللهِ عَزَّوَجَلَّ مِنْ أَعْدَائِكُمْ"
+      "ar": "وَبَرِئْتُ اِلَى اللهِ عَزَّ وَجَلَّ مِنْ أَعْدَائِكُمْ"
     },
     {
       "kind": "text",
@@ -1068,7 +1068,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا وَلِيَّ اللهِ اِنَّ بَيْنِيْ وَبَيْنَ اللهِ عَزَّوَجَلَّ ذُنُوْبًا"
+      "ar": "يَا وَلِيَّ اللهِ اِنَّ بَيْنِيْ وَبَيْنَ اللهِ عَزَّ وَجَلَّ ذُنُوْبًا"
     },
     {
       "kind": "text",

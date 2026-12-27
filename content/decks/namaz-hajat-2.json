@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hajat-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا ذَاالْجَلَالِ وَالْاِكْرَامِ يَا أَرْحَمَ الرَّاحِمِيْنَ."
+      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ يَا أَرْحَمَ الرَّاحِمِيْنَ."
     },
     {
       "kind": "text",
@@ -224,7 +224,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَارَبِّ يَارَبِّ."
+      "ar": "يَا رَبِّ يَا رَبِّ."
     },
     {
       "kind": "text",
@@ -240,7 +240,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدْ عَلِمْتُ يَارَبِّ أَنَّهُ كُلَّمَا تَظَاهَرَتْ نِعْمَتُكَ عَلَيَّ"
+      "ar": "وَقَدْ عَلِمْتُ يَا رَبِّ أَنَّهُ كُلَّمَا تَظَاهَرَتْ نِعْمَتُكَ عَلَيَّ"
     },
     {
       "kind": "text",

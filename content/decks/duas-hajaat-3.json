@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-3.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -312,7 +312,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَامْدُدْ لِيْ فِيْ عُمُرِيْ، وَاغْفِرْلِيْ ذَنْبِيْ"
+      "ar": "وَامْدُدْ لِيْ فِيْ عُمُرِيْ، وَاغْفِرْ لِيْ ذَنْبِيْ"
     },
     {
       "kind": "text",
@@ -384,7 +384,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَاعُدَّتِيْ فِيْ كُرْبَتِيْ وَيَا صَاحِبِيْ فِيْ شِدَّتِيْ"
+      "ar": "يَا عُدَّتِيْ فِيْ كُرْبَتِيْ وَيَا صَاحِبِيْ فِيْ شِدَّتِيْ"
     },
     {
       "kind": "text",
@@ -444,7 +444,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ يَاذَاالْجُوْدِ وَالْمَجْدِ وَالثَّنَاءِ الْجَمِيْلِ وَالْحَمْدِ"
+      "ar": "اَللّٰهُمَّ يَاذَا الْجُوْدِ وَالْمَجْدِ وَالثَّنَاءِ الْجَمِيْلِ وَالْحَمْدِ"
     },
     {
       "kind": "text",

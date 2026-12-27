@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-grief-release.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -66,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَااللهُ يَا اللهُ يَا اللهُ"
+      "ar": "يَا اللهُ يَا اللهُ يَا اللهُ"
     },
     {
       "kind": "text",

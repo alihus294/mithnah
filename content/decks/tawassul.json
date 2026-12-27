@@ -9,7 +9,8 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/tawassul.json",
     "notes": [
-      "migrate.py: 142 x U+06BE/U+06C1 mapped to U+0647"
+      "migrate.py: 142 x U+06BE/U+06C1 mapped to U+0647",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -120,7 +121,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا أَبَا عَبْدِاللهِ، يَا حُسَيْنَ بْنَ عَلِيٍّ"
+      "ar": "يَا أَبَا عَبْدِ اللهِ، يَا حُسَيْنَ بْنَ عَلِيٍّ"
     },
     {
       "kind": "text",
@@ -204,7 +205,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا أَبَا عَبْدِاللهِ، يَا جَعْفَرَ بْنَ مُحَمَّدٍ"
+      "ar": "يَا أَبَا عَبْدِ اللهِ، يَا جَعْفَرَ بْنَ مُحَمَّدٍ"
     },
     {
       "kind": "text",
