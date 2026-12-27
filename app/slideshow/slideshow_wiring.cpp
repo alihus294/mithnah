@@ -8,7 +8,6 @@
 #include "appstate/app_state.h"
 #include "library/library_service.h"
 #include "slideshow/slideshow_overlay.h"
-#include "slideshow/strings_ar.h"
 #include "slideshow/text_paginator.h"
 
 namespace mithnah::slideshow {
@@ -98,8 +97,6 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
         overlay->setClock(&host.clock, [&host] { return host.config.config().clockFormat == QLatin1String("12"); }, [&host] { return host.timeTrust(); });
         return overlay;
     });
-
-    host.addHelpSource({strings::helpTitle(), [] { return &SlideshowOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kSlideshow)});
 
     QObject::connect(&host.state, &appstate::AppState::changed, window, [&host](int topic, qint64) {
         if (topic != static_cast<int>(appstate::Topic::Slideshow)) return;

@@ -8,10 +8,15 @@
 #include "help/help_content.h"
 #include "help/help_overlay.h"
 #include "help/strings_ar.h"
+#include "library/library_overlay.h"
+#include "onboarding/location_overlay.h"
+#include "pairing/pairing_overlay.h"
 #include "real_features.h"
 #include "settings_fixture.h"
+#include "slideshow/slideshow_overlay.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
+#include "tracker/tracker_overlay.h"
 #include "shell/strings_ar.h"
 #include "visual_order.h"
 
@@ -138,20 +143,16 @@ private slots:
     }
 
     /// Ruling 154: an operator who reads no Latin sees Arabic names; a Latin cap appears only in brackets (the key's own printing), or as an
-    /// F-key or a single letter (the cap is the name). Checked over every key of every screen the real app registers.
+    /// F-key or a single letter (the cap is the name). Checked over every key of every screen's own key table.
     void keyNamesAreArabicWithTheLatinCapOnlyInBrackets() {
-        HelpFixture f;
-        f.start(helptest::realFeatures());
-        helptest::finishFirstRun(f);
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Return, Qt::NoModifier, QString(), QString()}),
                  QStringLiteral("زر الإدخال (\u2066Enter\u2069)"));
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Left, Qt::NoModifier, QString(), QString()}), QStringLiteral("السهم الأيسر"));
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_D, Qt::ControlModifier, QString(), QString()}), QStringLiteral("زر التحكم + D"));   // ruling 208: no cap for Ctrl
         int rows = 0;
         const QRegularExpression bracketed(QStringLiteral("\\([^)]*\\)"));
-        for (const shell::FeatureHost::HelpKeySource& source : f.rt->host().helpSources()) {
-            const shell::KeyMap* map = source.map ? source.map() : nullptr;
-            if (!map) continue;
+        for (const shell::KeyMap* map : {&library::LibraryOverlay::helpKeys(), &onboarding::LocationOverlay::searchKeys(), &pairing::PairingOverlay::helpKeys(),
+                                         &settings::SettingsOverlay::helpKeys(), &slideshow::SlideshowOverlay::helpKeys(), &tracker::TrackerOverlay::helpKeys()}) {
             for (const KeyRow& r : rowsOf(map->bindings())) {
                 ++rows;
                 QString plain = r.keys;

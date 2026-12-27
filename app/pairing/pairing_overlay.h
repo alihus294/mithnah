@@ -29,7 +29,7 @@ class PairingOverlay : public shell::Overlay {
     Q_OBJECT
 public:
     PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidget* parent);
-    /// The keys of the screen, for the help screen while it is closed.
+    /// The keys of the screen (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
     ~PairingOverlay() override;
 

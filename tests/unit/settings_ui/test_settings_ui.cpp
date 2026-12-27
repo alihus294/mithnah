@@ -337,26 +337,6 @@ private slots:
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QLatin1Char(' '))));
     }
 
-    // The screen registers its keys with FeatureHost::addHelpSource; the registered table is the table of the live screen.
-    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
-        SettingsFixture f;
-        f.startSettings();
-        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
-        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& src) { return src.overlayId == QLatin1String(shell::ids::kSettings); });
-        QVERIFY(it != sources.end());
-        QCOMPARE(it->title, str(Str::Title));
-        const shell::KeyMap* registered = it->map();
-        SettingsOverlay* s = f.openSettings();
-        QVERIFY(s && s->keyMap());
-        QVERIFY(registered && !registered->isEmpty());
-        QCOMPARE(registered->bindings().size(), s->keyMap()->bindings().size());
-        for (int i = 0; i < registered->bindings().size(); ++i) {
-            QCOMPARE(registered->bindings()[i].key, s->keyMap()->bindings()[i].key);
-            QCOMPARE(registered->bindings()[i].action, s->keyMap()->bindings()[i].action);
-            QCOMPARE(registered->bindings()[i].descriptionAr, s->keyMap()->bindings()[i].descriptionAr);
-        }
-    }
-
     /// The help page (F1) says what the left and right keys do since 1.0.6: they move the minutes of a stepper and open a list; they switch nothing on or off
     /// and pick no value. Before the change: «زيادة القيمة أو تفعيلها أو القيمة التالية».
     void theHelpSaysWhatTheLeftAndRightKeysDo() {

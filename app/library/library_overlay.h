@@ -38,7 +38,7 @@ public:
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
     const shell::KeyMap* keyMap() const override { return &keys_; }
-    /// The key table, for the help screen while the library is closed (the live map is a copy of it).
+    /// The key table (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
     bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;

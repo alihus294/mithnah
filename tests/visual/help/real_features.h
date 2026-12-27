@@ -1,4 +1,4 @@
-// The features of the real app that register a help source, started the way main() starts them (the generated feature table calls these
+// The features of the real app that have screens with keys, and help, started the way main() starts them (the generated feature table calls these
 // same functions). Declared here because no header declares the library, slideshow and tracker ones (the table declares them itself).
 #pragma once
 

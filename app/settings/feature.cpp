@@ -84,8 +84,6 @@ void registerFeature_settings(shell::FeatureHost& host) {
         return new PinHelpOverlay(*h, hub, prompt, parent);
     });
 
-    host.addHelpSource({str(Str::Title), [] { return &SettingsOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kSettings)});
-
     // Time proposals: open the panel when a phone proposes (and close it when the proposal is gone, the panel does that itself).
     host.overlays().registerFactory(QString::fromLatin1(dialog_ids::kTimeConfirm), [h, hub](QWidget* parent) -> shell::Overlay* {
         auto* panel = new TimeConfirmPanel(hub->timeProposals(), &h->theme, [h](const common::CivilDateTime& t, bool withDate) {

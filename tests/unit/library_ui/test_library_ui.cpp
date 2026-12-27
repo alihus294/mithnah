@@ -96,20 +96,6 @@ class TestLibraryUi : public QObject {
     std::unique_ptr<time::TimeSource> ts_;   // declared before the fixture: it goes after the runtime that points to it
     std::unique_ptr<time::MemoryTimeStore> tsStore_;
     ShellFixture f;
-    /// Ruling 22/U1 notes: the screen registers its keys with FeatureHost::addHelpSource, and the registered table is the table of the live screen.
-    static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
-        QVERIFY(registered && live);
-        QVERIFY(!registered->isEmpty());
-        QCOMPARE(registered->bindings().size(), live->bindings().size());
-        for (int i = 0; i < live->bindings().size(); ++i) {
-            QCOMPARE(registered->bindings()[i].key, live->bindings()[i].key);
-            QCOMPARE(int(registered->bindings()[i].modifiers), int(live->bindings()[i].modifiers));
-            QCOMPARE(registered->bindings()[i].action, live->bindings()[i].action);
-            QCOMPARE(registered->bindings()[i].descriptionAr, live->bindings()[i].descriptionAr);
-            QVERIFY(!live->bindings()[i].descriptionAr.isEmpty());
-        }
-    }
-
     QTemporaryDir contentDir;
 
     void makeContent(const QStringList& omit = {}) {
@@ -268,17 +254,6 @@ private slots:
         });
         (void)svc().todaysDua();
         QVERIFY(calls >= before + 100);
-    }
-
-    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
-        startWall();
-        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
-        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& s) { return s.overlayId == QLatin1String(shell::ids::kLibrary); });
-        QVERIFY(it != sources.end());
-        QCOMPARE(it->title, library::strings::title());
-        const shell::KeyMap* registered = it->map();
-        openLib();
-        compareKeys(registered, lib()->keyMap());
     }
 
     // --- listing and keys ---------------------------------------------------------------------------------------------------------------
