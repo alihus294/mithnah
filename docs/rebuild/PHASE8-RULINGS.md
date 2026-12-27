@@ -2361,3 +2361,10 @@ Open:
      - A coming event 14 days away or less has the line alone; a farther one (up to 40 days) takes turns with the salawat by the minute, as in the approved picture of 887 («بعد ٣٣ يوماً»); with none coming the salawat stands alone. An announcement takes turns with today's event as before, and now with the coming one.
      - Nothing is said on the wall after an update, neither «تم تحديث التطبيق بنجاح» nor the line about a return to the older version; the settings say the version that runs and the version that failed. The notice in `update-state.json` and its count of drawn minutes are gone; a file of 1.0.3 to 1.0.8 that still has them is read without them.
      - The times keep 90% of their approved size at the default text size with one notice, and 75% with the time's warning and another notice together (889's floor, now without the third condition).
+
+894. **The settings are a list of eight sections at the right with their rows beside it** (the owner, 2026-12-27: «ابيها تكون مرتبه و مريحه للعين», and «اي» to the pictures; the arrangement and most names: Fable, the same day; 1.0.10). In place of the five tabs across the top and of «الأساسية» and «متقدّم».
+     - Sections: «المسجد», «الشاشة», «الصلاة», «الموقع», «الوقت», «الجوالات والرقم السري», «التحديث», «النسخ والدعم». Every row stays; none was removed. Rows of one subject stand on one ground under one heading, and a heading never repeats its section.
+     - 204 is amended in one point: the zone and the Fajr angle are read under «تفاصيل الحساب» in «الموقع», since «متقدّم» is gone. A named place still shows no coordinates.
+     - The six prayer corrections stand in two columns, filled by column, so that down goes from «الفجر» to «الشروق».
+     - Shorter labels, the same in the settings, the help, the list of changes and the guide: «شكل الساعة», «التحديث تلقائياً», «المناسبات من المغرب إلى المغرب», «شعار المسجد», «تغيير المدينة».
+     - What is in view when «الوقت» opens and what has the focus there does not change (151, 206, 691, 706, 736, 749).

@@ -111,7 +111,7 @@
   /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md) in the phone page's word for the wall's PC, «جهاز الشاشة» (glossary G30: on a phone «الجهاز» can be taken for the phone itself) (ruling 559). */
   var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت جهاز الشاشة.';
   /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
-  var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
+  var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم «النسخ والدعم»';
 
   /**
    * The telephone-number rule, shared with the wall (rulings 629, 630, 653; the cases are tests/data/phone_number_vectors.json, read by the wall's C++ test and by this page's
