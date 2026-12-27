@@ -1368,3 +1368,14 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - The signed update 1.0.8 to 1.0.9 from a USB stick, without a network (2026-12-27): the wall came back whole with the event in its line and no word about the update, F3 without a click, the settings show 1.0.9; the installed program equals the one in the signed package; two forced ends after it, back in 2.9 and 4.5 s: PASS.
 - Not tried: the published setup file itself (built by the release run; the trial used the one of ci), Windows 7, 8 and 11, two screens, a real machine.
 - Published 2026-12-27 02:01 (release run 52007185643), after the rehearsal of the night ended green; the public files equal the signed ones.
+
+## 1.0.10: record
+
+- SHA of record `c0cca4bf` (branch `l110-settings`, after 1.0.9): ruling 894. The settings screen has a list of eight sections at the right, each in groups, with nothing written twice. The owner approved the picture before it was built.
+- Reviews (independent): two, with their findings fixed and checked.
+- Ci run 52061070164: green, 23 of 23 jobs, attempt 1; start gates MEASURED, PASS; clock-set MEASURED, PASS. Fast run 52061070341: green.
+- Soak run 52056959287: A and B (5 h) green; memory +0.59 MB, 4784 phone commands of 4784, no restart. It ran on `48271d79`; the only difference from the SHA of record is under tools/ci (the check of Windows' date and time window and its test), so the program is the same source.
+- Windows 10 trial (virtual machine, 2026-12-27, setup of ci 52056956714): clean install and first run, a restart, the eight sections by keys and by mouse, a change saved, a forced end (back in 2.3 s): PASS.
+- The signed update 1.0.9 to 1.0.10 from a USB stick, without a network (2026-12-27): the wall came back whole without a word about the update, F3 without a click; the installed program equals the one in the signed package; two forced ends after it, back in 2.0 and 2.7 s: PASS.
+- Not tried: the published setup file itself (built by the release run; the trial used the one of ci), Windows 7, 8 and 11, two screens, a real machine.
+- Published 2026-12-27 12:45 (release run 52065529492); the public files equal the signed ones.
