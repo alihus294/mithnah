@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "common/civil_date.h"
+#include "shell/paint_util.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "wall/wall_format.h"
@@ -61,8 +62,14 @@ void CornerClock::paint(QPainter* p, const theme::Metrics& m, const QColor& colo
     text::TextStyle st = text::uiStyle(static_cast<int>(m.px(kClockPx)), color);
     st.weight = text::kStrong;
     st.align = Qt::AlignLeft;
-    const text::LaidText t = text::layoutText(now, st, m.px(kClockWidth), 1);
-    t.paint(p, QPointF(m.px(kClockLeft), (m.px(kClockHeight) - t.height()) / 2));
+    const int colon = now.indexOf(QLatin1Char(':'));
+    const text::LaidText hours = text::layoutText(now.left(colon), st, m.px(kClockWidth), 1);
+    const text::LaidText minutes = text::layoutText(now.mid(colon + 1), st, m.px(kClockWidth), 1);
+    const double left = m.px(kClockLeft), top = (m.px(kClockHeight) - hours.height()) / 2;
+    hours.paint(p, QPointF(left, top));
+    const double colonLeft = left + hours.lineInset(0) + hours.lineWidth(0);
+    shell::paintColon(p, colonLeft, top + hours.geometry().baseline(), st.pixelSize, color);
+    minutes.paint(p, QPointF(colonLeft + shell::kColonEm * st.pixelSize - minutes.lineInset(0), top));
 }
 
 }  // namespace mithnah::wall
