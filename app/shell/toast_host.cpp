@@ -5,12 +5,41 @@
 #include <QPainterPath>
 
 #include <algorithm>
+#include <vector>
 
 #include "shell/strings_ar.h"
 #include "text/text_layout.h"
 #include "theme/tokens.h"
 
 namespace mithnah::shell {
+
+namespace {
+struct Block {
+    QString words;
+    text::TextStyle style;
+};
+/// The message from the top: title, hint, whom to call, the support code. Whom to call is what the person acts on, so it is the large line.
+std::vector<Block> blocksOf(const ToastSpec& spec, const theme::Palette& pal, const theme::Metrics& m, double contactDesign) {
+    QString code, contact = spec.footer;
+    if (contact.startsWith(strings::supportCodeLabel())) {
+        code = contact.section(QLatin1Char('\n'), 0, 0);
+        contact = contact.section(QLatin1Char('\n'), 1);
+    }
+    std::vector<Block> out;
+    auto add = [&](const QString& s, double designPx, const QColor& color, QFont::Weight weight) {
+        if (s.isEmpty()) return;
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(designPx)), color);
+        st.align = Qt::AlignRight;
+        st.weight = weight;
+        out.push_back({s, st});
+    };
+    add(spec.title, theme::type::kBody, spec.kind == ToastSpec::Kind::Error ? pal.dangerText : pal.textPrimary, QFont::Normal);
+    add(spec.hint, theme::type::kSmall, pal.textSecondary, QFont::Normal);
+    add(contact, contactDesign, pal.accentBrightText, text::kStrong);
+    add(code, theme::type::kSmall, pal.textMuted, QFont::Normal);
+    return out;
+}
+}  // namespace
 
 ToastHost::ToastHost(theme::ThemeController* theme, QWidget* parent) : QWidget(parent), theme_(theme) {
     setFocusPolicy(Qt::NoFocus);
@@ -83,16 +112,15 @@ void ToastHost::layoutToast() {
     const int maxW = std::max(200, static_cast<int>(std::min(room * (rightInset_ > 0 ? 0.94 : 0.8), m.px(1500))));
     const int actionW = current_->actionLabel.isEmpty() ? 0 : static_cast<int>(m.px(260));
     const int textW = maxW - 2 * pad - (actionW ? actionW + pad : 0);
-    int h = pad;
-    auto block = [&](const QString& s, double designPx) {
-        if (s.isEmpty()) return;
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(designPx)));
-        h += static_cast<int>(text::layoutText(s, st, textW).height());
-    };
-    block(current_->title, theme::type::kBody);
-    block(current_->hint, theme::type::kSmall);
-    block(current_->footer, theme::type::kSmall * 0.85);
-    h += pad;
+    int h = 0;
+    // a long support contact (up to 200 characters) steps down rather than let the message cover more than half the window
+    for (const double design : {48.0, theme::type::kBody, theme::type::kSmall}) {
+        contactDesign_ = design;
+        h = 2 * pad;
+        for (const Block& b : blocksOf(*current_, theme_->palette(), m, design))
+            h += static_cast<int>(text::layoutText(b.words, b.style, textW).height());
+        if (h <= win.height() / 2) break;
+    }
     setGeometry((room - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
     const int btnH = static_cast<int>(m.px(96));
     actionRect_ = actionW ? QRect(pad, (h - btnH) / 2, actionW, btnH) : QRect();
@@ -114,17 +142,11 @@ void ToastHost::paintEvent(QPaintEvent*) {
     const int textW = width() - 2 * pad - (actionW ? actionW + pad : 0);
     const int textX = width() - pad - textW;  // RTL: the text block sits at the right, the action button at the left
     int y = pad;
-    auto block = [&](const QString& s, double designPx, QColor color) {
-        if (s.isEmpty()) return;
-        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(designPx)), color);
-        st.align = Qt::AlignRight;
-        const text::LaidText t = text::layoutText(s, st, textW);
+    for (const Block& b : blocksOf(*current_, pal, m, contactDesign_)) {
+        const text::LaidText t = text::layoutText(b.words, b.style, textW);
         t.paint(&p, QPointF(textX, y));
         y += static_cast<int>(t.height());
-    };
-    block(current_->title, theme::type::kBody, error ? pal.dangerText : pal.textPrimary);
-    block(current_->hint, theme::type::kSmall, pal.textSecondary);
-    block(current_->footer, theme::type::kSmall * 0.85, pal.textMuted);
+    }
     if (!actionRect_.isNull()) {
         p.setBrush(pal.accent);
         p.setPen(Qt::NoPen);

@@ -209,6 +209,27 @@ private slots:
         }
     }
 
+    /// Finding 25: whom to call is the large line of the message (48), and steps down only where a long contact would make the message cover more than
+    /// half the window.
+    void theContactLineIsTheLargeLine() {
+        theme::ThemeController theme;
+        theme.setTextSize(QStringLiteral("normal"));
+        QWidget parent;
+        parent.resize(1366, 768);
+        parent.show();
+        ToastHost host(&theme, &parent);
+        ErrorPresenter presenter(&host);
+        presenter.show(std::string("security.pin_wrong"), QStringLiteral("0770 123 4567"));
+        QCOMPARE(host.contactDesign(), 48.0);
+        QVERIFY(host.contactDesign() > theme::type::kBody);   // above the title
+        host.dismissCurrent();
+        theme.setTextSize(QStringLiteral("x-large"));
+        parent.resize(1280, 720);
+        presenter.show(std::string("security.pin_wrong"), words(40));   // 40 words, 199 characters
+        QVERIFY(host.contactDesign() < 48.0);
+        QVERIFY(parent.rect().contains(host.geometry()));
+    }
+
     /// UX-D1: an error inside a panel says the catalogue's title, then its hint, then (only where the person cannot mend it) the toast's own footer: the support
     /// code and whom to call, which are one function with the toast's, so that the two cannot drift.
     void aPanelSaysTheTitleThenTheHintAndTheFooterOnlyWhereHelpIsCalled() {

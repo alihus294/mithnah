@@ -23,7 +23,7 @@ struct ToastSpec {
     Kind kind = Kind::Info;
     QString title;
     QString hint;                ///< optional second line
-    QString footer;              ///< optional small line (the support code)
+    QString footer;              ///< optional: the support code's line, then whom to call (or that line alone). Whom to call is drawn large, the code small and last
     int durationMs = 6000;       ///< 0 = until dismissed
     QString actionLabel;         ///< optional button text (undo)
     std::function<void()> action;
@@ -46,6 +46,8 @@ public:
     void relayout();
     /// A screen with something to read at the right of the window (the settings' list of sections) keeps the message off that many pixels while it is open.
     void setRightInset(int px);
+    /// The design size the line of whom to call is drawn at now: 48, less only where the message would be taller than half the window.
+    double contactDesign() const { return contactDesign_; }
 
 signals:
     void dismissed(const QString& key);
@@ -69,6 +71,7 @@ private:
     QElapsedTimer shownClock_;
     int rightInset_ = 0;
     int remaining_ = -1;
+    double contactDesign_ = 0;
     bool hovering_ = false;
 };
 
