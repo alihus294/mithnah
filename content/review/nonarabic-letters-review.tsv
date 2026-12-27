@@ -1,7 +1,7 @@
 deck	category	deck_state	codepoint	name	count	folds_to	in_title_fields	word_final	first_site	first_context	note
 abu-hamza	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	7	ا	0		116:ar:10	لِاَنَّكَ ٲَهْلُ التَّق	
 abu-hamza	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		577:ar:38	 الْعَلِیْمُ۔	
-abu-hamza	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	15	ي	0	5	116:ar:26	لُ التَّقْوٰی وَٲَهْلُ ال	sites listed in yeh-review.tsv
+abu-hamza	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	14	ي	0	4	116:ar:26	لُ التَّقْوٰی وَٲَهْلُ ال	sites listed in yeh-review.tsv
 adaab-namaz	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		48:ar:36	ْعَالَمِيْنَ۔	
 ahd	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	2	ا	0		16:ar:28	لٰهَ اِلَّا ٲَنْتَ۔	
 ahd	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		16:ar:34	ِلَّا ٲَنْتَ۔	
@@ -33,7 +33,7 @@ importance-dua	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاء�
 ism-azam	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		5:ar:23	الْفُرْقَانَ۔	
 izn-dukhool-common	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		26:ar:53	 الرَّحِيْمُ۔	
 jawshan-saghir	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	4	ا	0		233:ar:20	لٰهَ اِلَّا ٲَنْتَ سُبْحَ	
-jawshan-saghir	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	5	ي	0	3	114:ar:58	َمَّدٍ صَلَّی اللهُ عَلَي	sites listed in yeh-review.tsv
+jawshan-saghir	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	3	ي	0	1	335:ar:12	اِنَّكَ عَلٰی كُلِّ شَیْء	sites listed in yeh-review.tsv
 khake-shifa	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		11:ar:35	ْءٍ قَدِيْرٌ۔	
 kumayl	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	3	ا	0		38:ar:18	لٰهَ اِلَّا ٲَنْتَ سُبْحَ	
 kumayl	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	2	ي	0	0	174:ar:35	اسِ ٲَجْمَعِیْنَ	sites listed in yeh-review.tsv
@@ -52,7 +52,7 @@ namaz-istikhara-riqaa	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َة
 namaz-maghrib-adaab	taqib	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:62	 الرَّحِيْمُ۔	
 namaz-zuhr-adaab	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:64	 تَكْبِيْرًا۔	
 nudbah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	14	ا	0		38:ar:34	مِنْ قَبْلِ ٲَنْ نَذِلَّ 	
-nudbah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	37	ي	0	12	1:ar:34	ِ الْعَالَمِیْنَ	sites listed in yeh-review.tsv
+nudbah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	34	ي	0	9	1:ar:34	ِ الْعَالَمِیْنَ	sites listed in yeh-review.tsv
 protection-from-jinns	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:41	يُرْجَعُوْنَ۔	
 rabi-awal-1to14	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:66	ْضَاتِ اللهِ۔	
 rajab-daily-duas	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:35	ْءٍ قَدِيْرٌ۔	

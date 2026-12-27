@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-in-ghaibat-hujjat.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -332,7 +332,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْمَحَجَّةَالْعُظْمٰي، وَالطَّرِيْقَةَ الْوُسْطٰى"
+      "ar": "وَالْمَحَجَّةَ الْعُظْمٰى، وَالطَّرِيْقَةَ الْوُسْطٰى"
     },
     {
       "kind": "text",

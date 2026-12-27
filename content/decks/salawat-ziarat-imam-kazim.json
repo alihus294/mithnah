@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/salawat-ziarat-imam-kazim.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُمِّهِ سَيِّدَةِ النِّسَاءِ بِاِرْثٍ مَغْصُوْبٍ"
+      "ar": "وَأُمِّهِ فاطِمَةَ سَيِّدَةِ النِّسَاءِ بِاِرْثٍ مَغْصُوْبٍ"
     },
     {
       "kind": "text",

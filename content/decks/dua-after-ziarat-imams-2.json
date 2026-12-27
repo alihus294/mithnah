@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-after-ziarat-imams-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -36,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "مُسْتَجِيْرًا بِعَفْوِكَ، مُسْتَعِيْذًا بِحِلْمِكَ"
+      "ar": "مُسْتَجِيْرًا مِنِّي بِعَفْوِكَ، مُسْتَعِيْذًا بِحِلْمِكَ"
     },
     {
       "kind": "text",
@@ -396,7 +396,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ حَاسِدٍ عَلَيَّ نِعْمَةً أَوْ ظَالِمٍ أَوْ بَاغٍ"
+      "ar": "أَوْ حَاسِدٍ عَلٰى نِعْمَةٍ أَوْ ظَالِمٍ أَوْ بَاغٍ"
     },
     {
       "kind": "text",

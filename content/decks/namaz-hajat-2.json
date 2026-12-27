@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hajat-2.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰى رَسُوْلِ الله صَلَّي اللهُ عَلَيْهِ وَاٰله وَسَلَّم"
+      "ar": "اِلٰى رَسُوْلِ الله صَلَّى اللهُ عَلَيْهِ وَاٰله وَسَلَّم"
     },
     {
       "kind": "text",
@@ -84,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "صَلِّ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -264,7 +264,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَلَى النُّجُوْمِ فَانْتَشَرَتْ، وَعَلَى الْاَرْضِ فَسُطِحَتْ"
+      "ar": "وَعَلَى النُّجُوْمِ فَانْتَثَرَتْ، وَعَلَى الْاَرْضِ فَسُطِحَتْ"
     },
     {
       "kind": "text",

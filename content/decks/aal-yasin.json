@@ -9,7 +9,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -207,7 +209,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالجَنَّةَ وَالنَّارَ حَقٌّ، وَالوَعْدَ وَالوَعِيدَ بِهِما حَقٌّ"
+      "ar": "وَالجَنَّةَ حَقٌّ وَالنَّارَ حَقٌّ، وَالوَعْدَ وَالوَعِيدَ بِهِما حَقٌّ"
     },
     {
       "kind": "text",

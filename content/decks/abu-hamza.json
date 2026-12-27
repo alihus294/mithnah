@@ -10,8 +10,8 @@
     "source": "src/main/shia-content/data/abu-hamza.json",
     "notes": [
       "migrate.py: 280 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 15 occurrences, see content/review/yeh-review.tsv",
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "U+06CC left untouched: 14 occurrences, see content/review/yeh-review.tsv",
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -50,7 +50,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا رَبِّ يَا رَبِّ يَا رَبِّ ....."
+      "ar": "يَا رَبِّ يَا رَبِّ يَا رَبِّ"
     },
     {
       "kind": "text",
@@ -1742,7 +1742,7 @@
     },
     {
       "kind": "text",
-      "ar": "حَتّٰی لَا أَسْتَأْنِسَ بِغَيْرِكَ"
+      "ar": "حَتّٰى لَا أَسْتَأْنِسَ بِغَيْرِكَ"
     },
     {
       "kind": "text",

@@ -11,7 +11,7 @@
     "notes": [
       "migrate.py: 408 x U+06BE/U+06C1 mapped to U+0647",
       "U+06CC left untouched: 50 occurrences, see content/review/yeh-review.tsv",
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1938,7 +1938,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَٲَنْتَ عَلٰی كُلِّ شَیْءٍ قَدِيْرٌ، يَا رَبِّ يَا رَبِّ ...."
+      "ar": "وَٲَنْتَ عَلٰی كُلِّ شَیْءٍ قَدِيْرٌ، يَا رَبِّ يَا رَبِّ"
     },
     {
       "kind": "text",

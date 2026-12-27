@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/nudbah.json",
     "notes": [
       "migrate.py: 274 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 37 occurrences, see content/review/yeh-review.tsv",
+      "U+06CC left untouched: 34 occurrences, see content/review/yeh-review.tsv",
       "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
@@ -478,7 +478,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَمْ يُمْتَثَلْ أَمْرُ رَسُوْلِ اللهِ صَلَّی اللهُ عَلَيْهِ وَاٰلِهِ"
+      "ar": "لَمْ يُمْتَثَلْ أَمْرُ رَسُوْلِ اللهِ صَلَّى اللهُ عَلَيْهِ وَاٰلِهِ"
     },
     {
       "kind": "text",
@@ -874,11 +874,11 @@
     },
     {
       "kind": "text",
-      "ar": "بِنَفْسِيْ أَنْتَ مِنْ أَثِيْلِ مَجْدٍ لَا يُجَارٰی"
+      "ar": "بِنَفْسِيْ أَنْتَ مِنْ أَثِيْلِ مَجْدٍ لَا يُجَارٰى"
     },
     {
       "kind": "text",
-      "ar": "بِنَفْسِيْ أَنْتَ مِنْ تِلَادِ نِعَمٍ لَا تُضَاهٰی"
+      "ar": "بِنَفْسِيْ أَنْتَ مِنْ تِلَادِ نِعَمٍ لَا تُضَاهٰى"
     },
     {
       "kind": "text",

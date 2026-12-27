@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-namaz-witr.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَصَدْتُهُ عَلٰى ثِقَةٍ بِكَ"
+      "ar": "وَقَدْ قَصَدْتُهُ عَلٰى ثِقَةٍ بِكَ"
     },
     {
       "kind": "text",
@@ -60,6 +60,10 @@
     },
     {
       "kind": "text",
+      "ar": "فَلَمْ يَذْكُرْني ذاكِرٌ"
+    },
+    {
+      "kind": "text",
       "ar": "وَظَهَرَتْ مِنِّي الْمَاٰثِمُ، وَاسْتَوْلَتْ عَلَيَّ الْمَظَالِمُ"
     },
     {
@@ -84,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَتَيْتُكَ مُنِيْبًا تَائِبًا، فَلَا تَرُدَّنِيْ مَحْرُوْمًا وَلَا خَائِبًا"
+      "ar": "وَقَدْ أتَيْتُكَ مُنِيْبًا تَائِبًا، فَلَا تَرُدَّنِيْ مَحْرُوْمًا وَلَا خَائِبًا"
     },
     {
       "kind": "text",
