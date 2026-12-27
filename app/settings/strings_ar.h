@@ -16,7 +16,7 @@ enum class Str {
     // window
     Title, Subtitle, TabMosque, TabScreen, TabPrayer, TabPlace, TabTime, TabPhones, TabUpdate, TabBackup, HeadAnnouncement, HeadMosque, HeadCalc, HeadSupport, Close, Cancel, Save, Back, Next, Yes, ChooseHere,
     // gate
-    GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
+    GateTitle, GateText, GateHint, GateOpen, GateFileUnreadable,
     // the card of the forgotten PIN (UX-D10)
     PinHelpStep1, PinHelpStep2, PinHelpKept, PinHelpNoWait, PinHelpUnreadable, PinHelpNewer,
     PinHelpNoStick, PinHelpNoName, PinHelpFound,

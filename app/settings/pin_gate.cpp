@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "settings/strings_ar.h"
 #include "shell/error_presenter.h"
 #include "shell/pin_pad.h"
 #include "shell/secrets_status.h"
@@ -37,6 +38,12 @@ QString messageForPinResult(const security::PinResult& r, const QString& support
     }
 }
 
+QString unusableStoreMessage(security::SecretsStore* secrets, const QString& supportContact) {
+    const QString said = shell::secretsUnavailableMessage(secrets, supportContact);
+    if (secrets->unavailableCode() != security::kErrUnavailable) return said;
+    return str(Str::GateFileUnreadable) + QLatin1Char('\n') + said.section(QLatin1Char('\n'), 1);   // in the place of the catalogue's title, which names no cause
+}
+
 GateStatus PinGate::probe(const QString& supportContact) {
     GateStatus s;
     switch (secrets_->pinState()) {
@@ -52,7 +59,7 @@ GateStatus PinGate::probe(const QString& supportContact) {
         case security::PinState::Unavailable: {
             s.kind = GateStatus::Kind::Unavailable;
             // asked of the store without any PIN attempt (authorize(QString()) could count an empty PIN as wrong if the store recovered in between)
-            s.message = shell::secretsUnavailableMessage(secrets_, supportContact);
+            s.message = unusableStoreMessage(secrets_, supportContact);
             break;
         }
     }
@@ -71,7 +78,7 @@ GateStatus PinGate::statusOf(const security::PinResult& r, const QString& suppor
     }
     if (r.outcome == security::PinOutcome::Unavailable) {
         s.kind = GateStatus::Kind::Unavailable;
-        s.message = shell::secretsUnavailableMessage(secrets_, supportContact);
+        s.message = unusableStoreMessage(secrets_, supportContact);
         return s;
     }
     s.kind = GateStatus::Kind::NeedPin;

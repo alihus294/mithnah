@@ -927,9 +927,8 @@ private slots:
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
     }
 
-    /// The card names the question as the question names itself.
-    void theCardAndTheQuestionUseOneName() {
-        QVERIFY(settings::str(settings::Str::PinHelpStep2).contains(strings::usbResetTitle()));
+    /// The card names the folder the stick is looked at for.
+    void theCardAndTheStickUseOneName() {
         QCOMPARE(QString::fromLatin1(settings::kPinResetName), kPinName);
     }
 

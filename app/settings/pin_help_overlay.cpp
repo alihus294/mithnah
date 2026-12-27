@@ -16,6 +16,21 @@
 
 namespace mithnah::settings {
 
+namespace {
+constexpr double kContactText = 48;   ///< whom to call is the first thing to do, and the largest line under the title
+
+/// The app's own sentences stand close; the title, the folder's name and the contact (typed words) keep the full line.
+text::TextStyle partStyle(const kit::Look& look, PinHelpOverlay::Part part, double design, const QColor& color, Qt::Alignment align = Qt::AlignRight) {
+    using Part = PinHelpOverlay::Part;
+    switch (part) {
+        case Part::Title: return kit::titleStyle(look, design, color, align);
+        case Part::Name: case Part::Contact: return kit::style(look, design, color, align);
+        case Part::Step1: case Part::Step2: case Part::Removes: case Part::Stick: break;
+    }
+    return kit::noteStyle(look, design, color, align);
+}
+}  // namespace
+
 PinHelpOverlay::PinHelpOverlay(shell::FeatureHost& host, SettingsHub* hub, shell::Overlay* prompt, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(shell::ids::kPinHelp), shell::level::kCritical, parent), host_(host), hub_(hub), prompt_(prompt) {
     const auto repaintNow = [this] { update(); };
@@ -52,12 +67,12 @@ QVector<PinHelpOverlay::Line> PinHelpOverlay::lines() const {
     const QString contact = host_.config.config().supportContact;
     const bool known = !text::contactText(contact).isEmpty();
     return {{Part::Title, shell::strings::pinHelp()},
+            {Part::Contact, known ? shell::strings::supportContactLine(contact) : shell::strings::supportContactAskInstaller()},
             {Part::Step1, str(Str::PinHelpStep1)},
             {Part::Name, text::ltrIsolate(QString::fromLatin1(kPinResetName))},
             {Part::Step2, str(Str::PinHelpStep2)},
             {Part::Removes, removes},
-            {Part::Stick, str(stick)},
-            {Part::Contact, known ? shell::strings::supportContactLine(contact) : shell::strings::supportContactAskInstaller()}};
+            {Part::Stick, str(stick)}};
 }
 
 QString PinHelpOverlay::textOf(Part part) const {
@@ -85,12 +100,12 @@ PinHelpOverlay::Layout PinHelpOverlay::layoutFor(const QVector<Line>& lines, con
         double design = step.body;
         if (line.part == Part::Title) design = step.title;
         else if (line.part == Part::Name) design = step.name;
-        else if (line.part == Part::Stick || line.part == Part::Contact) design = step.small;
-        const text::TextStyle measured = line.part == Part::Title ? kit::titleStyle(look, design, look.pal.textPrimary) : kit::style(look, design, look.pal.textPrimary);
-        const int h = kit::blockHeight(line.text, measured, inner);
+        else if (line.part == Part::Contact) design = std::min(kContactText, step.name);
+        else if (line.part == Part::Stick) design = step.small;
+        const int h = kit::blockHeight(line.text, partStyle(look, line.part, design, look.pal.textPrimary), inner);
         l.lines.push_back({line, QRect(pad, y, inner, h), design});
         y += h;
-        if (line.part == Part::Title || line.part == Part::Step2) y += pad / 2;
+        if (line.part == Part::Contact || line.part == Part::Step2) y += pad / 2;
     }
     y += pad / 2;
     const int bh = look.px(110);
@@ -127,13 +142,12 @@ void PinHelpOverlay::paintEvent(QPaintEvent*) {
         QColor color = look.pal.textPrimary;
         Qt::Alignment align = Qt::AlignRight;
         switch (placed.line.part) {
-            case Part::Title: align = Qt::AlignHCenter; break;
+            case Part::Title: case Part::Contact: align = Qt::AlignHCenter; break;
             case Part::Name: align = Qt::AlignHCenter; color = look.pal.accentBright; break;
-            case Part::Stick: case Part::Contact: color = look.pal.textSecondary; break;
+            case Part::Stick: color = look.pal.textSecondary; break;
             case Part::Step1: case Part::Step2: case Part::Removes: break;
         }
-        const bool head = placed.line.part == Part::Title;
-        kit::drawBlock(&p, placed.rect, placed.line.text, head ? kit::titleStyle(look, placed.design, color, align) : kit::style(look, placed.design, color, align));
+        kit::drawBlock(&p, placed.rect, placed.line.text, partStyle(look, placed.line.part, placed.design, color, align));
     }
     kit::drawButton(&p, look, l.back, str(Str::Back), kit::ButtonKind::Primary, true);
 }

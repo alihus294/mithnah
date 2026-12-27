@@ -788,7 +788,7 @@ private slots:
         QVERIFY(s->currentRows().isEmpty());
         QVERIFY(s->gateStatus().kind != GateStatus::Kind::Open);
         // the reason is asked of the store without any PIN attempt (the old authorize(QString()) could count an empty PIN as wrong)
-        const QString reason = shell::secretsUnavailableMessage(&f.secrets());
+        const QString reason = unusableStoreMessage(&f.secrets(), QString());
         QVERIFY(!reason.isEmpty());
         QCOMPARE(s->gateStatus().message, reason);
         submitGate(s, QStringLiteral("1234"));
@@ -3898,6 +3898,7 @@ private slots:
             PinHelpOverlay* c = helpCard(f);
             QVERIFY(c);
             QCOMPARE(c->textOf(Part::Title), shell::strings::pinHelp());
+            QVERIFY(c->lines().at(1).part == Part::Contact);   // whom to call stands right under the title (finding 5)
             QVERIFY(c->textOf(Part::Name).contains(QStringLiteral("mithnah-reset-pin")));
             QCOMPARE(c->textOf(Part::Removes), str(Str::PinHelpKept));
             QCOMPARE(c->textOf(Part::Stick), str(Str::PinHelpNoStick));
@@ -4099,10 +4100,36 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s && s->isLocked());
         const QString said = s->gatePanel()->message();
+        // 1.0.12, finding 11: the wall no longer says that the security file cannot be read, so the prompt does, first, and names its own button
+        const QString file = QStringLiteral("تعذّرت قراءة ملف الأمان. اضغط «نسيت الرقم السري؟» أو اتصل بالدعم.");
+        QVERIFY2(said.startsWith(file + QLatin1Char('\n')), qPrintable(said));
+        QVERIFY(file.contains(QStringLiteral("«%1»").arg(shell::strings::pinHelp())));
+        QVERIFY(s->gatePanel()->helpOffered());
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            f.rt->host().theme.setTextSize(QLatin1String(textSize));
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                QCoreApplication::processEvents();
+                QVERIFY2(s->gatePanel()->messageShown().startsWith(file), qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(textSize)).arg(size.width())));
+                QVERIFY(s->gatePanel()->rect().contains(s->gatePanel()->cardRect()));
+            }
+        }
         QVERIFY2(said.contains(errors::describe(security::kErrUnavailable).hint), qPrintable(said));
         QVERIFY2(said.contains(shell::strings::supportCodeLabel()), qPrintable(said));
         QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()) || said.contains(shell::strings::supportContactLine(f.rt->config().config().supportContact)),
                  qPrintable(said));
+    }
+
+    /// The line about the file is for a file that cannot be read alone: one of a newer version, and a store that works, say what they said.
+    void onlyAnUnreadableFileIsCalledUnreadable() {
+        SettingsFixture works;
+        works.startSettings();
+        QVERIFY(unusableStoreMessage(&works.secrets(), QString()).isEmpty());
+        SettingsFixture newer;
+        newer.start({{"settings", &mithnah::app::registerFeature_settings}},
+                    [](const QString& dir) { QVERIFY(!writeFileAt(dir + QStringLiteral("/secrets.json"), "{\"schema\":2,\"devices\":[]}").isEmpty()); });
+        QCOMPARE(unusableStoreMessage(&newer.secrets(), QString()), shell::secretsUnavailableMessage(&newer.secrets()));
+        QVERIFY(!unusableStoreMessage(&newer.secrets(), QString()).contains(str(Str::GateFileUnreadable)));
     }
 
     /// UX-D1: a PIN that is not 4 to 8 digits says what to type, not only «this is not a valid PIN»; the PIN that was never set (hint repeats the title) stays title-only.
