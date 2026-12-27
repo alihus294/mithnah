@@ -282,6 +282,7 @@
     var ids = Object.keys(pending);
     for (var i = 0; i < ids.length; i++) clearTimeout(pending[ids[i]].timer);
     pending = {};
+    if (ids.length) renderControls();   // nothing waits any more
     if (ids.length && text) toast(text, true);
   }
 
@@ -848,13 +849,15 @@
     });
   });
 
-  // The page on the wall (ruling 901). Sacred text: each string goes into its own element as it came, never trimmed, cut or changed. Redrawn only when it differs.
+  // The page on the wall (ruling 901). Sacred text: each string goes in as it came, never trimmed, cut or changed.
   var pageShown = '';
   function renderPageText(p) {
     var key = p ? JSON.stringify(p) : '';
     if (key === pageShown) return;
     pageShown = key;
     var box = $('ss-text');
+    var frame = $('ss-textbox');
+    var was = frame.offsetHeight;
     clear(box);
     function put(text, cls) {
       if (!text) return null;
@@ -867,7 +870,8 @@
       var latin = put(p.latin, 'pagetext__s');
       if (latin) { latin.dir = 'ltr'; latin.lang = 'en'; }
     }
-    $('ss-textbox').hidden = !box.firstChild;   // nothing to show: no heading, no empty frame
+    frame.hidden = !box.firstChild;
+    if (frame.offsetHeight !== was) textGuard.mark();
   }
 
   // The imam (ruling 901): one of the wall's list, or none; the phone adds no name. One who is chosen but no longer listed is shown and not offered. Names travel as they came.
@@ -911,7 +915,8 @@
     }
     renderPageText(has ? s.pageText : null);
     var pct = has ? s.fontPercent : 100;
-    $('ss-font').textContent = C.toArabicDigits(pct) + '٪';
+    var size = C.toArabicDigits(pct) + '٪';
+    if ($('ss-font').textContent !== size) $('ss-font').textContent = size;
     hold('ss-smaller', inFlight('ss-font'), pct <= 70);
     hold('ss-larger', inFlight('ss-font'), pct >= 200);
     var ids = ['ss-prev', 'ss-next', 'ss-goto', 'ss-blank', 'ss-close'];
@@ -968,21 +973,22 @@
   var disarmPrayer = [].map.call(prayerBtns, function (btn) {
     var key = btn.getAttribute('data-prayer');
     btn.textContent = TRACKER_PRAYER_AR[key];
-    return onTwoTap(btn.id, 'اضغط مرة أخرى للإعادة', function () {
+    return onTwoTap(btn.id, TRACKER_PRAYER_AR[key] + ': اضغط مرة أخرى', function () {
       var t = data.tracker;
       if (t && t.prayer !== key && !inFlight('tr-prayer')) sendHolding('tr-prayer', 'tracker.selectPrayer', { prayer: key });
     }, function () { return losesCount(key); });
   });
 
-  // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the rows of either card come and go (UX-C18). For the length of a double tap
-  // after that, a press on this tab does nothing (the same idea as ruling 801's time card).
+  // The controls can appear or move under a finger (UX-C17, UX-C18): for the length of a double tap after that, a press here does nothing (as ruling 801's time card).
+  // A page's text of another height moves only the counter's card.
   var movedGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);
+  var textGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);
   $('panel-ctrl').addEventListener('click', function (ev) {
-    if (movedGuard.tooSoon()) { ev.preventDefault(); ev.stopPropagation(); }
+    if (movedGuard.tooSoon() || (textGuard.tooSoon() && !$('ss-controls').contains(ev.target))) { ev.preventDefault(); ev.stopPropagation(); }
   }, true);
 
-  // P-1: previous and next of the two cards. One guard per button, so «previous» right after «next» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
-  // by the taps it ignored. The button is dimmed for the gap (the sign that the tap was taken) and never disabled.
+  // P-1: previous and next of the two cards. One guard per button, so «previous» right after «next» is never swallowed; counted from the last tap that was sent.
+  // The button is dimmed for the gap and never disabled.
   function onStepTap(id, type) {
     var guard = C.tapGuard(C.NAV_TAP_GAP_MS, false);
     var dim = null;

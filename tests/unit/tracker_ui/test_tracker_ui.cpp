@@ -431,6 +431,15 @@ private slots:
             QVERIFY(snap().prayer == Prayer::Maghrib);
             ov()->chromeTimedOut();
         }
+        // where the imam list appears, the second press goes to the list and not to the screen
+        QComboBox* list = ov()->imamCombo();
+        QVERIFY(!list->isVisible());
+        const QPoint at = list->geometry().center();
+        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(ov()->childAt(at), static_cast<QWidget*>(list));
+        QMouseEvent onTheList(QEvent::MouseButtonDblClick, QPointF(list->rect().center()), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(list, &onTheList);
+        QVERIFY(!list->view()->isVisible());
     }
 
     /// Home shows no button, so its arming must end by itself, and a click that only brings the buttons ends it too.

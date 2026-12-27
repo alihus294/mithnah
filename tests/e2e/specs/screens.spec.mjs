@@ -143,8 +143,8 @@ test('prayer: with a count to lose it takes two taps, as «إعادة» does; a 
   const asr = page.locator('#tr-p-asr');
   const box = await asr.boundingBox();
   await asr.click();
-  await expect(asr).toHaveText('اضغط مرة أخرى للإعادة');
-  await expect(page.locator('#arm-note')).toHaveText('اضغط مرة أخرى للإعادة');
+  await expect(asr).toHaveText('العصر: اضغط مرة أخرى');
+  await expect(page.locator('#arm-note')).toHaveText('العصر: اضغط مرة أخرى');
   const armed = await asr.boundingBox();
   expect([armed.y, armed.height], 'arming moves nothing').toEqual([box.y, box.height]);
   await asr.click();                                               // the second half of a double tap: ignored
@@ -162,7 +162,7 @@ test('prayer: with a count to lose it takes two taps, as «إعادة» does; a 
   wall.mock.wallTracker((t) => { t.phase = 'tasbih'; t.rakah = 4; });
   await expect(page.locator('#tr-status')).toHaveText('تسبيح الزهراء');
   await prayer(page, 'الفجر').click();
-  await expect(page.locator('#tr-p-fajr')).toHaveText('اضغط مرة أخرى للإعادة');
+  await expect(page.locator('#tr-p-fajr')).toHaveText('الفجر: اضغط مرة أخرى');
   wall.mock.wallTracker((t) => { t.phase = 'rakah'; t.rakah = 1; });
   await expect(page.locator('#tr-p-fajr')).toHaveText('الفجر');
   expect(picks(wall)).toBe(2);
@@ -270,3 +270,33 @@ for (const [width, height, font] of [[320, 640, 100], [375, 812, 100], [412, 915
     expect(await page.locator('#ss-text').evaluate((e) => [e.scrollHeight - e.clientHeight, getComputedStyle(e).overflowY]), 'no scrolling box of its own').toEqual([0, 'visible']);
   });
 }
+
+test('page text: another height moves the counter card, so a press there does nothing for a moment; the buttons of the dua answer', async ({ page, wall }) => {
+  await openOnCtrl(page, wall);
+  const opened = () => wall.mock.commands.filter((c) => c.type === 'tracker.open').length;
+  await page.waitForTimeout(900);
+  wall.mock.pageTextOf = () => ({ heading: '', lines: ['١', '٢', '٣', '٤', '٥', '٦'] });
+  await wall.wallDo('next');
+  await expect.poll(() => drawn(page)).toHaveLength(6);
+  await page.locator('#tr-open').dispatchEvent('click');
+  expect(opened()).toBe(0);
+  const before = wall.mock.slideshow.page;
+  await page.locator('#ss-next').dispatchEvent('click');
+  await expect.poll(() => wall.mock.slideshow.page).toBe(before + 1);
+  await page.waitForTimeout(900);
+  await page.locator('#tr-open').dispatchEvent('click');
+  await expect.poll(opened).toBe(1);
+});
+
+test('a connection cut while a command waits: the buttons do not stay dead', async ({ page, wall }) => {
+  await openOnCtrl(page, wall);
+  wall.mock.delayNext = { type: 'ack', ms: 5000 };
+  await page.click('#ss-larger');
+  await expect(page.locator('#ss-larger')).toBeDisabled();
+  await wall.mock.stop();
+  await expect(page.locator('#conn')).toHaveClass(/bad/);
+  await expect(page.locator('#ss-larger')).toBeEnabled();
+  await page.click('#ss-larger');
+  await expect(page.locator('#toast')).toContainText('لا يوجد اتصال');
+  await wall.mock.start();
+});

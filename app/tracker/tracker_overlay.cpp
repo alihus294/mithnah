@@ -71,6 +71,7 @@ TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
 
     imam_->setFocusPolicy(Qt::NoFocus);
+    imam_->installEventFilter(this);
     imam_->setLayoutDirection(Qt::RightToLeft);
     imam_->setMaxVisibleItems(8);
     connect(imam_, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
@@ -347,6 +348,13 @@ QRect TrackerOverlay::closeRect() const { return chromeVisible_ ? layout().close
 void TrackerOverlay::mouseDoubleClickEvent(QMouseEvent* e) {
     if (!chromeVisible_ || revealedByPress_) return;
     mousePressEvent(e);
+}
+
+/// The list appears under the pointer at the first press of a double click, so the second one is sent to the list itself, where Qt takes it for a press and opens it.
+bool TrackerOverlay::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == imam_ && event->type() == QEvent::MouseButtonDblClick) return true;
+    if (watched == imam_ && event->type() == QEvent::MouseButtonPress) listRounds_ = 0;   // opened again: its time starts again
+    return shell::Overlay::eventFilter(watched, event);
 }
 
 void TrackerOverlay::mousePressEvent(QMouseEvent* e) {

@@ -102,6 +102,7 @@ protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;   ///< the imam list: its part of a double click opens nothing
     void resizeEvent(QResizeEvent*) override;
 
 private:
