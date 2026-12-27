@@ -101,17 +101,26 @@ private slots:
                     const auto a = slideshow::readingGeometry(sz, ts, fs);
                     const auto b = slideshow::readingGeometry(sz, ts, fs);
                     QVERIFY(a == b);
-                    QVERIFY2(a.pitch * a.linesPerPage <= a.stage.height() + 0.01, qPrintable(QStringLiteral("%1x%2 ts=%3 fs=%4").arg(sz.width()).arg(sz.height()).arg(ts).arg(fs)));
-                    QVERIFY(a.linesPerPage >= 1 && a.linesPerPage <= slideshow::kDefaultLinesPerPage);
+                    QVERIFY2(slideshow::blockHeight(a, a.linesPerPage) <= a.stage.height() + 0.01, qPrintable(QStringLiteral("%1x%2 ts=%3 fs=%4").arg(sz.width()).arg(sz.height()).arg(ts).arg(fs)));
+                    QVERIFY(a.linesPerPage >= 1 && a.linesPerPage <= slideshow::kMaxLinesPerPage);
+                    QVERIFY(a.linesPerPage == 1 || a.pitch >= 2.02 * a.pixelSize);
                     QVERIFY(a.pixelSize >= 12);
                 }
             }
         }
-        // the default really is two lines per page at the normal wall size, and the largest scale on a small wall is capped, not overflowing
-        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).linesPerPage, 2);
+        // three, three and two lines a page at the three text sizes of the setting, on every common wall; the letters keep their sizes
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1600, 900), QSize(1920, 1080), QSize(2560, 1440), QSize(3840, 2160)}) {
+            QCOMPARE(slideshow::readingGeometry(sz, 1.0, 1.0).linesPerPage, 3);
+            QCOMPARE(slideshow::readingGeometry(sz, 1.25, 1.0).linesPerPage, 3);
+            QCOMPARE(slideshow::readingGeometry(sz, 1.5, 1.0).linesPerPage, 2);
+        }
+        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.0, 1.0).pixelSize, 96);
+        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize, 120);
+        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.5, 1.0).pixelSize, 144);
+        // the largest scale on a small wall is capped, not overflowing
         const auto big = slideshow::readingGeometry(QSize(1280, 720), 1.5, 2.0);
         QVERIFY(big.linesPerPage >= 1);
-        QVERIFY(big.pitch <= big.stage.height());
+        QVERIFY(slideshow::blockHeight(big, 1) <= big.stage.height());
         QVERIFY(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 2.0).pixelSize > slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize);
     }
 
@@ -182,6 +191,33 @@ private slots:
         // another size gives other pages (the badge follows the screen, not the other way round)
         const auto g2 = slideshow::readingGeometry(QSize(1280, 720), 1.25, 2.0);
         QVERIFY(slideshow::TextPaginator::paginateWith(d, g2) != a);
+    }
+
+    /// Finding 2: a phrase that fits a page is never parted by a page turn; a longer one fills its pages.
+    void aPhraseThatFitsAPageStartsANewPageRatherThanBreak() {
+        QVERIFY(fonts::loadReadingFont().ok());
+        const auto g = slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0);
+        QCOMPARE(g.linesPerPage, 3);
+        auto phrase = [&](int lines) {
+            QString s = QStringLiteral("اللّٰهُمَّ");
+            while (text::layoutText(s, text::readingStyle(g.pixelSize), g.stage.width()).lineCount() < lines) s += QStringLiteral(" صَلِّ");
+            return s;
+        };
+        content::Deck d = makeDeck(QStringLiteral("p"), 0, false);
+        for (int lines : {1, 2, 2, 2, 1, 5, 2}) {
+            content::Slide s;
+            s.kind = QStringLiteral("text");
+            s.ar = phrase(lines);
+            d.slides.append(s);
+        }
+        QVector<int> sizes, slides;
+        for (const Page& p : slideshow::TextPaginator::paginateWith(d, g)) {
+            if (p.kind != QLatin1String("text")) continue;
+            sizes << p.lines.size();
+            slides << p.slideIndex;
+        }
+        QCOMPARE(sizes, (QVector<int>{3, 2, 3, 3, 2, 2}));   // 1+2 | 2 | 2+1 | 5 = 3+2 | 2
+        QCOMPARE(slides, (QVector<int>{1, 3, 4, 6, 6, 7}));
     }
 
     void aTasbihStyleSlideIsOnePageWhateverTheSize() {

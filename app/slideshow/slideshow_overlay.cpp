@@ -121,7 +121,7 @@ QString SlideshowOverlay::badgeText() const {
 }
 
 ReadingGeometry SlideshowOverlay::geometry() const {
-    return readingGeometry(size(), theme_->textScale(), settings_->fontScale(), settings_->linesPerPage());
+    return readingGeometry(size(), theme_->textScale(), settings_->fontScale());
 }
 
 void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
@@ -134,7 +134,7 @@ bool SlideshowOverlay::resumedLineShown() const { return resumed_ && resumed_->p
 
 QRect SlideshowOverlay::resumedLineRect() const {
     if (!resumedLineShown()) return QRect();
-    // the whole footer band, and the few pixels the page's stage leaves under it (the badge, the source and the key line give way for as long as the deck has not
+    // the whole footer band under the page's stage (the badge, the source and the key line give way for as long as the deck has not
     // been touched, so that the line can be as large as two lines allow)
     const theme::Metrics m = theme_->metrics(size());
     const ReadingGeometry g = geometry();
@@ -193,7 +193,7 @@ QRect SlideshowOverlay::deckTitleRect() const {
     const theme::Metrics m = theme_->metrics(size());
     // clear of both corners' buttons, shown or not, so that the name neither moves nor changes size when they hide; as much on each side, so it stays centred
     const int side = std::max(buttonPlace(kClose).right() + 1, width() - buttonPlace(kLarger).left()) + static_cast<int>(m.px(24));
-    return QRect(side, static_cast<int>(m.px(24)), width() - 2 * side, static_cast<int>(m.px(120)));
+    return QRect(side, static_cast<int>(m.px(10)), width() - 2 * side, static_cast<int>(m.px(120)));   // it ends where the stage begins
 }
 
 text::FitResult SlideshowOverlay::deckTitleFit(const QString& title) const {
@@ -298,7 +298,13 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
                 paintLines(&p, QStringList{page->heading}, hs, QRectF(area.left(), area.top(), area.width(), hh), 20);
                 area.setTop(area.top() + hh + m.px(theme::space::k4));
             }
-            paintLines(&p, page->lines, text::readingStyle(g.pixelSize, pal.textPrimary), area, 14);
+            const text::TextStyle st = text::readingStyle(g.pixelSize, pal.textPrimary);
+            const text::LaidText t = text::layoutText(page->lines, st, area.width());
+            if (page->kind == QLatin1String("text") && page->heading.isEmpty() && t.lineCount() <= g.linesPerPage) {
+                for (int i = 0; i < t.lineCount(); ++i) t.paintLine(&p, lineOrigin(g, t, i), i);
+            } else {   // one page whatever its length: it shrinks to fit
+                paintLines(&p, page->lines, st, area, 14);
+            }
         }
     }
 

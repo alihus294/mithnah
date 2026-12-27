@@ -74,7 +74,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     w.settings = settings;
 
     auto* holder = new PaginatorHolder(
-        [&host, settings] { return readingGeometry(host.window.size(), host.theme.textScale(), settings->fontScale(), settings->linesPerPage()); },
+        [&host, settings] { return readingGeometry(host.window.size(), host.theme.textScale(), settings->fontScale()); },
         host.paginator, window);
     Q_UNUSED(holder);
 

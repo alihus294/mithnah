@@ -1,12 +1,8 @@
 #include "slideshow/reading_layout.h"
 
-#include <QFontMetricsF>
-
 #include <algorithm>
 #include <cmath>
 
-#include "text/line_box.h"
-#include "text/text_style.h"
 #include "theme/tokens.h"
 
 namespace mithnah::slideshow {
@@ -22,38 +18,41 @@ double steppedFontScale(double scale, int direction) {
 }
 
 namespace {
-double pitchAt(int px) {
-    return text::lineGeometry(text::makeFont(text::readingStyle(px))).pitch;
-}
+// em of the reading font: the ink's room above the first baseline and under the last, and the least and the most between two baselines
+constexpr double kTopEm = 1.5, kBottomEm = 0.9, kLeastPitchEm = 2.02, kMostPitchEm = 2.3;
+/// The largest size: this many em in the stage's height, the cap the old page of one policy line box had. The ink would allow more, but then the
+/// longest words of the decks (6.45 em) would be wider than a line and be broken.
+constexpr double kLargestSizeEm = 3.03;
 }  // namespace
 
-ReadingGeometry readingGeometry(QSize window, double textScale, double fontScale, int linesPerPage) {
+ReadingGeometry readingGeometry(QSize window, double textScale, double fontScale) {
     window = QSize(std::max(320, window.width()), std::max(240, window.height()));
     const theme::Metrics m(window, std::max(0.1, textScale));
     ReadingGeometry g;
     g.window = window;
-    // design margins (1920x1080): sides 96, a title band above (150), a footer band below (170)
+    // design margins (1920x1080): sides 96, a title band above (130), a footer band below (166)
     const int side = static_cast<int>(std::lround(m.px(96)));
-    const int top = static_cast<int>(std::lround(m.px(150)));
-    const int bottom = static_cast<int>(std::lround(m.px(170)));
+    const int top = static_cast<int>(std::lround(m.px(130)));
+    const int bottom = static_cast<int>(std::lround(m.px(166)));
     g.stage = QRect(side, top, std::max(100, window.width() - 2 * side), std::max(60, window.height() - top - bottom));
 
-    int px = std::max(12, static_cast<int>(std::lround(m.textPx(theme::type::kDuaText) * clampFontScale(fontScale))));
-    double pitch = pitchAt(px);
-    // not even one line fits: shrink in proportion (two rounds converge, the pitch is nearly linear in the size), then step down
-    for (int round = 0; round < 3 && pitch > g.stage.height() && px > 12; ++round) {
-        px = std::max(12, static_cast<int>(std::floor(px * g.stage.height() / pitch)));
-        pitch = pitchAt(px);
-    }
-    while (pitch > g.stage.height() && px > 12) {
-        --px;
-        pitch = pitchAt(px);
-    }
+    const int wanted = static_cast<int>(std::lround(m.textPx(theme::type::kDuaText) * clampFontScale(fontScale)));
+    const int px = std::max(12, std::min(wanted, static_cast<int>(std::floor(g.stage.height() / kLargestSizeEm))));
+    const double room = std::max(0.0, g.stage.height() - (kTopEm + kBottomEm) * px);   // for the pitches
+    const double least = std::ceil(kLeastPitchEm * px);
+    const double most = std::floor(kMostPitchEm * px);
     g.pixelSize = px;
-    g.pitch = pitch;
-    const int fit = pitch > 0 ? static_cast<int>(std::floor(g.stage.height() / pitch)) : 1;
-    g.linesPerPage = std::max(1, std::min(std::max(1, linesPerPage), fit));
+    g.linesPerPage = std::min(kMaxLinesPerPage, 1 + static_cast<int>(std::floor(room / least)));
+    g.pitch = g.linesPerPage > 1 ? std::min(most, std::floor(room / (g.linesPerPage - 1))) : most;
     return g;
+}
+
+double blockHeight(const ReadingGeometry& g, int lines) { return (kTopEm + kBottomEm) * g.pixelSize + std::max(0, lines - 1) * g.pitch; }
+
+QPointF lineOrigin(const ReadingGeometry& g, const text::LaidText& page, int line) {
+    const double top = g.stage.top() + (g.stage.height() - blockHeight(g, page.lineCount())) / 2;
+    const double baseline = std::round(top + kTopEm * g.pixelSize) + line * g.pitch;
+    return QPointF(g.stage.left(), baseline - (line * page.geometry().pitch + page.geometry().baseline()));
 }
 
 }  // namespace mithnah::slideshow

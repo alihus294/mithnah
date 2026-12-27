@@ -28,14 +28,17 @@ QVector<Page> TextPaginator::paginateWith(const content::Deck& deck, const Readi
         const QStringList paras = paragraphsOf(s.ar);
         if (s.kind == QLatin1String("text") && !s.keepTogether) {
             if (paras.isEmpty()) continue;
-            const text::LaidText laid = text::layoutText(paras, style, g.stage.width());
-            for (int l = 0; l < laid.lineCount(); ++l) {
-                if (current.lines.isEmpty()) {
-                    current.slideIndex = i;
-                    current.kind = s.kind;
+            for (const QString& para : paras) {
+                const text::LaidText laid = text::layoutText(QStringList{para}, style, g.stage.width());
+                if (laid.lineCount() <= perPage && current.lines.size() + laid.lineCount() > perPage) flush();
+                for (int l = 0; l < laid.lineCount(); ++l) {
+                    if (current.lines.isEmpty()) {
+                        current.slideIndex = i;
+                        current.kind = s.kind;
+                    }
+                    current.lines << laid.lineText(l);
+                    if (current.lines.size() >= perPage) flush();
                 }
-                current.lines << laid.lineText(l);
-                if (current.lines.size() >= perPage) flush();
             }
             continue;
         }

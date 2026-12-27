@@ -61,7 +61,7 @@ class TestSlideshowGolden : public QObject {
         theme.setOverride(occasion);
         shell::ForwardingPaginator fwd;
         slideshow::ReadingSettings settings;
-        slideshow::TextPaginator pag([&] { return slideshow::readingGeometry(size, theme.textScale(), settings.fontScale(), settings.linesPerPage()); });
+        slideshow::TextPaginator pag([&] { return slideshow::readingGeometry(size, theme.textScale(), settings.fontScale()); });
         fwd.setImplementation(&pag);
         appstate::AppState state(fwd, clock, QStringLiteral("0000000000000001"));
         QVERIFY(state.openDeck(goldenDeck()).applied());
@@ -106,8 +106,8 @@ private slots:
     void title720() { check(QStringLiteral("title-1280x720"), QSize(1280, 720), 0, false, false); }
     void text720() { check(QStringLiteral("text-1280x720"), QSize(1280, 720), 1, false, false); }
     void section720() {
-        // the section is the page after the (merged) text pages
-        check(QStringLiteral("section-1280x720"), QSize(1280, 720), 3, false, false);
+        // the section is the page after the three text pages
+        check(QStringLiteral("section-1280x720"), QSize(1280, 720), 4, false, false);
     }
     void blank720() { check(QStringLiteral("blank-1280x720"), QSize(1280, 720), 1, true, false); }
     void chrome720() { check(QStringLiteral("chrome-1280x720"), QSize(1280, 720), 1, false, true); }

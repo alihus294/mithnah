@@ -4,7 +4,8 @@
 // plus DOM repagination).
 //
 //   - A text slide is laid out with text::layoutText at the stage width; every laid-out line is one entry of Page::lines. Consecutive text
-//     slides share pages, N lines per page (default 2).
+//     slides share pages. A paragraph (a phrase of the dua) that has no room left on a page but fits on one starts a new page, so a page ends
+//     inside a phrase only where the phrase is longer than a page.
 //   - Every other kind (title, section, context, note, opening, step) and every keepTogether slide (Tasbih al-Zahra) is exactly ONE page; its
 //     lines are the slide's paragraphs and the overlay shrinks them to fit instead of splitting (a split Tasbih would break the count).
 //   - A slide with no text has no page. Page::slideIndex is the first source slide of the page (non-decreasing).
