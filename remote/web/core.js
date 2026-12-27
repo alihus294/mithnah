@@ -311,7 +311,7 @@
    * so the overlap ends on a 1.0.4 wall. Without the field (1.0.3 and older) the pair decides, as above.
    */
   var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكّد من الموقع في الإعدادات.';
-  /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
+  /** Ruling 740: under the Hijri correction while clock_behind + unavailable (an unset wall or a far north one: the page cannot tell, ruling 695). */
   var HIJRI_UNSET_HELP = 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   /**
@@ -326,13 +326,13 @@
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».';
   /** How long a two-tap button stays armed after its first tap (ruling 711): one number for every two-tap button of the page. 4 s was too short for an elderly reader; a tap elsewhere disarms it. */
   var TWO_TAP_MS = 10000;
-  /** The shortest gap between the first tap and the second (ruling 737, the same idea as the wall's guard: an answer counts only for what was read): a second tap sooner than this is ignored and the button stays armed. One number for every two-tap button. */
+  /** Ruling 737: a second tap of a two-tap button sooner than this is ignored and the button stays armed. */
   var TWO_TAP_MIN_GAP_MS = 1000;
-  /** The gap after the banner's tap (ruling 801) in which a press of the time card's button is taken for the second half of a double tap and proposes nothing. Shorter than TWO_TAP_MIN_GAP_MS on purpose: here the first tap is only a trip to the card, nothing to read before acting, so a deliberate press soon after must work; the gap only has to outlast one double tap. */
+  /** Ruling 801: a press of the time card button this soon after the banner tap is the second half of a double tap. Short: there is nothing to read first. */
   var TIME_CARD_TAP_GAP_MS = 700;
   /** P-1: previous and next act on the wall at once, so a double tap turned two pages or skipped a rakah. The gap after a tap that was sent, per button; long enough for a double tap, short enough for steady paging. */
   var NAV_TAP_GAP_MS = 450;
-  /** Is a press `elapsedMs` after its first tap inside the gap? True only for 0 <= elapsed < gap: a negative elapsed (the phone's clock stepped back) is outside it, so a guard never goes silent until the clock catches up. */
+  /** 0 <= elapsed < gap: after a clock step back the guard never goes silent. */
   function insideGap(elapsedMs, gapMs) { return elapsedMs >= 0 && elapsedMs < gapMs; }
   /**
    * The guard of a second tap, on the phone's clock (`now`, Date.now when not given). mark() stamps the first tap; tooSoon() says whether a press now is to be ignored.

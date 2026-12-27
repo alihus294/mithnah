@@ -92,16 +92,14 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 #ss-font { font-weight: 700; min-width: 3em; text-align: center; }
 .row--wrap { flex-wrap: wrap; margin: 12px 14px; }
 .row--seg { gap: 6px; }
-/* a row of two or three buttons with long labels (the two-button rows that clipped at 320 and 360 px with larger text: F6, D1): each button is at least its whole label, or the row's width if the label is longer;
-   what does not fit side by side goes under the other (stacked), and a label longer than the row wraps inside its button. At a size where the labels fit side by side the buttons share the row equally, as before. */
+/* long labels (F6, D1): a button is at least its whole label; what does not fit beside goes under */
 .row--fit { flex-wrap: wrap; }
 .row--fit .btn { flex: 1 1 0; min-width: fit-content; }
-/* a field and its button in one row (the city search, the pasted location): side by side while the field keeps a usable width (8em), otherwise the button goes under the field and takes the row's width.
-   At 200 % text in 320 px the field (width: 100%, minimum = its content) had made the row wider than its card and widened the whole settings page. */
+/* a field and its button: beside it while the field keeps 8em, else under it */
 .row--field { flex-wrap: wrap; }
 .row--field > .input { flex: 4 1 8em; min-width: 0; width: auto; }
 .row--field > .btn { flex: 1 1 auto; min-width: fit-content; }
-.row--wrap .btn { flex: 1 1 28%; min-width: fit-content; }   /* a label never spills out of its button: at a large text size in a wide font the button grows to its label and the row wraps; fit-content, not max-content, so a label longer than the row (E1: «الأدعية المضافة» at 320 px and 200 %) takes the row's width and wraps inside its button instead of widening the page */
+.row--wrap .btn { flex: 1 1 28%; min-width: fit-content; }   /* E1: fit-content, not max-content, so a label longer than the row wraps inside its button */
 
 .status { min-height: 1.6em; margin-top: 10px; font-weight: 700; }
 .status.err { color: var(--danger); }
@@ -181,7 +179,7 @@ ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) *
 .pagetext .pagetext__h { font-weight: 700; }
 .pagetext .pagetext__s { font-size: var(--fs-body); color: var(--soft); }
 
-/* text for a screen reader only (the armed sentence of a two-tap button: F4 of the page review). No negative margin: in the right-to-left page its 1 px box then lay just past the right edge, and in the settings at 200 % text the page scrolled 1 px sideways */
+/* for a screen reader only (F4). No negative margin: it made the right-to-left page scroll sideways */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* a telephone number in the support text is a link (ruling 739): the colour of the text around it, underlined */
@@ -191,6 +189,4 @@ ul.list { margin: 8px 14px; }   /* «ul» so that it beats «ul.plain» (P-13) *
 #set-support { min-width: 0; }   /* the value may be narrower than a nowrap number: fitNumbers then lets that number break */
 #btn-forget { margin-top: 10px; }   /* room under the number's hit band: the text grows with the phone's setting (UX-C19) */
 #set-support a { padding-bottom: 4px; margin-bottom: -4px; }   /* F3: in the settings the next thing below is «إلغاء إقران هذا الجوال»: the band below the number stops at 4 px (the line box's own half-leading in a wide font), so it never reaches the button; a tap there would dial */
-/* R2: since ruling 770 a tap beside the number hides the message instead of calling, so the link reaches ~10 px above and below its text and 4 px sideways: padding with an equal negative
-   margin (no change of the line or the layout; the padding of an inline box takes no room). position: relative puts that padding above the next block: in a wide font (DejaVu Sans) the line
-   box is only 4 px taller than the letters, and 8 px below the number was the hint line's box. It works per line fragment, which a pseudo-element does not (a number wrapped over two lines). */
+/* R2 (ruling 770): the link reaches ~10 px above and below and 4 px aside, by padding with an equal negative margin; position: relative puts it over the next block, per line fragment. */
