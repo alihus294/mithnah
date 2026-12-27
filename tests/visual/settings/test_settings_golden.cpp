@@ -88,7 +88,7 @@ class TestSettingsGolden : public QObject {
 private slots:
     void initTestCase() {
         MITHNAH_SKIP_GOLDEN_ON_WINDOWS();
-        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));   // the zone rules the location tab reads (shell::place::defaultTzDir)
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));   // the zone rules the place section reads (shell::place::defaultTzDir)
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
     }
@@ -107,23 +107,32 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-mosque");
+        s->setTab(Tab::Screen);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-screen");
         s->setTab(Tab::Prayer);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-prayer");
         s->setTab(Tab::Place);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-location-default-warning");
-        s->setTab(Tab::Backup);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-place");
+        s->setTab(Tab::Update);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-update");
+        s->setTab(Tab::Phones);
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-phones");
+        s->setTab(Tab::Backup);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-backup");
         // 1.0.6, S-4: a stored announcement that is switched off (its time is over): the row says that the wall does not show it
         QVERIFY(f.cfg().update([](config::Config& c) { c.features.announcementBanner = false; }).ok());
         s->setTab(Tab::Mosque);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics-announcement-off");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-mosque-announcement-off");
         // 1.0.6, S-3 and row 37: the imam list, with the line that says what a press on a name does and «إغلاق» under it
         s->activateRow(QStringLiteral("imam.list"));
         auto* imams = qobject_cast<ListDialog*>(f.ov().top());
@@ -227,11 +236,11 @@ private slots:
             const QString tag = QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
             settle(f);
             QCOMPARE(s->size(), size);
-            QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-basics-") + tag);
+            QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-mosque-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
             s->setTab(Tab::Update);
             settle(f);
-            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
+            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-update-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
 
             QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words

@@ -813,27 +813,164 @@ private slots:
 
     /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 8 design px) in the highlight
     /// along its bottom edge, on the selected tab only (the wall of 1.0.6); the thick bar at a row's start is the focus mark.
-    void theSelectedTabHasABarAlongItsBottomEdge() {
+    /// The chosen section lies on a ground of its own in the list (its name is bold and in the accent as well): told by more than the colour of its words.
+    void theChosenSectionLiesOnItsOwnGround() {
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
         for (int t = 0; t < kTabCount; ++t) {
             s->setTab(static_cast<Tab>(t));
             const QImage img = s->grab().toImage();
-            const QColor bar = f.rt->host().theme.palette().accent;
+            const QColor chosen = f.rt->host().theme.palette().bgSurface, list = f.rt->host().theme.palette().bgInset;
             for (int i = 0; i < kTabCount; ++i) {
                 const QRect r = s->tabRect(static_cast<Tab>(i));
                 QVERIFY(!r.isEmpty());
-                int onBar = 0;
-                const int y = r.bottom() - 1;   // inside the bar's rows, whatever its height (at least 3)
-                for (int x = r.left() + r.width() / 4; x < r.right() - r.width() / 4; ++x) {
-                    const QRgb px = img.pixel(x, y);
-                    if (std::abs(qRed(px) - bar.red()) <= 3 && std::abs(qGreen(px) - bar.green()) <= 3 && std::abs(qBlue(px) - bar.blue()) <= 3) ++onBar;
-                }
-                if (i == t) QVERIFY2(onBar >= r.width() / 2 - 2, qPrintable(QStringLiteral("tab %1 selected: %2 bar pixels").arg(i).arg(onBar)));
-                else QVERIFY2(onBar == 0, qPrintable(QStringLiteral("tab %1 not selected (tab %2 is): %3 bar pixels").arg(i).arg(t).arg(onBar)));
+                const QColor px = img.pixelColor(r.left() + 10, r.center().y());
+                const QColor want = i == t ? chosen : list;
+                QVERIFY2(std::abs(px.red() - want.red()) <= 3 && std::abs(px.green() - want.green()) <= 3 && std::abs(px.blue() - want.blue()) <= 3,
+                         qPrintable(QStringLiteral("item %1, chosen %2: %3 where %4 was wanted").arg(i).arg(t).arg(px.name(), want.name())));
             }
         }
+    }
+
+    // ---- the shape of the eight sections ---------------------------------------------------------------------------------------------------
+
+    /// Every row the five tabs had (the time tab's own aside) stands in one section, and in no other. Two states bring out the rows that are there only
+    /// sometimes.
+    void everyRowOfTheOldTabsStandsInExactlyOneSection() {
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
+        QMap<QString, Tab> seen;
+        const auto take = [&seen](const SettingsModel& m) {
+            QSet<QString> now;
+            for (int t = 0; t < kTabCount; ++t) {
+                if (static_cast<Tab>(t) == Tab::Time) continue;
+                for (const Row& r : m.rows(static_cast<Tab>(t))) {
+                    if (r.kind == RowKind::Header) continue;
+                    QVERIFY2(!now.contains(r.id), qPrintable(r.id + QStringLiteral(" stands twice")));
+                    now.insert(r.id);
+                    seen.insert(r.id, static_cast<Tab>(t));
+                }
+            }
+        };
+        QString device;
+        {   // as installed: the default place, no PIN, no phone, nothing to undo, nothing to install
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            fake.set(UpdateStatus::Phase::Idle);
+            SettingsModel m(f.env());
+            m.unlock();
+            take(m);
+            QVERIFY(m.toggle(QStringLiteral("feature.configBackup")).ok());
+            take(m);
+        }
+        {   // everything set
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            fake.st.version = QStringLiteral("9.9.9");
+            fake.st.currentVersion = QStringLiteral("1.0.9");
+            fake.set(UpdateStatus::Phase::Ready);
+            QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            const auto paired = f.secrets().addDevice(QStringLiteral("هاتف الإمام"));
+            QVERIFY(paired.ok());
+            device = QStringLiteral("device:") + paired.value().info.id;
+            QVERIFY(f.cfg().update([](config::Config& c) {
+                        c.features.announcementBanner = true;
+                        c.method = QStringLiteral("JafariWide");
+                        c.zone = QStringLiteral("Asia/Baghdad");
+                        c.locationSource = QStringLiteral("manual");
+                    }).ok());
+            SettingsModel m(f.env());
+            m.unlock();
+            QTemporaryDir pictures;
+            QVERIFY(m.setLogo(pngFile(pictures, "logo.png", 'a')).ok());
+            QVERIFY(m.toggle(QStringLiteral("feature.autoContentToday")).ok());   // a change to undo
+            take(m);
+        }
+        QMap<QString, Tab> wanted;
+        const auto in = [&wanted](Tab t, std::initializer_list<const char*> ids) {
+            for (const char* id : ids) wanted.insert(QString::fromLatin1(id), t);
+        };
+        in(Tab::Mosque, {"announcementText", "feature.announcementBanner", "announcementAutoHideSeconds", "mosqueName", "logo.choose", "logo.remove", "imamName", "imam.list"});
+        in(Tab::Screen, {"textSize", "clockFormat", "occasionOverride", "feature.autoContentToday"});
+        in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.hint", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
+                         "adjust.asr", "adjust.maghrib", "adjust.isha"});
+        in(Tab::Place, {"loc.warning", "location.name", "loc.coords", "loc.pick", "loc.hint", "loc.zone", "method.angle"});
+        in(Tab::Phones, {"pin.set", "pin.status", "pin.change", "pin.clear", "pin.hint", "devices.none"});
+        in(Tab::Update, {"update.auto", "update.version", "update.status", "update.action", "update.install"});
+        in(Tab::Backup, {"feature.configBackup", "backup.off", "backup.export", "backup.import", "undo.none", "undo.item.1", "undo.last", "supportContact", "diag.hint",
+                         "diag.export"});
+        QVERIFY(!device.isEmpty());
+        wanted.insert(device, Tab::Phones);
+        for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
+            QVERIFY2(seen.contains(it.key()), qPrintable(it.key() + QStringLiteral(" is in no section")));
+            QVERIFY2(seen.value(it.key()) == it.value(), qPrintable(it.key() + QStringLiteral(" is in another section")));
+        }
+    }
+
+    /// The six prayers' minutes stand in two columns filled by column, the first at the right; Up and Down keep the order of the rows.
+    void theMinutesStandInTwoColumnsFilledByColumn() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1920, 1080);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Prayer);
+        s->grab();
+        const auto at = [s](const char* id) { return s->rowRect(QStringLiteral("adjust.") + QString::fromLatin1(id)); };
+        const QRect right[] = {at("fajr"), at("sunrise"), at("dhuhr")}, left[] = {at("asr"), at("maghrib"), at("isha")};
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(!right[i].isEmpty() && !left[i].isEmpty());
+            QCOMPARE(right[i].top(), left[i].top());
+            QVERIFY(left[i].right() < right[i].left());
+            QCOMPARE(right[i].left(), right[0].left());
+            QCOMPARE(left[i].left(), left[0].left());
+            if (i) QVERIFY(right[i].top() > right[i - 1].bottom());
+        }
+        s->focusRow(QStringLiteral("adjust.dhuhr"));
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("adjust.asr"));
+        f.key(Qt::Key_Up);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("adjust.dhuhr"));
+    }
+
+    /// The list of sections and the rows beside it at the two small windows of the order and every text size: each section's item whole and on its own, its
+    /// name on one line, the key line (where there is room) under the last, and no row over the list or over another row.
+    void theListOfSectionsAndTheRowsFitTheSmallWindows() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768)})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                SettingsOverlay* s = f.openSettings();
+                const QString where = QStringLiteral("%1x%2 %3").arg(size.width()).arg(size.height()).arg(QLatin1String(textSize));
+                const kit::Look look(&f.rt->host().theme, size);
+                for (int i = 0; i < kTabCount; ++i) {
+                    const QRect r = s->tabRect(static_cast<Tab>(i));
+                    QVERIFY2(!r.isEmpty() && s->rect().contains(r), qPrintable(where));
+                    for (int j = 0; j < i; ++j) QVERIFY2(!r.intersects(s->tabRect(static_cast<Tab>(j))), qPrintable(where));
+                    const text::TextStyle smallest = kit::titleStyle(look, 24, look.pal.textPrimary);
+                    const int inner = r.width() - 2 * look.px(24);
+                    QVERIFY2(kit::blockHeight(str(tabStr(static_cast<Tab>(i))), smallest, inner) <= kit::linePitch(look, 24),
+                             qPrintable(where + QStringLiteral(": a name does not stand on one line, section %1").arg(i)));
+                }
+                const QRect key = s->footerRect();
+                if (!key.isEmpty()) QVERIFY2(key.top() > s->tabRect(Tab::Backup).bottom() && s->rect().contains(key), qPrintable(where));
+                for (int t = 0; t < kTabCount; ++t) {
+                    s->setTab(static_cast<Tab>(t));
+                    s->grab();
+                    const QVector<SettingsOverlay::RowReport> reports = s->rowReports();
+                    for (int i = 0; i < reports.size(); ++i) {
+                        const QString row = where + QStringLiteral(" section %1 row ").arg(t) + reports[i].id;
+                        QVERIFY2(reports[i].rect.right() < s->tabRect(Tab::Mosque).left() && reports[i].rect.left() >= 0, qPrintable(row));
+                        for (int j = 0; j < i; ++j) QVERIFY2(!reports[i].rect.intersects(reports[j].rect), qPrintable(row + QStringLiteral(" over ") + reports[j].id));
+                    }
+                }
+                f.ov().closeTop();
+            }
     }
 
     /// Rows 16 and 18 (addendum section 4.2, first choice): where the list goes on below the view, its clip ends on a whole line. No row is cut through: a row
@@ -1328,13 +1465,14 @@ private slots:
             for (const char* id : {"method", "feature.maghribPivot", "adjust.fajr"}) {
                 SettingsFixture f;
                 f.startSettings();
+                f.win().resize(1280, 200);   // low enough that the section does not fit
                 SettingsOverlay* s = f.openSettings();
                 s->setTab(Tab::Prayer);
                 const QString row = QString::fromLatin1(id);
                 s->focusRow(row);
                 s->repaint();   // the list has followed the focus
                 ChangeLog log(f.cfg());
-                const int notches = QByteArray(id) == "feature.maghribPivot" ? 40 : -40;
+                const int notches = QByteArray(id) == "method" ? -40 : 40;   // away from the row: to the end for the first, to the top for the lower ones
                 QWheelEvent wheel(QPointF(s->rect().center()), QPointF(s->mapToGlobal(s->rect().center())), QPoint(), QPoint(0, notches * 120), Qt::NoButton,
                                   Qt::NoModifier, Qt::NoScrollPhase, false);
                 QCoreApplication::sendEvent(s, &wheel);
@@ -2255,6 +2393,7 @@ private slots:
         f.hub->setUpdateBackend(&fake);
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
+        f.win().resize(1280, 150);   // the update section is short: only a window this low (the screen unit has a floor of 0.4) has it scroll
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Update);
         const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
@@ -2393,12 +2532,13 @@ private slots:
         fake.st.version = QStringLiteral("10.20.30");
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
+        f.win().resize(1280, 150);   // the update section is short: only a window this low (the screen unit has a floor of 0.4) has it scroll
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         s->setTab(Tab::Update);
         s->focusRow(QStringLiteral("update.install"));
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY2(s->scrollOffset() > 0, "the end of the update section is below the view: this is the case under test");
         QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
         QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
@@ -2432,13 +2572,14 @@ private slots:
         fake.st.version = QStringLiteral("10.20.30");
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
+        f.win().resize(1280, 150);   // the update section is short: only a window this low (the screen unit has a floor of 0.4) has it scroll
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         s->setTab(Tab::Update);
         const QString button = QStringLiteral("update.install");
         s->focusRow(button);
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY2(s->scrollOffset() > 0, "the end of the update section is below the view: this is the case under test");
         QVERIFY(s->rowsViewport().contains(s->rowRect(button)));
         QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list: the button keeps the focus and is away
@@ -2463,6 +2604,7 @@ private slots:
         FakeUpdate fake;
         f.hub->setUpdateBackend(&fake);
         fake.set(UpdateStatus::Phase::Idle);
+        f.win().resize(1280, 150);   // the update section is short: only a window this low (the screen unit has a floor of 0.4) has it scroll
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         s->setTab(Tab::Update);
@@ -2478,9 +2620,9 @@ private slots:
         QCOMPARE(fake.checks, 1);
     }
 
-    /// 1.0.4 row 38 (the direction is the code's, ruling 855 Q6): a row that appears ABOVE the update panel moves the panel down the list without changing the
-    /// panel itself, so the paint must not take it for the panel's lines growing and must not pull the list back to them. Here the first change made on the
-    /// settings gives the undo list its first line and the «تراجع عن آخر تغيير» button (undo.item.1 and undo.last above the update header), with the wheel at the top.
+    /// 1.0.4 row 38 (the direction is the code's, ruling 855 Q6): a row that appears ABOVE the update's lines moves them down the list without changing them,
+    /// so the paint must not take it for those lines growing and must not pull the list back to them. Here the row of the version comes in above the status
+    /// line, with the wheel at the top.
     /// The update's own lines changing (the wait line that takes the button's place) still bring the list back, as in the test before.
     /// On d27ff87: the list jumps to the update panel when the row appears.
     void aRowAddedAboveTheUpdatePanelDoesNotPullTheList() {
@@ -2490,27 +2632,24 @@ private slots:
         f.hub->setUpdateBackend(&fake);
         fake.st.version = QStringLiteral("10.20.30");
         fake.st.wait = UpdateStatus::Wait::None;
+        f.hub->services.appVersion.clear();   // no version yet: its row comes later
         fake.set(UpdateStatus::Phase::Ready);
+        f.win().resize(1280, 150);   // the update section is short: only a window this low (the screen unit has a floor of 0.4) has it scroll
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         s->setTab(Tab::Update);
         s->focusRow(QStringLiteral("update.install"));
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0, "the end of the advanced tab is below the view: this is the case under test");
+        QVERIFY2(s->scrollOffset() > 0, "the end of the update section is below the view: this is the case under test");
         QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(s, &wheel);   // up, to the top of the list
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);
         QVERIFY(!s->rowsViewport().contains(s->rowRect(QStringLiteral("update.install"))));
-        const auto undoLines = [&] {
-            int n = 0;
-            for (const Row& r : s->model()->rows(Tab::Update))
-                if (r.id.startsWith(QLatin1String("undo.item."))) ++n;
-            return n;
-        };
-        const int before = undoLines();
-        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());   // the settings' first change: a real row comes in above the update header
-        QVERIFY2(undoLines() > before, "a row came in above the update panel: this is the case under test");
+        QVERIFY(s->rowRect(QStringLiteral("update.version")).isEmpty());
+        fake.st.currentVersion = QStringLiteral("1.0.9");
+        fake.set(UpdateStatus::Phase::Ready);   // the version is known now: a real row comes in above the update's lines
+        QVERIFY2(!s->rowRect(QStringLiteral("update.version")).isEmpty(), "a row came in above the update's lines: this is the case under test");
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);   // not pulled back
         s->grab();
