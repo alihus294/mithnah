@@ -811,16 +811,28 @@ private slots:
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
     }
 
-    /// D21 (addendum section 4.1): the selected tab is told by more than its fill (primaryDeep on bgSurface is 1.63:1): a bar of max(3, 8 design px) in the highlight
-    /// along its bottom edge, on the selected tab only (the wall of 1.0.6); the thick bar at a row's start is the focus mark.
-    /// The chosen section lies on a ground of its own in the list (its name is bold and in the accent as well): told by more than the colour of its words.
+    /// The chosen section lies on a ground of its own in the list and its name is bold: told by more than the colour of its words.
     void theChosenSectionLiesOnItsOwnGround() {
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
+        // how many pixels of a name are nearer to the colour of its words than to its ground: the bold name has more of them
+        const auto inkOf = [](const QImage& img, const QRect& r, const QColor& ground, const QColor& words) {
+            const auto away = [](const QColor& a, const QColor& b) { return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()); };
+            int n = 0;
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left() + r.height() / 2; x <= r.right() - r.height() / 4; ++x)
+                    if (const QColor c = img.pixelColor(x, y); away(c, words) < away(c, ground)) ++n;
+            return n;
+        };
+        QVector<int> boldInk, plainInk(kTabCount);
         for (int t = 0; t < kTabCount; ++t) {
             s->setTab(static_cast<Tab>(t));
             const QImage img = s->grab().toImage();
+            const QRect name = s->tabRect(static_cast<Tab>(t));
+            boldInk << inkOf(img, name, f.rt->host().theme.palette().bgSurface, f.rt->host().theme.palette().accent);
+            const QRect other = s->tabRect(static_cast<Tab>((t + 1) % kTabCount));
+            plainInk[(t + 1) % kTabCount] = inkOf(img, other, f.rt->host().theme.palette().bgInset, f.rt->host().theme.palette().textSecondary);
             const QColor chosen = f.rt->host().theme.palette().bgSurface, list = f.rt->host().theme.palette().bgInset;
             for (int i = 0; i < kTabCount; ++i) {
                 const QRect r = s->tabRect(static_cast<Tab>(i));
@@ -831,6 +843,8 @@ private slots:
                          qPrintable(QStringLiteral("item %1, chosen %2: %3 where %4 was wanted").arg(i).arg(t).arg(px.name(), want.name())));
             }
         }
+        for (int t = 0; t < kTabCount; ++t)
+            QVERIFY2(boldInk[t] * 100 > plainInk[t] * 105, qPrintable(QStringLiteral("item %1: bold %2, plain %3").arg(t).arg(boldInk[t]).arg(plainInk[t])));
     }
 
     // ---- the shape of the eight sections ---------------------------------------------------------------------------------------------------
@@ -1191,8 +1205,8 @@ private slots:
 
     // ---- the toast that offers undo ------------------------------------------------------------------------------------------------------
 
-    /// While a message is up: no key line under it, the list ends above it and the focused row is clear of it. When it leaves, both come back.
-    void aMessageAtTheFootCoversNeitherTheKeyLineNorTheFocusedRow() {
+    /// While a message is up: the sections and the key line are beside it, the rows end above it and the focused row is clear of it. When it leaves, they come back.
+    void aMessageAtTheFootCoversNeitherTheSectionsNorTheKeyLineNorTheFocusedRow() {
         SettingsFixture f;
         f.startSettings();
         for (const QSize size : {QSize(1280, 720), QSize(1920, 1080)}) {
@@ -1212,7 +1226,10 @@ private slots:
             f.win().toasts()->post(t);
             s->grab();
             const int top = s->mapFrom(&f.win(), f.win().toasts()->pos()).y();
-            QVERIFY(s->footerRect().isEmpty());
+            QCOMPARE(s->footerRect(), footer);
+            const QRect message(s->mapFrom(&f.win(), f.win().toasts()->pos()), f.win().toasts()->size());
+            QVERIFY(!message.intersects(footer));
+            for (int i = 0; i < kTabCount; ++i) QVERIFY(!message.intersects(s->tabRect(static_cast<Tab>(i))));   // the message names a section: the list stays readable
             QVERIFY2(s->rowsViewport().bottom() < top, qPrintable(QStringLiteral("%1 %2").arg(s->rowsViewport().bottom()).arg(top)));
             const QRect row = s->rowRect(s->focusedRowId());
             QVERIFY2(!row.isNull() && row.bottom() < top, qPrintable(QStringLiteral("%1: %2 %3").arg(s->focusedRowId()).arg(row.bottom()).arg(top)));

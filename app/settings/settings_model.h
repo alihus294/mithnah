@@ -147,7 +147,7 @@ inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time un
 inline constexpr Tab kUndoRowTab = Tab::Backup;
 /// The string of a section's name (its item in the list).
 Str tabStr(Tab tab);
-/// The second line of the «تم الحفظ» toast: «أو اختر «تراجع عن آخر تغيير» في قسم «متقدّم».» The row's label and the section's name come from the strings the row and the list
+/// The second line of the «تم الحفظ» toast: «أو اختر «تراجع عن آخر تغيير» في قسم «النسخ والدعم».» The row's label and the section's name come from the strings the row and the list
 /// are drawn with, never typed a second time.
 QString undoRowHint();
 

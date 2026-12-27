@@ -160,7 +160,7 @@ Every config key that `core/config/schema.cpp` writes (35 leaf keys, plus the si
 | `hideIsha` | «إخفاء العشاء» | no row | «إخفاء العشاء» (:52) | no settings row | — |
 | `occasionOverride` | «وضع المناسبة» | «وضع المناسبة» (:60) | «وضع المناسبة» (:53) |  | — |
 | `clockFormat` | «شكل الساعة» | «شكل الساعة» (:53) | «صيغة الساعة» (:27) | change list «صيغة الساعة» and help «نظام الساعة» lose (G13) | help:30 |
-| `adjustmentsMinutes.*` | «تعديل + the prayer name («تعديل الفجر» ...)» | «تعديل أوقات الصلاة (بالدقائق)» (:89) | «تعديل X» (diff.cpp, `fieldLabelAr`) | settings: header «تعديل أوقات الصلاة (بالدقائق)» plus the six prayer rows; change list: «تعديل الفجر» + « د». Same words, two layouts: no edit | — |
+| `adjustmentsMinutes.*` | «تعديل + the prayer name («تعديل الفجر» ...)» | «تعديل الأوقات بالدقائق» | «تعديل X» (diff.cpp, `fieldLabelAr`) | settings: header «تعديل الأوقات بالدقائق» plus the six prayer rows; change list: «تعديل الفجر» + « د». Same words, two layouts: no edit | — |
 | `textSize` | «حجم الخط» | «حجم الخط» (:56) | «حجم الخط» (:55) |  | — |
 | `announcementText` | «نص الإعلان» | «نص الإعلان» (:67) | «نصّ الإعلان» (:28) | change list «نصّ الإعلان» (shadda) loses (G21, R-SHD) | — |
 | `announcementAutoHideSeconds` | «إخفاء الإعلان تلقائياً» | «إخفاء الإعلان تلقائياً» (:68) | «مدّة الإعلان» (:29) | change list «مدّة الإعلان» loses: «مدة» says nothing about hiding | — |

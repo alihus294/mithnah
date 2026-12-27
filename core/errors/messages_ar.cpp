@@ -179,7 +179,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("إعداداتك كما هي. تأكّد من وجود مساحة على القرص وحاول مرة أخرى."));
     add("security.internal", 7008, QStringLiteral("حدث خطأ غير متوقّع في الحماية"), contactSupport);
     add("security.device_limit", 7010, QStringLiteral("وصل عدد الجوالات المقترنة إلى الحد الأقصى"),
-        QStringLiteral("ألغِ إقران جوال قديم من «الإعدادات» ثم «متقدّم»، ثم أقرن الجوال من جديد."));
+        QStringLiteral("ألغِ إقران جوال قديم من «الإعدادات» ثم «الجوالات والرقم السري»، ثم أقرن الجوال من جديد."));
     add("security.device_name", 7011, QStringLiteral("اسم الجوال غير صالح"),
         QStringLiteral("اكتب اسماً قصيراً بحروف عادية."));
     add("security.device_unknown", 7012, QStringLiteral("هذا الجوال غير موجود في القائمة"),
