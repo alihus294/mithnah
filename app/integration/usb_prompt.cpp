@@ -31,7 +31,7 @@ UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body,
     qApp->installEventFilter(this);   // removed with this object
 }
 
-QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(static_cast<int>(kCloseAfterMs / 60000)); }
+QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(); }
 
 QString UsbPrompt::noKeys() const { return keyName(Qt::Key_Escape); }   // true with either focus
 
@@ -194,9 +194,8 @@ void UsbPrompt::paintEvent(QPaintEvent*) {
     shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(l.body));
     shell::drawTextBlock(&p, closingNotice(), st(theme::type::kBody, pal.textSecondary), QRectF(l.notice));
     auto button = [&](const QRect& r, const QString& label, bool primary, bool focused) {
-        p.setPen(QPen(focused ? pal.accentBright : pal.hairline, focused ? 4 : 2));
-        p.setBrush(primary ? pal.primaryDeep : pal.bgSurface);   // the light text stays readable on both
-        p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        shell::paintPressable(&p, r, primary ? pal.primaryDeep : pal.bgSurface,   // the light text stays readable on both
+                              pal.hairlineBright, pal.accentBright, m.px(theme::radius::kMd), focused, static_cast<int>(m.px(7)));
         shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(r));
     };
     button(l.yes, strings::usbYes(), true, focus_ == Focus::Yes);

@@ -1214,9 +1214,9 @@ private slots:
     void theResetQuestionSaysWhatGoes_data() {
         QTest::addColumn<QByteArray>("secrets");
         QTest::addColumn<QString>("body");
-        const QString all = QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+        const QString all = QStringLiteral("يُزال معه إقران كل الجوالات. تبقى الإعدادات كما هي.");
         QTest::newRow("usable") << QByteArray()
-                                << QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
+                                << QStringLiteral("تبقى الإعدادات والجوالات المقترنة كما هي.");
         QTest::newRow("damaged") << QByteArray("{ not json") << all;
         QTest::newRow("written by a newer version") << QByteArray("{\"schema\":2}") << all;
     }

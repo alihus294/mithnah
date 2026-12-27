@@ -225,6 +225,20 @@ private slots:
         QCOMPARE(f.backend.closes, 1);  // closing the screen closes pairing: the secrets are forgotten at once
     }
 
+    // Finding 24: the attempts left are said only when two or fewer remain.
+    void theAttemptsAreCountedOnlyNearTheEnd() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        const QImage quiet = o->grab().toImage();   // five left
+        f.backend.st.attemptsLeft = 3;
+        QCOMPARE(o->grab().toImage(), quiet);
+        f.backend.st.attemptsLeft = 2;
+        QVERIFY(o->grab().toImage() != quiet);
+    }
+
     // After a pairing the screen has one paragraph more; on 1366x768 its last line was cut by the screen's bottom.
     void everyLineStaysOnTheScreenAfterAPairing_data() {
         QTest::addColumn<QSize>("size");
@@ -321,8 +335,7 @@ private slots:
         QVERIFY2(o->grab().toImage() != plain, "a blocked firewall adds the hint");
         f.ph->setFirewallStatus(FirewallStatus::Unknown);
         QCOMPARE(o->grab().toImage(), plain);
-        QVERIFY(str(Str::FirewallBlocked).contains(QStringLiteral("جدار حماية")));
-        QVERIFY2(str(Str::FirewallBlocked).size() <= 60, "one line on the LAN screen at 1280x720");
+        QCOMPARE(str(Str::FirewallBlocked), QStringLiteral("لم تفتح الصفحة في الجوال؟"));   // the support line stands under it
     }
 
     // ---- ruling 120/131: no firewall rule, so no server, so no code: one button asks the integration for the rule -----------------------

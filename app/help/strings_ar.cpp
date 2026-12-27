@@ -1,7 +1,5 @@
 #include "help/strings_ar.h"
 
-#include "text/arabic_digits.h"
-
 namespace mithnah::help {
 
 namespace {
@@ -13,42 +11,14 @@ struct Entry {
 
 const Entry kTable[] = {
     {Str::Title, "المساعدة"},
-    {Str::Subtitle, "هذه الأزرار تعمل الآن. اضغط زر الخروج (\u2066Esc\u2069) للإغلاق"},
-    {Str::SectionGlobal, "في كل وقت"},
-    {Str::SectionConfig, "إعدادات المسجد الحالية"},
-    {Str::SectionHelp, "في هذه الشاشة"},
-    {Str::SectionOthers, "شاشات أخرى"},
-    {Str::CollapsedHint, "افتحها ثم اضغط F1"},
-    {Str::CfgMosque, "اسم المسجد"},
-    {Str::CfgImam, "اسم الإمام"},
-    {Str::CfgMethod, "طريقة الحساب"},
-    {Str::CfgPlace, "اسم الموقع"},
-    {Str::CfgSource, "مصدر الموقع"},
-    {Str::CfgAccuracy, "دقة الموقع"},
-    {Str::CfgCalendar, "التقويم الهجري"},
-    {Str::CfgHijri, "تصحيح الشهر الهجري الحالي"},
-    {Str::CfgClock, "شكل الساعة"},
-    {Str::CfgNone, "غير محدد"},
-    {Str::Clock12, "١٢ ساعة (ص / م)"},
-    {Str::Clock24, "٢٤ ساعة"},
-    {Str::SrcGps, "تحديد الموقع تلقائياً"},
-    {Str::SrcPhoneGps, "من موقع الجوال"},
-    {Str::SrcManual, "إحداثيات مكتوبة"},
-    {Str::SrcTimezone, "من المنطقة الزمنية"},
-    {Str::SrcCity, "من قائمة المدن"},
-    {Str::SrcPhone, "اختيار من الجوال"},
-    {Str::SrcImport, "من إعدادات سابقة"},
-    {Str::SrcUnknown, "افتراضي (لم يُختر بعد)"},
-    {Str::AccExcellent, "ممتازة"},
-    {Str::AccGood, "جيدة"},
-    {Str::AccFair, "متوسطة"},
-    {Str::AccWeak, "ضعيفة"},
-    {Str::CalJafari, "الجعفري"},
-    {Str::CalUmmAlQura, "أم القرى"},
-    {Str::CalCivil, "المدني (الحسابي)"},
-    {Str::HijriNone, "بدون تصحيح"},
-    {Str::HijriLater, "اليوم الهجري أكثر بيوم"},
-    {Str::HijriEarlier, "اليوم الهجري أقل بيوم"},
+    {Str::Heading, "ماذا تريد؟"},
+    {Str::TaskAnnounce, "لكتابة إعلان: «القائمة» ثم «الإعدادات» ثم «نص الإعلان»"},
+    {Str::TaskTime, "لتصحيح الوقت: «القائمة» ثم «الإعدادات» ثم «الوقت»"},
+    {Str::TaskDua, "لعرض دعاء: «القائمة» ثم «مكتبة الأدعية»"},
+    {Str::TaskTracker, "لمتابعة الصلاة: «القائمة» ثم «متابعة الصلاة»"},
+    {Str::TaskPhone, "للتحكم من الجوال: «القائمة» ثم «إقران الجوال»"},
+    {Str::KeysLine, "زر الخروج (\u2066Esc\u2069): إغلاق · F1: المساعدة"},
+    {Str::Close, "إغلاق"},
     {Str::SupportTitle, "للمساعدة اتصل بالدعم:"},
     {Str::SupportNone, "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من «الإعدادات» ثم «النسخ والدعم»."},
     {Str::SupportAsk, "اتصل بمن ثبّت الجهاز."},

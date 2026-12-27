@@ -30,7 +30,4 @@ void finishFirstRun(Fixture& f) {
     while (f.ov().isOpen(QString::fromLatin1(mithnah::shell::ids::kOnboarding))) f.ov().closeTop();
 }
 
-/// How many of them register a help source: settings, library, slideshow, tracker, pairing and the first-run location picker.
-constexpr int kRealHelpSources = 6;
-
 }  // namespace helptest

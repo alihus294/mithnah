@@ -5,8 +5,8 @@
 // Rulings 373 and 374 (they amend ruling 146 for this question only): after kCloseAfterMs with no key and no mouse input the question answers
 // "no", exactly once, and closes. Any key or mouse movement starts the time again (the overlay manager's idle close: one time stamp per input
 // event, and the deadline counts from max(last input, this question's opening), so each queued question gets its own time). The card says
-// that it closes by itself and after how long. It never answers "yes" by itself: the same stick asks again at the next start or when it is
-// put in again.
+// that left unanswered it closes and nothing changes. It never answers "yes" by itself: the same stick asks again at the next start or when
+// it is put in again.
 //
 // Ruling 435: Enter answers "yes" only when the key is released after a press that came at least kClickGuardMs after the card appeared;
 // auto-repeat is ignored. So an Enter held down (or pressed for the question before) never answers the next queued question. Esc stays
