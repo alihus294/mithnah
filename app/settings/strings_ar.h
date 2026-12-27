@@ -47,7 +47,7 @@ enum class Str {
     TimeTitle, TimeText, TimeNow, TimeProposed, TimeApply, TimeDecline, TimeApplied,
     // the panel of a phone's proposal (D15): the difference, the seconds left, and the question of a phone that only agrees with the time shown (R-b)
     TimeDiffBehind, TimeDiffAhead, TimeLeft, TimeLeftNow, TimeAckTitle, TimeAckText, TimeAckApply, TimeAckApplied, TimeAckExpired, TimeProposalLapsed, TimeProposalGone,
-    // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
+    // time tab
     TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
     TimeNo, TimeQuestionSuspect,
     // «نعم» while a warning stays after it (M-G5 Phase 0): never «تم تأكيد», say what is still wrong

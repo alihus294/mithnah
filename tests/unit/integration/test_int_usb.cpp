@@ -686,13 +686,13 @@ private slots:
             return wall::noticeRowFor(a.wall().state()) == (a.wall().state().defaultLocation ? wall::NoticeRow::DefaultLocation : wall::NoticeRow::None);
         };
         QVERIFY(wallSaysNothingOfIt());
-        QTRY_VERIFY(logOf(data.path()).contains("security file: unreadable, said on the wall"));
+        QTRY_VERIFY(logOf(data.path()).contains("security file: unreadable, said at the PIN prompt"));
         f3AsksForThePinAndOffersTheHelp(a);
         QVERIFY(a.wall().state().securityFile);   // the prompt's own tries do not mend a damaged file
         QVERIFY(QFile::remove(data.filePath(QStringLiteral("secrets.json"))));   // no file: an empty store, usable
         QTRY_VERIFY(!a.wall().state().securityFile);
         QVERIFY(wallSaysNothingOfIt());
-        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
+        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again"));
     }
 
     /// UX-B6: a file that is only busy never flashes the row: it is read again at 1, 3, 6 and 10 seconds (here tenths) first, and the row comes only when the
@@ -812,9 +812,9 @@ private slots:
         pastTheGuard(prompt(a));
         pressYes(a);   // the body says every pairing goes: it opens on «لا» (ruling 759; row 27)
         QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
-        QVERIFY2(!a.wall().state().securityFile, "the row is gone when the toast is there");
+        QVERIFY2(!a.wall().state().securityFile, "the file is read again when the toast is there");
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
-        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
+        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again"));
         // one chain: from now on the look comes every 20 ms, not twice as often (the reset's own look is the first of them)
         const int before = a.integration->securityLooks();
         QTest::qWait(600);

@@ -488,14 +488,14 @@ void Integration::lookAtSecurityFile(bool external) {
     int nextMs = options_.securityWatchMs;
     if (ok) {
         securityReads_ = -1;
-        if (controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: readable again, the row is gone"));
+        if (controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: readable again"));
         controller_->setSecurityFile(false);
     } else {
         securityReads_ = busy ? (securityReads_ < 0 ? 0 : securityReads_ + 1) : kPinRereads;
         if (securityReads_ >= kPinRereads) {
-            if (!controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: unreadable, said on the wall"));
+            if (!controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: unreadable, said at the PIN prompt"));
             controller_->setSecurityFile(true);
-            if (nextMs > 0) nextMs = options_.securityRowWatchMs;   // every failed read is a line in the log: slow while the row shows (0: no periodic look at all)
+            if (nextMs > 0) nextMs = options_.securityRowWatchMs;   // every failed read is a line in the log: slow while the file stays so (0: no periodic look at all)
         } else {
             const int before = securityReads_ > 0 ? kPinRereadAtSeconds[securityReads_ - 1] : 0;
             nextMs = (kPinRereadAtSeconds[securityReads_] - before) * options_.pinRereadSecondMs;

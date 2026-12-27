@@ -4653,11 +4653,9 @@ private slots:
 
     // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
 
-    void timeTabHasTheNameTheWallWarningGives() {
-        QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
+    void timeTabStandsBetweenThePlaceAndThePhones() {
         QCOMPARE(kTabCount, 8);
         QCOMPARE(static_cast<int>(Tab::Time), 4);   // between the place and the phones
-        for (const QString& s : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) QVERIFY(s.contains(str(Str::TabTime)));
     }
 
     void timeTabShowsThePcClockAndOneYesButton() {
@@ -4868,7 +4866,7 @@ private slots:
         const Row* warn = rowNamed(rows, "time.warn");
         QVERIFY(warn);
         QCOMPARE(warn->hint, str(Str::TimeWarnOld));
-        QVERIFY2(warn->hint.contains(wall::strings::clockUnsetSentence()), qPrintable(warn->hint));
+        QVERIFY2(warn->hint.contains(QStringLiteral("أوقات الصلاة تظهر بعد ضبط وقت الجهاز")), qPrintable(warn->hint));
         for (const Row& r : rows) QVERIFY2(!r.label.contains(QStringLiteral("قد تكون خاطئة")) && !r.hint.contains(QStringLiteral("قد تكون خاطئة")), qPrintable(r.id));
     }
 
