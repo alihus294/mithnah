@@ -5697,7 +5697,7 @@ private slots:
     void aTabThatOpensOnAControlBelowTheViewStaysAtItsTop() {
         SettingsFixture f;
         f.startSettings();
-        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
+        f.win().resize(1280, 200);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
         SettingsOverlay* s = f.openSettings();

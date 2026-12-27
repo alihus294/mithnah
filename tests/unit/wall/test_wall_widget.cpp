@@ -246,7 +246,8 @@ private slots:
             f.controller->setRestoreIncomplete(false);
             settle();
             QVERIFY2(f.widget->layout().notice.isEmpty(), qPrintable(why));
-            QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
+            const int left = differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff, &peak);
+            QVERIFY2(left == 0, qPrintable(why + QStringLiteral(" left a trace: %1 pixels, at most %2, inside %3,%4 %5x%6").arg(left).arg(peak).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
         }
     }
 
