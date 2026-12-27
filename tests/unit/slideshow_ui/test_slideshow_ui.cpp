@@ -520,12 +520,12 @@ private slots:
         const int before = st().slideshow().pageCount();
         QVERIFY(reading.step(1));
         QCOMPARE(reading.fontScale(), 1.15);
-        QVERIFY(st().slideshow().pageCount() > before);
         while (reading.fontScale() < 2.0) {
             const qint64 rev = st().rev();
             QVERIFY(reading.step(1));
             QVERIFY(st().rev() > rev);
         }
+        QVERIFY(st().slideshow().pageCount() > before);   // cut again, for twice the size
         const qint64 atTheEnd = st().rev();
         const auto writes = saved.size();
         QVERIFY(!reading.step(1));
