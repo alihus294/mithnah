@@ -836,7 +836,7 @@
       $('ss-controls').hidden = !has;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
-    var ids = ['ss-prev', 'ss-next', 'ss-first', 'ss-last', 'ss-goto', 'ss-blank', 'ss-close'];
+    var ids = ['ss-prev', 'ss-next', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
     $('ss-blank').setAttribute('aria-pressed', has && s.blanked ? 'true' : 'false');
@@ -851,8 +851,11 @@
       if (t.displayOnly) txt += ' (عرض فقط)';
     }
     $('tr-status').textContent = txt;
-    var tids = ['tr-close', 'tr-prev', 'tr-next', 'tr-reset'];
-    for (var k = 0; k < tids.length; k++) setBtn(tids[k], open);
+    if ($('tr-controls').hidden === open) {                                  // as the dua's: a closed counter shows «فتح» and the rakah choice only
+      $('tr-controls').hidden = !open;
+      $('tr-close').hidden = !open;
+      if (!$('panel-ctrl').hidden) movedGuard.mark();
+    }
     var rb = document.querySelectorAll('[data-rakahs]');
     for (var r = 0; r < rb.length; r++) {
       rb[r].setAttribute('aria-pressed', t && Number(rb[r].getAttribute('data-rakahs')) === t.rakahs ? 'true' : 'false');
@@ -861,14 +864,14 @@
 
   function rev(topic) { return revs.last[topic]; }
 
-  // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the slideshow card's rows come and go (UX-C18). For the length of a double tap
+  // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the rows of either card come and go (UX-C18). For the length of a double tap
   // after that, a press on this tab does nothing (the same idea as ruling 801's time card).
   var movedGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);
   $('panel-ctrl').addEventListener('click', function (ev) {
     if (movedGuard.tooSoon()) { ev.preventDefault(); ev.stopPropagation(); }
   }, true);
 
-  // P-1: previous and next of the two cards. One guard per button, so «السابق» right after «التالي» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
+  // P-1: previous and next of the two cards. One guard per button, so «previous» right after «next» is never swallowed; counted from the last tap that was sent, so a steady pace is not held back
   // by the taps it ignored. The button is dimmed for the gap (the sign that the tap was taken) and never disabled.
   function onStepTap(id, type) {
     var guard = C.tapGuard(C.NAV_TAP_GAP_MS, false);
@@ -886,8 +889,6 @@
   }
   onStepTap('ss-prev', 'slideshow.prev');
   onStepTap('ss-next', 'slideshow.next');
-  onTap('ss-first', function () { return cmd('slideshow.first', {}); });
-  onTap('ss-last', function () { return cmd('slideshow.last', {}); });
   onTap('ss-blank', function () {
     var s = data.slideshow;
     return cmd('slideshow.blank', { on: !(s && s.blanked) });     // explicit, never a blind toggle

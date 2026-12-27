@@ -78,17 +78,13 @@
         <div id="ss-page" class="muted"></div>
         <div id="ss-hint" class="muted small">افتح دعاءً من تبويب «المكتبة».</div>
         <div id="ss-controls" hidden>
-        <div class="row">
-          <button id="ss-prev" class="btn" type="button">→ السابق</button>
-          <button id="ss-next" class="btn btn--primary" type="button">التالي ←</button>
+        <div class="row row--fit">
+          <button id="ss-prev" class="btn" type="button">الصفحة السابقة</button>
+          <button id="ss-next" class="btn btn--primary" type="button">الصفحة التالية</button>
         </div>
         <div class="row row--fit">
           <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
           <button id="ss-goto" class="btn" type="button">انتقال</button>
-        </div>
-        <div class="row">
-          <button id="ss-first" class="btn" type="button">الأول</button>
-          <button id="ss-last" class="btn" type="button">الأخير</button>
         </div>
         <div class="row row--fit">
           <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
@@ -102,14 +98,16 @@
         <div id="tr-status" class="big">مغلقة</div>
         <div class="row">
           <button id="tr-open" class="btn btn--primary" type="button">فتح</button>
-          <button id="tr-close" class="btn btn--danger" type="button">إغلاق</button>
+          <button id="tr-close" class="btn btn--danger" type="button" hidden>إغلاق</button>
+        </div>
+        <div id="tr-controls" hidden>
+        <div class="row row--fit">
+          <button id="tr-prev" class="btn" type="button">الركعة السابقة</button>
+          <button id="tr-next" class="btn btn--primary" type="button">الركعة التالية</button>
         </div>
         <div class="row">
-          <button id="tr-prev" class="btn" type="button">→ السابق</button>
-          <button id="tr-next" class="btn btn--primary" type="button">التالي ←</button>
+          <button id="tr-reset" class="btn btn--danger" type="button">إعادة العدّ من البداية</button>
         </div>
-        <div class="row">
-          <button id="tr-reset" class="btn btn--danger" type="button">إعادة من البداية</button>
         </div>
         <div class="label">عدد الركعات</div>
         <div class="row row--seg" role="group" aria-label="عدد الركعات">
