@@ -239,7 +239,8 @@
 
   // Two-tap confirm for destructive actions: the first tap arms the button, the second acts. A second tap sooner than C.TWO_TAP_MIN_GAP_MS after arming is ignored (a double tap must not
   // act before the sentence is read; ruling 737) and the button stays armed.
-  function onTwoTap(id, armedLabel, fn) {
+  // `needs`, when given, says whether this tap has something to confirm; when not, it acts at once. Returns the disarm.
+  function onTwoTap(id, armedLabel, fn, needs) {
     var el = $(id);
     var label = el.textContent;
     var timer = null;
@@ -251,10 +252,12 @@
       el.textContent = label;
     }
     el.addEventListener('click', function () {
+      if (held(el)) return;
       if (el.classList.contains('armed')) {
         if (guard.tooSoon()) return;
         disarm(); fn(el); return;
       }
+      if (needs && !needs()) { fn(el); return; }
       el.classList.add('armed');
       el.textContent = armedLabel;
       guard.mark();
@@ -265,6 +268,7 @@
     el.addEventListener('blur', disarm);
     // a tap elsewhere disarms too: a button taps do not always focus (Safari), so blur alone is not enough
     document.addEventListener('click', function (ev) { if (el.classList.contains('armed') && ev.target !== el && !el.contains(ev.target)) disarm(); });
+    return disarm;
   }
 
   var pairBlockTimer = null;   // set while the wall asked this phone to wait
@@ -464,7 +468,7 @@
         break;
       case 'state.snapshot': onSnapshot(m); break;
       case 'state.dashboard':
-        if (revs.acceptPush('dashboard', p.epoch, p.rev)) { setDashboard(p.dashboard); }
+        if (revs.acceptPush('dashboard', p.epoch, p.rev)) { setDashboard(p.dashboard); renderControls(); }
         break;
       case 'state.slideshow':
         if (revs.acceptPush('slideshow', p.epoch, p.rev)) { data.slideshow = p.slideshow; renderControls(); }
@@ -881,7 +885,6 @@
     var txt = 'مغلقة';   // the heading above it says of what
     if (open) {
       txt = t.phase === 'tasbih' ? 'تسبيح الزهراء' : 'الركعة ' + C.toArabicDigits(t.rakah) + ' من ' + C.toArabicDigits(t.rakahs);
-      if (t.prayer && TRACKER_PRAYER_AR[t.prayer]) txt += ' — ' + TRACKER_PRAYER_AR[t.prayer];
       if (t.displayOnly) txt += ' (عرض فقط)';
     }
     $('tr-status').textContent = txt;
@@ -891,6 +894,16 @@
       $('tr-close').hidden = !open;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
+    var waiting = inFlight('tr-prayer');
+    [].forEach.call(prayerBtns, function (el, i) {
+      var key = el.getAttribute('data-prayer');
+      var chosen = open && t.prayer === key;
+      var hide = key === 'jumuah' && !chosen && !mayBeFriday(data.dashboard);
+      if (el.hidden !== hide) { el.hidden = hide; if (open && !$('panel-ctrl').hidden) movedGuard.mark(); }
+      el.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+      hold(el.id, waiting);
+      if (!losesCount(key)) disarmPrayer[i]();
+    });
     var rb = document.querySelectorAll('[data-rakahs]');
     for (var r = 0; r < rb.length; r++) {
       rb[r].setAttribute('aria-pressed', t && Number(rb[r].getAttribute('data-rakahs')) === t.rakahs ? 'true' : 'false');
@@ -898,6 +911,27 @@
   }
 
   function rev(topic) { return revs.last[topic]; }
+
+  // As the wall offers it (tracker_overlay.cpp shownPresets): «الجمعة» on the wall's Friday, when the wall has no date, or when it is the one chosen.
+  function mayBeFriday(d) {
+    if (!d || C.clockUnknown(d)) return true;
+    var p = d.prayer.date.split('-');
+    return new Date(Date.UTC(+p[0], p[1] - 1, +p[2])).getUTCDay() === 5;
+  }
+  /** Another prayer sends the count back to the first rakah: with a count to lose it takes two taps, as «إعادة» does. */
+  function losesCount(key) {
+    var t = data.tracker;
+    return !!(t && t.open && t.prayer !== key && (t.rakah > 1 || t.phase === 'tasbih'));
+  }
+  var prayerBtns = document.querySelectorAll('[data-prayer]');
+  var disarmPrayer = [].map.call(prayerBtns, function (btn) {
+    var key = btn.getAttribute('data-prayer');
+    btn.textContent = TRACKER_PRAYER_AR[key];
+    return onTwoTap(btn.id, 'اضغط مرة أخرى للإعادة', function () {
+      var t = data.tracker;
+      if (t && t.prayer !== key && !inFlight('tr-prayer')) sendHolding('tr-prayer', 'tracker.selectPrayer', { prayer: key });
+    }, function () { return losesCount(key); });
+  });
 
   // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the rows of either card come and go (UX-C18). For the length of a double tap
   // after that, a press on this tab does nothing (the same idea as ruling 801's time card).

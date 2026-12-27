@@ -162,12 +162,15 @@ test('P-M4: a toast, neutral or error, leaves the prayer follow-up buttons clear
   await tab(page, 'ctrl');
   await page.click('#tr-open');
   await expect(page.locator('#tr-next')).toBeVisible();
-  for (const end of [false, true]) {
+  // at the top of the page; with the step buttons in the middle of the screen; and at the very end, where the rakah buttons are (the page is longer than the screen since the prayers stand on it)
+  for (const where of ['top', 'steps', 'end']) {
     await page.click('#btn-refresh');
     await expect(page.locator('#toast')).toHaveClass(/show/);
-    await page.evaluate((e) => window.scrollTo(0, e ? document.documentElement.scrollHeight : 0), end);
+    await page.evaluate((w) => (w === 'steps' ? document.getElementById('tr-reset').scrollIntoView({ block: 'center' }) : window.scrollTo(0, w === 'end' ? document.documentElement.scrollHeight : 0)), where);
     await page.waitForTimeout(250);                             // the toast's own slide
-    expect(await overlaps(page)).toEqual([]);
+    const under = await overlaps(page);
+    const must = { top: /./, steps: /^tr-(prev|next|reset)$/, end: /^\d$/ }[where];   // scrolled, what has gone up under the message is not in use
+    expect(under.filter((id) => must.test(id)), where).toEqual([]);
   }
   await wall.mock.stop();
   await expect(page.locator('#conn')).toHaveClass(/bad/);
@@ -176,7 +179,7 @@ test('P-M4: a toast, neutral or error, leaves the prayer follow-up buttons clear
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(250);
   // with no connection no button works; at the very end of the page the message may lie on «فتح» and «إغلاق», never on the rakah buttons
-  expect((await overlaps(page)).filter((id) => id !== 'tr-open' && id !== 'tr-close')).toEqual([]);
+  expect((await overlaps(page)).filter((id) => !/^tr-/.test(id))).toEqual([]);
 });
 
 // UX-C17: after opening a dua he is on its controls. The second half of a double tap on the list does nothing there.
