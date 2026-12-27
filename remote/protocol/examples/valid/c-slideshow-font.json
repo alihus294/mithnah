@@ -1,0 +1,12 @@
+{
+  "description": "Reading text one step larger; -1 is one step smaller, 0 back to 100 %.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.font",
+    "id": "c-slideshow-font",
+    "payload": {
+      "step": 1
+    }
+  }
+}

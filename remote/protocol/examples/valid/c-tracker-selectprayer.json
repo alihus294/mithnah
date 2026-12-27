@@ -1,0 +1,12 @@
+{
+  "description": "Choose the prayer of the open tracker.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.selectPrayer",
+    "id": "c-tracker-selectPrayer",
+    "payload": {
+      "prayer": "maghrib"
+    }
+  }
+}

@@ -11,7 +11,11 @@
       "dashboard": {
         "mosque": {
           "nameAr": "مسجد الإمام الحسين عليه السلام",
-          "imamNameAr": "الشيخ أحمد"
+          "imamNameAr": "الشيخ أحمد",
+          "imamListAr": [
+            "الشيخ أحمد",
+            "السيد محمد"
+          ]
         },
         "clockFormat": "12",
         "tz": "Asia/Riyadh",
@@ -116,7 +120,15 @@
         },
         "page": 4,
         "pageCount": 87,
-        "blanked": false
+        "blanked": false,
+        "pageText": {
+          "heading": "",
+          "lines": [
+            "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِرَحْمَتِكَ الَّتِيْ وَسِعَتْ كُلَّ شَيْءٍ",
+            "وَبِقُوَّتِكَ الَّتِيْ قَهَرْتَ بِهَا كُلَّ شَيْءٍ"
+          ]
+        },
+        "fontPercent": 100
       },
       "tracker": {
         "open": true,

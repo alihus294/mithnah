@@ -1,0 +1,26 @@
+{
+  "description": "Hidden by blank: the phone gets no page text.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-blanked",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 815,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل"
+        },
+        "page": 5,
+        "pageCount": 87,
+        "blanked": true,
+        "pageText": null,
+        "fontPercent": 100
+      }
+    }
+  }
+}

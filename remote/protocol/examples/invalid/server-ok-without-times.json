@@ -11,7 +11,11 @@
       "dashboard": {
         "mosque": {
           "nameAr": "مسجد الإمام الحسين عليه السلام",
-          "imamNameAr": "الشيخ أحمد"
+          "imamNameAr": "الشيخ أحمد",
+          "imamListAr": [
+            "الشيخ أحمد",
+            "السيد محمد"
+          ]
         },
         "clockFormat": "12",
         "tz": "Asia/Riyadh",

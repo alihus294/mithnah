@@ -1,0 +1,16 @@
+{
+  "description": "The step is required.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.font",
+    "id": "x-font-none",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

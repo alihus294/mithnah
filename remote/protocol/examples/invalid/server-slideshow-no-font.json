@@ -1,0 +1,37 @@
+{
+  "description": "fontPercent is always present.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-nofont",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 815,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل"
+        },
+        "page": 5,
+        "pageCount": 87,
+        "blanked": false,
+        "pageText": {
+          "heading": "",
+          "lines": [
+            "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِرَحْمَتِكَ الَّتِيْ وَسِعَتْ كُلَّ شَيْءٍ",
+            "وَبِقُوَّتِكَ الَّتِيْ قَهَرْتَ بِهَا كُلَّ شَيْءٍ"
+          ]
+        }
+      }
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload/slideshow"
+    }
+  ]
+}

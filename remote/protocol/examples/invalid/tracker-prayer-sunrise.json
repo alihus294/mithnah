@@ -1,0 +1,18 @@
+{
+  "description": "Sunrise is no prayer of the tracker.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.selectPrayer",
+    "id": "x-prayer",
+    "payload": {
+      "prayer": "sunrise"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/prayer"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "description": "A Quran page: the ayah sign U+06DD, which WallText refuses, is part of the text.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-ayah",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 815,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "ayat-kursi",
+          "titleAr": "آيت الكرسي"
+        },
+        "page": 1,
+        "pageCount": 9,
+        "blanked": false,
+        "pageText": {
+          "heading": "",
+          "lines": [
+            "وَهُوَ الْعَلِيُّ الْعَظِيْمُ۝۲۵۵"
+          ]
+        },
+        "fontPercent": 115
+      }
+    }
+  }
+}

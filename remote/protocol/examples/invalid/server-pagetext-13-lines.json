@@ -1,0 +1,49 @@
+{
+  "description": "More lines than a page may carry.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-13",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 815,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل"
+        },
+        "page": 5,
+        "pageCount": 87,
+        "blanked": false,
+        "pageText": {
+          "heading": "",
+          "lines": [
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا",
+            "ا"
+          ]
+        },
+        "fontPercent": 100
+      }
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maxItems",
+      "instancePath": "/payload/slideshow/pageText/lines"
+    }
+  ]
+}

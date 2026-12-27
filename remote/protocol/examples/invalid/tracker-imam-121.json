@@ -1,0 +1,18 @@
+{
+  "description": "An imam name has at most 120 characters.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.setImam",
+    "id": "x-imam-121",
+    "payload": {
+      "name": "ااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااا"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maxLength",
+      "instancePath": "/payload/name"
+    }
+  ]
+}

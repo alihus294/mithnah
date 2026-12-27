@@ -1,0 +1,12 @@
+{
+  "description": "Choose the imam: a name of dashboard.mosque.imamListAr.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.setImam",
+    "id": "c-tracker-setImam",
+    "payload": {
+      "name": "الشيخ أحمد"
+    }
+  }
+}
