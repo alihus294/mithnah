@@ -1,6 +1,6 @@
-"""Ruling 769: the note on the pairing screen, the guide and the README say what the person sees (the code and the picture change every two minutes), and promise nothing about
-how long a scanned picture still works (that is between two and four minutes since ruling 726 and nobody's business at the wall). One sentence in the three places; the old promise is
-gone from all of them.
+"""Ruling 769: the guide and the README say what the person sees (the code and the picture change every two minutes), and promise nothing about how long a scanned picture still
+works (that is between two and four minutes since ruling 726 and nobody's business at the wall). The pairing screen itself no longer carries the note (ruling 898: the code on the
+screen is always the valid one). The old promise is gone from every place that quoted it.
     python3 -m unittest discover -s tools/ci/test"""
 import os
 import unittest
@@ -14,8 +14,8 @@ def read(*parts):
 
 
 class PairingNote(unittest.TestCase):
-    def test_wall_string_and_guide(self):
-        self.assertIn("يتغير الرمز والصورة كل دقيقتين. تُغلق هذه الشاشة بعد عشر دقائق", read("app", "pairing", "strings_ar.cpp"))
+    def test_guide_says_it_and_the_screen_does_not(self):
+        self.assertNotIn("كل دقيقتين", read("app", "pairing", "strings_ar.cpp"))
         guide = read("docs", "FOR-MOSQUE-OPERATORS.md")
         self.assertIn("- يتغير الرمز والصورة **كل دقيقتين**.", guide)
         self.assertIn("تُغلق الشاشة وحدها بعد **عشر دقائق**", guide)

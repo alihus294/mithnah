@@ -10,6 +10,7 @@
 
 #include "pairing/strings_ar.h"
 #include "settings/kit.h"
+#include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
 
@@ -264,21 +265,22 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
                 if (draw) kit::drawLine(&p, r, s, style);
             };
             para(str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary, true);
-            para(str(Str::StepScan), theme::type::kBody * 0.8, look.pal.textSecondary);
-            para(str(Str::StepType), theme::type::kBody * 0.8, look.pal.textSecondary);
-            y += qRound(look.px(4) * k);
+            // the camera first, in three steps; the address and the code, smaller, are for a camera that does not help
+            for (const Str step : {Str::StepWifi, Str::StepCamera, Str::StepLink}) para(str(step), theme::type::kBody, look.pal.textSecondary);
+            y += qRound(look.px(12) * k);
+            para(str(Str::Fallback), kit::kNoteText, look.pal.textMuted);
             if (!st.addresses.isEmpty()) {
-                const int lh = kit::linePitch(look, theme::type::kBody * k);
-                line(QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, kit::kRowText * k, look.pal.textMuted, Qt::AlignRight));
-                line(QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, theme::type::kBody * k, look.pal.accentBright, Qt::AlignLeft));
+                const int lh = kit::linePitch(look, kit::kNoteText * k);
+                line(QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, kit::kNoteText * k, look.pal.textMuted, Qt::AlignRight));
+                line(QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, kit::kNoteText * k, look.pal.accentBright, Qt::AlignLeft));
                 y += lh + qRound(look.px(10) * k);
             }
             if (!st.code.isEmpty()) {
-                const int lh = kit::linePitch(look, theme::type::kHeading * k);
-                line(QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, kit::kRowText * k, look.pal.textMuted, Qt::AlignRight));
+                const int lh = kit::linePitch(look, theme::type::kTitle * k);
+                line(QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, kit::kNoteText * k, look.pal.textMuted, Qt::AlignRight));
                 // The code reads left to right like on the phone keyboard. Bidi puts the space between two Arabic-Indic digit groups at the
                 // right-to-left level (UAX 9 N1), which swaps the groups; so each group of three is drawn on its own, left to right.
-                text::TextStyle codeStyle = kit::style(look, theme::type::kHeading * k, look.pal.accentBright, Qt::AlignLeft);
+                text::TextStyle codeStyle = kit::style(look, theme::type::kTitle * k, look.pal.accentBright, Qt::AlignLeft);
                 codeStyle.direction = Qt::LeftToRight;
                 const QString g1 = text::toArabicIndic(st.code.left(3)), g2 = text::toArabicIndic(st.code.mid(3));
                 const text::LaidText laid1 = text::layoutText(g1, codeStyle, 100000);
@@ -288,10 +290,12 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
                 y += lh + qRound(look.px(10) * k);
             }
             if (st.codeBlockedForMs > 0) para(str(Str::CodeLocked), kit::kNoteText, look.pal.dangerText);
-            else if (st.attemptsLeft > 0 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), kit::kNoteText, look.pal.textMuted);
+            else if (st.attemptsLeft > 0 && st.attemptsLeft <= 2 && !st.code.isEmpty()) para(str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), kit::kNoteText, look.pal.textMuted);
             if (!st.lastPairedDevice.isEmpty()) para(str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
-            para(str(Str::CodeNote), kit::kNoteText, look.pal.textFaint);
-            if (hub_->firewallStatus() == FirewallStatus::Blocked) para(str(Str::FirewallBlocked), kit::kNoteText, look.pal.dangerText);
+            if (hub_->firewallStatus() == FirewallStatus::Blocked) {
+                para(str(Str::FirewallBlocked), kit::kNoteText, look.pal.dangerText);
+                para(shell::ErrorPresenter::contactLine(host_.config.config().supportContact, false), kit::kNoteText, look.pal.dangerText);
+            }
             if (!error_.isEmpty()) para(error_, kit::kNoteText, look.pal.dangerText);
             return y - qRound(look.px(10) * k);   // without the gap under the last line
         };
