@@ -63,11 +63,7 @@
       } else el.appendChild(document.createTextNode(parts[i].text));
     }
   }
-  /**
-   * A1: a telephone number never breaks across lines while it fits one. CSS gives a number written with spaces `white-space: nowrap` (it moves to the next line whole); a number that is
-   * longer than the line it stands on may break (class `long`, back to normal wrapping with the break inside a word allowed), instead of running past the border. It stays an inline
-   * link, not an inline-block: WebKit would not select the text of an atomic box by a drag. Measured, so it runs once the text is in a visible panel (tab switch, toast, resize).
-   */
+  /** A1: a telephone number never breaks across lines while it fits one; a longer one gets `long` and wraps. It stays inline (WebKit will not select an atomic box by a drag). Measured, so only in a visible panel. */
   function fitNumbers() {
     var nums = document.querySelectorAll('a.num');
     for (var i = 0; i < nums.length; i++) {
@@ -164,10 +160,7 @@
   $('toast').addEventListener('click', function (e) {
     var t = $('toast');
     if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
-    // Ruling 770 (narrowing 596 from the contact line to the number): a tap on the linked number calls and does not also hide the message; a tap anywhere else, the name included, hides it.
-    // Selection (rulings 770, 776; R1 of the page review): a click that ENDS a selection made inside the message, a drag over the name, does not hide it; the person is copying. That is a
-    // click whose press began with no selection and which leaves one inside the message. A press that began with a selection standing (a word long-pressed by accident, a phone that keeps
-    // the selection until after the click) is a tap, and hides the message.
+    // Rulings 596, 770, 776 (R1): a tap on the linked number calls and keeps the message; a tap elsewhere hides it, but not the click that ends a selection he has just dragged inside it.
     if (e.target && e.target.closest && e.target.closest('a')) return;
     var sel = window.getSelection && window.getSelection();
     if (pressBeganCollapsed && sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) return;
@@ -233,9 +226,7 @@
     });
   }
 
-  // What the armed state says, for a screen reader: the label changing in place is not announced, a status element is (F4 of the page review). One element for every two-tap button.
-  // The note is shared by every two-tap button and the city result, so it has an owner: a disarm clears it only while it still holds its own sentence (N2): arming B while A is armed, or A's
-  // timer, must not wipe B's sentence for a screen reader.
+  // The armed state, said for a screen reader (F4). One note for all two-tap buttons, with an owner: a disarm clears only its own sentence (N2).
   var armNoteOwner = null;
   function announceArmed(text, owner) {
     var n = $('arm-note');
@@ -248,7 +239,8 @@
 
   // Two-tap confirm for destructive actions: the first tap arms the button, the second acts. A second tap sooner than C.TWO_TAP_MIN_GAP_MS after arming is ignored (a double tap must not
   // act before the sentence is read; ruling 737) and the button stays armed.
-  function onTwoTap(id, armedLabel, fn) {
+  // `needs`, when given, says whether this tap has something to confirm; when not, it acts at once. Returns the disarm.
+  function onTwoTap(id, armedLabel, fn, needs) {
     var el = $(id);
     var label = el.textContent;
     var timer = null;
@@ -260,10 +252,12 @@
       el.textContent = label;
     }
     el.addEventListener('click', function () {
+      if (held(el)) return;
       if (el.classList.contains('armed')) {
         if (guard.tooSoon()) return;
         disarm(); fn(el); return;
       }
+      if (needs && !needs()) { fn(el); return; }
       el.classList.add('armed');
       el.textContent = armedLabel;
       guard.mark();
@@ -274,6 +268,7 @@
     el.addEventListener('blur', disarm);
     // a tap elsewhere disarms too: a button taps do not always focus (Safari), so blur alone is not enough
     document.addEventListener('click', function (ev) { if (el.classList.contains('armed') && ev.target !== el && !el.contains(ev.target)) disarm(); });
+    return disarm;
   }
 
   var pairBlockTimer = null;   // set while the wall asked this phone to wait
@@ -441,7 +436,7 @@
   }
 
   /** A command with the standard reaction: ok text on ack, messageAr on error. */
-  function cmd(type, payload, okText, onResult) {
+  function cmd(type, payload, okText, onResult, onTimeout) {
     return send(type, payload, function (m) {
       if (m.type === 'error') {
         if (onResult && onResult(m) === true) return;
@@ -450,7 +445,7 @@
         if (okText) toast(okText, false);
         if (onResult) onResult(m);
       }
-    });
+    }, onTimeout);
   }
 
   function onFrame(text) {
@@ -473,7 +468,7 @@
         break;
       case 'state.snapshot': onSnapshot(m); break;
       case 'state.dashboard':
-        if (revs.acceptPush('dashboard', p.epoch, p.rev)) { setDashboard(p.dashboard); }
+        if (revs.acceptPush('dashboard', p.epoch, p.rev)) { setDashboard(p.dashboard); renderControls(); }
         break;
       case 'state.slideshow':
         if (revs.acceptPush('slideshow', p.epoch, p.rev)) { data.slideshow = p.slideshow; renderControls(); }
@@ -555,8 +550,7 @@
     sock = null;
     authed = false;
     cancelCityRun();
-    // An earlier refusal's back-off countdown ends with the screen it was counting on (L2 of the page review): a new QR is a new secret and a new attempt, and if the wall still
-    // wants a wait it says so at the next tap, with its own countdown. Left running it wrote «يمكنك المحاولة الآن» over the fresh screen.
+    // L2: a back-off countdown ends with the screen it was counting on, or it writes over the fresh one.
     if (pairBlockTimer) { clearInterval(pairBlockTimer); pairBlockTimer = null; }
     $('pair-submit').disabled = false;
     qrToken = null;
@@ -611,8 +605,7 @@
     try { $('pair-name').focus(); } catch (e) { /* ignore */ }
   }
 
-  // UX-C15: the QR route used to pair at once with a random name («هاتف ٤٢٧») that the person at the wall could not match to this phone. It now stops on the pairing
-  // screen with the name field shown (the code field is not needed, the QR holds it) and pairs when the person taps «إقران». The token waits in memory only.
+  // UX-C15: the QR route stops on the pairing screen with the name field, and pairs on «إقران». The token waits in memory only.
   var qrToken = null;
   var PAIR_HELP = $('pair-help').textContent;
   var PAIR_HELP_QR = 'اكتب اسماً يعرفه القائم على الشاشة، ثم اضغط الزر أدناه.';
@@ -797,9 +790,7 @@
   }
   setInterval(tickCountdown, 1000);
 
-  // UX-C16 (ruling 801): the banner over a doubtful time leads to the card it names, «ضبط الوقت», and its button: the card is in view below the page's top bar and above the tab bar, and the
-  // button has the focus. Nothing is sent: the proposal is the button's own press. The card is in the settings of every paired phone (no permission hides it): if a page ever lacks it, the
-  // settings tab is what opens, as before. switchTab has scrolled to the top by then; at a large text size the card is longer than the room, and then the button is what must be whole.
+  // UX-C16 (ruling 801): the banner over a doubtful time leads to «ضبط الوقت» and focuses its button, clear of both bars. Nothing is sent: the proposal is the button's own press.
   var timeCardGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);   // the banner's tap stamps it: a second tap of the same double tap may land on the button that is now under the finger; a clock step back only ends the guard
   function showTimeCard() {
     switchTab('set');
@@ -825,6 +816,88 @@
 
   // ---------------------------------------------------------------- controls
   function setBtn(id, enabled) { $(id).disabled = !enabled; }
+  /** A button or list that waits for its command, or can do no more: marked disabled, not `disabled`, so it keeps the focus. Its taps are ignored by who reads it (held). */
+  function hold(id, waiting, off) {
+    var el = $(id);
+    if (waiting) el.setAttribute('aria-busy', 'true'); else el.removeAttribute('aria-busy');
+    el.setAttribute('aria-disabled', waiting || off ? 'true' : 'false');
+  }
+  function held(el) { return el.getAttribute('aria-disabled') === 'true'; }
+  /** Sends a command that holds its controls until the wall answers (or does not). */
+  function sendHolding(key, type, payload, onResult) {
+    var rid = cmd(type, payload, null, function (m) { var r = onResult && onResult(m); renderControls(); return r; }, renderControls);
+    if (rid) busy[key] = rid;
+    renderControls();
+  }
+  function onFontTap(id, step) {
+    $(id).addEventListener('click', function (ev) {
+      if (!held(ev.currentTarget) && !inFlight('ss-font')) sendHolding('ss-font', 'slideshow.font', { step: step });
+    });
+  }
+  onFontTap('ss-smaller', -1);
+  onFontTap('ss-larger', 1);
+  $('tr-imam').addEventListener('change', function () {
+    var sel = $('tr-imam');
+    if (inFlight('tr-imam')) { sel.value = imamSent; return; }
+    var name = imamSent = sel.value;
+    sendHolding('tr-imam', 'tracker.setImam', { name: name }, function (m) {
+      if (m.type !== 'error') { data.dashboard.mosque.imamNameAr = name; return; }   // taken: shown at once, the push follows
+      if (m.payload.code !== 'not_found') return;
+      toast('هذا الاسم ليس في قائمة الأئمة. اضغط «تحديث» ثم اختر من جديد.', true);
+      return true;
+    });
+  });
+
+  // The page on the wall (ruling 901). Sacred text: each string goes into its own element as it came, never trimmed, cut or changed. Redrawn only when it differs.
+  var pageShown = '';
+  function renderPageText(p) {
+    var key = p ? JSON.stringify(p) : '';
+    if (key === pageShown) return;
+    pageShown = key;
+    var box = $('ss-text');
+    clear(box);
+    function put(text, cls) {
+      if (!text) return null;
+      return box.appendChild(mk('div', cls, text));
+    }
+    if (p) {
+      put(p.heading, 'pagetext__h');
+      for (var i = 0; i < p.lines.length; i++) put(p.lines[i]);
+      put(p.subtitle, 'pagetext__s');
+      var latin = put(p.latin, 'pagetext__s');
+      if (latin) { latin.dir = 'ltr'; latin.lang = 'en'; }
+    }
+    $('ss-textbox').hidden = !box.firstChild;   // nothing to show: no heading, no empty frame
+  }
+
+  // The imam (ruling 901): one of the wall's list, or none; the phone adds no name. One who is chosen but no longer listed is shown and not offered. Names travel as they came.
+  var imamDrawn = '';
+  var imamSent = '';
+  function renderImam() {
+    var m = data.dashboard && data.dashboard.mosque;
+    var list = (m && m.imamListAr) || [];
+    $('tr-imam-box').hidden = !list.length;
+    if (!list.length) return;
+    var sel = $('tr-imam');
+    var cur = m.imamNameAr;
+    var key = JSON.stringify([list, cur]);
+    if (key !== imamDrawn) {   // redrawn only on a change: the minute's push must not close an open list
+      imamDrawn = key;
+      clear(sel);
+      var add = function (name, text) {
+        var o = sel.appendChild(mk('option', '', text || name));
+        o.value = name;
+        return o;
+      };
+      add('', '— اختر الإمام —');
+      list.forEach(function (n) { add(n); });
+      if (cur && list.indexOf(cur) < 0) add(cur).disabled = true;
+    }
+    var waiting = inFlight('tr-imam');
+    hold('tr-imam', waiting);
+    var want = waiting ? imamSent : cur;
+    if (sel.value !== want) sel.value = want;
+  }
 
   function renderControls() {
     var s = data.slideshow;
@@ -836,6 +909,11 @@
       $('ss-controls').hidden = !has;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
+    renderPageText(has ? s.pageText : null);
+    var pct = has ? s.fontPercent : 100;
+    $('ss-font').textContent = C.toArabicDigits(pct) + '٪';
+    hold('ss-smaller', inFlight('ss-font'), pct <= 70);
+    hold('ss-larger', inFlight('ss-font'), pct >= 200);
     var ids = ['ss-prev', 'ss-next', 'ss-goto', 'ss-blank', 'ss-close'];
     for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
     $('ss-goto-input').disabled = !has;
@@ -847,7 +925,6 @@
     var txt = 'مغلقة';   // the heading above it says of what
     if (open) {
       txt = t.phase === 'tasbih' ? 'تسبيح الزهراء' : 'الركعة ' + C.toArabicDigits(t.rakah) + ' من ' + C.toArabicDigits(t.rakahs);
-      if (t.prayer && TRACKER_PRAYER_AR[t.prayer]) txt += ' — ' + TRACKER_PRAYER_AR[t.prayer];
       if (t.displayOnly) txt += ' (عرض فقط)';
     }
     $('tr-status').textContent = txt;
@@ -857,6 +934,17 @@
       $('tr-close').hidden = !open;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
+    renderImam();
+    var waiting = inFlight('tr-prayer');
+    [].forEach.call(prayerBtns, function (el, i) {
+      var key = el.getAttribute('data-prayer');
+      var chosen = open && t.prayer === key;
+      var hide = key === 'jumuah' && !chosen && !mayBeFriday(data.dashboard);
+      if (el.hidden !== hide) { el.hidden = hide; if (open && !$('panel-ctrl').hidden) movedGuard.mark(); }
+      el.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+      hold(el.id, waiting);
+      if (!losesCount(key)) disarmPrayer[i]();
+    });
     var rb = document.querySelectorAll('[data-rakahs]');
     for (var r = 0; r < rb.length; r++) {
       rb[r].setAttribute('aria-pressed', t && Number(rb[r].getAttribute('data-rakahs')) === t.rakahs ? 'true' : 'false');
@@ -864,6 +952,27 @@
   }
 
   function rev(topic) { return revs.last[topic]; }
+
+  // As the wall offers it (tracker_overlay.cpp shownPresets): «الجمعة» on the wall's Friday, when the wall has no date, or when it is the one chosen.
+  function mayBeFriday(d) {
+    if (!d || C.clockUnknown(d)) return true;
+    var p = d.prayer.date.split('-');
+    return new Date(Date.UTC(+p[0], p[1] - 1, +p[2])).getUTCDay() === 5;
+  }
+  /** Another prayer sends the count back to the first rakah: with a count to lose it takes two taps, as «إعادة» does. */
+  function losesCount(key) {
+    var t = data.tracker;
+    return !!(t && t.open && t.prayer !== key && (t.rakah > 1 || t.phase === 'tasbih'));
+  }
+  var prayerBtns = document.querySelectorAll('[data-prayer]');
+  var disarmPrayer = [].map.call(prayerBtns, function (btn) {
+    var key = btn.getAttribute('data-prayer');
+    btn.textContent = TRACKER_PRAYER_AR[key];
+    return onTwoTap(btn.id, 'اضغط مرة أخرى للإعادة', function () {
+      var t = data.tracker;
+      if (t && t.prayer !== key && !inFlight('tr-prayer')) sendHolding('tr-prayer', 'tracker.selectPrayer', { prayer: key });
+    }, function () { return losesCount(key); });
+  });
 
   // The controls can appear or move under a finger: a dua opened from the library brings him here (UX-C17), and the rows of either card come and go (UX-C18). For the length of a double tap
   // after that, a press on this tab does nothing (the same idea as ruling 801's time card).
@@ -1075,10 +1184,7 @@
   var farPending = null;
   function hideFar() { farPending = null; $('far-box').hidden = true; }
 
-  // location.setCoords is never saved by the phone alone (ruling 200): the wall answers ack {outcome:"wall_confirm"} and asks at the screen; the page
-  // says "confirm on the screen" until a location.decided arrives (confirmed, declined, expired, replaced, failed). `suppressed` is the answer of a wall
-  // that was told no a moment ago (ruling 202). The count survives a reconnect (the wall sends the outcome to every connection of this phone), and
-  // a safety timer clears it if nothing ever comes.
+  // Rulings 200, 202: setCoords is asked at the screen (ack wall_confirm); «confirm on the screen» stays until location.decided, over a reconnect, or the safety timer. `suppressed`: told no a moment ago.
   var wallWaits = 0;
   var wallWaitTimer = null;
   var WALL_WAIT_MS = 75000;   // the wall gives up after 60 s
@@ -1107,10 +1213,7 @@
     if (t) toast(t[0], t[1]);
   }
 
-  // ruling 473: the wall reads its city list in the background after a phone pairs or is first used, and until it is ready the three city
-  // commands answer `busy` with retryAfterSec (and no `reason`). Only then does the page ask again by itself: after the wall's own wait
-  // (clamped to 1-10 s), at most 5 sends in all, with a neutral toast until the answer. One run at a time: the same command again does
-  // nothing, another one replaces it, leaving the location screen or a dropped connection ends it, and nothing is sent after a reconnect.
+  // Ruling 473: while the wall still reads its city list it answers `busy` with retryAfterSec and no `reason`; only then does the page ask again itself (1-10 s, 5 sends), one run at a time.
   var CITY_BUSY_SENDS = 5;
   var cityRun = null;          // the latest city command from the tap to its final answer: {key, owner, el, sends, timer, active, cancelled, token}
   var cityTokenSeq = 0;
@@ -1231,8 +1334,7 @@
   }
   onTap('city-search', searchCities, true);
   $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
-  // UX-C2 (ruling 295): one tap on a search result used to change the mosque's location at once, so a slip of the thumb while scrolling the list moved the prayer times of the whole
-  // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
+  // UX-C2 (ruling 295): a city result takes a second tap, and the armed result names the city.
   var armedCity = null;
   var armedCityTimer = null;
   var armedCityGuard = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true);   // as the two-tap buttons: a step back never lets the second tap act at once

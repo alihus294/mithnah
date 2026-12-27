@@ -82,6 +82,23 @@ function buildDecks() {
 const deckRef = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 const pub = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr, review: d.review }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 
+/** The pages of a deck that content/decks holds, as the wall would cut them: the title slide alone, then its text slides two lines to a page. null: a deck made up for the tests. */
+function contentPages(id) {
+  const file = join(repo, 'content', 'decks', `${id}.json`);
+  if (!existsSync(file)) return null;
+  const [first, ...rest] = JSON.parse(readFileSync(file, 'utf8')).slides;
+  const title = { heading: first.heading || '', lines: (first.ar || '').split('\n').filter((l) => l.trim()) };
+  if (first.subtitle) title.subtitle = first.subtitle;   // both only when there is something to say (a title page)
+  if (first.latin) title.latin = first.latin;
+  const lines = rest.filter((x) => x.kind === 'text').flatMap((x) => (x.ar || '').split('\n').filter((l) => l.trim()));
+  const pages = [title];
+  for (let i = 0; i < lines.length; i += 2) pages.push({ heading: '', lines: lines.slice(i, i + 2) });
+  return pages;
+}
+
+/** core/tracker defaultRakahs: a prayer brings its count. */
+const DEFAULT_RAKAHS = { fajr: 2, dhuhr: 4, jumuah: 2, asr: 4, maghrib: 3, isha: 4 };
+
 /** core/config kMaxAnnouncement, counted in UTF-16 units. */
 const ANNOUNCEMENT_MAX_UNITS = 240;
 
@@ -109,6 +126,11 @@ export class MockWall {
     this.dropCloseFrame = false;
     this.decks = buildDecks();
     this.location = { nameAr: 'القطيف', lat: 26.5196, lng: 50.0115, cityId: 109435 };
+    // what the wall keeps over a restart (its settings and prefs)
+    this.imamName = 'الشيخ أحمد';
+    this.imamList = ['الشيخ أحمد', 'السيد محمد'];
+    this.fontPercent = 100;               // the reading size: 70 to 200 in steps of 15
+    this.pageTextOf = null;               // test hook: (slideshow) => pageText, instead of the deck's own text
     this.pendingLoc = null;                // the location.setCoords prompt waiting at the wall (one at most)
     this.locSuppressUntil = new Map();     // deviceId -> ms: quiet period after a decline or expiry (ruling 202)
     this.ipFailures = new Map();
@@ -134,6 +156,7 @@ export class MockWall {
     this.prayerStatus = 'ok';
     this.countdown = null;       // 1.0.4's dashboard.countdown; null: as a wall without a phone's time (true only with no warning)
     this.prayerReason = null;    // 1.0.4's prayer.reason while unavailable; null: clock_unset under clock_behind, else no_data
+    this.prayerDate = '2026-12-12';   // the wall's date: a Saturday; the Friday before it is 2026-12-11
   }
 
   get url() { return `http://${this.host}:${this.port}/`; }
@@ -210,7 +233,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty', 'countdown', 'prayerReason']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty', 'countdown', 'prayerReason', 'prayerDate', 'imamName', 'imamList']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -243,6 +266,8 @@ export class MockWall {
   wallOpen(kind, id) { this._openDeck(kind, id); this._commit('slideshow'); }
   wallSlideshow(fn) { fn(this.slideshow); this._commit('slideshow'); }
   wallTracker(fn) { fn(this.tracker); this._commit('tracker'); }
+  /** The wall's own text size buttons. */
+  wallFont(percent) { this.fontPercent = percent; this._commit('slideshow'); }
 
   /** Test hooks: delay the pushes (the phone then acts on a stale screen), release them later. */
   releasePushes() { this.holdPushes = false; const h = [...new Set(this.held || [])]; this.held = []; for (const t of h) this._push(t); }
@@ -499,11 +524,11 @@ export class MockWall {
       asr: pt(t0 + 2.5 * H), maghrib: pt(t0 + 4 * H), isha: pt(t0 + 5.5 * H), midnight: pt(t0 + 11 * H),
     };
     const prayer = this.prayerStatus === 'ok'
-      ? { status: 'ok', date: '2026-12-12', times, next: { name: 'dhuhr', ...times.dhuhr } }
-      : { status: 'unavailable', date: '2026-12-12', next: null, reason: this.prayerReason || (this.clockWarning === 'clock_behind' ? 'clock_unset' : 'no_data') };
+      ? { status: 'ok', date: this.prayerDate, times, next: { name: 'dhuhr', ...times.dhuhr } }
+      : { status: 'unavailable', date: this.prayerDate, next: null, reason: this.prayerReason || (this.clockWarning === 'clock_behind' ? 'clock_unset' : 'no_data') };
     const countdown = typeof this.countdown === 'boolean' ? this.countdown : this.clockWarning === 'none';
     return {
-      mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: 'الشيخ أحمد' },
+      mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: this.imamName, imamListAr: this.imamList },
       clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning, countdown,
       prayer, hijri: this.hijri,
       eventsToday: this.eventsEmpty ? [] : [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
@@ -516,12 +541,25 @@ export class MockWall {
     };
   }
 
-  _topicPayload(topic) { return topic === 'dashboard' ? this._dashboard() : this[topic]; }
+  /** The text of the page on the wall: null with no deck or a blanked wall (remote/server/wire.cpp). */
+  _pageText() {
+    const s = this.slideshow;
+    if (!s.active || s.blanked) return null;
+    if (this.pageTextOf) return this.pageTextOf(s);
+    const pages = contentPages(s.deck.id);
+    if (pages) return pages[s.page % pages.length];
+    if (s.page === 0) return { heading: '', lines: [s.deck.titleAr] };
+    return { heading: '', lines: [`سطر تجريبي من الصفحة ${arDigits(s.page + 1)}`, 'سطر تجريبي ثان'] };
+  }
+
+  _slideshowState() { return { ...this.slideshow, pageText: this._pageText(), fontPercent: this.fontPercent }; }
+
+  _topicPayload(topic) { return topic === 'dashboard' ? this._dashboard() : topic === 'slideshow' ? this._slideshowState() : this[topic]; }
 
   _sendSnapshot(c, re) {
     this._send(c, 'state.snapshot', {
       epoch: this.epoch, rev: this.rev,
-      dashboard: this._dashboard(), slideshow: this.slideshow, tracker: this.tracker,
+      dashboard: this._dashboard(), slideshow: this._slideshowState(), tracker: this.tracker,
     }, re);
   }
 
@@ -601,6 +639,15 @@ export class MockWall {
         if (T._needDeck(c, m) || T._stale(c, m, 'slideshow')) return;
         T._apply(c, m, 'slideshow', () => { T.slideshow = { active: false, deck: null, page: 0, pageCount: 0, blanked: false }; });
       },
+      'slideshow.font'(c, m, p) {
+        if (T._needDeck(c, m)) return;
+        const next = p.step === 0 ? 100 : Math.max(70, Math.min(T.fontPercent + 15 * p.step, 200));
+        if (next === T.fontPercent) return T._send(c, 'ack', {}, m.id);   // either end: nothing changes
+        T.fontPercent = next;
+        const rev = T._bump('slideshow');
+        T._send(c, 'ack', { rev }, m.id);
+        T._push('slideshow');
+      },
       'library.browse'(c, m, p) {
         const all = T.decks[p.kind] || [];
         T._send(c, 'library.result', { offset: p.offset, total: all.length, items: all.slice(p.offset, p.offset + p.limit).map(pub) }, m.id);
@@ -617,14 +664,31 @@ export class MockWall {
         T._apply(c, m, 'slideshow', () => { T._openDeck(p.kind, p.id); });
       },
       'tracker.open'(c, m, p) {
-        T._apply(c, m, 'tracker', () => { T.tracker = { ...T.tracker, open: true, displayOnly: false, ...(p.rakahs ? { rakahs: p.rakahs } : {}) }; if (T.tracker.rakah > T.tracker.rakahs) T.tracker.rakah = 1; });
+        // opening chooses no prayer (core/tracker openUnchosen)
+        T._apply(c, m, 'tracker', () => { T.tracker = { ...T.tracker, open: true, displayOnly: false, ...(T.tracker.open ? {} : { prayer: null }), ...(p.rakahs ? { rakahs: p.rakahs } : {}) }; if (T.tracker.rakah > T.tracker.rakahs) T.tracker.rakah = 1; });
       },
       'tracker.close': T._trackerStep((t) => { t.open = false; t.rakah = 1; t.phase = 'rakah'; }),
       'tracker.reset': T._trackerStep((t) => { t.rakah = 1; t.phase = 'rakah'; }),
       'tracker.next': T._trackerStep((t) => { if (t.phase === 'tasbih') return; if (t.rakah < t.rakahs) t.rakah++; else t.phase = 'tasbih'; }),
       'tracker.prev': T._trackerStep((t) => { if (t.phase === 'tasbih') t.phase = 'rakah'; else if (t.rakah > 1) t.rakah--; }),
       'tracker.setRakahs'(c, m, p) {
-        T._apply(c, m, 'tracker', () => { T.tracker = { ...T.tracker, rakahs: p.rakahs, rakah: 1, phase: 'rakah' }; });
+        T._apply(c, m, 'tracker', () => {
+          if (p.rakahs === T.tracker.rakahs) return;
+          const prayer = T.tracker.prayer && DEFAULT_RAKAHS[T.tracker.prayer] === p.rakahs ? T.tracker.prayer : null;
+          T.tracker = { ...T.tracker, rakahs: p.rakahs, rakah: 1, phase: 'rakah', prayer };
+        });
+      },
+      'tracker.selectPrayer'(c, m, p) {
+        if (!T.tracker.open) return T._error(c, m.id, 'tracker_closed', 'متابعة الصلاة مغلقة');
+        // the chosen one again: an ack with no new state, the count stays
+        T._apply(c, m, 'tracker', () => { if (T.tracker.prayer !== p.prayer) T.tracker = { ...T.tracker, prayer: p.prayer, rakahs: DEFAULT_RAKAHS[p.prayer], rakah: 1, phase: 'rakah' }; });
+      },
+      'tracker.setImam'(c, m, p) {
+        // Test hook: `imamRefusal = 'busy' | 'internal'` refuses the next save, as a locked or unwritable settings file does.
+        if (T.imamRefusal) { const code = T.imamRefusal; T.imamRefusal = null; return T._error(c, m.id, code, code === 'busy' ? 'الشاشة مشغولة الآن. حاول مرة أخرى بعد قليل.' : 'حدث خلل في شاشة المسجد. حاول مرة أخرى، وإن تكرّر فاتصل بالدعم.'); }
+        if (p.name !== '' && !T.imamList.includes(p.name)) return T._error(c, m.id, 'not_found', 'العنصر غير موجود');
+        if (p.name === T.imamName) return T._send(c, 'ack', {}, m.id);
+        T._apply(c, m, 'dashboard', () => { T.imamName = p.name; });
       },
       'announcement.set'(c, m, p) {
         const text = p.text.trim();

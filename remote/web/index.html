@@ -83,12 +83,21 @@
           <button id="ss-next" class="btn btn--primary" type="button">الصفحة التالية</button>
         </div>
         <div class="row row--fit">
-          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
-          <button id="ss-goto" class="btn" type="button">انتقال</button>
-        </div>
-        <div class="row row--fit">
           <button id="ss-blank" class="btn" type="button" aria-pressed="false">إخفاء الشاشة</button>
           <button id="ss-close" class="btn btn--danger" type="button">إغلاق العرض</button>
+        </div>
+        <div class="row row--font">
+          <button id="ss-smaller" class="btn" type="button">تصغير الخط</button>
+          <span id="ss-font"></span>
+          <button id="ss-larger" class="btn" type="button">تكبير الخط</button>
+        </div>
+        <div id="ss-textbox" hidden>
+          <h3 class="label">الصفحة المعروضة</h3>
+          <div id="ss-text" class="pagetext"></div>
+        </div>
+        <div class="row row--fit">
+          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
+          <button id="ss-goto" class="btn" type="button">انتقال</button>
         </div>
         </div>
       </div>
@@ -108,12 +117,25 @@
         <div class="row">
           <button id="tr-reset" class="btn btn--danger" type="button">إعادة العدّ من البداية</button>
         </div>
+        <div id="tr-prayer-label" class="label">الصلاة</div>
+        <div class="pick" role="group" aria-labelledby="tr-prayer-label">
+          <button id="tr-p-fajr" class="btn btn--seg" type="button" data-prayer="fajr" aria-pressed="false"></button>
+          <button id="tr-p-dhuhr" class="btn btn--seg" type="button" data-prayer="dhuhr" aria-pressed="false"></button>
+          <button id="tr-p-jumuah" class="btn btn--seg" type="button" data-prayer="jumuah" aria-pressed="false"></button>
+          <button id="tr-p-asr" class="btn btn--seg" type="button" data-prayer="asr" aria-pressed="false"></button>
+          <button id="tr-p-maghrib" class="btn btn--seg" type="button" data-prayer="maghrib" aria-pressed="false"></button>
+          <button id="tr-p-isha" class="btn btn--seg" type="button" data-prayer="isha" aria-pressed="false"></button>
+        </div>
         </div>
         <div class="label">عدد الركعات</div>
         <div class="row row--seg" role="group" aria-label="عدد الركعات">
           <button class="btn btn--seg" type="button" data-rakahs="2" aria-pressed="false">٢</button>
           <button class="btn btn--seg" type="button" data-rakahs="3" aria-pressed="false">٣</button>
           <button class="btn btn--seg" type="button" data-rakahs="4" aria-pressed="false">٤</button>
+        </div>
+        <div id="tr-imam-box" hidden>
+          <label class="label" for="tr-imam">الإمام</label>
+          <select id="tr-imam" class="input"></select>
         </div>
       </div>
     </section>
