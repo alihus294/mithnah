@@ -37,6 +37,11 @@ SOURCES_HEADER = ["deck", "category", "classes", "title", "printed_heading", "bo
 # STUB = dots or «تا آخر» («to the end») in place of the text; EXTRA = words that no book has at this place, taken away.
 CLASSES = ("ERROR", "TYPO", "VOWEL", "INCOMPLETE", "SPACE", "ONE_BOOK", "STUB", "EXTRA")
 OPS = ("drop", "insert", "replace", "heading")
+# Every table of content/review that names decks: those a person fills in are checked against the corpus, the build writes the others itself.
+DECK_TABLES = (CORRECTIONS_FILE, SLIDES_FILE, HIDDEN_FILE, TITLES_FILE, SOURCES_FILE, "visible-titles.tsv", "text-open.tsv",
+               "letters-sites.tsv", "letters-quran.tsv", "letters-open.tsv")
+DERIVED_TABLES = ("yeh-review.tsv", "incomplete.tsv", "pending-quran-text-review.tsv", "nonarabic-letters-review.tsv", "dropped-decorative-lines.tsv",
+                  "missing-glyph-review.tsv")
 LEGACY_CORPUS = "/shia-content/"   # the tables speak about the legacy corpus only, not about a deck a test makes up
 
 Tables = collections.namedtuple("Tables", "corrections sources slides hidden titles letters", defaults=({}, {}, {}, None))
@@ -81,13 +86,28 @@ def load():
     return Tables(corr, by_deck(SOURCES_FILE, SOURCES_HEADER), slides, by_deck(HIDDEN_FILE, HIDDEN_HEADER), by_deck(TITLES_FILE, TITLES_HEADER), load_letters())
 
 
+def check_decks(ids):
+    """A row for a deck that does not exist would be read by nobody: it stops the build. `ids` = the ids of the whole corpus."""
+    for name in DECK_TABLES:
+        for i, line in enumerate((D.REVIEW_DIR / name).read_bytes().decode("utf-8").split("\n")[1:-1], 2):
+            did = line.split("\t")[0]
+            if did not in ids:
+                raise SystemExit("%s line %d: no deck has the id %r" % (name, i, did))
+
+
 def load_letters():
+    def once(rows, name, key):
+        for k, n in collections.Counter(tuple(r[c] for c in key) for r in rows).items():
+            if n > 1:
+                raise SystemExit("%s: %d rows for %s" % (name, n, " ".join(k)))
+        return rows
+
     def places(name, header):
         out = collections.OrderedDict()
-        for r in read_table(name, header):
+        for r in once(read_table(name, header), name, ("deck", "slide", "word")):
             out.setdefault(r["deck"], []).append(r)
         return out
-    return letters.Letters({r["before"]: r["after"] for r in read_table("letters-yeh.tsv", letters.YEH_HEADER)},
+    return letters.Letters({r["before"]: r["after"] for r in once(read_table("letters-yeh.tsv", letters.YEH_HEADER), "letters-yeh.tsv", ("before",))},
                            places("letters-sites.tsv", letters.SITES_HEADER), places("letters-quran.tsv", letters.QURAN_HEADER))
 
 

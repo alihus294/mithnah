@@ -387,6 +387,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     items = load_sources()
+    corrections.check_decks({did for _, did, _, _ in items})
     log = new_log()
     decks = build(items, log)
     wanted = {d["id"] + ".json": D.dump_deck(d) for _, d, _ in decks}

@@ -2,8 +2,11 @@
 import collections
 import re
 import shutil
+import tempfile
 import unicodedata
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import _path  # noqa: F401
 import autohide
@@ -292,6 +295,57 @@ class TitlesTests(unittest.TestCase):
     def test_the_check_of_letters_refuses_persian_urdu_and_latin(self):
         for x in ("دعای کمیل", "نماز ظہر", "ٹ", "Ziyarat", "گ"):
             self.assertIsNone(ARABIC_ONLY.fullmatch(x), x)
+
+
+class TableGuardTests(unittest.TestCase):
+    """A row that no deck would ever read, or that silently wins over another one, stops the build."""
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.dir = Path(td.name) / "review"
+        shutil.copytree(D.REVIEW_DIR, self.dir)
+        p = mock.patch.object(D, "REVIEW_DIR", self.dir)
+        p.start()
+        self.addCleanup(p.stop)
+        self.ids = {p.stem for p in D.deck_files(D.DECKS_DIR)}
+
+    def add(self, name, change=lambda cells: cells):
+        """Append a changed copy of the last row of the table."""
+        text = (self.dir / name).read_text(encoding="utf-8")
+        row = change(text.rstrip("\n").split("\n")[-1].split("\t"))
+        (self.dir / name).write_bytes((text + "\t".join(row) + "\n").encode("utf-8"))
+
+    def test_the_committed_tables_pass(self):
+        C.load()
+        C.check_decks(self.ids)
+
+    def test_an_unknown_deck_in_any_table_stops_the_build(self):
+        self.assertGreaterEqual(len(C.DECK_TABLES), 10)
+        for name in C.DECK_TABLES:
+            whole = (self.dir / name).read_bytes()
+            self.add(name, lambda cells: ["no-such-deck"] + cells[1:])
+            with self.assertRaisesRegex(SystemExit, "%s.*no-such-deck" % re.escape(name)):
+                C.check_decks(self.ids)
+            (self.dir / name).write_bytes(whole)
+        C.check_decks(self.ids)
+
+    def test_every_table_with_a_deck_column_is_checked_or_written_by_the_build(self):
+        have = {p.name for p in self.dir.glob("*.tsv") if p.read_text(encoding="utf-8").startswith("deck\t")}
+        self.assertEqual(have, set(C.DECK_TABLES) | set(C.DERIVED_TABLES))
+
+    def test_the_build_itself_runs_the_check(self):
+        self.add("letters-sites.tsv", lambda cells: ["no-such-deck"] + cells[1:])
+        with self.assertRaisesRegex(SystemExit, "no-such-deck"):
+            migrate.main(["--check"])
+
+    def test_a_second_row_for_one_place_stops_the_build(self):
+        for name in ("letters-sites.tsv", "letters-yeh.tsv"):
+            whole = (self.dir / name).read_bytes()
+            self.add(name)
+            with self.assertRaisesRegex(SystemExit, name):
+                C.load()
+            (self.dir / name).write_bytes(whole)
 
 
 class ApplyTests(unittest.TestCase):
