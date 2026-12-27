@@ -88,7 +88,7 @@ class TestSettingsGolden : public QObject {
 private slots:
     void initTestCase() {
         MITHNAH_SKIP_GOLDEN_ON_WINDOWS();
-        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));   // the zone rules the location tab reads (shell::place::defaultTzDir)
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));   // the zone rules the place section reads (shell::place::defaultTzDir)
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
     }
@@ -107,23 +107,29 @@ private slots:
         SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-mosque");
+        s->setTab(Tab::Screen);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-screen");
         s->setTab(Tab::Prayer);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-prayer");
-        s->setTab(Tab::Location);
+        s->setTab(Tab::Place);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-location-default-warning");
-        s->setTab(Tab::Advanced);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-place");
+        s->setTab(Tab::Phones);
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-phones");
+        s->setTab(Tab::Backup);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-backup");
         // 1.0.6, S-4: a stored announcement that is switched off (its time is over): the row says that the wall does not show it
         QVERIFY(f.cfg().update([](config::Config& c) { c.features.announcementBanner = false; }).ok());
-        s->setTab(Tab::Basics);
+        s->setTab(Tab::Mosque);
         settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-basics-announcement-off");
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-mosque-announcement-off");
         // 1.0.6, S-3 and row 37: the imam list, with the line that says what a press on a name does and «إغلاق» under it
         s->activateRow(QStringLiteral("imam.list"));
         auto* imams = qobject_cast<ListDialog*>(f.ov().top());
@@ -177,11 +183,11 @@ private slots:
             QString name;
         };
         const QVector<Shot> shots = {
-            {Tab::Basics, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
-            {Tab::Basics, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
-            {Tab::Basics, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
-            {Tab::Location, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
-            {Tab::Advanced, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
+            {Tab::Mosque, QStringLiteral("mosqueName"), QStringLiteral("settings-row-mosque-name-number")},
+            {Tab::Mosque, QStringLiteral("imamName"), QStringLiteral("settings-row-imam-number")},
+            {Tab::Mosque, QStringLiteral("announcementText"), QStringLiteral("settings-row-announcement-number")},
+            {Tab::Place, QStringLiteral("location.name"), QStringLiteral("settings-row-place-name-number")},
+            {Tab::Backup, QStringLiteral("supportContact"), QStringLiteral("settings-row-contact-number")},
         };
         for (const Shot& shot : shots) {
             s->setTab(shot.tab);
@@ -227,13 +233,8 @@ private slots:
             const QString tag = QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
             settle(f);
             QCOMPARE(s->size(), size);
-            QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-basics-") + tag);
+            QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-mosque-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
-            s->setTab(Tab::Advanced);
-            settle(f);
-            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
-            QVERIFY2(why.isEmpty(), qPrintable(why));
-
             QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());   // a paired phone: its step stands in words
             // the time tab, with the warning: the clock, the question, the yes button and the way down to the steps
             common::CivilDateTime build;
@@ -417,7 +418,7 @@ private slots:
         }
     }
 
-    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
+    /// The update section, with a version of its own, so that no picture changes with a release: nothing to do; R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
     /// automatic updates off. D12: asked for, the
     /// line in the button's place. D8: the version that failed here.
     void theUpdatePanel_data() {
@@ -428,6 +429,7 @@ private slots:
         QTest::addColumn<QString>("focus");   // the list scrolls to it
         using P = UpdateStatus::Phase;
         using W = UpdateStatus::Wait;
+        QTest::newRow("up to date") << QStringLiteral("settings-update") << int(P::UpToDate) << int(W::None) << QString() << QStringLiteral("update.auto");
         QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
                                      << QStringLiteral("update.install");
         QTest::newRow("lost at restart") << QStringLiteral("settings-update-clock-lost") << int(P::Ready) << int(W::ClockLostAtRestart) << QString()
@@ -460,7 +462,7 @@ private slots:
             f.win().resize(size);
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
-            s->setTab(Tab::Advanced);
+            s->setTab(Tab::Update);
             s->focusRow(focus);
             settle(f);
             QCOMPARE(s->size(), size);

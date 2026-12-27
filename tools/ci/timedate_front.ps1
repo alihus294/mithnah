@@ -8,7 +8,7 @@
    1. A seeded data folder (a finished first run, a time at the present, no PIN) and the app started DIRECTLY: mithnah.exe --data-dir <dir>, no --size (full screen, as
       app/main.cpp makes it). It is NOT started through launcher.exe and its splash as the kiosk does: the launcher and the splash have their own steps, and the window
       this step judges is the app's own.
-   2. Route "app" (the gate): the wall gets the foreground, then the keys an operator presses: F3 (settings), PageDown x3 (the Time tab), End (the last control of the
+   2. Route "app" (the gate): the wall gets the foreground, then the keys an operator presses: F3 (settings), PageDown x4 (the Time tab), End (the last control of the
       tab: since 1.0.6 the button that sets the time in the app itself, row time.set), Up (the one above it: the button that opens Windows' date and time settings, row
       time.open, whose label is Arabic), Enter. The APP then starts control.exe timedate.cpl itself
       (app/settings/feature.cpp: QProcess::startDetached with the full path in the system folder), with the foreground right the app's own window holds. If no window
@@ -130,13 +130,13 @@ function Get-WallWindow([int]$wallPid, $screen) {
   return $null
 }
 
-# an operator's keys. Settings opens on its first tab; PageDown moves to the next (Basics, Prayer, Location, TIME); End puts the focus on the tab's last control, the
+# an operator's keys. Settings opens on its first tab; PageDown moves to the next (mosque, screen, prayer, place, TIME); End puts the focus on the tab's last control, the
 # button that sets the time in the app (time.set), and Up on the one above it, which opens Windows' dialog (SettingsModel::addTimeSpecials, a confirmed time: time.open, then
 # time.set); Enter presses it.
 function Send-AppKeys([string]$tag) {
   Send-Key $VK.F3; Nap 2500
   Save-Screen (Join-Path $OutDir "app-1-settings$tag.png") | Out-Null
-  foreach ($i in 1..3) { Send-Key $VK.PageDown; Nap 600 }
+  foreach ($i in 1..4) { Send-Key $VK.PageDown; Nap 600 }
   Send-Key $VK.End; Nap 800
   Send-Key $VK.Up; Nap 600
   Save-Screen (Join-Path $OutDir "app-2-time-tab-before-enter$tag.png") | Out-Null
@@ -154,7 +154,7 @@ function Invoke-Route([string]$name, $ctx) {
   $trigger = ''
   if ($name -eq 'app') {
     Send-AppKeys ''
-    $trigger = 'F3, PageDown x3, End, Up, Enter (the app starts control.exe timedate.cpl)'
+    $trigger = 'F3, PageDown x4, End, Up, Enter (the app starts control.exe timedate.cpl)'
   } else {
     $started = Open-TimedateDirect
     $trigger = "control.exe timedate.cpl from this step's process (started: $started)"
@@ -165,7 +165,7 @@ function Invoke-Route([string]$name, $ctx) {
   if (-not $dlg -and $name -eq 'app' -and -not (Find-Stray $before $ctx.wall_pid)) {
     # a key press can be lost on a busy runner: once more, from a known state (Escape closes the settings screen, and whatever is on top of it)
     $retried = $true
-    Say 'no window came after the keys: ONE retry (Escape twice, then F3, PageDown x3, End, Up, Enter again)'
+    Say 'no window came after the keys: ONE retry (Escape twice, then F3, PageDown x4, End, Up, Enter again)'
     Send-Key $VK.Escape; Nap 700
     Send-Key $VK.Escape; Nap 700
     $null = Show-Wall $wall.hwnd

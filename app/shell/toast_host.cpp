@@ -68,12 +68,19 @@ void ToastHost::dismissCurrent() {
 
 void ToastHost::relayout() { layoutToast(); }
 
+void ToastHost::setRightInset(int px) {
+    if (px == rightInset_) return;
+    rightInset_ = px;
+    layoutToast();
+}
+
 void ToastHost::layoutToast() {
     if (!current_ || !parentWidget()) return;
     const QSize win = parentWidget()->size();
     const theme::Metrics m = theme_->metrics(win);
     const int pad = static_cast<int>(m.px(theme::space::k5));
-    const int maxW = std::max(200, static_cast<int>(std::min(win.width() * 0.8, m.px(1500))));
+    const int room = win.width() - rightInset_;
+    const int maxW = std::max(200, static_cast<int>(std::min(room * (rightInset_ > 0 ? 0.94 : 0.8), m.px(1500))));
     const int actionW = current_->actionLabel.isEmpty() ? 0 : static_cast<int>(m.px(260));
     const int textW = maxW - 2 * pad - (actionW ? actionW + pad : 0);
     int h = pad;
@@ -86,7 +93,7 @@ void ToastHost::layoutToast() {
     block(current_->hint, theme::type::kSmall);
     block(current_->footer, theme::type::kSmall * 0.85);
     h += pad;
-    setGeometry((win.width() - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
+    setGeometry((room - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
     const int btnH = static_cast<int>(m.px(96));
     actionRect_ = actionW ? QRect(pad, (h - btnH) / 2, actionW, btnH) : QRect();
 }

@@ -27,14 +27,14 @@ const Label kLabels[] = {
     {"method", "طريقة الحساب"},
     {"calendar", "التقويم الهجري"},
     {"marja", "المرجعية"},
-    {"clockFormat", "نظام عرض الساعة"},
+    {"clockFormat", "شكل الساعة"},
     {"announcementText", "نص الإعلان"},
     {"announcementAutoHideSeconds", "إخفاء الإعلان تلقائياً"},
     {"supportContact", "الدعم"},
     {"features.announcementBanner", "شريط الإعلان"},
     {"features.ramadanCountdown", "عدّاد الإفطار"},
     {"features.qiblaDisplay", "عرض القبلة"},
-    {"features.maghribPivot", "احتساب المناسبات من المغرب إلى المغرب"},
+    {"features.maghribPivot", "المناسبات من المغرب إلى المغرب"},
     {"features.autoContentToday", "إظهار بطاقة دعاء اليوم في المكتبة"},
     {"features.autoLaunch", "التشغيل التلقائي مع ويندوز"},
     {"features.kioskLock", "قفل الشاشة"},
@@ -56,7 +56,7 @@ const Label kLabels[] = {
     {"occasionOverride", "وضع المناسبة"},
     {"imamList", "قائمة الأئمة"},
     {"textSize", "حجم الخط"},
-    {"update.auto", "تحديث التطبيق تلقائياً"},
+    {"update.auto", "التحديث تلقائياً"},
 };
 
 // PRAYER_LABELS_AR, byte for byte: the six names with an adjustment, from the one table (the old labels are the same words, test_config_undo.cpp).

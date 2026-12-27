@@ -52,7 +52,7 @@ city list is inside the program, so no internet is needed for that.
   without one nothing happens and no error is shown. It installs only at a
   quiet time (usually at night, away from prayer times) and rolls back by
   itself if the new version fails. It can be turned off in the settings
-  (F3, then "متقدّم").
+  (F3, then "التحديث").
 - **Update from a USB stick** is the dependable way for a mosque without
   internet: the program asks on the screen when a stick with an update
   package is put in. The guide describes it.

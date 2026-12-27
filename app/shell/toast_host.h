@@ -44,6 +44,8 @@ public:
     int remainingMs() const;
     /// Recomputes size and place from the parent's rectangle (the window calls it on resize).
     void relayout();
+    /// A screen with something to read at the right of the window (the settings' list of sections) keeps the message off that many pixels while it is open.
+    void setRightInset(int px);
 
 signals:
     void dismissed(const QString& key);
@@ -65,6 +67,7 @@ private:
     QRect actionRect_;  ///< in this widget's coordinates
     QTimer timer_;
     QElapsedTimer shownClock_;
+    int rightInset_ = 0;
     int remaining_ = -1;
     bool hovering_ = false;
 };

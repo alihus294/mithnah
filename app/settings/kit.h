@@ -59,9 +59,10 @@ void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::Text
 int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st);
 int blockHeight(const QString& s, const text::TextStyle& st, int width);
 
-/// drawLine at the largest size from `designPx` down to `minDesignPx` at which `s` is one line (never cut where it can shrink instead).
+/// drawLine at the largest size from `designPx` down to `minDesignPx` at which `s` is one line (never cut where it can shrink instead). `raised`: the line
+/// box has more room under the letters than over them, so in a row the words look low; they are raised by a tenth of their size where the rect has that to spare.
 void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s, double designPx, double minDesignPx, const QColor& color,
-             Qt::Alignment align = Qt::AlignRight, bool strong = false);
+             Qt::Alignment align = Qt::AlignRight, bool strong = false, bool raised = false);
 
 enum class ButtonKind { Normal, Primary, Danger, Chosen };   ///< Chosen: the one of a pair that holds now, filled with the highlight
 /// A button with a filled ground and a lower edge (it looks pressable) and a centred label. `focused` (keyboard focus) draws the thick ring in the highlight

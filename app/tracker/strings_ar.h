@@ -18,7 +18,7 @@ QString modeTrack();                           // تتبّع الركعات
 QString modeDisplay();                         // عرض فقط
 QString imamLabel();                           // الإمام:
 QString imamPlaceholder();                     // — اختر الإمام —
-QString imamEmptyHint();                       // أضف الأئمة من F3 (الأساسية) لتظهر القائمة هنا
+QString imamEmptyHint();                       // أضف الأئمة من F3 (المسجد) لتظهر القائمة هنا
 QString imamLine(const QString& name);         // الإمام: name
 QString prev();
 QString next();

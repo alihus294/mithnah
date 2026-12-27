@@ -72,14 +72,19 @@ void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::Text
 }
 
 void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s, double designPx, double minDesignPx, const QColor& color,
-             Qt::Alignment align, bool strong) {
+             Qt::Alignment align, bool strong, bool raised) {
     if (s.isEmpty() || rect.width() <= 0) return;
     text::TextStyle st = style(look, designPx, color, align);
     if (strong) st.weight = text::kStrong;
     const int low = look.textPx(minDesignPx);
     const QString one = QStringLiteral("ا");
     while (st.pixelSize > low && text::layoutText(s, st, rect.width()).height() > text::layoutText(one, st, rect.width(), 1).height()) --st.pixelSize;
-    drawLine(p, rect, s, st);
+    int up = 0;
+    if (raised) {
+        const int spare = (rect.height() - static_cast<int>(std::ceil(text::layoutText(s, st, rect.width(), 1).height()))) / 2;
+        up = std::clamp(st.pixelSize / 10, 0, std::max(0, spare));
+    }
+    drawLine(p, rect.translated(0, -up), s, st);
 }
 
 int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {

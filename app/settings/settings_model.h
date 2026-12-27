@@ -32,8 +32,9 @@
 
 namespace mithnah::settings {
 
-enum class Tab { Basics = 0, Prayer, Location, Time, Advanced };
-inline constexpr int kTabCount = 5;
+/// The sections of the settings, in the order of the list at the right of the screen.
+enum class Tab { Mosque = 0, Screen, Prayer, Place, Time, Phones, Update, Backup };
+inline constexpr int kTabCount = 8;
 
 /// Clock: the date (label) and the time (value) of this PC, shown large (the time tab).
 enum class RowKind { Header, Info, Choice, Toggle, Stepper, Text, Action, Clock };
@@ -48,6 +49,7 @@ struct Row {
     int step = 0, min = 0, max = 0;  ///< Stepper
     bool enabled = true;
     bool danger = false;
+    bool newGroup = false;   ///< it starts a ground of its own although no heading stands above it (the rows of a group lie on one ground)
     bool compact = false;   ///< a Clock row drawn smaller, so a warning screen keeps its questions and steps on screen (ruling 206)
     bool half = false;   ///< an Action or a Clock that shares its line with the next half row (side by side; the first at the right)
     bool answersTime = false;   ///< an Action that confirms a time (the wall's or Windows'): never the focus a tab opens on (ruling 151)
@@ -98,7 +100,7 @@ struct ModelEnv {
 /// One data-driven setting (a toggle, a choice, a stepper or a text). Special screens (PIN, devices, files) are model methods below.
 struct SettingDef {
     QString id;
-    Tab tab = Tab::Basics;
+    Tab tab = Tab::Mosque;
     RowKind kind = RowKind::Toggle;
     Str label = Str::Title;
     /// The config leaves one change of this setting writes (the test asserts the ConfigStore diff equals this set). The announcement's text also switches
@@ -142,10 +144,10 @@ inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time un
 }  // namespace codes
 
 /// The tab that holds the row «تراجع عن آخر تغيير» (`undo.last`): the second line of the undo toast names it (UX-D22, ruling 818). A test pins that the row is there.
-inline constexpr Tab kUndoRowTab = Tab::Advanced;
-/// The string of a tab's name (the tab bar's label).
+inline constexpr Tab kUndoRowTab = Tab::Backup;
+/// The string of a section's name (its item in the list).
 Str tabStr(Tab tab);
-/// The second line of the «تم الحفظ» toast: «أو اختر «تراجع عن آخر تغيير» في قسم «متقدّم».» The row's label and the tab's name come from the strings the row and the tab bar
+/// The second line of the «تم الحفظ» toast: «أو اختر «تراجع عن آخر تغيير» في قسم «النسخ والدعم».» The row's label and the section's name come from the strings the row and the list
 /// are drawn with, never typed a second time.
 QString undoRowHint();
 
@@ -299,7 +301,11 @@ private:
     common::Status apply(const std::function<void(config::Config&)>& edit);
     QVector<Row> rowsForDefs(Tab tab) const;
     Row rowFromDef(const SettingDef& d, const config::Config& c) const;
-    void addAdvancedSpecials(QVector<Row>& rows) const;
+    void addCalcDetails(QVector<Row>& rows) const;
+    void addPinRows(QVector<Row>& rows) const;
+    void addDeviceRows(QVector<Row>& rows) const;
+    void addUpdateRows(QVector<Row>& rows) const;
+    void addBackupRows(QVector<Row>& rows) const;
     void addTimeRows(QVector<Row>& rows, int timeFit) const;
     TimePort* port() const;   ///< the override, else the real source of the app (null without one)
     bool shownTimeMoved(const time::TimeReading& now) const;

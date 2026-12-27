@@ -372,7 +372,7 @@ private slots:
         Q_UNUSED(o);
         settings::SettingsModel m(f.env());
         m.unlock();
-        for (const settings::Row& row : m.rows(settings::Tab::Location)) QVERIFY2(row.id != QLatin1String("loc.warning"), "the default-location warning is gone");
+        for (const settings::Row& row : m.rows(settings::Tab::Place)) QVERIFY2(row.id != QLatin1String("loc.warning"), "the default-location warning is gone");
     }
 
     void spaceAlsoAnswersYesAndNoGoesToTheSearchWritingNothing() {
@@ -416,7 +416,7 @@ private slots:
         settings::SettingsModel m(f.env());
         m.unlock();
         bool warns = false;
-        for (const settings::Row& row : m.rows(settings::Tab::Location)) warns = warns || row.id == QLatin1String("loc.warning");
+        for (const settings::Row& row : m.rows(settings::Tab::Place)) warns = warns || row.id == QLatin1String("loc.warning");
         QVERIFY2(warns, "skipping keeps the default-location warning");
     }
 
@@ -490,7 +490,7 @@ private slots:
         settings::SettingsModel m(f.env());
         m.unlock();
         bool warns = false;
-        for (const settings::Row& r : m.rows(settings::Tab::Location)) warns = warns || r.id == QLatin1String("loc.warning");
+        for (const settings::Row& r : m.rows(settings::Tab::Place)) warns = warns || r.id == QLatin1String("loc.warning");
         QVERIFY(warns);
     }
 
@@ -1020,7 +1020,7 @@ private slots:
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));  // answered elsewhere: the first-run screen closed itself
         ChangeLog log(f.cfg());
         settings::SettingsOverlay* s = f.openSettings();
-        s->setTab(settings::Tab::Location);
+        s->setTab(settings::Tab::Place);
         s->activateRow(QStringLiteral("loc.pick"));
         LocationOverlay* p = f.picker();
         QVERIFY(p);
@@ -1037,7 +1037,7 @@ private slots:
         QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
         // the screen now shows the new place and no default warning
         bool warns = false;
-        for (const settings::Row& r : s->model()->rows(settings::Tab::Location)) warns = warns || r.id == QLatin1String("loc.warning");
+        for (const settings::Row& r : s->model()->rows(settings::Tab::Place)) warns = warns || r.id == QLatin1String("loc.warning");
         QVERIFY(!warns);
     }
 
@@ -1046,7 +1046,7 @@ private slots:
         f.startAll();
         QVERIFY(f.cfg().update([](config::Config& c) { c.onboardingCompleted = true; }).ok());
         settings::SettingsOverlay* s = f.openSettings();
-        s->setTab(settings::Tab::Location);
+        s->setTab(settings::Tab::Place);
         s->activateRow(QStringLiteral("loc.pick"));
         QVERIFY(f.picker());
         f.picker()->choose(0);

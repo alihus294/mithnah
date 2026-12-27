@@ -280,12 +280,12 @@ private slots:
         };
         const QVector<Changed> changed = {
             {QStringLiteral("location.name"), QStringLiteral("الموقع"), QStringLiteral("اسم الموقع")},
-            {QStringLiteral("clockFormat"), QStringLiteral("صيغة الساعة"), QStringLiteral("نظام عرض الساعة")},
+            {QStringLiteral("clockFormat"), QStringLiteral("صيغة الساعة"), QStringLiteral("شكل الساعة")},
             {QStringLiteral("announcementText"), QStringLiteral("نصّ الإعلان"), QStringLiteral("نص الإعلان")},
             {QStringLiteral("announcementAutoHideSeconds"), QStringLiteral("مدّة الإعلان"), QStringLiteral("إخفاء الإعلان تلقائياً")},
             {QStringLiteral("supportContact"), QStringLiteral("جهة الدعم"), QStringLiteral("الدعم")},
             {QStringLiteral("features.announcementBanner"), QStringLiteral("شريط الإعلانات"), QStringLiteral("شريط الإعلان")},
-            {QStringLiteral("features.maghribPivot"), QStringLiteral("محور المغرب"), QStringLiteral("احتساب المناسبات من المغرب إلى المغرب")},
+            {QStringLiteral("features.maghribPivot"), QStringLiteral("محور المغرب"), QStringLiteral("المناسبات من المغرب إلى المغرب")},
             {QStringLiteral("features.autoContentToday"), QStringLiteral("فتح دعاء اليوم تلقائياً"), QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة")},
             {QStringLiteral("features.kioskLock"), QStringLiteral("قفل العرض"), QStringLiteral("قفل الشاشة")},
             {QStringLiteral("features.configBackup"), QStringLiteral("النسخ الاحتياطي"), QStringLiteral("النسخ الاحتياطي للإعدادات")},

@@ -143,7 +143,7 @@
       "internal"
     ],
     "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
-    "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم «النسخ والدعم»",
     "preAuth": "The server never sends `internal` before authentication, so this is a guard, not a real case: should a future path answer auth.pair or auth.resume with a message that says to call support, the page adds only noneLine, which is true and promises no contact (ruling 558, P2; nothing before authentication carries the contact). The `lines` row with a null contact is that guard.",
     "dashboard": [
       {
@@ -178,7 +178,7 @@
       {
         "name": "no contact registered",
         "contact": "",
-        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم «النسخ والدعم»"
       },
       {
         "name": "a number",
@@ -198,7 +198,7 @@
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",
         "contact": "   ",
-        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم «النسخ والدعم»"
       },
       {
         "name": "not known yet (no dashboard: before pairing is done)",

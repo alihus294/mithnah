@@ -19,7 +19,7 @@
 #   wallsurvives      Stop-Wall reports that the process is still there
 #   noshot            Save-Screen writes nothing
 #   wallmoves         the wall's window changes its rectangle when the dialog opens
-#   tabshift          the Time tab is the third tab, not the fourth: the keys of the step then press another control and nothing opens (a change of the key sequence is caught)
+#   tabshift          the Time tab is the fourth section, not the fifth: the keys of the step then press another control and nothing opens (a change of the key sequence is caught)
 $script:Tokens = @(([string]$env:TIMEDATE_STUB_SCENARIO) -split ',')
 function Has([string]$t) { return ($script:Tokens -contains $t) }
 $script:Screen = @{ left = 0; top = 0; right = 1024; bottom = 768 }
@@ -97,10 +97,10 @@ function Send-Key([int]$Vk) {
       if (-not ((Has 'dropfirst') -and $script:F3Seen -eq 1)) { $script:SettingsOpen = $true; $script:Tab = 0; $script:FocusLast = $false; $script:FocusAbove = $false }
     }
     0x1B { $script:SettingsOpen = $false }
-    0x22 { if ($script:SettingsOpen) { $script:Tab = [Math]::Min(4, $script:Tab + 1); $script:FocusLast = $false; $script:FocusAbove = $false } }
+    0x22 { if ($script:SettingsOpen) { $script:Tab = [Math]::Min(7, $script:Tab + 1); $script:FocusLast = $false; $script:FocusAbove = $false } }
     0x23 { if ($script:SettingsOpen) { $script:FocusLast = $true; $script:FocusAbove = $false } }
     0x26 { if ($script:SettingsOpen -and $script:FocusLast) { $script:FocusLast = $false; $script:FocusAbove = $true } }
-    0x0D { if ($script:SettingsOpen -and $script:Tab -eq $(if (Has 'tabshift') { 2 } else { 3 }) -and $script:FocusAbove) { Open-Dialog 'app' } }
+    0x0D { if ($script:SettingsOpen -and $script:Tab -eq $(if (Has 'tabshift') { 3 } else { 4 }) -and $script:FocusAbove) { Open-Dialog 'app' } }
   }
 }
 function Open-TimedateDirect { $script:Calls += 'Open-TimedateDirect'; Open-Dialog 'direct'; return $true }

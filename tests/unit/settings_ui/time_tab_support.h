@@ -225,7 +225,7 @@ inline QString inkProblem(SettingsOverlay* s) {
         if (r.kind != RowKind::Clock) continue;
         const SettingsOverlay::ClockReport clock = s->clockReport(r.id);
         const QRect row = clock.row;
-        QRect previousInk;
+        QRect previousInk, previousBox;
         QString previousName;
         const std::pair<ClockPart, QString> parts[] = {{ClockPart::Caption, QStringLiteral("caption")}, {ClockPart::Date, QStringLiteral("date")}, {ClockPart::Time, QStringLiteral("time")}};
         for (const auto& named : parts) {
@@ -242,9 +242,12 @@ inline QString inkProblem(SettingsOverlay* s) {
             }
             if (ink.bottom() > row.bottom()) out += QStringLiteral(" -- hangs out of its row (under the next row): ") + what;
             if (ink.left() < row.left() || ink.right() > row.right()) out += QStringLiteral(" -- leaves its row at the side: ") + what;
-            if (!previousInk.isNull() && ink.top() <= previousInk.bottom())
+            // the date and the time of one clock share a line: there their boxes, and so their ink, stand apart sideways; lines under one another, apart downwards
+            const bool beside = !previousBox.isNull() && box.top() <= previousBox.bottom() && previousBox.top() <= box.bottom();
+            if (beside ? box.intersects(previousBox) || ink.intersects(previousInk) : !previousInk.isNull() && ink.top() <= previousInk.bottom())
                 out += QStringLiteral(" -- its ink meets the ink of the %1 above it (%2-%3): ").arg(previousName).arg(previousInk.top()).arg(previousInk.bottom()) + what;
             previousInk = ink;
+            previousBox = box;
             previousName = name;
             if (part == ClockPart::Time && view.contains(row)) {
                 const QImage alone = clock.timeAlone.convertToFormat(QImage::Format_ARGB32);

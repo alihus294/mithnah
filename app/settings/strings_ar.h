@@ -14,7 +14,7 @@ namespace mithnah::settings {
 
 enum class Str {
     // window
-    Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabTime, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, ChooseHere,
+    Title, Subtitle, TabMosque, TabScreen, TabPrayer, TabPlace, TabTime, TabPhones, TabUpdate, TabBackup, HeadAnnouncement, HeadMosque, HeadCalc, HeadSupport, Close, Cancel, Save, Back, Next, Yes, ChooseHere,
     // gate
     GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
     // the card of the forgotten PIN (UX-D10)
@@ -31,11 +31,11 @@ enum class Str {
     // location
     LocName, LocCoords, LocZone, LocPick, LocDefaultWarning, LocHint, LocDone,
     // advanced
-    Features, AutoContent, ConfigBackup, PinHeader, PinStatus, PinOn, PinOff, PinUnavailable,
+    AutoContent, ConfigBackup, PinHeader, PinStatus, PinOn, PinOff, PinUnavailable,
     PinSetAction, PinChangeAction, PinClearAction, PinHint, SupportContact, DevicesHeader, DevicesNone, DeviceConnected, DeviceLastSeen,
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoToastHint, UndoDone,
     BackupHeader, BackupOffNote, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportCutShort, ImportNewer, ImportOld,
-    ImportTooBig, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
+    ImportTooBig, ImportWriteFirst, RestoreIncomplete, DiagExport, DiagText, DiagDone, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
     UpdDownloading, UpdReady, UpdReadyAsked, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdHeldAutoOff, UpdFailed, UpdOffline, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
     // PIN flow
     FlowCurrentTitle, FlowCurrentText, FlowNewTitle, FlowNewText, FlowConfirmTitle, FlowConfirmText, FlowMismatch, FlowSetDone,

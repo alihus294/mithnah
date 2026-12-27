@@ -663,7 +663,7 @@ private slots:
         QVERIFY(a.wall().state().countdown != wall::strings::timeUnconfirmed());
     }
 
-    /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the
+    /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, «النسخ والدعم»), trimmed and cut as the
     /// wire cuts text, the empty string when none is set; the cases are remote/protocol/vectors.json, which the page and the mock read too.
     void theDashboardCarriesTheSupportContact() {
         const QJsonArray cases = QJsonDocument::fromJson(readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"))).object()

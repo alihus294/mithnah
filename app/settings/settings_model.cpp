@@ -35,7 +35,7 @@ struct MethodName {
 // content/data/methods.json "ar" (tests/unit/settings_ui compares every name with the file, so a rename there cannot drift unseen).
 // TWO documented exceptions (tests/unit/settings_ui): "Auto" and "JafariWide" differ on purpose. The file keeps «GPS» (pinned to the old app's data); operator text has no Latin
 // abbreviations (ruling 155), and the wall has no GPS, the place is the mosque's. "JafariWide" drops «(الفجر الفلكي ١٨°)»: the angle is shown only
-// in the advanced part (ruling 204, SettingsModel::addAdvancedSpecials).
+// under the place (ruling 204, SettingsModel::addCalcDetails).
 const MethodName kMethods[] = {
     {"Auto", "تلقائي — حسب موقع المسجد"},
     {"Jafari", "الجعفري — مؤسسة ليوا للأبحاث (قم)"},
@@ -102,7 +102,7 @@ std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config
     return config::baseHijriDay(c, now.wall.date, now.utc, wall ? env.hub->services.maghribOn(now.wall.date) : std::nullopt);
 }
 
-SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab = Tab::Advanced) {
+SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab) {
     SettingDef d;
     d.id = QString::fromLatin1(id);
     d.tab = tab;
@@ -147,28 +147,28 @@ std::vector<SettingDef> buildDefinitions() {
     std::vector<SettingDef> v;
     auto bannerOn = [](const Config& c) { return c.features.announcementBanner; };
 
-    v.push_back(textDef("mosqueName", Tab::Basics, Str::MosqueName, "mosqueName", config::kMaxMosqueName,
+    v.push_back(textDef("mosqueName", Tab::Mosque, Str::MosqueName, "mosqueName", config::kMaxMosqueName,
                         [](const Config& c) { return c.mosqueName; }, [](Config& c, const QString& s) { c.mosqueName = s; }));
-    v.push_back(choiceDef("imamName", Tab::Basics, Str::Imam, "imamName", imamChoices, [](const ModelEnv&, const Config& c) { return c.imamName; },
+    v.push_back(choiceDef("imamName", Tab::Mosque, Str::Imam, "imamName", imamChoices, [](const ModelEnv&, const Config& c) { return c.imamName; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.imamName = id; }));
-    v.push_back(choiceDef("clockFormat", Tab::Basics, Str::Clock, "clockFormat", clockChoices,
+    v.push_back(choiceDef("clockFormat", Tab::Screen, Str::Clock, "clockFormat", clockChoices,
                           [](const ModelEnv&, const Config& c) { return c.clockFormat; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.clockFormat = id; }));
-    v.push_back(choiceDef("textSize", Tab::Basics, Str::TextSize, "textSize", textSizeChoices, [](const ModelEnv&, const Config& c) { return c.textSize; },
+    v.push_back(choiceDef("textSize", Tab::Screen, Str::TextSize, "textSize", textSizeChoices, [](const ModelEnv&, const Config& c) { return c.textSize; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.textSize = id; }));
-    v.push_back(choiceDef("occasionOverride", Tab::Basics, Str::Occasion, "occasionOverride", occasionChoices,
+    v.push_back(choiceDef("occasionOverride", Tab::Screen, Str::Occasion, "occasionOverride", occasionChoices,
                           [](const ModelEnv&, const Config& c) { return c.occasionOverride; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.occasionOverride = id; }));
-    v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Basics));
+    v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Mosque));
     // Saving a text shows it (1.0.6, S-4): the wall switches the announcement off when its time is over, and a text written after that must not stay off the
     // wall without a word. The text and the switch are one change, so one undo takes back both. An empty text has nothing to show and leaves the switch alone.
-    v.push_back(textDef("announcementText", Tab::Basics, Str::BannerText, "announcementText", config::kMaxAnnouncement,
+    v.push_back(textDef("announcementText", Tab::Mosque, Str::BannerText, "announcementText", config::kMaxAnnouncement,
                         [](const Config& c) { return c.announcementText; }, [](Config& c, const QString& s) {
                             c.announcementText = s;
                             if (!s.trimmed().isEmpty()) c.features.announcementBanner = true;
                         }));
     {
-        SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Basics, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
+        SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Mosque, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
                                  [](const ModelEnv&, const Config& c) { return QString::number(c.announcementAutoHideSeconds); },
                                  [](const ModelEnv&, Config& c, const QString& id) { c.announcementAutoHideSeconds = id.toInt(); });
         d.visible = bannerOn;
@@ -211,18 +211,18 @@ std::vector<SettingDef> buildDefinitions() {
     }
     v.push_back(toggleDef("feature.maghribPivot", Str::MaghribPivot, &config::Features::maghribPivot, "features.maghribPivot", Tab::Prayer));
 
-    v.push_back(textDef("location.name", Tab::Location, Str::LocName, "location.name", config::kMaxLocationName,
+    v.push_back(textDef("location.name", Tab::Place, Str::LocName, "location.name", config::kMaxLocationName,
                         [](const Config& c) { return c.location.name; }, [](Config& c, const QString& s) { c.location.name = s; }));
 
     // Decision 3: autoLaunch, kioskLock, qiblaDisplay and ramadanCountdown have no row (reserved keys, "no UI by design"). The old toggle
     // "open today's dua at start" stays as the key that shows today's dua card in the library (the screen does not open by itself any more).
-    v.push_back(toggleDef("feature.autoContentToday", Str::AutoContent, &config::Features::autoContentToday, "features.autoContentToday"));
-    v.push_back(toggleDef("feature.configBackup", Str::ConfigBackup, &config::Features::configBackup, "features.configBackup"));
+    v.push_back(toggleDef("feature.autoContentToday", Str::AutoContent, &config::Features::autoContentToday, "features.autoContentToday", Tab::Screen));
+    v.push_back(toggleDef("feature.configBackup", Str::ConfigBackup, &config::Features::configBackup, "features.configBackup", Tab::Backup));
     {
         // Decision 4: one row for the automatic update (update.auto, on unless switched off). It is not a feature flag, so no toggleDef.
         SettingDef d;
         d.id = QStringLiteral("update.auto");
-        d.tab = Tab::Advanced;
+        d.tab = Tab::Update;
         d.kind = RowKind::Toggle;
         d.label = Str::UpdAuto;
         d.leafKeys = QStringList{QStringLiteral("update.auto")};
@@ -230,7 +230,7 @@ std::vector<SettingDef> buildDefinitions() {
         d.setBool = [](Config& c, bool v) { c.updateAuto = v; };
         v.push_back(d);
     }
-    v.push_back(textDef("supportContact", Tab::Advanced, Str::SupportContact, "supportContact", config::kMaxSupportContact,
+    v.push_back(textDef("supportContact", Tab::Backup, Str::SupportContact, "supportContact", config::kMaxSupportContact,
                         [](const Config& c) { return c.supportContact; }, [](Config& c, const QString& s) { c.supportContact = s; }));
     return v;
 }
@@ -241,13 +241,16 @@ common::Status fail(const char* code, const char* what) { return common::Status:
 
 Str tabStr(Tab tab) {
     switch (tab) {
-        case Tab::Basics: return Str::TabBasics;
+        case Tab::Mosque: return Str::TabMosque;
+        case Tab::Screen: return Str::TabScreen;
         case Tab::Prayer: return Str::TabPrayer;
-        case Tab::Location: return Str::TabLocation;
+        case Tab::Place: return Str::TabPlace;
         case Tab::Time: return Str::TabTime;
-        case Tab::Advanced: return Str::TabAdvanced;
+        case Tab::Phones: return Str::TabPhones;
+        case Tab::Update: return Str::TabUpdate;
+        case Tab::Backup: return Str::TabBackup;
     }
-    return Str::TabBasics;
+    return Str::TabMosque;
 }
 
 QString undoRowHint() { return str(Str::UndoToastHint).arg(str(Str::UndoLast), str(tabStr(kUndoRowTab))); }
@@ -520,52 +523,61 @@ QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
     };
 
     switch (tab) {
-        case Tab::Basics: {
+        case Tab::Mosque: {
             // the announcement first: it is what changes from week to week. Its text row is there while the announcement is off, and says so
+            header(Str::HeadAnnouncement);
             D("announcementText");
             if (!c.features.announcementBanner && !c.announcementText.trimmed().isEmpty()) out.back().value = str(Str::BannerNotShown);
             D("feature.announcementBanner");
             D("announcementAutoHideSeconds");
+            header(Str::HeadMosque);
             D("mosqueName");
             action(QStringLiteral("logo.choose"), str(Str::LogoChoose), true, false, hasLogo() ? str(Str::LogoSet) : str(Str::LogoNotSet));
             if (hasLogo()) action(QStringLiteral("logo.remove"), str(Str::LogoRemove), true, true);
             D("imamName");
             action(QStringLiteral("imam.list"), str(Str::ImamList), true, false, text::toArabicIndic(QString::number(c.imamList.size())));
-            D("clockFormat");
+            break;
+        }
+        case Tab::Screen: {
             D("textSize");
+            D("clockFormat");
             D("occasionOverride");
+            D("feature.autoContentToday");
             break;
         }
         case Tab::Prayer: {
+            header(Str::HeadCalc);
             D("method");
             D("calendar");
             D("hijriCorrection");
             info(QStringLiteral("hijri.hint"), QString(), QString(), str(Str::HijriHint));
+            D("feature.maghribPivot");
             header(Str::Adjust);
             info(QStringLiteral("adjust.hint"), QString(), QString(), str(Str::AdjustHint));
             for (const char* k : config::kPrayerKeys) D((QStringLiteral("adjust.") + QString::fromLatin1(k)).toLatin1().constData());
-            D("feature.maghribPivot");
             break;
         }
-        case Tab::Location: {
+        case Tab::Place: {
             if (isDefaultLocation(c)) info(QStringLiteral("loc.warning"), QString(), QString(), str(Str::LocDefaultWarning));
             D("location.name");
             // ruling 152: Arabic-Indic digits and «،» in the coordinates; the zone as its offset from Greenwich, never the id (and the row is left
             // out when the rules cannot be read). The settings hold no country: nothing to name, nothing to hide.
-            // ruling 204: a named place shows its name only; the coordinates belong to a place the operator typed in, the zone to the advanced part
+            // ruling 204: a named place shows its name only; the coordinates belong to a place the operator typed in
             if (c.locationSource && *c.locationSource == QLatin1String("manual"))
                 info(QStringLiteral("loc.coords"), str(Str::LocCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
             action(QStringLiteral("loc.pick"), str(Str::LocPick), true);
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
+            addCalcDetails(out);
             break;
         }
         case Tab::Time: addTimeRows(out, timeFit); break;
-        case Tab::Advanced: {
-            header(Str::Features);
-            for (const char* id : {"feature.autoContentToday", "feature.configBackup"}) D(id);
-            addAdvancedSpecials(out);
+        case Tab::Phones: {
+            addPinRows(out);
+            addDeviceRows(out);
             break;
         }
+        case Tab::Update: addUpdateRows(out); break;
+        case Tab::Backup: addBackupRows(out); break;
     }
     return out;
 }
@@ -721,7 +733,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     // Doubt with one time: «the first step is in view at normal and large text» (ruling 691), so it is marked as essential, but not with a zone warning
     // (ruling 706 c).
     const bool needsTime = asks || unset || v.trust == time::TimeTrust::Doubt;
-    if (needsTime) setHere(asks && !pair && !zoneBit ? 2 : 0);
+    if (needsTime) {
+        setHere(asks && !pair && !zoneBit ? 2 : 0);
+        if (unset && !asks) out.back().newGroup = true;   // no heading on this screen: the step stands apart from the time it mends
+    }
     if (open && !pair) zoneSentences();
     if (unset) {
         info(QStringLiteral("time.battery"), str(Str::TimeBattery));
@@ -742,124 +757,138 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     }
 }
 
-void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
+namespace {
+
+Row headerRow(Str s) {
+    Row r;
+    r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
+    r.kind = RowKind::Header;
+    r.label = str(s);
+    return r;
+}
+
+Row infoRow(const QString& id, const QString& label, const QString& value, const QString& hint = QString()) {
+    Row r;
+    r.id = id;
+    r.kind = RowKind::Info;
+    r.label = label;
+    r.value = value;
+    r.hint = hint;
+    return r;
+}
+
+Row actionRow(const QString& id, const QString& label, bool enabled = true, bool danger = false, const QString& value = QString()) {
+    Row r;
+    r.id = id;
+    r.kind = RowKind::Action;
+    r.label = label;
+    r.value = value;
+    r.enabled = enabled;
+    r.danger = danger;
+    return r;
+}
+
+}  // namespace
+
+// ruling 204: the zone and the Fajr angle, under the place
+void SettingsModel::addCalcDetails(QVector<Row>& out) const {
     const Config& c = env_.config->config();
-    auto header = [&](Str s) {
-        Row r;
-        r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
-        r.kind = RowKind::Header;
-        r.label = str(s);
-        out.push_back(r);
-    };
-    auto info = [&](const QString& id, const QString& label, const QString& value, const QString& hint = QString()) {
-        Row r;
-        r.id = id;
-        r.kind = RowKind::Info;
-        r.label = label;
-        r.value = value;
-        r.hint = hint;
-        out.push_back(r);
-    };
-    auto action = [&](const QString& id, const QString& label, bool enabled = true, bool danger = false, const QString& value = QString()) {
-        Row r;
-        r.id = id;
-        r.kind = RowKind::Action;
-        r.label = label;
-        r.value = value;
-        r.enabled = enabled;
-        r.danger = danger;
-        out.push_back(r);
-    };
+    const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), env_.clock->nowUtc());
+    const bool angle = c.method == QLatin1String("JafariWide");
+    if (!zone.isEmpty() || angle) out.push_back(headerRow(Str::CalcHeader));
+    if (!zone.isEmpty()) out.push_back(infoRow(QStringLiteral("loc.zone"), str(Str::LocZone), zone));
+    if (angle) out.push_back(infoRow(QStringLiteral("method.angle"), str(Str::FajrAngle), text::ltrIsolate(text::toArabicIndic(QStringLiteral("18°")))));
+}
 
-    // --- ruling 204: the zone and the Fajr angle, which the other tabs do not show ---
-    {
-        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), env_.clock->nowUtc());
-        const bool angle = c.method == QLatin1String("JafariWide");
-        if (!zone.isEmpty() || angle) header(Str::CalcHeader);
-        if (!zone.isEmpty()) info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
-        if (angle) info(QStringLiteral("method.angle"), str(Str::FajrAngle), text::ltrIsolate(text::toArabicIndic(QStringLiteral("18°"))));
-    }
-
-    // --- PIN: the state is the secrets store's, read now, never a config flag (old defect 3: the toggle lied) ---
-    header(Str::PinHeader);
+// The PIN's state is the secrets store's, read now, never a config flag (old defect 3: the toggle lied). While none is set, the one row that sets it says so.
+void SettingsModel::addPinRows(QVector<Row>& out) const {
+    out.push_back(headerRow(Str::PinHeader));
     switch (env_.secrets->pinState()) {
         case security::PinState::NotSet:
-            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinOff));
-            action(QStringLiteral("pin.set"), str(Str::PinSetAction));
+            out.push_back(actionRow(QStringLiteral("pin.set"), str(Str::PinSetAction), true, false, str(Str::PinOff)));
             break;
         case security::PinState::Set:
-            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinOn));
-            action(QStringLiteral("pin.change"), str(Str::PinChangeAction));
-            action(QStringLiteral("pin.clear"), str(Str::PinClearAction), true, true);
+            out.push_back(infoRow(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinOn)));
+            out.push_back(actionRow(QStringLiteral("pin.change"), str(Str::PinChangeAction)));
+            out.push_back(actionRow(QStringLiteral("pin.clear"), str(Str::PinClearAction), true, true));
             break;
         case security::PinState::Unavailable:
-            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinUnavailable));
+            out.push_back(infoRow(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinUnavailable)));
             break;
     }
-    info(QStringLiteral("pin.hint"), QString(), QString(), str(Str::PinHint));
-    if (const SettingDef* d = findDef(QStringLiteral("supportContact"))) out.push_back(rowFromDef(*d, c));
+    out.push_back(infoRow(QStringLiteral("pin.hint"), QString(), QString(), str(Str::PinHint)));
+}
 
-    // --- phones ---
-    header(Str::DevicesHeader);
+void SettingsModel::addDeviceRows(QVector<Row>& out) const {
+    out.push_back(headerRow(Str::DevicesHeader));
     const QVector<security::DeviceInfo> devices = env_.secrets->devices();
     const QSet<QString> connected = env_.hub->services.connectedDevices ? env_.hub->services.connectedDevices() : QSet<QString>();
     if (devices.isEmpty()) {
-        info(QStringLiteral("devices.none"), QString(), QString(), str(Str::DevicesNone));
-    } else {
-        for (const security::DeviceInfo& d : devices) {
-            Row r;
-            r.id = QStringLiteral("device:") + d.id;
-            r.kind = RowKind::Action;
-            r.label = d.name;
-            r.danger = true;
-            if (connected.contains(d.id)) {
-                r.value = str(Str::DeviceConnected);
-            } else {
-                r.value = lastSeenText(d.lastSeenUtcMs);
-            }
-            out.push_back(r);
-        }
+        out.push_back(infoRow(QStringLiteral("devices.none"), QString(), QString(), str(Str::DevicesNone)));
+        return;
     }
+    for (const security::DeviceInfo& d : devices) {
+        const QString seen = connected.contains(d.id) ? str(Str::DeviceConnected) : lastSeenText(d.lastSeenUtcMs);
+        out.push_back(actionRow(QStringLiteral("device:") + d.id, d.name, true, true, seen));
+    }
+}
+
+void SettingsModel::addBackupRows(QVector<Row>& out) const {
+    const Config& c = env_.config->config();
+    auto info = [&](const QString& id, const QString& hint) { out.push_back(infoRow(id, QString(), QString(), hint)); };
+    auto def = [&](const char* id) {
+        if (const SettingDef* d = findDef(QString::fromLatin1(id))) out.push_back(rowFromDef(*d, c));
+    };
+
+    // --- backup ---
+    out.push_back(headerRow(Str::BackupHeader));
+    def("feature.configBackup");
+    // UX-D24: one sentence for the two buttons that are greyed while the backup feature is off (the toggle is the row above).
+    if (!c.features.configBackup) info(QStringLiteral("backup.off"), str(Str::BackupOffNote));
+    out.push_back(actionRow(QStringLiteral("backup.export"), str(Str::Export), c.features.configBackup));
+    out.push_back(actionRow(QStringLiteral("backup.import"), str(Str::Import), c.features.configBackup));
 
     // --- undo list ---
-    header(Str::UndoHeader);
+    out.push_back(headerRow(Str::UndoHeader));
     const QVector<config::UndoListItem> undo = env_.config->undoList();
     if (undo.isEmpty()) {
-        info(QStringLiteral("undo.none"), QString(), QString(), str(Str::UndoNone));
+        info(QStringLiteral("undo.none"), str(Str::UndoNone));
     } else {
         int n = 0;
         for (const config::UndoListItem& u : undo) {
             if (++n > config::kUndoDepth) break;   // the store keeps ten; the list shows all of them (it showed five)
-            info(QStringLiteral("undo.item.") + QString::number(n), QString(), QString(), u.summariesAr.join(QStringLiteral(" · ")));
+            info(QStringLiteral("undo.item.") + QString::number(n), u.summariesAr.join(QStringLiteral(" · ")));
         }
-        action(QStringLiteral("undo.last"), str(Str::UndoLast));
+        out.push_back(actionRow(QStringLiteral("undo.last"), str(Str::UndoLast)));
     }
 
-    // --- backup, diagnostics ---
-    header(Str::BackupHeader);
-    // UX-D24: one sentence for the two buttons that are greyed while the backup feature is off (the toggle is the first row of «الميزات», above).
-    if (!c.features.configBackup) info(QStringLiteral("backup.off"), QString(), QString(), str(Str::BackupOffNote));
-    action(QStringLiteral("backup.export"), str(Str::Export), c.features.configBackup);
-    action(QStringLiteral("backup.import"), str(Str::Import), c.features.configBackup);
-    header(Str::DiagHeader);
-    info(QStringLiteral("diag.hint"), QString(), QString(), str(Str::DiagText));
+    // --- support and diagnostics ---
+    out.push_back(headerRow(Str::HeadSupport));
+    def("supportContact");
+    info(QStringLiteral("diag.hint"), str(Str::DiagText));
     // A second copy that cannot be kept up to date is said in words (never as a code): the settings and the own items are still saved.
     if (!env_.config->lastGoodIssue().isEmpty()) {
-        info(QStringLiteral("diag.lastgood.config"), QString(), QString(), str(Str::DiagLastGoodConfig));
+        info(QStringLiteral("diag.lastgood.config"), str(Str::DiagLastGoodConfig));
         out.last().danger = true;
     }
     if (env_.library && !env_.library->custom().lastGoodIssue().isEmpty()) {
-        info(QStringLiteral("diag.lastgood.custom"), QString(), QString(), str(Str::DiagLastGoodCustom));
+        info(QStringLiteral("diag.lastgood.custom"), str(Str::DiagLastGoodCustom));
         out.last().danger = true;
     }
-    action(QStringLiteral("diag.export"), str(Str::DiagExport));
+    out.push_back(actionRow(QStringLiteral("diag.export"), str(Str::DiagExport)));
+}
 
-    // --- update ---
-    header(Str::UpdHeader);
+void SettingsModel::addUpdateRows(QVector<Row>& out) const {
+    const Config& c = env_.config->config();
+    auto info = [&](const QString& id, const QString& label, const QString& value, const QString& hint = QString()) {
+        out.push_back(infoRow(id, label, value, hint));
+    };
+    auto action = [&](const QString& id, const QString& label, bool enabled, bool danger) { out.push_back(actionRow(id, label, enabled, danger)); };
+
     if (const SettingDef* d = findDef(QStringLiteral("update.auto"))) out.push_back(rowFromDef(*d, c));
     const UpdateStatus us = env_.hub->update()->status();
     const QString version = !us.currentVersion.isEmpty() ? us.currentVersion : env_.hub->services.appVersion;
-    if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
+    if (!version.isEmpty()) info(QStringLiteral("update.version"), str(Str::UpdVersion), text::ltrIsolate(version));
     using P = UpdateStatus::Phase;
     using W = UpdateStatus::Wait;
     QString held;   // why it does not go by itself, while nobody has asked for it
@@ -903,7 +932,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
         }
     }
     // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
-    if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
+    if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow), true, false);
     if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
         if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
         if (!asked.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), asked);

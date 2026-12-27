@@ -1,7 +1,8 @@
-// The settings screen (F3): four tabs of rows over SettingsModel, behind the PIN gate. A thin painter and input router:
+// The settings screen (F3): the list of its sections at the right and the rows of the chosen one at its left, over SettingsModel, behind the PIN gate. A thin
+// painter and input router:
 //  - locked  (a PIN is set, or the store is unavailable): only the PIN prompt exists; the rows are not even built (the model refuses writes
 //    until unlock()), the gate never fails open and is asked again at every opening;
-//  - open    : tabs, rows, scroll; every change is saved at once through the model (ConfigStore), so there is no "save" button and nothing
+//  - open    : sections, rows (grouped), scroll; every change is saved at once through the model (ConfigStore), so there is no "save" button and nothing
 //    to lose on close. Stepper clicks are coalesced for 400 ms and flushed on close.
 // Keys are the overlay's KeyMap (the help screen lists them); Esc is the router's (one layer). Inner dialogs are overlays of their own.
 #pragma once
@@ -53,11 +54,11 @@ public:
     int scrollOffset() const { return scroll_; }
     /// Where a row is on the screen now (widget coordinates, scroll applied); an empty rect when there is no such row. For tests.
     QRect rowRect(const QString& rowId) const;
-    /// Where the key line at the foot of the screen is drawn; empty while a message covers its place. For tests.
+    /// Where the key line at the foot of the list of sections is drawn; empty while a message covers its place, or where the window leaves no room. For tests.
     QRect footerRect() const;
-    /// The tab's button in the tab strip, as painted now (tests).
+    /// The section's item in the list at the right, as painted now (tests).
     QRect tabRect(Tab tab) const;
-    /// The area the rows are drawn in (widget coordinates). For tests.
+    /// The area the rows are drawn in (widget coordinates): a scrolled list leaves the line of «إغلاق» empty. For tests.
     QRect rowsViewport() const;
     /// What the list is clipped to as painted now: the viewport, or, where the list goes on below it, the viewport ending on a whole line (rows 16 and 18): a row
     /// that would be cut is left for the scroll, and a wrapped sentence ends after its last whole line.
@@ -137,19 +138,25 @@ protected:
 private:
     struct RowGeom {
         int index = 0;
-        QRect rect;           ///< content coordinates (y = 0 at the top of the first row)
+        QRect rect;           ///< content coordinates (y = 0 at the top of the list, the line of «إغلاق»)
         QRect plus, minus, sw;
+        int group = -1;       ///< the ground it lies on (Layout::groups); -1: a heading, or a word on the heading's line
+        bool band = false;    ///< the first heading, on the line of «إغلاق»
+        bool aside = false;   ///< a sentence on the heading's line, at its left
+        bool ruleTop = false, ruleSide = false;   ///< the hairlines that part it from the row above and from the column at its left
     };
-    /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used. The advanced tab takes the close sizes too where the update's panel needs them.
+    /// The form of the time tab: its level (fitLevel()) and whether the large sizes are used. The update section takes the close sizes too where its panel needs them.
     struct Fit {
         int level = 0;
         bool large = true;
     };
     struct Layout {
         bool large = true;
-        QRect title, subtitle, close, viewport, footer;
+        QRect side, title, subtitle, close, viewport, footer;
         QRect tabs[kTabCount];
         QVector<RowGeom> rows;
+        QVector<QRect> groups;   ///< content coordinates
+        int band = 0;            ///< the height of the line of «إغلاق»
         int contentHeight = 0;
     };
     /// The rows and their layout as they are now, with the fit level worked out once (a caller that needs both calls this, not currentRows() and computeLayout()).
@@ -159,7 +166,10 @@ private:
         int listHeight = 0;   ///< the list's viewport before a message over its foot ends it higher up
     };
     View currentView(const kit::Look& look) const;
+    QRect listArea(const Layout& l) const;
     QRect listClip(const View& view, const kit::Look& look) const;
+    void paintSide(QPainter* p, const Layout& l, const kit::Look& look) const;
+    void paintRow(QPainter* p, const Row& row, const RowGeom& g, const Layout& l, const QRect& r, const kit::Look& look) const;
     /// The rows of the tab at a given fit level, with the stepper that is being dragged showing its pending value.
     QVector<Row> rowsAt(int level) const;
     /// The form that fits now: at each level the large sizes are tried before the close ones; {0, large} on every other tab.
@@ -223,7 +233,7 @@ private:
     PinEntryPanel* panel_;
     GateStatus gate_status_;
     bool open_ = false;
-    Tab tab_ = Tab::Basics;
+    Tab tab_ = Tab::Mosque;
     QString focusId_;
     /// The buttons that confirm a time wait after the tab found the time moved, or its screen changed or came back under the operator (rulings 735, 890).
     ClickGuard timeGuard_{{ClickGuard::Counts::FromHold, ClickGuard::SafeAnswer::Waits, ClickGuard::Refusal::StartsAgain}};
