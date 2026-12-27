@@ -196,7 +196,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
     }
 
     return QJsonObject{
-        {QStringLiteral("mosque"), QJsonObject{{QStringLiteral("nameAr"), remote::wireText(c.mosqueName, 80)}, {QStringLiteral("imamNameAr"), remote::wireText(c.imamName, 80)}}},
+        {QStringLiteral("mosque"), QJsonObject{{QStringLiteral("nameAr"), remote::wireText(c.mosqueName, 80)}, {QStringLiteral("imamNameAr"), remote::wireText(c.imamName, config::kMaxImamName)},
+                                                {QStringLiteral("imamListAr"), QJsonArray::fromStringList(c.imamList)}}},   // whole, as the config bounds them: tracker.setImam sends one back
         {QStringLiteral("clockFormat"), c.clockFormat},
         {QStringLiteral("tz"), c.zone},
         {QStringLiteral("serverTimeUtcMs"), static_cast<qint64>(std::clamp(in.now.utc.ms, kMinUtcMs, kMaxUtcMs))},

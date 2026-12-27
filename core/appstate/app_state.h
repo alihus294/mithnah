@@ -121,7 +121,7 @@ public:
     CommandResult trackerLast(std::optional<qint64> ifRev = std::nullopt);
     /// Works while closed (the protocol's tracker.setRakahs).
     CommandResult trackerSetRakahs(int rakahs);
-    /// Wall only (preset buttons).
+    /// The wall's preset buttons and the protocol's tracker.selectPrayer; both ask first whether the tracker is open and the prayer another one.
     CommandResult trackerSelectPrayer(tracker::Prayer prayer);
     /// Wall only ("عرض فقط"): TrackerClosed while closed.
     CommandResult trackerSetDisplayOnly(bool on);

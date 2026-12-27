@@ -913,6 +913,101 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Ruling 901: the prayer as the wall's own buttons choose it.
+    void thePrayerIsChosenForTheOpenTrackerOnly() {
+        Wall w;
+        const Paired a = pair(w);
+        const Paired b = pair(w);
+        const QString select = QStringLiteral("tracker.selectPrayer");
+        const auto now = [&] { return w->state().tracker().snapshot(); };
+        const auto before = now();
+        QCOMPARE(codeOf(a.phone->ask(select, {{"prayer", "fajr"}})), QStringLiteral("tracker_closed"));
+        QVERIFY(now() == before);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.open"))), QStringLiteral("ack"));
+        b.phone->waitFor(QStringLiteral("state.tracker"));
+        b.phone->inbox.clear();
+        const QJsonObject chosen = a.phone->ask(select, {{"prayer", "maghrib"}});
+        QCOMPARE(codeOf(chosen), QStringLiteral("ack"));
+        const QJsonObject push = b.phone->waitFor(QStringLiteral("state.tracker"));
+        QCOMPARE(push.value(QStringLiteral("rev")).toDouble(), payloadOf(chosen).value(QStringLiteral("rev")).toDouble(-1));
+        QCOMPARE(push.value(QStringLiteral("tracker"))[QStringLiteral("prayer")].toString(), QStringLiteral("maghrib"));
+        QCOMPARE(push.value(QStringLiteral("tracker"))[QStringLiteral("rakahs")].toInt(), 3);
+        // the same prayer again: accepted, and the count stays where the prayer has come to
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.next"))), QStringLiteral("ack"));
+        QCOMPARE(now().rakah, 2);
+        const QJsonObject again = a.phone->ask(select, {{"prayer", "maghrib"}});
+        QCOMPARE(codeOf(again), QStringLiteral("ack"));
+        QVERIFY(!payloadOf(again).contains(QStringLiteral("rev")));
+        QCOMPARE(now().rakah, 2);
+        for (const QJsonObject& payload : {QJsonObject{{"prayer", "sunrise"}}, QJsonObject{{"prayer", QJsonValue(QJsonValue::Null)}}, QJsonObject{}}) {
+            const QJsonObject refused = a.phone->ask(select, payload);
+            QCOMPARE(codeOf(refused), QStringLiteral("invalid_payload"));
+            QCOMPARE(payloadOf(refused).value(QStringLiteral("field")).toString(), QStringLiteral("prayer"));
+        }
+        QCOMPARE(now().rakah, 2);
+        QCOMPARE(codeOf(a.phone->ask(select, {{"prayer", "fajr"}})), QStringLiteral("ack"));
+        QCOMPARE(now().rakahs, 2);
+        QCOMPARE(now().rakah, 1);
+        QVERIFY(b.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 901: an imam is chosen from the wall's list and nowhere else; a name from a phone is never stored.
+    void anImamIsANameOfTheWallsListOrNone() {
+        GatedFileOps disk;
+        Wall w(RemoteLimits(), &disk);
+        const Paired p = pair(w);
+        const QString ahmad = QStringLiteral("الشيخ أحمد"), sayyid = QStringLiteral("السيد محمد"), longest(config::kMaxImamName, QChar(0x0627));
+        const QStringList list = {ahmad, sayyid, longest};
+        QVERIFY(w->config().update([&](config::Config& c) { c.imamList = list; }).ok());
+        const auto set = [&](const QString& name) {
+            w->advance(10000);   // the settings' bucket refills
+            return p.phone->ask(QStringLiteral("tracker.setImam"), {{"name", name}});
+        };
+        const auto mosque = [&] { return payloadOf(p.phone->ask(QStringLiteral("state.get"))).value(QStringLiteral("dashboard"))[QStringLiteral("mosque")].toObject(); };
+        QStringList sent;
+        for (const QJsonValue& name : mosque().value(QStringLiteral("imamListAr")).toArray()) sent << name.toString();
+        QCOMPARE(sent, list);
+
+        for (const QString& name : list) {   // the tracker is closed: the choice is a setting
+            const QJsonObject reply = set(name);
+            QCOMPARE(codeOf(reply), QStringLiteral("ack"));
+            QVERIFY(payloadOf(reply).contains(QStringLiteral("rev")));
+            QCOMPARE(w->config().config().imamName, name);
+            QCOMPARE(mosque().value(QStringLiteral("imamNameAr")).toString(), name);   // whole, so the phone finds it in the list
+        }
+        const QJsonObject again = set(longest);
+        QCOMPARE(codeOf(again), QStringLiteral("ack"));
+        QVERIFY(!payloadOf(again).contains(QStringLiteral("rev")));
+        QCOMPARE(codeOf(set(sayyid)), QStringLiteral("ack"));
+        for (const QString& name : {QStringLiteral("غريب"), ahmad + QLatin1Char(' '), ahmad.left(5)}) {
+            QCOMPARE(codeOf(set(name)), QStringLiteral("not_found"));
+            QCOMPARE(w->config().config().imamName, sayyid);
+        }
+        for (const QString& name : {longest + QChar(0x0627), QStringLiteral("أحمد\n"), QStringLiteral("   ")}) {
+            const QJsonObject refused = set(name);
+            QCOMPARE(codeOf(refused), QStringLiteral("invalid_payload"));
+            QCOMPARE(payloadOf(refused).value(QStringLiteral("field")).toString(), QStringLiteral("name"));
+        }
+        // it cannot be saved: the phone is told, and the saved choice stays for the wall and the phones
+        disk.target = QStringLiteral("/config.json");
+        disk.failWith = storage::kErrTransient;
+        QCOMPARE(codeOf(set(ahmad)), QStringLiteral("busy"));
+        disk.failWith = storage::kErrNoSpace;
+        QCOMPARE(codeOf(set(ahmad)), QStringLiteral("internal"));
+        disk.failWith = nullptr;
+        QCOMPARE(w->config().config().imamName, sayyid);
+        QCOMPARE(mosque().value(QStringLiteral("imamNameAr")).toString(), sayyid);
+        QCOMPARE(w->config().config().imamList, list);
+        w->setAccepting(false);
+        QCOMPARE(codeOf(set(ahmad)), QStringLiteral("busy"));
+        w->setAccepting(true);
+        QCOMPARE(codeOf(set(QString())), QStringLiteral("ack"));   // none
+        QCOMPARE(w->config().config().imamName, QString());
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
     void library() {
         Wall w;
         const Paired p = pair(w);

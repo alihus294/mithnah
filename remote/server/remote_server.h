@@ -294,6 +294,8 @@ private:
     Reply cmdTrackerPrev(const Command& c);
     Reply cmdTrackerReset(const Command& c);
     Reply cmdTrackerSetRakahs(const Command& c);
+    Reply cmdTrackerSelectPrayer(const Command& c);
+    Reply cmdTrackerSetImam(const Command& c);
     Reply cmdAnnouncement(const Command& c);
     Reply cmdHijriCorrection(const Command& c);
     Reply cmdSearchCities(const Command& c);

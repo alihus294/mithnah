@@ -202,7 +202,8 @@ QJsonObject FakeWall::dashboard() const {
     const auto city = cities_->nearest(c.location.lat, c.location.lng);
     const bool isCity = city && qFuzzyCompare(city->lat, c.location.lat) && qFuzzyCompare(city->lng, c.location.lng);
     QJsonObject d;
-    d.insert(QStringLiteral("mosque"), QJsonObject{{QStringLiteral("nameAr"), remote::wireText(c.mosqueName, 80)}, {QStringLiteral("imamNameAr"), remote::wireText(c.imamName, 80)}});
+    d.insert(QStringLiteral("mosque"), QJsonObject{{QStringLiteral("nameAr"), remote::wireText(c.mosqueName, 80)}, {QStringLiteral("imamNameAr"), remote::wireText(c.imamName, config::kMaxImamName)},
+                                                       {QStringLiteral("imamListAr"), QJsonArray::fromStringList(c.imamList)}});
     d.insert(QStringLiteral("clockFormat"), c.clockFormat);
     d.insert(QStringLiteral("tz"), c.zone);
     d.insert(QStringLiteral("serverTimeUtcMs"), static_cast<qint64>(now.ms));

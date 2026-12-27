@@ -63,6 +63,8 @@ const QVector<RemoteServer::Entry>& RemoteServer::table() {
         {"tracker.prev", &S::cmdTrackerPrev, Rate::None, true},
         {"tracker.reset", &S::cmdTrackerReset, Rate::None, true},
         {"tracker.setRakahs", &S::cmdTrackerSetRakahs, Rate::None, true},
+        {"tracker.selectPrayer", &S::cmdTrackerSelectPrayer, Rate::None, true},
+        {"tracker.setImam", &S::cmdTrackerSetImam, Rate::Settings, true},
         {"announcement.set", &S::cmdAnnouncement, Rate::Settings, true},
         {"hijri.correction.set", &S::cmdHijriCorrection, Rate::Settings, true},
         {"location.searchCities", &S::cmdSearchCities, Rate::Search, false},
@@ -349,6 +351,25 @@ RemoteServer::Reply RemoteServer::cmdAnnouncement(const Command& c) {
         config.announcementText = text;
         if (enabled.isBool()) config.features.announcementBanner = enabled.toBool();
     });
+}
+
+/// The wall's own rule (TrackerOverlay::mousePressEvent): only while the tracker is open, and the prayer that is chosen already changes nothing,
+/// because choosing it again would send the count back to the first rakah.
+RemoteServer::Reply RemoteServer::cmdTrackerSelectPrayer(const Command& c) {
+    const std::optional<tracker::Prayer> prayer = tracker::parsePrayer(c.payload.value(QStringLiteral("prayer")).toString());
+    if (!prayer) return refusal(ErrorCode::Internal);  // not reachable: the schema allows only the known names
+    if (!deps_.state.tracker().isOpen()) return refusal(ErrorCode::TrackerClosed);
+    if (deps_.state.tracker().snapshot().prayer == prayer) return Reply();
+    return ofResult(deps_.state.trackerSelectPrayer(*prayer));
+}
+
+/// No free text: the name is empty or, letter for letter, one the operator put in the wall's list (README 4.1).
+RemoteServer::Reply RemoteServer::cmdTrackerSetImam(const Command& c) {
+    const QString name = c.payload.value(QStringLiteral("name")).toString();
+    const config::Config& current = deps_.config.config();
+    if (!name.isEmpty() && !current.imamList.contains(name)) return refusal(ErrorCode::NotFound);
+    if (name == current.imamName) return Reply();
+    return changeConfig("name", [&](config::Config& config) { config.imamName = name; });
 }
 
 RemoteServer::Reply RemoteServer::cmdHijriCorrection(const Command& c) {

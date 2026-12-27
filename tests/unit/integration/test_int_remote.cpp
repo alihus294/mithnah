@@ -31,6 +31,7 @@
 #include "wall/wall_data.h"
 #include "wall/wall_strings.h"
 #include "settings/settings_overlay.h"
+#include "slideshow/reading_settings.h"
 #include "slideshow/resumed_deck.h"
 #include "shell/toast_host.h"
 #include "shell/overlay_manager.h"
@@ -1446,6 +1447,61 @@ private slots:
         QTRY_VERIFY(!ov.isOpen(settingsId));
     }
 
+    /// Ruling 901, on the real wall: the text size, the prayer and the imam from a phone are the wall's own, and somebody being there (ruling 146).
+    void theSizeThePrayerAndTheImamFromAPhone() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(phoneOf(a));
+        const QString imam = QStringLiteral("السيد محمد");
+        QVERIFY(a.rt->config().update([&](config::Config& c) { c.imamList = QStringList{QStringLiteral("الشيخ أحمد"), imam}; }).ok());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        const qint64 wallContent = ov.idlePolicy().wallContentMs;
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        /// Just before the screen would close the command comes; past that moment the screen is still there.
+        const auto keeps = [&](const char* screen, const QString& type, const QJsonObject& payload) {
+            ov.noteActivity();
+            *clock += wallContent - 60000;
+            QCOMPARE(phone.ask(type, payload), QStringLiteral("ack"));
+            *clock += 120000;
+            ov.idleCheck();
+            QVERIFY2(ov.isOpen(QString::fromLatin1(screen)), qPrintable(type));
+        };
+        const auto slides = [&] { return phone.last(QStringLiteral("state.slideshow")).value(QStringLiteral("slideshow")).toObject(); };
+
+        QJsonObject page;
+        QCOMPARE(phone.ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 5}}, &page), QStringLiteral("library.result"));
+        const QJsonObject deck = page.value(QStringLiteral("items")).toArray().first().toObject();
+        QCOMPARE(phone.ask(QStringLiteral("library.open"), {{"kind", deck.value(QStringLiteral("kind"))}, {"id", deck.value(QStringLiteral("id"))}}), QStringLiteral("ack"));
+        QTRY_VERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+        QCOMPARE(phone.ask(QStringLiteral("slideshow.next")), QStringLiteral("ack"));
+        keeps(shell::ids::kSlideshow, QStringLiteral("slideshow.font"), {{"step", 1}});
+        auto* reading = a.win().findChild<slideshow::ReadingSettings*>();
+        QVERIFY(reading);
+        QCOMPARE(reading->fontScale(), 1.15);
+        QCOMPARE(library::LibraryService::find(&a.win())->savedFontScale(), 1.15);   // kept, as from the wall's button
+        QTRY_COMPARE(slides().value(QStringLiteral("fontPercent")).toInt(), 115);
+        QStringList lines;
+        for (const QJsonValue& line : slides().value(QStringLiteral("pageText")).toObject().value(QStringLiteral("lines")).toArray()) lines << line.toString();
+        QVERIFY(!lines.isEmpty());
+        QCOMPARE(lines, a.rt->state().slideshow().currentPage()->lines);   // of the page as it was cut for the new size
+        QCOMPARE(phone.ask(QStringLiteral("slideshow.close")), QStringLiteral("ack"));
+
+        QCOMPARE(phone.ask(QStringLiteral("tracker.open")), QStringLiteral("ack"));
+        QTRY_VERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kTracker)));
+        keeps(shell::ids::kTracker, QStringLiteral("tracker.selectPrayer"), {{"prayer", "maghrib"}});
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Maghrib);
+        keeps(shell::ids::kTracker, QStringLiteral("tracker.setImam"), {{"name", imam}});
+        QCOMPARE(a.rt->config().config().imamName, imam);
+        QTRY_COMPARE(phone.dashboard().value(QStringLiteral("mosque")).toObject().value(QStringLiteral("imamNameAr")).toString(), imam);
+        QCOMPARE(phone.dashboard().value(QStringLiteral("mosque")).toObject().value(QStringLiteral("imamListAr")).toArray().size(), 2);
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
     /// UX-B4, ruling 822, through the real phone server: a slideshow command of a paired phone is somebody being there and ends the three minutes of a deck that
     /// came back by itself, «next» on the last page included (it changes nothing and still counts); a phone that only connects, pairs, or asks for the state does not.
     void aSlideshowCommandEndsTheResumedDecksWaitAndAConnectOrAStatusDoesNot() {
@@ -1646,7 +1702,8 @@ private slots:
         now.hijriCorrection = before.hijriCorrection;
         QVERIFY2(now == before, "a setting outside the protocol changed");
         for (const QString& f : contents(data.path()).keys())
-            QVERIFY2(files.contains(f) || f.startsWith(QLatin1String("/backups/")) || f.startsWith(QLatin1String("/config.json")) || f.startsWith(QLatin1String("/session.json")), qPrintable(f));
+            QVERIFY2(files.contains(f) || f.startsWith(QLatin1String("/backups/")) || f.startsWith(QLatin1String("/config.json")) || f.startsWith(QLatin1String("/session.json"))
+                         || f.startsWith(QLatin1String("/ui-prefs.json")), qPrintable(f));   // the last: the text size (slideshow.font)
         if (screen.startsWith(QLatin1String("usb-"))) QVERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));   // still unanswered
         QVERIFY(!QFile::exists(updateDir + QStringLiteral("/armed")));   // nothing armed an update
         QCOMPARE(contents(updateDir), updateFiles);                       // nor staged, unstaged or discarded one

@@ -12,6 +12,7 @@
 //   device.revoke {id} | device.revokeAll
 //   wall {do: next|prev|first|last|goto|blank|close|open|tracker.open|tracker.next|tracker.prev|tracker.reset|tracker.close, page?, kind?, id?}
 //   busy {on}                                      the wall refuses remote changes (onboarding, update)
+//   imams {list: ["..."]}                         the wall's list of imams, as the settings would store it
 //   clockWarning {value: none|tz_mismatch|clock_behind}
 //   clock.advance {ms}                             moves the wall clock and every limiter/expiry clock; socket timers stay real
 //   addresses {list: ["192.168.1.5"]}              what the next address poll sees; applied at once

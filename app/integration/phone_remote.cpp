@@ -163,7 +163,7 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
                                                  QStringLiteral("slideshow.last"), QStringLiteral("slideshow.goto"), QStringLiteral("slideshow.blank"),
                                                  QStringLiteral("slideshow.font")};
         static const QSet<QString> kTracker = {QStringLiteral("tracker.next"), QStringLiteral("tracker.prev"), QStringLiteral("tracker.reset"),
-                                               QStringLiteral("tracker.setRakahs")};
+                                               QStringLiteral("tracker.setRakahs"), QStringLiteral("tracker.selectPrayer"), QStringLiteral("tracker.setImam")};
         shell::OverlayManager& ov = d_.host->overlays();
         const shell::Overlay* top = ov.top();
         if (!top) return;

@@ -136,6 +136,10 @@ QJsonObject Control::run(const QJsonObject& q) {
         ok = r.accepted();
     } else if (cmd == QLatin1String("busy")) {
         wall_.setAccepting(!q.value(QStringLiteral("on")).toBool());
+    } else if (cmd == QLatin1String("imams")) {
+        QStringList names;
+        for (const QJsonValue& v : q.value(QStringLiteral("list")).toArray()) names << v.toString();
+        ok = wall_.config().update([&](config::Config& c) { c.imamList = names; }).ok();
     } else if (cmd == QLatin1String("clockWarning")) {
         wall_.setClockWarning(q.value(QStringLiteral("value")).toString(QStringLiteral("none")));
         server.refreshDashboard();
