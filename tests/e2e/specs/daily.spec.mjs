@@ -228,6 +228,8 @@ test('UX-C19: nothing is under 16 px, and larger text grows the buttons too', as
   const size = (sel) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   for (const sel of ['#conn', '.nav__btn', '.btn__word', '#hj-help', '#ann-count']) expect(await size(sel), sel).toBeGreaterThanOrEqual(16);
   expect(await size('#ss-next')).toBe(20);
+  expect(await size('.nav__btn')).toBe(20);              // finding 30: the tabs are words only, at the body's size
+  await expect(page.locator('.nav__btn')).toHaveText(['الرئيسية', 'التحكم', 'المكتبة', 'الإعدادات']);
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
   expect(await size('#ss-next')).toBe(40);
 });
