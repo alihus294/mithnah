@@ -1,10 +1,10 @@
 {
   "id": "ziarat-hujjat-friday",
-  "title": "زيارت امام العصر روز جمعه",
+  "title": "زيارة صاحب الزمان يوم الجمعة",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 92–93",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "hidden": true,
   "review": {
     "reviewed": false,
@@ -17,7 +17,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امام العصر روز جمعه",
+      "ar": "زيارة صاحب الزمان يوم الجمعة",
       "subtitle": "الأعمال"
     },
     {

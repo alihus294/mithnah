@@ -1,10 +1,10 @@
 {
   "id": "ziarat-abbas",
-  "title": "زيارت حضرت عباس بن اميرالمومنين",
+  "title": "زيارة العباس بن علي",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 508–511",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-abbas.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت عباس بن اميرالمومنين",
+      "ar": "زيارة العباس بن علي",
       "subtitle": "زيارات المعصومين"
     },
     {

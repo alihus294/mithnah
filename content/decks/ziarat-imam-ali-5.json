@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-ali-5",
-  "title": "پانچويں زيارت مطلقه",
+  "title": "زيارة أمير المؤمنين المطلقة الخامسة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 426",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-5.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "پانچويں زيارت مطلقه",
+      "ar": "زيارة أمير المؤمنين المطلقة الخامسة",
       "subtitle": "زيارات المعصومين"
     },
     {

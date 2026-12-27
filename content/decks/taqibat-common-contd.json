@@ -1,10 +1,10 @@
 {
   "id": "taqibat-common-contd",
-  "title": "مزيد تعقيبات",
+  "title": "تعقيبات عامة: سبحان ربك رب العزة",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 40",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-contd.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "مزيد تعقيبات",
+      "ar": "تعقيبات عامة: سبحان ربك رب العزة",
       "subtitle": "تعقيبات الصلاة"
     },
     {

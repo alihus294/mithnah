@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-hussain-2",
-  "title": "دوسري زيارت مطلقه",
+  "title": "زيارة الحسين المطلقة الثانية",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 497",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-2.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "دوسري زيارت مطلقه",
+      "ar": "زيارة الحسين المطلقة الثانية",
       "subtitle": "زيارات المعصومين"
     },
     {

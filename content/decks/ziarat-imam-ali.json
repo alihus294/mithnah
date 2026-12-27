@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-ali",
-  "title": "زيارتِ مطلقه امير المومنين",
+  "title": "زيارة أمير المؤمنين المطلقة الأولى",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 412–419",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ مطلقه امير المومنين",
+      "ar": "زيارة أمير المؤمنين المطلقة الأولى",
       "subtitle": "زيارات المعصومين"
     },
     {

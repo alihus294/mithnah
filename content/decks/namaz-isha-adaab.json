@@ -1,10 +1,10 @@
 {
   "id": "namaz-isha-adaab",
-  "title": "آداب نماز عشا",
+  "title": "دعاء بعد صلاة العشاء",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 693–694",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-isha-adaab.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "آداب نماز عشا",
+      "ar": "دعاء بعد صلاة العشاء",
       "subtitle": "باقيات الصالحات"
     },
     {

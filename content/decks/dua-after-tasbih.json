@@ -1,10 +1,10 @@
 {
   "id": "dua-after-tasbih",
-  "title": "تسبيحِ فاطمه زهرا كے بعد دعا و صلوات",
+  "title": "دعاء بعد تسبيح الزهراء",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 41–42",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-after-tasbih.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تسبيحِ فاطمه زهرا كے بعد دعا و صلوات",
+      "ar": "دعاء بعد تسبيح الزهراء",
       "subtitle": "تعقيبات الصلاة"
     },
     {

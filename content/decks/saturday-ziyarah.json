@@ -1,10 +1,10 @@
 {
   "id": "saturday-ziyarah",
-  "title": "زيارة يوم السبت للنبي ﷺ",
+  "title": "زيارة النبي يوم السبت",
   "subtitle": "زيارة النبي محمد صلى الله عليه وآله وسلم يوم السبت",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 86–88",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/saturday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم السبت",
+      "ar": "زيارة النبي يوم السبت",
       "subtitle": "للنبي محمد صلى الله عليه وآله"
     },
     {

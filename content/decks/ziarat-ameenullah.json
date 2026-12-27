@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ameenullah",
-  "title": "زيارت امين الله",
+  "title": "زيارة أمين الله",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 423–424",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "hidden": true,
   "review": {
     "reviewed": false,
@@ -16,7 +16,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امين الله",
+      "ar": "زيارة أمين الله",
       "subtitle": "زيارات المعصومين"
     },
     {

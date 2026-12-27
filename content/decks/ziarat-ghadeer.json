@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ghadeer",
-  "title": "زيارت امير المؤمنين روزِ غدير",
+  "title": "زيارة أمير المؤمنين يوم الغدير",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 436–447",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امير المؤمنين روزِ غدير",
+      "ar": "زيارة أمير المؤمنين يوم الغدير",
       "subtitle": "زيارات المعصومين"
     },
     {

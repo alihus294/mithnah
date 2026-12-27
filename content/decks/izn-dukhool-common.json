@@ -1,10 +1,10 @@
 {
   "id": "izn-dukhool-common",
-  "title": "تمام حرم هاء مباركه كيلء اذن دخول",
+  "title": "الاستئذان لدخول المشاهد الشريفة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 380–382",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/izn-dukhool-common.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تمام حرم هاء مباركه كيلء اذن دخول",
+      "ar": "الاستئذان لدخول المشاهد الشريفة",
       "subtitle": "زيارات المعصومين"
     },
     {

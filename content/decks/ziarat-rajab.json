@@ -1,10 +1,10 @@
 {
   "id": "ziarat-rajab",
-  "title": "زيارت براء يكم رجب، پندره رجب و پندره شعبان",
+  "title": "زيارة الإمام الحسين في أول رجب ونصفه ونصف شعبان",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 512–514",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-rajab.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت براء يكم رجب، پندره رجب و پندره شعبان",
+      "ar": "زيارة الإمام الحسين في أول رجب ونصفه ونصف شعبان",
       "subtitle": "زيارات المعصومين"
     },
     {

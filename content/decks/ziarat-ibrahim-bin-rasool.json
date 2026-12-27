@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ibrahim-bin-rasool",
-  "title": "زيارت ابراهيم بن حضرت رسول الله",
+  "title": "زيارة إبراهيم ابن رسول الله",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 401–403",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ibrahim-bin-rasool.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت ابراهيم بن حضرت رسول الله",
+      "ar": "زيارة إبراهيم ابن رسول الله",
       "subtitle": "زيارات المعصومين"
     },
     {

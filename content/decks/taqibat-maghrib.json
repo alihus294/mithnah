@@ -1,10 +1,10 @@
 {
   "id": "taqibat-maghrib",
-  "title": "نمازِ مغرب",
+  "title": "تعقيب صلاة المغرب",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 43–44",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-maghrib.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نمازِ مغرب",
+      "ar": "تعقيب صلاة المغرب",
       "subtitle": "تعقيبات الصلاة"
     },
     {

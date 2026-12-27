@@ -1,10 +1,10 @@
 {
   "id": "ziarat-arafa",
-  "title": "زيارت روز عرفه",
+  "title": "زيارة الحسين يوم عرفة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 524–528",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-arafa.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت روز عرفه",
+      "ar": "زيارة الحسين يوم عرفة",
       "subtitle": "زيارات المعصومين"
     },
     {

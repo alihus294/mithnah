@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-hussain-3",
-  "title": "تيسري زيارت مطلقه",
+  "title": "زيارة الحسين المطلقة الثالثة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 498",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-3.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تيسري زيارت مطلقه",
+      "ar": "زيارة الحسين المطلقة الثالثة",
       "subtitle": "زيارات المعصومين"
     },
     {

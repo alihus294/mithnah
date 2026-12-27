@@ -1,10 +1,10 @@
 {
   "id": "ziarat-hujjat-after-fajr",
-  "title": "زيارت امام العصر نماز فجر كے بعد",
+  "title": "زيارة صاحب الزمان بعد صلاة الفجر",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 614",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hujjat-after-fajr.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امام العصر نماز فجر كے بعد",
+      "ar": "زيارة صاحب الزمان بعد صلاة الفجر",
       "subtitle": "تعقيبات الصلاة"
     },
     {

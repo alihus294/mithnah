@@ -1,10 +1,10 @@
 {
   "id": "ziarat-nawab-arba",
-  "title": "نوابِ اربعه كي زيارت",
+  "title": "زيارة النواب الأربعة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 565–566",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-nawab-arba.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نوابِ اربعه كي زيارت",
+      "ar": "زيارة النواب الأربعة",
       "subtitle": "زيارات المعصومين"
     },
     {

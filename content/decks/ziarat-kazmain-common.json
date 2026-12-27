@@ -1,10 +1,10 @@
 {
   "id": "ziarat-kazmain-common",
-  "title": "ائمۂ كاظمين كي مشترك زيارات",
+  "title": "زيارة الكاظمين المشتركة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 557–558",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-kazmain-common.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "ائمۂ كاظمين كي مشترك زيارات",
+      "ar": "زيارة الكاظمين المشتركة",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-shaban15",
-  "title": "زيارتِ امام حسين پندره شعبان",
+  "title": "زيارة الحسين في النصف من شعبان",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 516–517",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-shaban15.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ امام حسين پندره شعبان",
+      "ar": "زيارة الحسين في النصف من شعبان",
       "subtitle": "زيارات المعصومين"
     },
     {

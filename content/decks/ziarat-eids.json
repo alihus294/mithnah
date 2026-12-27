@@ -1,10 +1,10 @@
 {
   "id": "ziarat-eids",
-  "title": "زيارت امام حسين در عيد الفطر و عيد قربان",
+  "title": "زيارة الحسين في العيدين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 519–523",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-eids.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امام حسين در عيد الفطر و عيد قربان",
+      "ar": "زيارة الحسين في العيدين",
       "subtitle": "زيارات المعصومين"
     },
     {

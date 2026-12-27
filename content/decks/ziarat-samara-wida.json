@@ -1,10 +1,10 @@
 {
   "id": "ziarat-samara-wida",
-  "title": "زيارتِ وداعِ سامره",
+  "title": "وداع العسكريين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 596",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-samara-wida.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ وداعِ سامره",
+      "ar": "وداع العسكريين",
       "subtitle": "زيارات المعصومين"
     },
     {

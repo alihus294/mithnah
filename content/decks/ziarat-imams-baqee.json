@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imams-baqee",
-  "title": "زيارات آئمه بقيع",
+  "title": "زيارة أئمة البقيع",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 398–400",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-baqee.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارات آئمه بقيع",
+      "ar": "زيارة أئمة البقيع",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "taqibat-dua-alwiya",
-  "title": "صحيفۂ علويه سے دعا",
+  "title": "تعقيب الفرائض من الصحيفة العلوية",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 40",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-dua-alwiya.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "صحيفۂ علويه سے دعا",
+      "ar": "تعقيب الفرائض من الصحيفة العلوية",
       "subtitle": "تعقيبات الصلاة"
     },
     {

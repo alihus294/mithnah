@@ -1,10 +1,10 @@
 {
   "id": "ziarat-qadr",
-  "title": "ليالي القدر ميں زيارت امام حسين",
+  "title": "زيارة الحسين في ليالي القدر",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 517–519",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-qadr.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "ليالي القدر ميں زيارت امام حسين",
+      "ar": "زيارة الحسين في ليالي القدر",
       "subtitle": "زيارات المعصومين"
     },
     {

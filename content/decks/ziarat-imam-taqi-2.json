@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-taqi-2",
-  "title": "امام محمد تقي  كي دوسري زيارت",
+  "title": "زيارة أخرى للإمام محمد الجواد",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 554–555",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-taqi-2.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام محمد تقي  كي دوسري زيارت",
+      "ar": "زيارة أخرى للإمام محمد الجواد",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-jamia-mulhiqat",
-  "title": "زيارت جامعه ائمه معصومين",
+  "title": "الزيارة الجامعة لأئمة المؤمنين",
   "subtitle": "ملحقات مفاتيح الجنان",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 630–636",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-mulhiqat.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت جامعه ائمه معصومين",
+      "ar": "الزيارة الجامعة لأئمة المؤمنين",
       "subtitle": "ملحقات مفاتيح الجنان"
     },
     {

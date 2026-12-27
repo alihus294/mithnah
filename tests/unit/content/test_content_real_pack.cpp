@@ -89,9 +89,9 @@ private slots:
         QCryptographicHash content(QCryptographicHash::Sha256);
         for (const auto& kv : shaById) content.addData((kv.first + QLatin1Char('\n') + kv.second + QLatin1Char('\n')).toUtf8());
         QCOMPARE(QString::fromLatin1(content.result().toHex()), p.contentSha256());
-        QCOMPARE(perKind[QStringLiteral("dua")], 542);
-        QCOMPARE(perKind[QStringLiteral("ziyarah")], 12);
-        QCOMPARE(perKind[QStringLiteral("taqib")], 6);
+        QCOMPARE(perKind[QStringLiteral("dua")], 426);
+        QCOMPARE(perKind[QStringLiteral("ziyarah")], 103);
+        QCOMPARE(perKind[QStringLiteral("taqib")], 31);
         QVERIFY(hiddenFile >= 1);
         // the whole point of the exercise, for the log
         int hidden = 0;

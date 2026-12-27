@@ -1,10 +1,10 @@
 {
   "id": "ziarat-hani-bin-urwah",
-  "title": "زيارت حضرت هانيؓ بن عروه",
+  "title": "زيارة هاني بن عروة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 476–477",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hani-bin-urwah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت هانيؓ بن عروه",
+      "ar": "زيارة هاني بن عروة",
       "subtitle": "زيارات المعصومين"
     },
     {

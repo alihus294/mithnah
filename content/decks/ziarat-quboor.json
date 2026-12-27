@@ -1,10 +1,10 @@
 {
   "id": "ziarat-quboor",
-  "title": "زيارت قبور مومنين",
+  "title": "زيارة قبور المؤمنين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 656–658",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-quboor.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت قبور مومنين",
+      "ar": "زيارة قبور المؤمنين",
       "subtitle": "زيارات المعصومين"
     },
     {

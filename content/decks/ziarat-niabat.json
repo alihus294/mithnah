@@ -1,10 +1,10 @@
 {
   "id": "ziarat-niabat",
-  "title": "آدابِ زيارت نيابت",
+  "title": "الزيارة بالنيابة عن الغير",
   "subtitle": "ملحقات مفاتيح الجنان",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 659–661",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-niabat.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "آدابِ زيارت نيابت",
+      "ar": "الزيارة بالنيابة عن الغير",
       "subtitle": "ملحقات مفاتيح الجنان"
     },
     {

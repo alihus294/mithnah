@@ -1,10 +1,10 @@
 {
   "id": "taqibat-fajr-2",
-  "title": "نماز فجر كي مخصوص تعقيبات",
+  "title": "التعقيبات الخاصة بفريضة الصبح",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 682–684",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-fajr-2.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز فجر كي مخصوص تعقيبات",
+      "ar": "التعقيبات الخاصة بفريضة الصبح",
       "subtitle": "باقيات الصالحات"
     },
     {

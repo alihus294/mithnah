@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ashoor-end",
-  "title": "زيارتِ آخرِ روزِ عاشور",
+  "title": "زيارة الحسين آخر نهار عاشوراء",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 359–360",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoor-end.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ آخرِ روزِ عاشور",
+      "ar": "زيارة الحسين آخر نهار عاشوراء",
       "subtitle": "الأعمال"
     },
     {

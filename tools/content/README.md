@@ -51,7 +51,8 @@ of the text) and EXTRA (words no book has there, taken away).
 * `hidden-decks.tsv` (input of the build): decks that are not offered to the reader after the audit of 2026-12-27 (duplicates, incomplete texts, texts that
   are not recited), each with its reason in plain Arabic. `migrate.py` sets `hidden:true` and writes the reason in `review.notes`; the pack index gives them the
   reason `incomplete`, as for the other decks hidden in the file (the reader accepts three reasons only). Delete the row to show the deck again.
-* `deck-titles.tsv` (input of the build): the Arabic title of a deck and the tab (`category`) it is on. The title goes to `title` and to the first slide.
+* `deck-titles.tsv` (input of the build): the Arabic title of a deck and the tab (`category`) it is on. The title goes to `title` and to the first slide, whose Latin line is
+  left out. `visible-titles.tsv` lists every title the reader sees; a test compares it with the decks, so a changed title must be read and listed again.
 * `text-sources.tsv` (input of the build): one row per deck. `classes` = MATCH, SPELLING, ERROR, INCOMPLETE, VARIANT, NOT_FOUND, WRONG_PLACE (all that
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.

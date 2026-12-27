@@ -1,10 +1,10 @@
 {
   "id": "fajr-to-sunrise-amaal",
-  "title": "اعمال مابين طلوعين",
+  "title": "أدعية ما بين الفجر وطلوع الشمس",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 666–667",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/fajr-to-sunrise-amaal.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "اعمال مابين طلوعين",
+      "ar": "أدعية ما بين الفجر وطلوع الشمس",
       "subtitle": "باقيات الصالحات"
     },
     {

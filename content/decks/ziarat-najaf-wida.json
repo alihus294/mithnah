@@ -1,10 +1,10 @@
 {
   "id": "ziarat-najaf-wida",
-  "title": "ذكر وداع اميرالمؤمنين",
+  "title": "وداع أمير المؤمنين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 435",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-najaf-wida.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "ذكر وداع اميرالمؤمنين",
+      "ar": "وداع أمير المؤمنين",
       "subtitle": "زيارات المعصومين"
     },
     {

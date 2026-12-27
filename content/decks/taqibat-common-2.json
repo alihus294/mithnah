@@ -1,10 +1,10 @@
 {
   "id": "taqibat-common-2",
-  "title": "مشتركه تعقيبات نماز",
+  "title": "التعقيبات العامة",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 673–680",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "مشتركه تعقيبات نماز",
+      "ar": "التعقيبات العامة",
       "subtitle": "باقيات الصالحات"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-hussain-head",
-  "title": "امام حسين كے سر كي زيارت",
+  "title": "زيارة رأس الحسين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 422",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-head.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام حسين كے سر كي زيارت",
+      "ar": "زيارة رأس الحسين",
       "subtitle": "زيارات المعصومين"
     },
     {

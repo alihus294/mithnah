@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imams-samara",
-  "title": "امام علي نقي و امام حسن عسكري كي زيارت",
+  "title": "زيارة الإمامين العسكريين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 584",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-samara.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام علي نقي و امام حسن عسكري كي زيارت",
+      "ar": "زيارة الإمامين العسكريين",
       "subtitle": "زيارات المعصومين"
     },
     {

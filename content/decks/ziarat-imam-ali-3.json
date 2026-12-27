@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-ali-3",
-  "title": "تيسري زيارت مطلقه",
+  "title": "زيارة أمير المؤمنين المطلقة الثالثة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 424–425",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-3.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تيسري زيارت مطلقه",
+      "ar": "زيارة أمير المؤمنين المطلقة الثالثة",
       "subtitle": "زيارات المعصومين"
     },
     {

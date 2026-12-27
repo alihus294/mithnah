@@ -1,10 +1,10 @@
 {
   "id": "dua-asrar-qudsiya",
-  "title": "اسرار قدسيه كي دعائيں",
+  "title": "دعاء الأسرار القدسية بعد الفرائض",
   "subtitle": "باقيات الصالحات",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 815–816",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-asrar-qudsiya.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "اسرار قدسيه كي دعائيں",
+      "ar": "دعاء الأسرار القدسية بعد الفرائض",
       "subtitle": "باقيات الصالحات"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-kazmain-wida",
-  "title": "زيارتِ وداعِ كاظمين",
+  "title": "وداع الكاظمين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 558–559",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-kazmain-wida.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ وداعِ كاظمين",
+      "ar": "وداع الكاظمين",
       "subtitle": "زيارات المعصومين"
     },
     {

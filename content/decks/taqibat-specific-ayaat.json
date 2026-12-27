@@ -1,10 +1,10 @@
 {
   "id": "taqibat-specific-ayaat",
-  "title": "سوره حمد اور مخصوص آيات كي تلاوت",
+  "title": "الفاتحة وآيات التعقيب",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-specific-ayaat.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "سوره حمد اور مخصوص آيات كي تلاوت",
+      "ar": "الفاتحة وآيات التعقيب",
       "subtitle": "تعقيبات الصلاة"
     },
     {

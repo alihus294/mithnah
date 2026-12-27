@@ -1,10 +1,10 @@
 {
   "id": "ziarat-aaleyasin",
-  "title": "زيارت آل يٰس",
+  "title": "زيارة آل ياسين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 598–600",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "hidden": true,
   "review": {
     "reviewed": false,
@@ -16,7 +16,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت آل يٰس",
+      "ar": "زيارة آل ياسين",
       "subtitle": "زيارات المعصومين"
     },
     {

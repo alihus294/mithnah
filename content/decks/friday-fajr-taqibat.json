@@ -1,10 +1,10 @@
 {
   "id": "friday-fajr-taqibat",
-  "title": "نماز فجر كي تعقيبات",
+  "title": "دعاء بعد صلاة الغداة يوم الجمعة",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 62",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-fajr-taqibat.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز فجر كي تعقيبات",
+      "ar": "دعاء بعد صلاة الغداة يوم الجمعة",
       "subtitle": "الأعمال"
     },
     {

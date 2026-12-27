@@ -1,10 +1,10 @@
 {
   "id": "ziarat-bibi-narjis",
-  "title": "والدۂ امام مهدي كي زيارت",
+  "title": "زيارة أم القائم",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 592–594",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-narjis.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "والدۂ امام مهدي كي زيارت",
+      "ar": "زيارة أم القائم",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-hussain-1",
-  "title": "پهلي زيارت مطلقه",
+  "title": "زيارة الحسين المطلقة الأولى",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 495–497",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-1.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "پهلي زيارت مطلقه",
+      "ar": "زيارة الحسين المطلقة الأولى",
       "subtitle": "زيارات المعصومين"
     },
     {

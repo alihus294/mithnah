@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imamzadah",
-  "title": "زيارت براء امام زادگان",
+  "title": "زيارة أبناء الأئمة",
   "subtitle": "ملحقات مفاتيح الجنان",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 655–656",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imamzadah.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت براء امام زادگان",
+      "ar": "زيارة أبناء الأئمة",
       "subtitle": "ملحقات مفاتيح الجنان"
     },
     {

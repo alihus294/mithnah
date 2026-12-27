@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imams-wida",
-  "title": "زيارت وداع ائمه طاهرين",
+  "title": "وداع الأئمة",
   "subtitle": "ملحقات مفاتيح الجنان",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 640–641",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-wida.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت وداع ائمه طاهرين",
+      "ar": "وداع الأئمة",
       "subtitle": "ملحقات مفاتيح الجنان"
     },
     {

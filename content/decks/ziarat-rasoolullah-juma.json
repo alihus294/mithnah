@@ -1,10 +1,10 @@
 {
   "id": "ziarat-rasoolullah-juma",
-  "title": "زيارت رسولِ خدا و معصومين روز جمعه",
+  "title": "زيارة الحجج الطاهرين يوم الجمعة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 397",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-rasoolullah-juma.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت رسولِ خدا و معصومين روز جمعه",
+      "ar": "زيارة الحجج الطاهرين يوم الجمعة",
       "subtitle": "زيارات المعصومين"
     },
     {

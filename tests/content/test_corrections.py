@@ -6,6 +6,7 @@ import unicodedata
 import unittest
 
 import _path  # noqa: F401
+import autohide
 import corrections as C
 import deckio as D
 import migrate
@@ -139,7 +140,8 @@ class CommittedDecksTests(unittest.TestCase):
             left = list(new["slides"])
             if old["id"] in t.titles:
                 self.assertEqual(left[0]["ar"], title["after"])
-                left[0] = dict(left[0], ar=old["slides"][0]["ar"])
+                self.assertNotIn("latin", left[0])
+                left[0] = {k: v for k, v in {**left[0], "ar": old["slides"][0]["ar"], "latin": old["slides"][0].get("latin")}.items() if v is not None}
             for i, b in enumerate(old["slides"]):
                 ops = {r["op"]: r for r in srows[i] if r["op"] != "insert"}
                 if "drop" not in ops:
@@ -174,6 +176,43 @@ class HiddenDecksTests(unittest.TestCase):
     def test_decks_that_wait_for_the_owner_stay_visible(self):
         for did in ("eidfitr-khutba1", "eidfitr-khutba2", "safar-day3", "ramadan-night19", "toilet-adaab"):
             self.assertNotIn("hidden", D.load_deck(D.DECKS_DIR / (did + ".json")), did)
+
+
+# The letters of Arabic, its marks, digits and punctuation, and the ligature of the blessing. No Persian or Urdu letter, no Latin one.
+ARABIC_ONLY = re.compile("[\u0621-\u063A\u0641-\u0652\u0670\u0660-\u0669\uFDFA0-9 \n.:()\u060C\u061B\u061F\u00AB\u00BB\u2014!-]*")
+
+
+class TitlesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t = C.load()
+        cls.visible = [d for d in map(D.load_deck, D.deck_files(D.DECKS_DIR)) if not autohide.visibility(d)[0]]
+
+    def test_every_visible_title_is_the_reviewed_one(self):
+        """content/review/visible-titles.tsv is the list a person read; a title that changes without that list fails here."""
+        listed = C.read_table("visible-titles.tsv", ["deck", "title"])
+        self.assertEqual([(r["deck"], r["title"]) for r in listed], sorted((d["id"], d["title"]) for d in self.visible))
+        self.assertEqual({d["id"] for d in self.visible} - set(self.t.titles), set())
+        for d in self.visible:
+            self.assertEqual(d["slides"][0]["ar"], d["title"])
+
+    def test_no_two_visible_decks_have_one_title(self):
+        self.assertEqual(len({d["title"] for d in self.visible}), len(self.visible))
+
+    def test_titles_and_section_headings_hold_only_arabic_letters(self):
+        seen = 0
+        for d in self.visible:
+            texts = [d["title"], d.get("subtitle", ""), d.get("occasion", "")]
+            for s in d["slides"]:
+                texts += [s.get("heading", ""), s.get("subtitle", ""), s.get("latin", "")] + ([s["ar"]] if s["kind"] in ("title", "section") else [])
+            for x in texts:
+                seen += 1
+                self.assertRegex(x, "^(?:%s)$" % ARABIC_ONLY.pattern, d["id"])
+        self.assertGreater(seen, 1000)
+
+    def test_the_check_of_letters_refuses_persian_urdu_and_latin(self):
+        for x in ("دعای کمیل", "نماز ظہر", "ٹ", "Ziyarat", "گ"):
+            self.assertIsNone(ARABIC_ONLY.fullmatch(x), x)
 
 
 class ApplyTests(unittest.TestCase):

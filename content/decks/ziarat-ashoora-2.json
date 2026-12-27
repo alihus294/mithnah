@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ashoora-2",
-  "title": "زيارت عاشورا غير معروف",
+  "title": "زيارة عاشوراء غير المعروفة",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 538–541",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ashoora-2.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت عاشورا غير معروف",
+      "ar": "زيارة عاشوراء غير المعروفة",
       "subtitle": "الأعمال"
     },
     {

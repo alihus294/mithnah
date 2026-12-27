@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-ali-6",
-  "title": "چهٹي زيارت مطلقه",
+  "title": "زيارة أمير المؤمنين المطلقة السادسة",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 427–430",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-6.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "چهٹي زيارت مطلقه",
+      "ar": "زيارة أمير المؤمنين المطلقة السادسة",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-hujjat-3",
-  "title": "تيسري زيارت",
+  "title": "زيارة القائم: السلام على الحق الجديد",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 604–606",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hujjat-3.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تيسري زيارت",
+      "ar": "زيارة القائم: السلام على الحق الجديد",
       "subtitle": "زيارات المعصومين"
     },
     {

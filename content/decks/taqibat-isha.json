@@ -1,10 +1,10 @@
 {
   "id": "taqibat-isha",
-  "title": "نماز عشاء",
+  "title": "تعقيب صلاة العشاء",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 45",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-isha.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز عشاء",
+      "ar": "تعقيب صلاة العشاء",
       "subtitle": "تعقيبات الصلاة"
     },
     {

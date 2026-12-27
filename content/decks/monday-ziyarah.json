@@ -1,10 +1,10 @@
 {
   "id": "monday-ziyarah",
-  "title": "زيارة يوم الاثنين للإمامين الحسن والحسين ع",
+  "title": "زيارة الحسن والحسين يوم الاثنين",
   "subtitle": "زيارة الإمام الحسن والإمام الحسين عليهما السلام يوم الاثنين",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 89–90",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/monday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم الاثنين",
+      "ar": "زيارة الحسن والحسين يوم الاثنين",
       "subtitle": "للإمام الحسن والإمام الحسين ع"
     },
     {

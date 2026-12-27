@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-taqi-3",
-  "title": "امام محمد تقي  كي ايك اور مخصوص زيارت",
+  "title": "زيارة الإمام الجواد المختصة به",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 555",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-taqi-3.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام محمد تقي  كي ايك اور مخصوص زيارت",
+      "ar": "زيارة الإمام الجواد المختصة به",
       "subtitle": "زيارات المعصومين"
     },
     {

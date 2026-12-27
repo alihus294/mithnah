@@ -1,10 +1,10 @@
 {
   "id": "ziarat-hamza-uhud",
-  "title": "زيارت حضرت حمزه احد ميں",
+  "title": "زيارة حمزة في أحد",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 404–406",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hamza-uhud.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت حمزه احد ميں",
+      "ar": "زيارة حمزة في أحد",
       "subtitle": "زيارات المعصومين"
     },
     {

@@ -1,10 +1,10 @@
 {
   "id": "ziarat-shah-abdul-azeem",
-  "title": "زيارت شاه عبدالعظيم",
+  "title": "زيارة عبد العظيم الحسني",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 653–654",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-shah-abdul-azeem.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت شاه عبدالعظيم",
+      "ar": "زيارة عبد العظيم الحسني",
       "subtitle": "زيارات المعصومين"
     },
     {

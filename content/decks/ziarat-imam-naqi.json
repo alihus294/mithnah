@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-naqi",
-  "title": "امام علي نقي  كي زيارت",
+  "title": "زيارة الإمام الهادي",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 585–588",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-naqi.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام علي نقي  كي زيارت",
+      "ar": "زيارة الإمام الهادي",
       "subtitle": "زيارات المعصومين"
     },
     {

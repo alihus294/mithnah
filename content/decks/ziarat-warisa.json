@@ -1,10 +1,10 @@
 {
   "id": "ziarat-warisa",
-  "title": "زيارت وارثه",
+  "title": "زيارة وارث مع الاستئذان وآدابها",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 500–503",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-warisa.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت وارثه",
+      "ar": "زيارة وارث مع الاستئذان وآدابها",
       "subtitle": "زيارات المعصومين"
     },
     {

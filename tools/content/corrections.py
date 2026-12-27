@@ -154,5 +154,7 @@ def apply(deck, tables):
         if title["before"] != deck["title"]:
             raise SystemExit("title row does not match the deck: %s has %r, the table says %r" % (deck["id"], deck["title"], title["before"]))
         res["title"] = title["after"]
-        res["slides"] = [collections.OrderedDict(res["slides"][0], ar=title["after"])] + res["slides"][1:]
+        first = collections.OrderedDict(res["slides"][0], ar=title["after"])
+        first.pop("latin", None)   # the title in Latin letters: the library shows Arabic only
+        res["slides"] = [first] + res["slides"][1:]
     return res, len(rows) + len(srows)

@@ -1,10 +1,10 @@
 {
   "id": "jamadi-sani-day3",
-  "title": "تيسري جمادي الثاني كا دن",
+  "title": "زيارة الزهراء يوم وفاتها",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 365",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/jamadi-sani-day3.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "تيسري جمادي الثاني كا دن",
+      "ar": "زيارة الزهراء يوم وفاتها",
       "subtitle": "الأعمال"
     },
     {

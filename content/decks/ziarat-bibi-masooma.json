@@ -1,10 +1,10 @@
 {
   "id": "ziarat-bibi-masooma",
-  "title": "زيارت معصومۂ قم سلام الله عليها",
+  "title": "زيارة السيدة المعصومة في قم",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 650–652",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-masooma.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت معصومۂ قم سلام الله عليها",
+      "ar": "زيارة السيدة المعصومة في قم",
       "subtitle": "زيارات المعصومين"
     },
     {

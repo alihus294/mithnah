@@ -1,10 +1,10 @@
 {
   "id": "ziarat-muslim-bin-aqeel",
-  "title": "زيارت حضرت مسلم بن عقيل",
+  "title": "زيارة مسلم بن عقيل",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 474–476",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-muslim-bin-aqeel.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت حضرت مسلم بن عقيل",
+      "ar": "زيارة مسلم بن عقيل",
       "subtitle": "زيارات المعصومين"
     },
     {

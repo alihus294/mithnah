@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-kazim-2",
-  "title": "امام موسٰي كاظم  كي ايك اور زيارت",
+  "title": "زيارة أخرى للإمام موسى الكاظم",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 551–552",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-kazim-2.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "امام موسٰي كاظم  كي ايك اور زيارت",
+      "ar": "زيارة أخرى للإمام موسى الكاظم",
       "subtitle": "زيارات المعصومين"
     },
     {

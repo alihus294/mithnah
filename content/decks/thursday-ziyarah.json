@@ -1,10 +1,10 @@
 {
   "id": "thursday-ziyarah",
-  "title": "زيارة يوم الخميس للإمام الحسن العسكري ع",
+  "title": "زيارة الإمام العسكري يوم الخميس",
   "subtitle": "زيارة الإمام الحسن العسكري عليه السلام يوم الخميس",
   "source": "مفاتيح الجنان، أعمال أيام الأسبوع، طبعة الأعلمي، ص 92",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/thursday-ziyarah.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارة يوم الخميس",
+      "ar": "زيارة الإمام العسكري يوم الخميس",
       "subtitle": "للإمام الحسن العسكري عليه السلام"
     },
     {

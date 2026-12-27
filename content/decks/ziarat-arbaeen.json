@@ -1,10 +1,10 @@
 {
   "id": "ziarat-arbaeen",
-  "title": "زيارتِ روزِ اربعين",
+  "title": "زيارة الأربعين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 541–542",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-arbaeen.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ روزِ اربعين",
+      "ar": "زيارة الأربعين",
       "subtitle": "زيارات المعصومين"
     },
     {

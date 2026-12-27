@@ -1,10 +1,10 @@
 {
   "id": "taqibat-after-salam",
-  "title": "سلام پهيرنے كے بعد كي دعائيں",
+  "title": "أدعية بعد التسليم من الصلاة",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 38–39",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-after-salam.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "سلام پهيرنے كے بعد كي دعائيں",
+      "ar": "أدعية بعد التسليم من الصلاة",
       "subtitle": "تعقيبات الصلاة"
     },
     {

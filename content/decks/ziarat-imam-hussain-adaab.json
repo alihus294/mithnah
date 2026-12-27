@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-hussain-adaab",
-  "title": "زيارت امام حسين كے آداب",
+  "title": "أدعية الخروج لزيارة الحسين",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 488–489",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-adaab.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارت امام حسين كے آداب",
+      "ar": "أدعية الخروج لزيارة الحسين",
       "subtitle": "زيارات المعصومين"
     },
     {

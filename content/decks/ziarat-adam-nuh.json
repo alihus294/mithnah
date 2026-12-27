@@ -1,10 +1,10 @@
 {
   "id": "ziarat-adam-nuh",
-  "title": "نماز و زيارت آدم و نوح",
+  "title": "زيارة آدم ونوح",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 419–420",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-adam-nuh.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "نماز و زيارت آدم و نوح",
+      "ar": "زيارة آدم ونوح",
       "subtitle": "زيارات المعصومين"
     },
     {

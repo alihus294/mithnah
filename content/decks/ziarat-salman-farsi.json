@@ -1,10 +1,10 @@
 {
   "id": "ziarat-salman-farsi",
-  "title": "حضرت سلمان فارسيؓ كي زيارت",
+  "title": "زيارة سلمان",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 567–569",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-salman-farsi.json",
@@ -13,7 +13,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "حضرت سلمان فارسيؓ كي زيارت",
+      "ar": "زيارة سلمان",
       "subtitle": "زيارات المعصومين"
     },
     {

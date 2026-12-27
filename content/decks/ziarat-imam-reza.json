@@ -1,10 +1,10 @@
 {
   "id": "ziarat-imam-reza",
-  "title": "كيفيتِ زيارتِ امام علي رضا",
+  "title": "زيارة الإمام الرضا",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 572–576",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-reza.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "كيفيتِ زيارتِ امام علي رضا",
+      "ar": "زيارة الإمام الرضا",
       "subtitle": "زيارات المعصومين"
     },
     {

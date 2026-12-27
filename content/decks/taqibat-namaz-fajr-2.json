@@ -1,10 +1,10 @@
 {
   "id": "taqibat-namaz-fajr-2",
-  "title": "مزيد تعقيبات نماز صبح",
+  "title": "دعاء بعد فريضة الفجر عشر مرات",
   "subtitle": "تعقيبات الصلاة",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 46–47",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "taqib",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-namaz-fajr-2.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "مزيد تعقيبات نماز صبح",
+      "ar": "دعاء بعد فريضة الفجر عشر مرات",
       "subtitle": "تعقيبات الصلاة"
     },
     {

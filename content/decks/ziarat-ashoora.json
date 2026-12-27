@@ -1,10 +1,10 @@
 {
   "id": "ziarat-ashoora",
-  "title": "زيارتِ يوم عاشورا",
+  "title": "زيارة عاشوراء",
   "subtitle": "الأعمال",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 529–532",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "hidden": true,
   "review": {
     "reviewed": false,
@@ -16,7 +16,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "زيارتِ يوم عاشورا",
+      "ar": "زيارة عاشوراء",
       "subtitle": "الأعمال"
     },
     {

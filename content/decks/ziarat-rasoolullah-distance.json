@@ -1,10 +1,10 @@
 {
   "id": "ziarat-rasoolullah-distance",
-  "title": "رسول خدا كي دور سے پڑهنے كي زيارت",
+  "title": "زيارة النبي من البعد",
   "subtitle": "زيارات المعصومين",
   "source": "مفاتيح الجنان، طبعة الأعلمي، ص 391–396",
   "fiqh": "shia",
-  "category": "dua",
+  "category": "ziyarah",
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-rasoolullah-distance.json",
@@ -15,7 +15,7 @@
   "slides": [
     {
       "kind": "title",
-      "ar": "رسول خدا كي دور سے پڑهنے كي زيارت",
+      "ar": "زيارة النبي من البعد",
       "subtitle": "زيارات المعصومين"
     },
     {
