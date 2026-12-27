@@ -9,8 +9,10 @@
 // Keys (offered by the router when no text field and no focused control has the keyboard; also what help prints):
 //   Left, PageDown, Space   next        Right, PageUp   previous        Home   back to the first rakah (two presses)        End   to the tasbih
 //   Esc closes (requestClose -> AppState); F5 (shell) toggles.
-// Chrome (presets, mode, imam, prev/next/reset, close top left where the clock is otherwise) shows on mouse or touch activity and hides after 10 s; it stays while the imam list is
-// open. Going back to the first rakah takes two presses, by its button or by Home: the first arms it, the second acts, and any other press disarms it.
+// Chrome (presets, mode, imam, prev/next/reset, close top left where the clock is otherwise) shows on a click or a touch only and hides 6 s after the last one; it stays
+// while the imam list is open (ruling 901: the worshippers see no buttons). The screen opens without it, by F5, the menu or the phone, and moving the mouse and the keys show none.
+// Going back to the first rakah takes two presses, by its button or by Home: the first arms it, the second acts, and any other press disarms it, as do 6 s without one.
+// Home shows nothing: the armed words are seen only while the buttons are.
 // Everything on it is mouse-only (Qt::NoFocus), so a control can never own Space or the arrows (old defect 3: after choosing an imam the
 // <select> kept focus and ate the arrow keys).
 #pragma once
@@ -34,7 +36,7 @@
 
 namespace mithnah::tracker {
 
-inline constexpr int kChromeHideMs = 10000;
+inline constexpr int kChromeHideMs = 6000;
 /// The second press of «إعادة» counts from here on: a double click must not send the count back.
 inline constexpr int kResetGuardMs = 1000;
 
@@ -96,7 +98,6 @@ public:
 
 protected:
     void paintEvent(QPaintEvent*) override;
-    void mouseMoveEvent(QMouseEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 
@@ -121,7 +122,7 @@ private:
     shell::KeyMap keys_;
     QTimer chromeTimer_;
     wall::CornerClock clock_{[this] { update(); }};
-    bool chromeVisible_ = true;
+    bool chromeVisible_ = false;
     bool resetArmed_ = false;   ///< «إعادة» was pressed once
     QElapsedTimer resetArmedAt_;
     void widenImamList();   ///< the open list is as wide as its longest name, however narrow the closed one

@@ -1,11 +1,13 @@
 // The tracker screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QComboBox>
 #include <QFile>
 #include <QFontMetricsF>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QTest>
 
 #include "fonts/font_set.h"
@@ -65,10 +67,8 @@ class TestTrackerUi : public QObject {
         waitForTheSecondPress();
         f.key(Qt::Key_Home);
     }
-    void wake() {
-        QTest::mouseMove(ov(), QPoint(5, 5));
-        QTest::mouseMove(ov(), QPoint(9, 9));
-    }
+    /// A click where no button ever stands: it shows the buttons, or starts their six seconds again.
+    void reveal() { QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(5, 5)); }
 
 private slots:
     void init() {
@@ -169,7 +169,7 @@ private slots:
         startWall();
         openTracker();
         st().trackerSelectPrayer(Prayer::Asr);
-        wake();
+        reveal();
         click(ov()->modeRect());
         QVERIFY(snap().displayOnly);
         QCOMPARE(ov()->screen(), TrackerOverlay::Screen::DisplayOnly);
@@ -199,7 +199,7 @@ private slots:
     void presetButtonsSelectThePrayer() {
         startWall();
         openTracker();
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Fajr));
         QCOMPARE(snap().rakahs, 2);
         QCOMPARE(*snap().prayer, Prayer::Fajr);
@@ -213,20 +213,20 @@ private slots:
     void clickingTheChosenPrayerKeepsTheCount() {
         startWall();
         openTracker();
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Dhuhr));
         f.key(Qt::Key_Left);
         f.key(Qt::Key_Left);
         QCOMPARE(snap().rakah, 3);
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Dhuhr));
         QCOMPARE(*snap().prayer, Prayer::Dhuhr);
         QCOMPARE(snap().rakah, 3);
         f.key(Qt::Key_End);   // the tasbih after the prayer is kept too
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Dhuhr));
         QCOMPARE(snap().phase, Phase::Tasbih);
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Asr));   // another prayer still starts from its first rakah
         QCOMPARE(*snap().prayer, Prayer::Asr);
         QCOMPARE(snap().phase, Phase::Rakah);
@@ -240,7 +240,7 @@ private slots:
         f.clock.advanceMs(86400LL * 1000);                          // Friday
         QVERIFY(ov()->shownPresets().contains(Prayer::Jumuah));
         QCOMPARE(ov()->shownPresets().size(), 6);
-        wake();
+        reveal();
         click(ov()->presetRect(Prayer::Jumuah));
         QCOMPARE(snap().rakahs, 2);
         QCOMPARE(*snap().prayer, Prayer::Jumuah);
@@ -252,8 +252,10 @@ private slots:
     void imamPickIsSavedAndLeftStillSteps() {
         startWall();
         openTracker();
+        reveal();
         QVERIFY(!ov()->imamRosterEmpty());
         QComboBox* c = ov()->imamCombo();
+        QVERIFY(c->isVisible());
         QCOMPARE(c->count(), 3);   // placeholder + two names
         QCOMPARE(c->itemText(0), tracker::strings::imamPlaceholder());
         QCOMPARE(c->focusPolicy(), Qt::NoFocus);
@@ -295,6 +297,7 @@ private slots:
         openTracker();
         for (const char* size : {"large", "x-large"}) {
             f.rt->host().theme.setTextSize(QString::fromLatin1(size));
+            reveal();
             QComboBox* c = ov()->imamCombo();
             const double need = QFontMetricsF(c->view()->font()).horizontalAdvance(name);
             c->showPopup();
@@ -309,6 +312,7 @@ private slots:
                     c.imamName.clear();
                 }).ok());
         openTracker();
+        reveal();
         QVERIFY(ov()->imamRosterEmpty());
         QVERIFY(!ov()->imamCombo()->isVisible());
         ov()->grab();
@@ -321,27 +325,108 @@ private slots:
     }
 
     // --- chrome -------------------------------------------------------------------------------------------------------------------------------
-    void chromeHidesAfterTenSecondsAndFirstTouchOnlyRevealsIt() {
+    void theCounterOpensWithoutButtons_data() {   // ruling 901
+        QTest::addColumn<QString>("by");
+        QTest::newRow("F5") << QStringLiteral("f5");
+        QTest::newRow("the menu") << QStringLiteral("menu");
+        QTest::newRow("a phone") << QStringLiteral("phone");
+    }
+    void theCounterOpensWithoutButtons() {
+        QFETCH(QString, by);
+        startWall();
+        if (by == QLatin1String("f5")) f.key(Qt::Key_F5);
+        else if (by == QLatin1String("menu")) f.ov().open(QString::fromLatin1(shell::ids::kTracker));
+        else st().trackerOpen();
+        QVERIFY(ov());
+        QVERIFY(!ov()->chromeVisible());
+        QVERIFY(!ov()->imamCombo()->isVisible());
+        QVERIFY(ov()->closeRect().isNull() && ov()->modeRect().isNull() && ov()->resetRect().isNull());
+        QVERIFY(ov()->prevRect().isNull() && ov()->nextRect().isNull());
+    }
+
+    void movingTheMouseShowsNothing() {
         startWall();
         openTracker();
-        QCOMPARE(ov()->chromeTimeoutMs(), 10000);
-        QVERIFY(ov()->chromeVisible());
-        QVERIFY(ov()->imamCombo()->isVisible());
-        ov()->chromeTimedOut();
+        QTest::mouseMove(ov(), QPoint(5, 5));
+        QTest::mouseMove(ov(), QPoint(9, 9));
+        QMouseEvent move(QEvent::MouseMove, QPointF(300, 300), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(ov(), &move);
         QVERIFY(!ov()->chromeVisible());
         QVERIFY(!ov()->imamCombo()->isVisible());
         QVERIFY(ov()->nextRect().isNull());
-        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(50, 600));   // reveals only
+    }
+
+    void theKeyboardDrivesTheCounterWithoutShowingButtons() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        for (int k : {Qt::Key_Left, Qt::Key_Space, Qt::Key_Right, Qt::Key_End, Qt::Key_Right}) {
+            f.key(k);
+            QVERIFY(!ov()->chromeVisible());
+        }
+        QCOMPARE(snap().rakah, 4);
+        f.key(Qt::Key_Home);
+        QVERIFY(ov()->resetArmed());
+        QVERIFY(!ov()->chromeVisible());
+        waitForTheSecondPress();
+        f.key(Qt::Key_Home);
+        QCOMPARE(snap().rakah, 1);
+        QVERIFY(!ov()->chromeVisible());
+        QVERIFY(!ov()->imamCombo()->isVisible());
+    }
+
+    /// The real timer, not a call of the test: six seconds after the last click, and every click starts them again.
+    void aClickShowsTheButtonsForSixSeconds() {
+        startWall();
+        openTracker();
+        QCOMPARE(ov()->chromeTimeoutMs(), 6000);
+        reveal();
+        QVERIFY(ov()->chromeVisible());
+        QVERIFY(ov()->imamCombo()->isVisible());
+        QVERIFY(!ov()->nextRect().isNull());
+        QTest::qWait(3000);
+        reveal();
+        QTest::qWait(4000);   // seven seconds after the first click, four after the second
+        QVERIFY(ov()->chromeVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!ov()->chromeVisible(), 4000);
+        QVERIFY(!ov()->imamCombo()->isVisible());
+        QVERIFY(ov()->nextRect().isNull());
+    }
+
+    void theFirstClickOnlyShowsAndTheSecondPresses() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        reveal();
+        const QRect next = ov()->nextRect();
+        ov()->chromeTimedOut();
+        click(next);
         QVERIFY(ov()->chromeVisible());
         QCOMPARE(snap().rakah, 1);
-        // keys work with the chrome hidden
-        ov()->chromeTimedOut();
+        click(next);
+        QCOMPARE(snap().rakah, 2);
+    }
+
+    /// Home shows no button, so its arming must end by itself, and a click that only brings the buttons ends it too.
+    void whatHomeArmsDoesNotOutliveTheChromeTime() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
         f.key(Qt::Key_Left);
+        f.key(Qt::Key_Home);
+        QVERIFY(ov()->resetArmed());
+        QTRY_VERIFY_WITH_TIMEOUT(!ov()->resetArmed(), ov()->chromeTimeoutMs() + 2000);
+        f.key(Qt::Key_Home);   // the first press again, not the second
+        QCOMPARE(snap().rakah, 2);
+        QVERIFY(ov()->resetArmed());
+        reveal();
+        QVERIFY(!ov()->resetArmed());
         QCOMPARE(snap().rakah, 2);
     }
     void theCloseControlIsTheWordNotACross() {   // ruling 111: one style on every screen
         startWall();
         openTracker();
+        reveal();
         const QRect r = ov()->closeRect();
         QVERIFY2(r.width() > r.height(), "a button wide enough for the word, not a square for a cross");
         QCOMPARE(tracker::strings::close(), QStringLiteral("إغلاق"));
@@ -359,6 +444,7 @@ private slots:
         openTracker();
         qint64 now = 0;
         f.ov().setIdleClock([&] { return now; });
+        reveal();
         click(ov()->nextRect());   // input at 0
         now = 2 * 60 * 60 * 1000 + 59 * 60 * 1000;
         f.ov().idleCheck();
@@ -373,6 +459,7 @@ private slots:
         startWall();
         st().trackerSetRakahs(4);
         openTracker();
+        reveal();
         click(ov()->nextRect());
         click(ov()->nextRect());
         QCOMPARE(snap().rakah, 3);
@@ -394,6 +481,7 @@ private slots:
         openTracker();
         f.key(Qt::Key_Left);
         f.key(Qt::Key_Left);
+        reveal();
         click(ov()->resetRect());
         QVERIFY(ov()->resetArmed());
         QCOMPARE(snap().rakah, 3);
@@ -424,9 +512,9 @@ private slots:
         QVERIFY(!ov()->resetArmed());
         QCOMPARE(snap().rakah, 2);
 
-        // Home is the same button: it shows itself armed, and a held one is one press
+        // Home is the same button: it arms without showing anything, and a held one is one press
         f.sendKey(QEvent::KeyPress, Qt::Key_Home, false);
-        QVERIFY(ov()->chromeVisible());
+        QVERIFY(!ov()->chromeVisible());
         QVERIFY(ov()->resetArmed());
         waitForTheSecondPress();
         f.repeatKey(Qt::Key_Home);
@@ -442,7 +530,7 @@ private slots:
         openTracker();
         for (const char* size : {"normal", "large", "x-large"}) {
             QVERIFY(f.rt->config().update([&](config::Config& c) { c.textSize = QLatin1String(size); }).ok());
-            wake();
+            reveal();
             const QRect next = ov()->nextRect(), prev = ov()->prevRect(), imam = ov()->imamCombo()->geometry(), reset = ov()->resetRect(), mode = ov()->modeRect();
             QVERIFY2(next.right() < prev.left() && prev.right() < imam.left() && imam.right() < reset.left() && reset.right() < mode.left(), size);
             const int px = static_cast<int>(f.rt->theme().metrics(ov()->size()).textPx(theme::type::kBody));
