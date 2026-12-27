@@ -10,7 +10,6 @@
     "source": "src/main/shia-content/data/ahd.json",
     "notes": [
       "migrate.py: 92 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 6 occurrences, see content/review/yeh-review.tsv",
       "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
@@ -82,7 +81,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا حَيُّ لَا اِلٰهَ اِلَّا ٲَنْتَ۔"
+      "ar": "يَا حَيُّ لَا إِلَٰهَ إِلَّا أَنْتَ."
     },
     {
       "kind": "text",
@@ -206,7 +205,7 @@
     },
     {
       "kind": "text",
-      "ar": "ظَهَرَ الْفَسَادُ فِی الْبَرِّ وَالْبَحْرِ بِمَا كَسَبَتْ ٲَیْدِی النَّاسِ"
+      "ar": "ظَهَرَ الْفَسَادُ فِي الْبَرِّ وَالْبَحْرِ بِمَا كَسَبَتْ أَيْدِي النَّاسِ"
     },
     {
       "kind": "text",
@@ -270,7 +269,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّهُمْ یَرَوْنَهٗ بَعِیْدًا وَنَرَاهُ قَرِیْبًا"
+      "ar": "إِنَّهُمْ يَرَوْنَهُ بَعِيدًا وَنَرَاهُ قَرِيبًا"
     },
     {
       "kind": "text",

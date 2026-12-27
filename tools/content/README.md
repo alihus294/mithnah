@@ -9,7 +9,7 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 | Tool | What it does |
 |---|---|
 | `migrate.py` | Legacy decks -> `content/decks/*.json` and the three review lists. Idempotent: a second run changes nothing. `--check` writes nothing and compares. Refuses to overwrite decks marked `reviewed:true` unless `--force`. Prints the codepoint histogram before/after. |
-| `validate.py DIR [--expect N] [--write-reviews] [--check-reviews]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1). Prints the auto-hidden decks with their number of sites (rulings 1-2). Exit 0 = valid. `--write-reviews` rewrites the two derived review lists, `--check-reviews` fails when they are stale. |
+| `validate.py DIR [--expect N] [--write-reviews] [--check-reviews]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1, no word of a visible deck that begins with a combining mark). Prints the auto-hidden decks with their number of sites (rulings 1-2). Exit 0 = valid. `--write-reviews` rewrites the two derived review lists, `--check-reviews` fails when they are stale. |
 | `corrections.py` | Applies the word corrections of `content/review/text-corrections.tsv`, the whole-slide changes of `text-slides.tsv` and the citations of `text-sources.tsv` (called by `migrate.py`). A row whose old words are not at its place stops the build. |
 | `autohide.py` | The auto-hide rule: a digit directly followed by an Arabic combining mark (a) or directly before U+06DD (b) hides the deck with reason `pending-quran-text-review`. Evaluated from the text at validate and pack time; deck files are never edited. |
 | `reviews.py` | Derives `pending-quran-text-review.tsv` and `nonarabic-letters-review.tsv` from the decks. |
@@ -54,10 +54,11 @@ of the text) and EXTRA (words no book has there, taken away).
   reason `incomplete`, as for the other decks hidden in the file (the reader accepts three reasons only). Delete the row to show the deck again.
 * `deck-titles.tsv` (input of the build): the Arabic title of a deck and the tab (`category`) it is on. The title goes to `title` and to the first slide, whose Latin line is
   left out. `visible-titles.tsv` lists every title the reader sees; a test compares it with the decks, so a changed title must be read and listed again.
-* `letters-yeh.tsv`, `letters-sites.tsv`, `letters-kept.tsv` (inputs of the build), `letters-open.tsv` (record): the Arabic letter shapes of the visible decks
-  (`letters.py`, rules in its docstring). Only the shape of a letter changes, never a letter; passages of the Quran of four words and more stay exactly as typed
-  (`letters-kept.tsv`) until they are taken whole from the Quran file. Slides and words count the finished deck, so a new row in `text-slides.tsv` or
-  `text-corrections.tsv` for a deck may stop the build here until these rows are moved.
+* `letters-yeh.tsv`, `letters-sites.tsv`, `letters-quran.tsv` (inputs of the build), `letters-open.tsv` (record): the Arabic letter shapes of the visible decks
+  (`letters.py`, rules in its docstring). Only the shape of a letter changes, never a letter. A quotation of the Quran is taken whole from the Quran file
+  (`letters-quran.tsv`, with its sura and verse), without the pause marks; commas inside it go, a stop at its end stays. Where the deck gives a word of the verse
+  another case ending because its own sentence asks for it, only the letter shapes change. Slides and words count the finished deck, so a new row in
+  `text-slides.tsv` or `text-corrections.tsv` for a deck may stop the build here until these rows are moved.
 * `text-sources.tsv` (input of the build): one row per deck. `classes` = MATCH, SPELLING, ERROR, INCOMPLETE, VARIANT, NOT_FOUND, WRONG_PLACE (all that
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.
@@ -68,7 +69,7 @@ of the text) and EXTRA (words no book has there, taken away).
   (yes = no Arabic letter follows, skipping marks and tatweel; only these can be ى instead of ي), 12 characters before and after,
   empty `decision` column for the reviewer.
 * `pending-quran-text-review.tsv` (derived, `reviews.py`): every site of the auto-hide rule, one row per site: deck, category, slide, field, offset (code points), pattern (`a` digit + combining mark, `b` digit + U+06DD), digits, `follow_cp` (the marks or U+06DD that follow), context, empty `decision`. 17 decks, 264 sites. The 17 decks are hidden until a reviewer decides; the decks are not edited.
-* `nonarabic-letters-review.tsv` (derived): per deck and per letter U+0672, U+06D2, U+06BA, U+06D4, U+06CC: count, what search folds it to, how many are in title fields, word-final count (U+06CC), first site with context, deck state (`visible` or the hide reason). The counts are what `letters.py` leaves (hidden decks, kept Quran passages, open words); the letters are folded for search only (ruling 4).
+* `nonarabic-letters-review.tsv` (derived): per deck and per letter U+0672, U+06D2, U+06BA, U+06D4, U+06CC: count, what search folds it to, how many are in title fields, word-final count (U+06CC), first site with context, deck state (`visible` or the hide reason). The counts are what `letters.py` leaves (hidden decks only); the letters are folded for search only (ruling 4).
 * `incomplete.tsv`: decks whose last text ends in U+2026 or are known stubs (`hidden=yes`), plus decks whose last slide ends in a
   run of 3+ dots (`hidden=no`, for the director to decide).
 

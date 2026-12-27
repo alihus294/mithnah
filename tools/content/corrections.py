@@ -88,7 +88,7 @@ def load_letters():
             out.setdefault(r["deck"], []).append(r)
         return out
     return letters.Letters({r["before"]: r["after"] for r in read_table("letters-yeh.tsv", letters.YEH_HEADER)},
-                           places("letters-sites.tsv", letters.SITES_HEADER), places("letters-kept.tsv", letters.KEPT_HEADER))
+                           places("letters-sites.tsv", letters.SITES_HEADER), places("letters-quran.tsv", letters.QURAN_HEADER))
 
 
 def correct_text(text, rows):
