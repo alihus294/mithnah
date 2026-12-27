@@ -1,6 +1,6 @@
 """The corrections of the prayer texts against the printed books: the only hand-decided text changes of the library.
 
-Five tables of content/review, all applied by migrate.py on every rebuild:
+Tables of content/review (and those of letters.py), all applied by migrate.py on every rebuild:
   text-corrections.tsv  one row per change: deck, slide, word (index into slide["ar"].split(), counted in the UNCORRECTED text),
                         before, after, class, reason, witnesses (book, page and the words as printed there).
   text-slides.tsv       one row per whole slide: deck, slide (index in the UNCORRECTED deck), op, kind, before, after, reason, witnesses.
@@ -20,6 +20,7 @@ import collections
 import re
 
 import deckio as D
+import letters
 
 CORRECTIONS_FILE = "text-corrections.tsv"
 SOURCES_FILE = "text-sources.tsv"
@@ -38,7 +39,7 @@ CLASSES = ("ERROR", "TYPO", "VOWEL", "INCOMPLETE", "SPACE", "ONE_BOOK", "STUB", 
 OPS = ("drop", "insert", "replace", "heading")
 LEGACY_CORPUS = "/shia-content/"   # the tables speak about the legacy corpus only, not about a deck a test makes up
 
-Tables = collections.namedtuple("Tables", "corrections sources slides hidden titles", defaults=({}, {}, {}))
+Tables = collections.namedtuple("Tables", "corrections sources slides hidden titles letters", defaults=({}, {}, {}, None))
 NONE = Tables({}, {})
 
 
@@ -77,7 +78,17 @@ def load():
         if r["op"] not in OPS or (r["op"] in ("insert", "replace")) != (r["kind"] in D.KINDS[1:]) or (r["op"] == "drop") != (r["after"] == ""):
             raise SystemExit("%s: %s slide %d: unknown op, or a kind or text that does not go with it" % (SLIDES_FILE, r["deck"], r["slide"]))
         slides.setdefault(r["deck"], []).append(r)
-    return Tables(corr, by_deck(SOURCES_FILE, SOURCES_HEADER), slides, by_deck(HIDDEN_FILE, HIDDEN_HEADER), by_deck(TITLES_FILE, TITLES_HEADER))
+    return Tables(corr, by_deck(SOURCES_FILE, SOURCES_HEADER), slides, by_deck(HIDDEN_FILE, HIDDEN_HEADER), by_deck(TITLES_FILE, TITLES_HEADER), load_letters())
+
+
+def load_letters():
+    def places(name, header):
+        out = collections.OrderedDict()
+        for r in read_table(name, header):
+            out.setdefault(r["deck"], []).append(r)
+        return out
+    return letters.Letters({r["before"]: r["after"] for r in read_table("letters-yeh.tsv", letters.YEH_HEADER)},
+                           places("letters-sites.tsv", letters.SITES_HEADER), places("letters-kept.tsv", letters.KEPT_HEADER))
 
 
 def correct_text(text, rows):

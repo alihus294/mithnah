@@ -14,7 +14,7 @@ Outputs:
 
 Two text changes are made, and no other: U+06BE and U+06C1 -> U+0647 everywhere, and the corrections of
 content/review/text-corrections.tsv and text-slides.tsv (corrections.py: each one with the book and page it was taken from),
-the Arabic titles and tabs of deck-titles.tsv, with the citations of
+the Arabic titles and tabs of deck-titles.tsv, the Arabic letter shapes of letters.py (visible decks only), with the citations of
 text-sources.tsv. Everything else (including U+06CC, which is listed for review) is copied untouched. Run with --check to
 verify without writing.
 
@@ -35,7 +35,9 @@ import subprocess
 import sys
 import unicodedata
 
+import autohide
 import corrections
+import letters
 import deckio as D
 import glyph_coverage as G
 import reviews
@@ -236,6 +238,8 @@ def build(items, log=None, have=None, tables=None):
             hide = tables.hidden.get(did)
             tab = tables.titles[did]["category"] if did in tables.titles else cat
             fixed, ncorr = corrections.apply(conv, tables)
+            if tables.letters and not (hide or (incomplete_info(cat, fixed) or [0])[0] or glyph_sites(fixed, have) or autohide.visibility(fixed)[0]):
+                fixed = letters.apply(fixed, tables.letters)
             log["corrected"].update(histogram(t for _, _, t in D.iter_text(fixed)))
             log["corrected"].subtract(histogram(t for _, _, t in D.iter_text(conv)))
             conv = fixed

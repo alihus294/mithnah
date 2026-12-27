@@ -8,6 +8,7 @@ import unittest
 import _path  # noqa: F401
 import autohide
 import corrections as C
+import letters as shapes
 import deckio as D
 import migrate
 
@@ -107,6 +108,63 @@ class CorrectionTableTests(unittest.TestCase):
             self.assertLessEqual(set(r["after"]), have, r)
 
 
+# Written out here on its own, not taken from letters.py: the pairs of forms that count as one letter (or mark) in two shapes.
+SHAPES = [("\u06cc", "\u064a"), ("\u0649", "\u064a"), ("\u0672", "\u0623"), ("\u06c3", "\u0629"), ("\u06d4", "."), ("\u0656", "\u0650"), ("\u0657", "\u064f"),
+        ("\u200f", ""), ("\ufdf2", "\u0627\u0644\u0644\u0647")] + [(chr(0x6F0 + i), str(i)) for i in range(10)] + [(chr(0x660 + i), str(i)) for i in range(10)]
+
+
+def plain(s):
+    s = unicodedata.normalize("NFC", re.sub("\u06cc([\u064b-\u0652]*)\u0654", "\u0626\\1", s))
+    for a, b in SHAPES:
+        s = s.replace(a, b)
+    return s
+
+
+class LettersTests(unittest.TestCase):
+    def one(self, w, table=None):
+        return shapes.word(w, table or {})
+
+    def test_each_rule(self):
+        for a, b in (("\u06ccَا", "يَا"), ("ٲَنْتَ", "أَنْتَ"), ("رَحْمَۃِ", "رَحْمَةِ"), ("الْعَظِیْمِ۔", "الْعَظِيْمِ."), ("وَﷲِ", "وَاللهِ"), ("بِهٖ", "بِهِ"), ("لَهٗ", "لَهُ"),
+                     ("۱۲", "١٢"), ("﴿12﴾", "﴿١٢﴾"), ("اِلٰهِیْ", "اِلٰهِيْ"), ("عَلَیَّ", "عَلَيَّ"), ("الْخَاطِیُٔ", "الْخَاطِئُ")):
+            self.assertEqual(unicodedata.normalize("NFC", self.one(a)), unicodedata.normalize("NFC", b))
+
+    def test_a_last_yeh_becomes_alef_maqsura_only_through_the_table(self):
+        self.assertEqual(self.one("مُوْسٰي"), "مُوْسٰي")
+        self.assertEqual(self.one("مُوْسٰي،", {"مُوْسٰي": "مُوْسٰى"}), "مُوْسٰى،")
+        self.assertEqual(self.one("عَلٰی"), "عَلٰی")   # not decided: stays as typed
+
+    def test_a_table_cannot_change_a_letter(self):
+        with self.assertRaises(SystemExit):
+            self.one("نَفْسِيْ", {"نَفْسِيْ": "نَفْسِكَ"})
+
+    def test_rows_that_do_not_fit_the_deck_stop_the_build(self):
+        deck = {"id": "d", "slides": [{"kind": "title", "ar": "x"}, {"kind": "text", "ar": "عَلَي بِهٖ"}]}
+        row = {"deck": "d", "slide": "1", "word": "0", "before": "عَلَي", "after": "عَلَى", "witnesses": "x"}
+        keep = {"deck": "d", "slide": "1", "word": "1", "text": "بِهٖ", "reason": "x"}
+        run = lambda sites, kept: shapes.apply(deck, shapes.Letters({}, {"d": sites}, {"d": kept}))["slides"][1]["ar"]
+        self.assertEqual(run([row], [keep]), "عَلَى بِهٖ")
+        self.assertEqual(run([row], []), "عَلَى بِهِ")
+        for s, k in (([dict(row, before="اِلَي")], []), ([dict(row, slide="7")], []), ([dict(row, word="1")], [keep]), ([], [dict(keep, word="0")])):
+            with self.assertRaises(SystemExit):
+                run(s, k)
+
+    def test_visible_decks_hold_the_indian_forms_only_where_a_row_says_so(self):
+        t = C.load().letters
+        openw = collections.Counter((r["deck"], r["slide"]) for r in C.read_table("letters-open.tsv", ["deck", "slide", "word", "text", "reason"]))
+        for d in map(D.load_deck, D.deck_files(D.DECKS_DIR)):
+            if autohide.visibility(d)[0]:
+                continue
+            for i, s in enumerate(d["slides"]):
+                ws = s["ar"].split()
+                for r in t.kept.get(d["id"], []):
+                    if int(r["slide"]) == i:
+                        for k in range(len(r["text"].split())):
+                            ws[int(r["word"]) + k] = ""
+                self.assertNotRegex(" ".join(ws), "[\u0672\u06c3\u06d4\u0656\u0657\ufdf2\u200f\u06f0-\u06f90-9]", (d["id"], i))
+                self.assertLessEqual(sum("\u06cc" in w for w in ws), openw[d["id"], str(i)], (d["id"], i))
+
+
 class CommittedDecksTests(unittest.TestCase):
     def undo(self, text, rows, old):
         """The corrected text of a slide with its rows taken back; spaces are compared too unless a row takes words away."""
@@ -122,13 +180,29 @@ class CommittedDecksTests(unittest.TestCase):
             return old
         return text
 
+    def only_letter_shapes_changed(self, typed, new, tables):
+        hidden = autohide.visibility(typed)[0]
+        self.assertEqual({k: v for k, v in new.items() if k not in ("slides", "review")}, {k: v for k, v in typed.items() if k not in ("slides", "review")})
+        self.assertEqual(len(new["slides"]), len(typed["slides"]))
+        for a, b in zip(typed["slides"], new["slides"]):
+            self.assertEqual(dict(a, ar=""), dict(b, ar=""))
+            if hidden:
+                self.assertEqual(a["ar"], b["ar"], typed["id"])
+            self.assertEqual(plain(a["ar"]), plain(b["ar"]), typed["id"])
+        for r in tables.kept.get(typed["id"], []):
+            i, w, n = int(r["slide"]), int(r["word"]), len(r["text"].split())
+            self.assertEqual(new["slides"][i]["ar"].split()[w:w + n], typed["slides"][i]["ar"].split()[w:w + n], r)
+
     def test_nothing_changed_but_the_rows_of_the_table(self):
         """Read the other way round: undo the table on the committed decks and the uncorrected library must come out."""
         self.assertIsNotNone(shutil.which("node"), "node is required to read the frozen legacy corpus")
         t = C.load()
+        typed = {d["id"]: d for _, d, _ in migrate.build(migrate.load_sources(), tables=t._replace(letters=None))}   # before the letter shapes
         for _, old, _ in migrate.build(migrate.load_sources(), tables=C.NONE):
             new = D.load_deck(D.DECKS_DIR / (old["id"] + ".json"))
             self.assertIs(new["review"]["reviewed"], False)
+            self.only_letter_shapes_changed(typed[old["id"]], new, t.letters)
+            new = typed[old["id"]]
             by = collections.defaultdict(list)
             for r in t.corrections.get(old["id"], []):
                 by[r["slide"]].append(r)
