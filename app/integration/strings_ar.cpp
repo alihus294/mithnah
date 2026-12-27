@@ -35,8 +35,8 @@ QString usbResetBody(bool storeUsable) {
 }
 QString resetDoneTitle() { return QStringLiteral("أُزيل الرقم السري"); }
 QString resetDoneHint(bool phonesKept) {
-    if (phonesKept) return QStringLiteral("أخرج الفلاش. لتعيين رقم جديد افتح «الإعدادات» ثم «متقدّم» ثم «تعيين الرقم السري».");
-    return QStringLiteral("أخرج الفلاش. عيّن رقماً جديداً من «الإعدادات» ثم «متقدّم»، وأقرن الجوالات من جديد.");
+    if (phonesKept) return QStringLiteral("أخرج الفلاش. لتعيين رقم جديد افتح «الإعدادات» ثم «الجوالات والرقم السري» ثم «تعيين الرقم السري».");
+    return QStringLiteral("أخرج الفلاش. عيّن رقماً جديداً من «الإعدادات» ثم «الجوالات والرقم السري»، وأقرن الجوالات من جديد.");
 }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
 QString usbStagedHint(UsbStaged then) {

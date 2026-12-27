@@ -80,7 +80,7 @@ test('an internal error that says to call support names the contact the wall hol
   await page.click('#ann-save');
   await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
   await expect(page.locator('#toast.err')).toContainText('اتصل بمن ثبّت جهاز الشاشة.');                  // ruling 559, line 1: the card's sentence
-  await expect(page.locator('#toast.err .muted', { hasText: 'لم يُكتب' })).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
+  await expect(page.locator('#toast.err .muted', { hasText: 'لم يُكتب' })).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم «النسخ والدعم»');   // line 2, muted
   await settle(page);
   wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
   await expect(page.locator('#set-support')).toContainText('أبو أحمد ');
