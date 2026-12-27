@@ -124,6 +124,7 @@ private:
     bool chromeVisible_ = true;
     bool resetArmed_ = false;   ///< «إعادة» was pressed once
     QElapsedTimer resetArmedAt_;
+    void widenImamList();   ///< the open list is as wide as its longest name, however narrow the closed one
     QComboBox* imam_;
     bool imamEmpty_ = false;   ///< the roster has no names (the hint is shown instead of the list)
     bool refreshing_ = false;

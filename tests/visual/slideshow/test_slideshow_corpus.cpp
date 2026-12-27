@@ -115,6 +115,7 @@ private slots:
             {QSize(1280, 720), 1.0, 0.7, false},
             {QSize(1366, 768), 1.25, 1.15, false},
             {QSize(1920, 1080), 1.5, 2.0, false},
+            {QSize(1280, 1024), 1.25, 1.6, true},   // where the lines stand closest
         };
         QElapsedTimer timer;
         timer.start();

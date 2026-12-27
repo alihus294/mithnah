@@ -1,6 +1,8 @@
 // The tracker screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -309,6 +311,21 @@ private slots:
         openTracker();
         QVERIFY(f.rt->config().update([](config::Config& c) { c.imamName = QStringLiteral("الشيخ علي"); }).ok());
         QCOMPARE(ov()->imamCombo()->currentIndex(), 2);
+    }
+    /// The closed list is narrow and shrinks its name; the open one shows every name whole.
+    void theOpenListIsAsWideAsItsLongestName() {
+        startWall();
+        const QString name = QStringLiteral("الشيخ عبدالله محمد الحسن");
+        QVERIFY(f.rt->config().update([&name](config::Config& c) { c.imamList = QStringList{name}; }).ok());
+        openTracker();
+        for (const char* size : {"large", "x-large"}) {
+            f.rt->host().theme.setTextSize(QString::fromLatin1(size));
+            QComboBox* c = ov()->imamCombo();
+            const double need = QFontMetricsF(c->view()->font()).horizontalAdvance(name);
+            c->showPopup();
+            QVERIFY2(c->view()->width() >= need, size);
+            c->hidePopup();
+        }
     }
     void emptyRosterShowsTheHintNotAList() {
         startWall();

@@ -256,8 +256,20 @@ void TrackerOverlay::refreshImam() {
     imam_->setCurrentIndex(idx);
     imamEmpty_ = roster.isEmpty() && cur.isEmpty();
     refreshing_ = false;
+    widenImamList();
     applyChromeVisibility();
     update();
+}
+
+void TrackerOverlay::widenImamList() {
+    const theme::Metrics m = d_.theme->metrics(size().isEmpty() ? QSize(1280, 720) : size());
+    const text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(kControlPx)));
+    double widest = 0;
+    for (int i = 0; i < imam_->count(); ++i) {
+        const text::LaidText t = text::layoutText(imam_->itemText(i), st, 100000, 1);
+        if (t.lineCount() > 0) widest = std::max(widest, t.lineWidth(0));
+    }
+    imam_->view()->setMinimumWidth(std::min(static_cast<int>(widest) + 48, std::max(200, width() - 40)));
 }
 
 void TrackerOverlay::restyle() {
@@ -273,6 +285,7 @@ void TrackerOverlay::restyle() {
                                         "border: 2px solid %3; outline: 0; }")
                              .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent), css(pal.bgSurface))
                              .arg(static_cast<int>(m.px(theme::radius::kMd))));
+    widenImamList();
 }
 
 // ---- chrome ------------------------------------------------------------------------------------------------------------------------------
@@ -287,6 +300,7 @@ void TrackerOverlay::showChrome() {
 void TrackerOverlay::chromeTimedOut() {
     if (imam_->view() && imam_->view()->isVisible()) {   // the list is open: keep the chrome (the old tracker kept it while the select had focus)
         chromeTimer_.start();
+        disarmReset();
         return;
     }
     chromeVisible_ = false;

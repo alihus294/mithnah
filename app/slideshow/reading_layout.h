@@ -8,7 +8,7 @@
 // stage height. Both caps are part of the result, so pagination and painting cannot disagree about them.
 //
 // The lines of a page stand closer than the policy line box (text/line_box.h, 2.95 em): between two baselines the ink of the real decks needs
-// less than 2.05 em, and a page's outer lines reach 1.49 em up and 0.88 em down (tests/visual/slideshow/test_slideshow_corpus.cpp paints them all).
+// at most 2.02 em, and a page's outer lines reach 1.49 em up and 0.88 em down (tests/visual/slideshow/test_slideshow_corpus.cpp paints them all).
 #pragma once
 
 #include <QPointF>

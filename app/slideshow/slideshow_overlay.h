@@ -93,6 +93,7 @@ private:
     QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;
+    bool footerJustFreed_ = false;   ///< the line of a deck that came back left in this very turn of the event loop
     QSize paginatedFor_;
 };
 

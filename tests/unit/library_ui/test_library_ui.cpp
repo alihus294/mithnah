@@ -1189,6 +1189,26 @@ private slots:
         QVERIFY(f.rt->session().flush().ok());
         QVERIFY(!storedPlace().point.has_value());
     }
+    /// The line hides the footer's two buttons; the click that ends it does not turn the page through one of them, and the next click does.
+    void theClickThatEndsTheLineDoesNotTurnThePage() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        QCOMPARE(st().slideshow().page(), 1);
+        slideshow::SlideshowOverlay* s = deckScreen();
+        QVERIFY(s && s->resumedLineShown());
+        QTest::mouseMove(s, QPoint(200, 200));
+        QTest::mouseMove(s, QPoint(210, 210));
+        QTRY_VERIFY(!s->closeButtonRect().isEmpty());
+        QVERIFY(s->prevButtonRect().isEmpty() && s->nextButtonRect().isEmpty());
+        const theme::Metrics m = f.rt->host().theme.metrics(s->size());
+        const QPoint prev(s->width() - static_cast<int>(m.px(36 + 150)), s->height() - static_cast<int>(m.px(34 + 48)));
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, prev);
+        QVERIFY(!s->resumedLineShown());
+        QCOMPARE(st().slideshow().page(), 1);
+        QTRY_VERIFY(s->prevButtonRect().contains(prev));
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, prev);
+        QCOMPARE(st().slideshow().page(), 0);
+    }
     /// Ruling 822: the overlay manager's note of a phone driving the open slideshow (OverlayManager::noteActivity, which PhoneRemote calls for exactly the
     /// slideshow commands: pinned end to end in test_int_remote) is somebody being there: the three minutes end and the deck stays. A change of state that is no
     /// command, a re-layout of the deck by the text size, changes nothing.

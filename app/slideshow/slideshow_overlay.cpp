@@ -4,6 +4,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -126,7 +127,16 @@ ReadingGeometry SlideshowOverlay::geometry() const {
 
 void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
     resumed_ = resumed;
-    if (resumed) connect(resumed, &ResumedDeck::changed, this, [this] { update(); });
+    if (resumed)
+        connect(resumed, &ResumedDeck::changed, this, [this] {
+            // the click that ends the line reaches this screen after the line is gone: it must not press a button that nobody saw
+            footerJustFreed_ = true;
+            QTimer::singleShot(0, this, [this] {
+                footerJustFreed_ = false;
+                update();
+            });
+            update();
+        });
     update();
 }
 
@@ -157,7 +167,7 @@ void SlideshowOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
 
 QRect SlideshowOverlay::buttonRect(int index) const {
     // the line of a deck that came back takes the whole footer
-    if (!chromeVisible_ || ((index == kPrev || index == kNext) && resumedLineShown())) return QRect();
+    if (!chromeVisible_ || ((index == kPrev || index == kNext) && (footerJustFreed_ || resumedLineShown()))) return QRect();
     return buttonPlace(index);
 }
 
