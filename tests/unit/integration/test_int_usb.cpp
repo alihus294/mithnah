@@ -1407,15 +1407,38 @@ private slots:
         *s.roots << stick.path();
         QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadSignature));
     }
-    /// Ruling 895: somebody who is locked out is asked at any hour; the update on the same stick is not.
+    /// Ruling 895: a stick left in, and the power comes back at prayer time: the start asks nothing.
+    void aStickLeftInAsksNothingAtAStartWithinTheHour() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = options(s);
+        o.now = prayerOn12December(data.path(), QStringLiteral("maghrib")) + 5 * qint64(60000);
+        *s.roots << stick.path();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_COMPARE(logOf(data.path()).count("usb update not asked"), 1);
+        QTest::qWait(200);
+        QVERIFY(!prompt(a));
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+    /// Ruling 895: somebody who is locked out is asked at any hour; the update on the same stick is not, also when the hour begins while it waits behind
+    /// the first question.
+    void thePinQuestionIgnoresTheHour_data() {
+        QTest::addColumn<int>("minutes");
+        QTest::newRow("at dhuhr") << 0;
+        QTest::newRow("the hour begins meanwhile") << -61;
+    }
     void thePinQuestionIgnoresTheHour() {
+        QFETCH(int, minutes);
         QTemporaryDir data, stick;
         seedConfig(data.path());
         writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
         putPackage(stick.path(), QStringLiteral("99.0.0"));
         Sticks s;
         App::Options o = options(s);
-        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr"));
+        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr")) + minutes * qint64(60000);
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
@@ -1423,8 +1446,9 @@ private slots:
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
+        a.clock.advanceMs(2 * qint64(60000));
         key(a, Qt::Key_Escape);
-        QTRY_VERIFY(!prompt(a));
+        QTRY_COMPARE(logOf(data.path()).count("usb update not asked"), 1);
         QTest::qWait(200);
         QVERIFY(!prompt(a));
     }

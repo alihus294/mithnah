@@ -19,11 +19,11 @@ QString usbClosesBy(int minutes) {
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
 QString usbUpdateBody(update::ClockHold clock, bool installsHere) {
     if (!installsHere)   // ruling 855 Q8: the promise clause only; the rest of the body stands
-        return QStringLiteral("يُجهَّز التحديث الآن، ولا يُثبَّت حتى يُفتح التطبيق من اختصاره. تعود الشاشة بعد دقيقة تقريباً.");
+        return QStringLiteral("يُجهَّز التحديث الآن، ولا يُثبَّت حتى يُفتح التطبيق من اختصاره. تتوقف الشاشة نحو دقيقة أثناء التثبيت.");
     if (clock == update::ClockHold::Unset)
         return QStringLiteral("وقت الجهاز غير مضبوط، فلا يعرف التطبيق وقت الصلاة. إن كانت الصلاة قريبة فاضغط «لا». وإن ضغطت «نعم» يُثبَّت التحديث الآن، وتتوقف الشاشة نحو دقيقة.");
     if (clock == update::ClockHold::LostAtRestart) return usbUpdateBody() + QStringLiteral(" بعد التثبيت اضبط الوقت من جديد.");
-    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريباً.");   // the operator guide quotes it
+    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تتوقف الشاشة نحو دقيقة أثناء التثبيت.");   // the operator guide quotes it
 }
 QString usbResetTitle() { return QStringLiteral("إزالة الرقم السري"); }
 QString usbResetBody(bool storeUsable) {

@@ -20,8 +20,8 @@ QString usbArrowThen(const QString& arrow, const QString& key);
 /// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
 QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);
-/// The update is applied in a quiet moment, away from the prayers, and the screen is back in about a minute. The question never comes within an hour of
-/// a prayer the wall shows (ruling 895), so there is no other text for it.
+/// The update is applied in a quiet moment, away from the prayers, and the screen is off for about a minute then. True at any hour (ruling 895): the
+/// question can come near asr or isha, when the update still waits.
 /// R9 (ruling 567): with the clock unset nobody but the person can tell whether it is prayer time, and «نعم» installs at once; with a time that the
 /// restart loses, the body adds that it must be set again.
 /// Ruling 725 (855 Q8): `installsHere` false (started without the launcher): the promise clause says it does not install until the app is opened from its

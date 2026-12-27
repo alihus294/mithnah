@@ -605,14 +605,6 @@ void Integration::askAboutUsb(UsbFindings found) {
         h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package refused: %1").arg(QString::fromStdString(r.code)));
         fromStart = fromStart || (r.ours && r.atStart);
     }
-    // Ruling 895: within an hour of a prayer nothing about an update on a stick comes before the worshippers, neither the question nor why a file was
-    // refused. It is not kept for later: nobody may be there then. The next insertion or start asks.
-    if ((!found.package.isEmpty() || !found.refused.empty()) && !options_.answerUsbQuestionsYes && withinQuestionHourNow()) {
-        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb update not asked: within an hour of a prayer"));
-        found.package.clear();
-        found.refused.clear();
-        found.capped = fromStart = false;
-    }
     if (!found.package.isEmpty()) {   // a good package is the answer to whatever was wrong with the one before it
         usbRefusal_.reset();
         if (!usbRefusalToast_.isEmpty()) h->toasts().dismiss(usbRefusalToast_);
@@ -876,6 +868,14 @@ void Integration::askNext() {
     if (asking_ || !h) return;
     while (!questions_.isEmpty() && questions_.first().pin && h->secrets.pinState() == security::PinState::NotSet)
         questions_.removeFirst();   // a second stick's question, after the first one's «نعم»
+    // Ruling 895: within an hour of a prayer nothing about an update on a stick comes before the worshippers, neither the question nor why a file was
+    // refused. Judged here, when it would come, so one that waited its turn is not late. It is not kept: the next insertion or start asks.
+    const auto ofUpdate = [](const Question& q) { return !q.pin; };
+    if ((usbRefusal_ || std::any_of(questions_.cbegin(), questions_.cend(), ofUpdate)) && !options_.answerUsbQuestionsYes && withinQuestionHourNow()) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb update not asked: within an hour of a prayer"));
+        questions_.erase(std::remove_if(questions_.begin(), questions_.end(), ofUpdate), questions_.end());
+        usbRefusal_.reset();
+    }
     if (questions_.isEmpty()) {
         sayUsbRefusal();
         return;
