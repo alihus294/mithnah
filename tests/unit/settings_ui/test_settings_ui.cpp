@@ -954,7 +954,7 @@ private slots:
                     for (int j = 0; j < i; ++j) QVERIFY2(!r.intersects(s->tabRect(static_cast<Tab>(j))), qPrintable(where));
                     const text::TextStyle smallest = kit::titleStyle(look, 24, look.pal.textPrimary);
                     const int inner = r.width() - 2 * look.px(24);
-                    QVERIFY2(kit::blockHeight(str(tabStr(static_cast<Tab>(i))), smallest, inner) <= kit::linePitch(look, 24),
+                    QVERIFY2(kit::blockHeight(str(tabStr(static_cast<Tab>(i))), smallest, inner) <= kit::blockHeight(QStringLiteral("ا"), smallest, inner),
                              qPrintable(where + QStringLiteral(": a name does not stand on one line, section %1").arg(i)));
                 }
                 const QRect key = s->footerRect();
