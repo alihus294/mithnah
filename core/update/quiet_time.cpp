@@ -21,6 +21,12 @@ bool nearPrayer(common::UtcMs now, const std::vector<common::UtcMs>& prayers) {
     return false;
 }
 
+bool withinQuestionHour(common::UtcMs now, const std::vector<common::UtcMs>& prayers) {
+    for (const common::UtcMs p : prayers)
+        if (now.ms >= p.ms - kQuestionHourMs && now.ms <= p.ms + kQuestionHourMs) return true;
+    return false;
+}
+
 std::vector<common::UtcMs> prayerInstantsAround(const prayer::DayRequest& request, const prayer::RegionTable& regions) {
     std::vector<common::UtcMs> out;
     const std::int64_t today = common::daysFromCivil(request.date);

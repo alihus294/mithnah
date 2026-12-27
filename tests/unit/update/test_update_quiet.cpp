@@ -102,8 +102,7 @@ private slots:
         QCOMPARE(decideQuiet(in, a).verdict == QuietVerdict::Wait, blocked);
     }
 
-    /// The one prayer-window rule (decideQuiet's rule 2, also the USB question's text, ruling 231b): both bounds included, to the
-    /// millisecond, and agreeing with decideQuiet on each side.
+    /// The one prayer-window rule (decideQuiet's rule 3): both bounds included, to the millisecond, and agreeing with decideQuiet on each side.
     void nearPrayerEdgesToTheMillisecond() {
         FakeActivity a;
         const common::UtcMs fajr = utcAtLocal(2, 40);
@@ -116,6 +115,20 @@ private slots:
             QCOMPARE(decideQuiet(in, a).reason == "near_prayer", inWindow);
         }
         QVERIFY(!nearPrayer(fajr, {}));
+    }
+    /// Ruling 895: the hour of the question about a stick, both bounds included, to the millisecond. It holds back no update.
+    void theQuestionHourEdges() {
+        constexpr std::int64_t hour = 60 * kMin;
+        const common::UtcMs dhuhr = utcAtLocal(12, 0);
+        const std::vector<common::UtcMs> prayers = {utcAtLocal(5, 0), dhuhr};
+        for (const std::int64_t delta : {-hour - 1, -hour, std::int64_t(0), hour, hour + 1})
+            QCOMPARE(withinQuestionHour(common::UtcMs{dhuhr.ms + delta}, prayers), delta >= -hour && delta <= hour);
+        QVERIFY(!withinQuestionHour(dhuhr, {}));
+        FakeActivity a;
+        QuietInputs in = at(12, 45, prayers);
+        in.trigger = ApplyTrigger::OperatorRequest;
+        QVERIFY(withinQuestionHour(in.now, prayers));
+        QCOMPARE(decideQuiet(in, a).verdict, QuietVerdict::ApplyNow);
     }
 
     void operatorIgnoresWindow() {

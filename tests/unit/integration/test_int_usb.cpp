@@ -227,10 +227,19 @@ class TestIntUsb : public QObject {
     App::Options options(const Sticks& s) {
         App::Options o = App::defaults();
         o.integration.usbRoots = s.fn();
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3: more than an hour from any prayer (ruling 895)
         o.integration.usbPollMs = 30;
         o.integration.update.trusted = update::test::trustA();
         o.integration.securityWatchMs = 0;   // these tests count the store's own reads; the wall's look at the file (UX-B6) has its own tests below
         return o;
+    }
+    /// The wall's own time of a prayer on the tests' day, 12 December 2026, read from a first start.
+    std::int64_t prayerOn12December(const QString& dataDir, const QString& prayer) {
+        Sticks none;
+        App first(full_.path(), dataDir, options(none));
+        const auto day = wall::prayerDayFor(first.rt->config().config(), first.wall().data(), common::CivilDate{2026, 12, 12}).day;
+        if (!first.settled() || !day) return 0;   // the caller's app then starts in 1970 and its question does not come as expected
+        return (prayer == QLatin1String("fajr") ? day->fajr : prayer == QLatin1String("dhuhr") ? day->dhuhr : prayer == QLatin1String("asr") ? day->asr : day->maghrib).ms;
     }
     /// UX-B6 (ruling 817), the condition of the row's sentence, with the keys of the person at the wall: F3 (the real key, MainWindow binds it) opens the settings screen,
     /// and while the store cannot be read its gate is shut and shows the PIN prompt with the button «نسيت الرقم السري؟» the row names; Down and Enter on that button
@@ -1332,49 +1341,125 @@ private slots:
         QCOMPARE(stickFiles(stick.path()), before);
         QCOMPARE(a.exits, std::vector<int>());   // staged, armed only at a quiet moment under the launcher
     }
-    /// Ruling 231b: inside a prayer window (10 minutes before to 30 after a prayer, the rule the update waits by) the question says the update
-    /// comes after the prayer; outside it keeps «بعد دقيقة تقريباً». Both sides of both edges of dhuhr's window, a minute away from each edge.
-    void theUpdateTextFollowsThePrayerWindow_data() {
-        QTest::addColumn<qint64>("fromDhuhrMs");
-        QTest::addColumn<bool>("inside");
-        constexpr qint64 min = 60 * 1000;
-        QTest::newRow("11 minutes before dhuhr") << -11 * min << false;
-        QTest::newRow("9 minutes before dhuhr") << -9 * min << true;
-        QTest::newRow("29 minutes after dhuhr") << 29 * min << true;
-        QTest::newRow("31 minutes after dhuhr") << 31 * min << false;
+    /// Ruling 895 (the owner: «ما ابيها تطلع لا قبل الصلاة بساعة ولا بعدها بساعة»): within an hour of a prayer the wall shows, a stick with an update asks
+    /// nothing, says nothing and writes one line in the log. Asr and isha are not on the wall and do not count.
+    void noUpdateQuestionWithinTheHour_data() {
+        QTest::addColumn<QString>("prayer");
+        QTest::addColumn<int>("minutes");
+        QTest::addColumn<bool>("asked");
+        for (const char* p : {"fajr", "dhuhr", "maghrib"})
+            for (const int m : {-61, -59, 0, 59, 61})
+                QTest::addRow("%s %+d", p, m) << QString::fromLatin1(p) << m << (m < -60 || m > 60);
+        QTest::newRow("asr") << QStringLiteral("asr") << 0 << true;
     }
-    void theUpdateTextFollowsThePrayerWindow() {
-        QFETCH(qint64, fromDhuhrMs);
-        QFETCH(bool, inside);
+    void noUpdateQuestionWithinTheHour() {
+        QFETCH(QString, prayer);
+        QFETCH(int, minutes);
+        QFETCH(bool, asked);
         QTemporaryDir data, stick;
         seedConfig(data.path());
-        // the wall's own dhuhr on the test's day, read from a first start
-        std::int64_t dhuhr = 0;
-        {
-            Sticks none;
-            App first(full_.path(), data.path(), options(none));
-            QVERIFY(first.settled());
-            const auto day = wall::prayerDayFor(first.rt->config().config(), first.wall().data(), common::CivilDate{2026, 12, 12}).day;
-            QVERIFY(day);
-            dhuhr = day->dhuhr.ms;
-        }
-        const QByteArray exe("new mithnah.exe");
-        const QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
-        update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), m, {{QStringLiteral("app/mithnah.exe"), exe}});
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
         Sticks s;
         App::Options o = options(s);
-        o.now = dhuhr + fromDhuhrMs;
+        o.now = prayerOn12December(data.path(), prayer) + minutes * qint64(60000);
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
-        QCOMPARE(a.integration->updates()->insidePrayerWindowNow(), inside);
+        *s.roots << stick.path();
+        if (asked) {
+            QTRY_VERIFY(prompt(a));
+            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody());
+            QCOMPARE(logOf(data.path()).count("usb update not asked"), 0);
+            return;
+        }
+        QTRY_COMPARE(logOf(data.path()).count("usb update not asked"), 1);
+        QTest::qWait(200);
+        QVERIFY(!prompt(a));
+        QVERIFY(!a.win().toasts()->isShowing());
+        QVERIFY(!a.integration->updates()->staged());
+        a.clock.advanceMs((61 - minutes) * qint64(60000));   // the hour is over: nothing comes by itself, the next insertion asks
+        QTest::qWait(200);
+        QVERIFY(!prompt(a));
+        s.roots->clear();
+        s.seen();
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(inside));
-        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد الصلاة")), inside);
-        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريباً")), !inside);
+    }
+    /// Ruling 895: why a file was refused is not said in the hour either, and it is not remembered as said.
+    void noRefusalToastWithinTheHour() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kBadSignature);
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr"));
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        a.clock.advanceMs(61 * qint64(60000));
+        s.roots->clear();
+        s.seen();
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadSignature));
+    }
+    /// Ruling 895: somebody who is locked out is asked at any hour; the update on the same stick is not.
+    void thePinQuestionIgnoresTheHour() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = options(s);
+        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr"));
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
+        QTest::qWait(200);
+        QVERIFY(!prompt(a));
+    }
+    /// Ruling 895: a question that is open when the hour begins is not taken away from the person answering it.
+    void anOpenQuestionStaysIntoTheHour() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = options(s);
+        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr")) - 61 * qint64(60000);
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] {
+            a.clock.advanceMs(2 * qint64(60000));
+            s.seen();
+            QVERIFY(prompt(a));
+        });
+        QTRY_VERIFY(a.integration->updates()->staged());
+    }
+    /// The acceptance runs' switch shows no question, so the hour does not hold it back.
+    void theTestSwitchIsNotGated() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = options(s);
+        o.now = prayerOn12December(data.path(), QStringLiteral("dhuhr"));
+        o.integration.answerUsbQuestionsYes = true;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_VERIFY(a.integration->updates()->staged());
     }
     /// The whole card (the buttons and the key names under them included) stays inside the window at every text size the settings offer, at
     /// the two smallest sizes of the order, with each of the texts.
@@ -1385,10 +1470,9 @@ private slots:
         App a(full_.path(), data.path(), options(s));   // the bundled fonts, as on the wall
         QVERIFY(a.settled());
         const QVector<QPair<QString, QString>> texts = {
-            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false)},
-            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true)},
-            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false, update::ClockHold::Unset)},
-            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true, update::ClockHold::LostAtRestart)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody()},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(update::ClockHold::Unset)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(update::ClockHold::LostAtRestart)},
             {strings::usbResetTitle(), strings::usbResetBody(true)},
             {strings::usbResetTitle(), strings::usbResetBody(false)}};
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
@@ -1397,7 +1481,7 @@ private slots:
             for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                 for (const auto& t : texts) {
                     // rulings 759, 763: the two bodies that warn open on «لا» (the unset clock; the reset that removes every pairing, row 27)
-                    const bool opensOnNo = t.second == strings::usbUpdateBody(false, update::ClockHold::Unset) || t.second == strings::usbResetBody(false);
+                    const bool opensOnNo = t.second == strings::usbUpdateBody(update::ClockHold::Unset) || t.second == strings::usbResetBody(false);
                     UsbPrompt p(&theme, t.first, t.second, opensOnNo ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes);
                     p.resize(size);
                     const QString what = textSize + QLatin1Char(' ') + QString::number(size.width());
@@ -2199,7 +2283,7 @@ private slots:
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
         const bool here = hold != QLatin1String("no launcher");   // ruling 725 (855 Q8): without the launcher the body says it does not install here
-        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset, here));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(update::ClockHold::Unset, here));
         QCOMPARE(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")), here);
         if (hold == QLatin1String("question")) {
             *s.roots << other.path();
@@ -2239,7 +2323,7 @@ private slots:
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
         sayYes(a, s, stick.path(), [&] {
-            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false));
+            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody());
             if (lost) a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
             if (lost && !unset) {
                 time::TimeSource& source = *a.integration->timeSource();
@@ -2323,7 +2407,7 @@ private slots:
         const QString enter = keyNameAr(Qt::Key_Return), esc = keyNameAr(Qt::Key_Escape);
         QVector<Qt::Key> named;
         for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down}) {
-            UsbPrompt p(&theme, title, strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+            UsbPrompt p(&theme, title, strings::usbUpdateBody(update::ClockHold::Unset), UsbPrompt::Focus::No);
             p.resize(1920, 1080);
             pastTheGuard(&p);
             QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
@@ -2341,7 +2425,7 @@ private slots:
             QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
         }
         QCOMPARE(named.size(), 1);
-        UsbPrompt ordinary(&theme, title, strings::usbUpdateBody(false));
+        UsbPrompt ordinary(&theme, title, strings::usbUpdateBody());
         ordinary.resize(1920, 1080);
         pastTheGuard(&ordinary);
         for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Tab}) {
@@ -2354,7 +2438,7 @@ private slots:
     /// An Enter that went down on one button and is let go after the focus moved answers neither.
     void anEnterHeldAcrossAMoveAnswersNothing() {
         theme::ThemeController theme;
-        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(update::ClockHold::Unset), UsbPrompt::Focus::No);
         QSignalSpy answers(&p, &UsbPrompt::answered), closes(&p, &shell::Overlay::closeRequested);
         pastTheGuard(&p);
         QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
@@ -2378,7 +2462,7 @@ private slots:
     void aKeyForTheScreenBeforeDoesNotMoveTheFocus() {
         QFETCH(int, pressed);
         theme::ThemeController theme;
-        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(update::ClockHold::Unset), UsbPrompt::Focus::No);
         auto clock = std::make_shared<qint64>(0);
         p.setGuardClock([clock] { return *clock; });
         *clock = UsbPrompt::kClickGuardMs - 1;
@@ -2409,7 +2493,7 @@ private slots:
         QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::LostAtRestart));
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::LostAtRestart));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(update::ClockHold::LostAtRestart));
         QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
         QSignalSpy spy(prompt(a), &UsbPrompt::answered);
         pastTheGuard(prompt(a));

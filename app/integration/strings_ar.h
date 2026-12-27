@@ -20,13 +20,13 @@ QString usbArrowThen(const QString& arrow, const QString& key);
 /// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
 QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);
-/// Ruling 231b: outside a prayer window the update is applied in a quiet moment and the screen is back in about a minute; inside one
-/// (update_controller.h insidePrayerWindow: 10 minutes before to 30 after a prayer) it waits until after the prayer.
+/// The update is applied in a quiet moment, away from the prayers, and the screen is back in about a minute. The question never comes within an hour of
+/// a prayer the wall shows (ruling 895), so there is no other text for it.
 /// R9 (ruling 567): with the clock unset nobody but the person can tell whether it is prayer time, and «نعم» installs at once; with a time that the
 /// restart loses, the body adds that it must be set again.
 /// Ruling 725 (855 Q8): `installsHere` false (started without the launcher): the promise clause says it does not install until the app is opened from its
 /// shortcut, and the rest of the body stands; the clock's variants do not apply, as nothing installs here.
-QString usbUpdateBody(bool insidePrayerWindow = false, update::ClockHold clock = update::ClockHold::None, bool installsHere = true);
+QString usbUpdateBody(update::ClockHold clock = update::ClockHold::None, bool installsHere = true);
 QString usbResetTitle();
 /// Ruling 635(a): what «نعم» removes. A store that cannot be used is deleted whole, with every pairing (core/security resetPinFromUsb), so that
 /// body never says that the phones stay.
