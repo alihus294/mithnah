@@ -17,6 +17,7 @@ must exist in the decks and have the category the entry names; a referenced deck
 (the wall would have nothing to show on that occasion). Checked when the decks directory is content/decks (or --auto-content FILE).
 Ruling 12: a deck that is not hidden must not contain a character the display font has no glyph for (there is no fallback
 font). migrate.py hides such decks; this check fails if one is visible anyway.
+A word of a visible deck never begins with a combining mark: such a mark was typed after the space and hangs on nothing on the screen.
 
   --write-reviews   rewrite the derived review lists (pending-quran-text-review.tsv, nonarabic-letters-review.tsv)
   --check-reviews   fail when the committed copies of those lists do not match the decks
@@ -133,6 +134,19 @@ def check_glyphs(decks, have):
     return errors
 
 
+def check_leading_marks(decks):
+    """-> errors for every word of a visible deck that begins with a combining mark (the mark belongs to the word before the space)."""
+    errors = []
+    for d in decks:
+        if not isinstance(d.get("slides"), list) or not all(isinstance(s, dict) for s in d["slides"]) or autohide.visibility(d)[0]:
+            continue
+        for si, f, t in D.iter_text(d):
+            for k, w in enumerate(t.split()):
+                if D.is_mark(w[0]):
+                    errors.append("%s.json: slide %d %s word %d begins with the mark U+%04X (typed after the space)" % (d["id"], si, f, k, ord(w[0])))
+    return errors
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("directory", nargs="?", default=str(D.DECKS_DIR))
@@ -154,6 +168,7 @@ def main(argv=None):
         errors += ["review list %s is stale (run validate.py --write-reviews)" % n for n in reviews.stale(decks)]
     if args.expect is not None and len(decks) != args.expect:
         errors.append("expected %d decks, found %d" % (args.expect, len(decks)))
+    errors += check_leading_marks(decks)
     warnings = []
     ac = args.auto_content
     if ac is None and Path(args.directory).resolve() == D.DECKS_DIR.resolve():

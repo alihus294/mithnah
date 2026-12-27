@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-safar.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -124,11 +124,11 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ ذُوالطَّوْلِ وَالْمَنِّ وَالْقُوَّةِ وَالْحَوْلِ"
+      "ar": "اِنَّكَ ذُو الطَّوْلِ وَالْمَنِّ وَالْقُوَّةِ وَالْحَوْلِ"
     },
     {
       "kind": "text",
-      "ar": "وَأَنْتَ عَلٰي كُلِّ شَيْءٍ قَدِيْرٌ وَبِعِبَادِكَ بَصِيْرٌ خَبِيْرٌ"
+      "ar": "وَأَنْتَ عَلَىٰ كُلِّ شَيْءٍ قَدِيْرٌ وَبِعِبَادِكَ بَصِيْرٌ خَبِيْرٌ"
     }
   ]
 }

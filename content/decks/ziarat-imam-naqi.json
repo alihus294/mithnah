@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-naqi.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -490,7 +492,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَا لَاأَسْأَلُكَ فَاجْمَعْهُ لِيْ"
+      "ar": "وَمَا لَا أَسْأَلُكَ فَاجْمَعْهُ لِيْ"
     },
     {
       "kind": "text",
@@ -558,7 +560,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُنِيْرُ يَا مُبِيْنُ يَارَبِّ"
+      "ar": "يَا مُنِيْرُ يَا مُبِيْنُ يَا رَبِّ"
     },
     {
       "kind": "text",

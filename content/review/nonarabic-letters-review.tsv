@@ -1,120 +1,28 @@
 deck	category	deck_state	codepoint	name	count	folds_to	in_title_fields	word_final	first_site	first_context	note
-abu-hamza	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	7	ا	0		116:ar:10	لِاَنَّكَ ٲَهْلُ التَّق	
-abu-hamza	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		577:ar:38	 الْعَلِیْمُ۔	
-abu-hamza	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	15	ي	0	5	116:ar:26	لُ التَّقْوٰی وَٲَهْلُ ال	sites listed in yeh-review.tsv
-adaab-namaz	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		48:ar:36	ْعَالَمِيْنَ۔	
-ahd	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	2	ا	0		16:ar:28	لٰهَ اِلَّا ٲَنْتَ۔	
-ahd	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		16:ar:34	ِلَّا ٲَنْتَ۔	
-ahd	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	6	ي	0	2	47:ar:20	لْفَسَادُ فِی الْبَرِّ وَ	sites listed in yeh-review.tsv
-amaal-roz-arafa	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		46:ar:35	ْءٍ قَدِيْرٌ۔	
-arafah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	19	ا	0		134:ar:27	َهٗ كُفُوًا ٲَحَدٌ	
-arafah	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		17:ar:34	ْءٍ قَدِیْرٌ۔	
-arafah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	50	ي	0	20	15:ar:22	َمِثْلِهٖ شَیْءٌ	sites listed in yeh-review.tsv
 ashoor-false-ahadees	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:62	ةَ الْعَرْشِ۔	
-awal-mah	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:59	ْوَارِثِيْنَ۔	
 dua-adaab	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:80	ُوَ اَبْتَرْ۔	
 dua-conditions	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:113	ْتَجِبْ لَهْ۔	
-dua-ijabat	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		24:ar:46	يْرِ حِسَابٍ۔	
 dua-timings	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:174	ْ شَاءَ الله۔	
-dua-towards-masjid	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:66	ِرْ لِاَبِيْ۔	
-duas-before-after-namaz	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		7:ar:37	ْءٍ قَدِيْرٌ۔	
-duas-leaving-home	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		5:ar:40	مُسْتَقِيْمٍ۔	
-duas-morning-evening	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		76:ar:66	 الرَّحِيْمُ۔	
-duas-sickness	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		51:ar:73	مُؤْمِنِيْنَ۔	
 eewan-kisra-visit	dua	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		2:ar:39	ٍ وَعُيُوْنٍ۔ وَزُرُوْعٍ 	
-eidfitr-khutba2	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		22:ar:35	ْءٍ قَدِيْرٌ۔	
-fajr-to-sunrise-amaal	taqib	visible	U+06D4	ARABIC FULL STOP	2	.	0		20:ar:34	ْءٍ قَدِيْرٌ۔	
-faraj	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	2	ا	0		10:ar:19	ِ الْبَصَرِ ٲَوْ هُوَ ٲَق	
 ibrat-from-dead	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:48	لَّاحِقِيْنَ۔	
-iftitah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	1	ا	0		105:ar:35	یَ لَوْ لَا ٲَنْ هَدَانَا	
-iftitah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	14	ي	0	6	16:ar:24	لّٰهِ الَّذِیْ لَمْ یَتَّ	sites listed in yeh-review.tsv
 imam-ali-nafs-rasool	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		1:ar:81	ْوَةَ اللهِ ۔۔۔ الخ	
 importance-dua	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاءِ اُحَد۔	
-ism-azam	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		5:ar:23	الْفُرْقَانَ۔	
-izn-dukhool-common	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		26:ar:53	 الرَّحِيْمُ۔	
-jawshan-saghir	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	4	ا	0		233:ar:20	لٰهَ اِلَّا ٲَنْتَ سُبْحَ	
-jawshan-saghir	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	5	ي	0	3	114:ar:58	َمَّدٍ صَلَّی اللهُ عَلَي	sites listed in yeh-review.tsv
-khake-shifa	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		11:ar:35	ْءٍ قَدِيْرٌ۔	
-kumayl	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	3	ا	0		38:ar:18	لٰهَ اِلَّا ٲَنْتَ سُبْحَ	
-kumayl	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	2	ي	0	0	174:ar:35	اسِ ٲَجْمَعِیْنَ	sites listed in yeh-review.tsv
 marsiya-ummul-baneen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:58	مِنْهُ أَحَد۔	
-masjid-sahla	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		22:ar:62	 الْوَهَّابُ۔	
-misc-daily-duas	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		9:ar:20	 اِلَى اللهِ۔	
-morning-evening-duas	dua	visible	U+06D4	ARABIC FULL STOP	4	.	0		4:ar:34	ْءٍ قَدِيْرٌ۔	
-muharram-day1	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		27:ar:63	 الْوَهَّابُ۔	
 mulhiqat1-intro	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الرَّحِيْمِ۔	
-namaz-difficulty	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الْوَكِيْلُ۔	
-namaz-hadees-nafs	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		6:ar:23	 تَكْبِيْرًا۔	
-namaz-hadiya-walidain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:47	يْ صَغِيْرًا۔	
-namaz-imam-hasnain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:75	ْءٍ قَدِيْرٌ۔	
-namaz-istighasa	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:35	ْءٍ قَدِيْرٌ۔	
 namaz-istikhara-riqaa	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةَ اِفْعَلْ۔	
-namaz-maghrib-adaab	taqib	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:62	 الرَّحِيْمُ۔	
-namaz-zuhr-adaab	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:64	 تَكْبِيْرًا۔	
-nudbah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	14	ا	0		38:ar:34	مِنْ قَبْلِ ٲَنْ نَذِلَّ 	
-nudbah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	37	ي	0	12	1:ar:34	ِ الْعَالَمِیْنَ	sites listed in yeh-review.tsv
-protection-from-jinns	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:41	يُرْجَعُوْنَ۔	
 rabi-awal-1to14	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:66	ْضَاتِ اللهِ۔	
-rajab-daily-duas	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:35	ْءٍ قَدِيْرٌ۔	
-rajab-day27	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:65	 تَكْبِيْرًا۔	
-rajab-night1	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		21:ar:35	ْءٍ قَدِيْرٌ۔	
-ramadan-common	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		44:ar:35	ْءٍ قَدِيْرٌ۔	
-ramadan-day1	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:35	ْءٍ قَدِيْرٌ۔	
-ramadan-day20-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		4:ar:56	مُؤْمِنِيْنَ۔	
-ramadan-day30-dua	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:40	ْعَالَمِيْنَ۔	
-ramadan-days-common1	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		8:ar:39	َلْفِ شَهْرٍ۔	
-ramadan-days-salawat	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		97:ar:45	 تَنْكِيْلًا۔	
-ramadan-days-tasbih	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		41:ar:46	 الْحَكِيْمُ۔	
-ramadan-night23	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:64	ُ الْكِتَابِ۔	
 rumi-months	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:73	ءُ عَقِيْمًا۔	
-sabah	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	1	ا	0		72:ar:19	لٰهَ اِلَّا ٲَنْتَ سُبْحَ	
-sabah	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	15	ي	0	6	66:ar:6	تُؤْتِی الْمُلْكَ م	sites listed in yeh-review.tsv
-sajda-shukr	taqib	visible	U+06D4	ARABIC FULL STOP	2	.	0		20:ar:40	اغْفِرْ لِيْ۔	
-salawat-rasool-by-imam-ali	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		2:ar:76	 تَسْلِيْمًا۔	
 samara-basement-adaab	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:58	صَّالِحِيْنَ۔	
 samat	dua	missing-glyph	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0		1:ar:20	مَّ اِنِّیْ ٲَسْٲَلُكَ بِ	
 samat	dua	missing-glyph	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
-shaban-night15	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		154:ar:33	الْمِيْعَادَ۔	
-sleep-adaab	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		13:ar:40	مُسْتَقِيْمٍ۔	
-tahajjud	dua	visible	U+06D4	ARABIC FULL STOP	8	.	0		11:ar:53	 الرَّحِيْمُ۔	
-talqeen	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		63:ar:42	ي الْقُبُوْر۔	
-taqibat-after-salam	taqib	visible	U+06D4	ARABIC FULL STOP	1	.	0		10:ar:54	ْءٍ قَدِيْرٌ۔	
-taqibat-common-2	taqib	visible	U+06D4	ARABIC FULL STOP	2	.	0		10:ar:54	ْءٍ قَدِيْرٌ۔	
-taqibat-fajr-2	taqib	visible	U+06D4	ARABIC FULL STOP	1	.	0		45:ar:33	الْمِيْعَادَ۔	
 taweez-chest-pain	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:36	 الصُّدُوْرِ۔	
 taweez-childbirth	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:47	ْعَالَمِيْنَ۔	
-taweez-dahdar	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:39	َلَا أَمْتًا۔	
-taweez-fever	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		10:ar:36	َ الْاَعْلٰي۔	
-taweez-headache	dua	visible	U+06D4	ARABIC FULL STOP	3	.	0		3:ar:30	 الْعَلِيْمُ۔	
 taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:51	َفَكَّرُوْنَ۔	
-taweez-kharish	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:34	يْءٍ قدِيْرٌ۔	
-taweez-leg-pain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:39	 مُلْتَحَدًا۔	
 taweez-magic-removal	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:56	َا بِاللّٰهِ۔	
-taweez-nazar-bad	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:52	َهو حَسِيْرٌ۔	
-taweez-private-part-pain	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:47	يَحْزَنُوْنَ۔	
 taweez-qolanj	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:37	ْنُ اَخِيْكَ۔	
-taweez-snake-scorpion	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		14:ar:38	ْمُؤمِنِيْنَ۔	
-taweez-toothache	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		3:ar:35	تَفْعَلُوْنَ۔	
-wuzu-miswak	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:38	ْعَالَمِيْنَ۔	
 ziarat-aaleyasin	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		54:ar:39	ِهِمَا حَقٌّ۔	
-ziarat-abbas	ziyarah	visible	U+06D4	ARABIC FULL STOP	2	.	0		50:ar:60	كَ رَفِيْقًا۔	
 ziarat-ameenullah	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	5	.	0		9:ar:51	ْعِ خَلْقِهٖ۔	
-ziarat-ameer-bethat	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		226:ar:40	ْعَالَمِيْنَ۔	
 ziarat-and-masoomeen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:70	هُ الْجَنَّة۔	
 ziarat-ashoora	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	8	.	0		3:ar:58	لِ مُحَمَّدٍ۔	
-ziarat-fatima-binte-asad	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		42:ar:37	ابَ النَّارِ۔	
-ziarat-ghadeer	ziyarah	visible	U+06D4	ARABIC FULL STOP	20	.	0		57:ar:35	 الْعَظِيْمُ۔	
-ziarat-imam-ali	ziyarah	visible	U+06D4	ARABIC FULL STOP	2	.	0		70:ar:85	ُقَرَّبِيْنَ۔	
-ziarat-imam-ali-5	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		14:ar:69	َنِ ارْتَضٰي۔	
-ziarat-imam-ali-6	ziyarah	visible	U+06D4	ARABIC FULL STOP	2	.	0		48:ar:60	كَ رَفِيْقًا۔	
-ziarat-imam-reza	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		27:ar:35	ْءٍ قَدِيْرٌ۔	
-ziarat-imams-samara	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		26:ar:35	ْءٍ قَدِيْرٌ۔	
-ziarat-jamia-kabira	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		262:ar:60	َمَفْعُوْلًا۔	
 ziarat-jamia-saghira	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		23:ar:39	َدٍ وَاٰلِهٖ۔	
 ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
-ziarat-quboor	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		32:ar:35	ْءٍ قَدِيْرٌ۔	
-ziarat-rasoolullah	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		35:ar:36	ًا رَحِيْمًا۔	
-ziarat-shuhada-uhud	ziyarah	visible	U+06D4	ARABIC FULL STOP	1	.	0		18:ar:28	كَ رَفِيْقًا۔	
-zilhajj-day18	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		142:ar:33	الْمِيْعَادَ۔	
-zilhajj-first10	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		36:ar:35	ْءٍ قَدِيْرٌ۔	
-zilhajj-night9	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		184:ar:47	ٍ مُقْتَدِرٍ۔	

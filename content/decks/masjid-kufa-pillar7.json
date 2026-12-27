@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-pillar7.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -52,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰي اِبْرَاهِيْمَ وَاِسْمَاعِيْلَ"
+      "ar": "اَلسَّلَامُ عَلَىٰ إِبْرَاهِيمَ وَإِسْمَاعِيلَ"
     },
     {
       "kind": "text",
@@ -172,7 +172,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاِنْ تَغْفِرْلِيْ فَخَيْرُ رَاحِمٍ أَنْتَ يَا سَيِّدِيْ."
+      "ar": "وَاِنْ تَغْفِرْ لِيْ فَخَيْرُ رَاحِمٍ أَنْتَ يَا سَيِّدِيْ."
     },
     {
       "kind": "text",
@@ -376,11 +376,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَاغْفِرْلِيْ وَارْحَمْنِيْ، وَتَجَاوَزْ عَنِّيْ"
+      "ar": "وَاغْفِرْ لِيْ وَارْحَمْنِيْ، وَتَجَاوَزْ عَنِّيْ"
     },
     {
       "kind": "text",
-      "ar": "وَتَصَدَّقْ عَلٰي مَا اَنْتَ اَهْلُهُ يَا اَرْحَمَ الرَّاحِمِيْنَ"
+      "ar": "وَتَصَدَّقْ عَلَيَّ مَا اَنْتَ اَهْلُهُ يَا اَرْحَمَ الرَّاحِمِيْنَ"
     }
   ]
 }

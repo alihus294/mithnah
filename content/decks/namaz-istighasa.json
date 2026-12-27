@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-istighasa.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَاغِيَاثَ الْمُسْتَغِيْثِيْنَ"
+      "ar": "يَا غِيَاثَ الْمُسْتَغِيْثِيْنَ"
     },
     {
       "kind": "text",
@@ -50,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ عَلٰي كُلِّ شَيْءٍ قَدِيْرٌ۔"
+      "ar": "إِنَّكَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ."
     },
     {
       "kind": "text",
@@ -74,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِكُمْ أَتَوَسَّلُ اِلَى الله تَعَالٰي"
+      "ar": "بِكُمْ أَتَوَسَّلُ اِلَى الله تَعَالٰى"
     }
   ]
 }

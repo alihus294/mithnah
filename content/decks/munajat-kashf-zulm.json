@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-kashf-zulm.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -50,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ يَارَبِّ لَا يَكْشِفُ ذٰلِكَ اِلَّا سُلْطَانُكَ"
+      "ar": "اَللّٰهُمَّ يَا رَبِّ لَا يَكْشِفُ ذٰلِكَ اِلَّا سُلْطَانُكَ"
     },
     {
       "kind": "text",

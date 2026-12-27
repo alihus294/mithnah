@@ -168,6 +168,23 @@ class AutoContentTests(unittest.TestCase):
         self.assertIn("al-hujja", warnings[0])
 
 
+class LeadingMarkTests(unittest.TestCase):
+    def test_a_word_that_begins_with_a_mark_fails(self):
+        for bad in ("\u0627 \u0650\u0648", "\u064e \u0627", "\u0627\n\u0652\u064a"):
+            d = mk("a")
+            d["slides"][1]["ar"] = bad
+            errors = validate.check_leading_marks([d])
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn("a.json: slide 1 ar word", errors[0])
+            self.assertEqual(validate.check_leading_marks([dict(d, hidden=True)]), [])
+
+    def test_a_mark_on_its_letter_and_the_real_corpus_pass(self):
+        d = mk("a")
+        d["slides"][1]["ar"] = "\u0627\u0650 \u0648\u064e"
+        self.assertEqual(validate.check_leading_marks([d]), [])
+        self.assertEqual(validate.check_leading_marks([D.load_deck(p) for p in D.deck_files(D.DECKS_DIR)]), [])
+
+
 class GlyphTests(unittest.TestCase):
     HAVE = frozenset(range(0x20, 0x7F)) | {0x0627}
 

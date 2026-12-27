@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-night15.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -198,7 +200,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَمْ يَكُنْ لَهٗ كُفُوًا أَحَدٌ"
+      "ar": "وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ"
     },
     {
       "kind": "text",
@@ -230,7 +232,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاسْأَلُوا اللهَ مِنْ فَضْلِهٖ"
+      "ar": "وَاسْأَلُوا اللَّهَ مِنْ فَضْلِهِ"
     },
     {
       "kind": "text",
@@ -486,7 +488,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاغْفِرْلِيَ الذَّنْبَ الَّذِيْ يَحْبِسُ عَلَيَّ الْخُلُقَ"
+      "ar": "وَاغْفِرْ لِيَ الذَّنْبَ الَّذِيْ يَحْبِسُ عَلَيَّ الْخُلُقَ"
     },
     {
       "kind": "text",
@@ -630,7 +632,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّكَ لَا تُخْلِفُ الْمِيْعَادَ۔"
+      "ar": "إِنَّكَ لَا تُخْلِفُ الْمِيعَادَ."
     },
     {
       "kind": "text",

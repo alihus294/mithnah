@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-kharish.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "اجْتُثَّتْ مِنْ فَوْقِ الْاَرْض مَالَهَا مِنْ قَرَارٍ"
+      "ar": "اجْتُثَّتْ مِنْ فَوْقِ الْاَرْض مَا لَهَا مِنْ قَرَارٍ"
     },
     {
       "kind": "text",
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْهَا نُخْرِجُكُمْ تَارَةً أُخْرٰي"
+      "ar": "وَمِنْهَا نُخْرِجُكُمْ تَارَةً أُخْرَىٰ"
     },
     {
       "kind": "text",
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاللهُ عَلٰي كُلِّ شَيْءٍ قدِيْرٌ۔"
+      "ar": "وَاللَّهُ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ."
     }
   ]
 }

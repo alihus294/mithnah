@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-manzoom.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ لَئِنْ خَيَّبْتَنِيْ أَوْ طَرَدْتَنِيْ، فَمَنْ ذَاالَّذِيْ أَرْجُوْ وَمَنْ ذَا أُشَفِّعُ؟"
+      "ar": "اِلٰهِيْ لَئِنْ خَيَّبْتَنِيْ أَوْ طَرَدْتَنِيْ، فَمَنْ ذَا الَّذِيْ أَرْجُوْ وَمَنْ ذَا أُشَفِّعُ؟"
     },
     {
       "kind": "text",

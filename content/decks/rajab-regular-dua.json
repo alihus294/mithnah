@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-regular-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,15 +72,15 @@
     },
     {
       "kind": "text",
-      "ar": "يَا ذَاالْجَلَالِ وَالْاِكْرَامِ"
+      "ar": "يَا ذَا الْجَلَالِ وَالْاِكْرَامِ"
     },
     {
       "kind": "text",
-      "ar": "يَا ذَاالنَّعْمَاءِ وَالْجُوْدِ"
+      "ar": "يَا ذَا النَّعْمَاءِ وَالْجُوْدِ"
     },
     {
       "kind": "text",
-      "ar": "يَا ذَاالْمَنِّ وَالطَّوْلِ"
+      "ar": "يَا ذَا الْمَنِّ وَالطَّوْلِ"
     },
     {
       "kind": "text",

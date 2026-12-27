@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-6.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰى مَوْلَانَا أَمِيْرِالْمُؤْمِنِيْنَ عَلِيِّ بْنِ أَبِيْ طَالِبٍ"
+      "ar": "اَلسَّلَامُ عَلٰى مَوْلَانَا أَمِيْرِ الْمُؤْمِنِيْنَ عَلِيِّ بْنِ أَبِيْ طَالِبٍ"
     },
     {
       "kind": "text",
@@ -208,7 +208,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالشُّهَدَاءِ وَالصَّالِحِيْنَ وَحَسُنَ أُولٰئِكَ رَفِيْقًا۔"
+      "ar": "وَالشُّهَدَاءِ وَالصَّالِحِينَ وَحَسُنَ أُولَٰئِكَ رَفِيقًا."
     },
     {
       "kind": "text",
@@ -260,7 +260,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَقَالَ تَعَالٰى وَاِنَّهٗ فِيْ أُمِّ الْكِتَابِ لَدَيْنَا لَعَلِيٌّ حَكِيْمٌ۔"
+      "ar": "فَقَالَ تَعَالٰى وَإِنَّهُ فِي أُمِّ الْكِتَابِ لَدَيْنَا لَعَلِيٌّ حَكِيمٌ."
     },
     {
       "kind": "text",

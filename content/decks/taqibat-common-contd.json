@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-contd.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسَلَامٌ عَلَي الْمُرْسَلِيْنَ"
+      "ar": "وَسَلَامٌ عَلَى الْمُرْسَلِينَ"
     },
     {
       "kind": "text",
@@ -44,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَارَبَّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "يَا رَبَّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

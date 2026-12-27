@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-by-rasoolullah.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ أَضِلَّ فِيْ هُدَاكَ"
+      "ar": "وَأَضِلَّ فِيْ هُدَاكَ"
     },
     {
       "kind": "text",
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ أُضْطَهَدَ وَالْاَمْرُ اِلَيْكَ"
+      "ar": "وَأُضْطَهَدَ وَالْاَمْرُ اِلَيْكَ"
     },
     {
       "kind": "text",
@@ -42,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ أَغْشٰي فُجُوْرًا، أَوْ أَكُوْنَ بِكَ مَغْرُوْرًا"
+      "ar": "أَوْ أَغْثىٰ فُجُوْرًا، أَوْ أَكُوْنَ بِكَ مَغْرُوْرًا"
     }
   ]
 }

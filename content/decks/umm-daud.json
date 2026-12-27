@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/umm-daud.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَيُّ الْقَيُّوْمُ ذُوالْجَلَالِ وَالْاِكْرَامِ"
+      "ar": "الْحَيُّ الْقَيُّوْمُ ذُو الْجَلَالِ وَالْاِكْرَامِ"
     },
     {
       "kind": "text",
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "الَّذِيْ لَيْسَ كَمِثْلِهٖ شَيْءٌ"
+      "ar": "الَّذِيْ لَيْسَ كَمِثْلِهِ شَيْءٌ"
     },
     {
       "kind": "text",
@@ -40,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "شَهِدَ اللهُ أَنَّهٗ لَا اِلٰهَ اِلَّا هُوَ"
+      "ar": "شَهِدَ اللَّهُ أَنَّهُ لَا إِلَٰهَ إِلَّا هُوَ"
     },
     {
       "kind": "text",
@@ -488,7 +488,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَلِمَ السِّرَّ وَأَخْفٰي"
+      "ar": "وَعَلِمَ السِّرَّ وَأَخْفٰى"
     },
     {
       "kind": "text",
@@ -768,7 +768,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَضَرُّعِيْ وَمَسْكَنَتِيْ وَفَقْرِيْ اِلَيْكَ يَارَبِّ."
+      "ar": "وَتَضَرُّعِيْ وَمَسْكَنَتِيْ وَفَقْرِيْ اِلَيْكَ يَا رَبِّ."
     }
   ]
 }

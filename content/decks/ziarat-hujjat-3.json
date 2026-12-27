@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-hujjat-3.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -98,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "الَّذِيْ وَعَدَ اللهُ عَزَّوَجَلَّ بِهِ الْأُمَمَ"
+      "ar": "الَّذِيْ وَعَدَ اللهُ عَزَّ وَجَلَّ بِهِ الْأُمَمَ"
     },
     {
       "kind": "text",

@@ -1,12 +1,14 @@
 """The letter shapes of the visible decks: the Persian and Urdu forms the old library was typed in become the Arabic ones.
 
-Only the shape of a letter changes, never a letter: folded(before) == folded(after) for every word (folded() below; a test and check() hold it).
+Only the shape of a letter changes, never a letter: folded(before) == folded(after) for every word (folded() below; a test and word() hold it).
+A quotation of the Quran is not changed letter by letter: it is taken whole from the Quran file, and its bare letters must be those that stood there.
 Applied by migrate.py after the corrections, to visible decks only. Tables of content/review:
 
   letters-yeh.tsv    word forms whose last yeh is an alef maqsura: before, after, sites, witnesses. The last yeh of a word becomes ى only through this
                      table or letters-sites.tsv: a book of the audit (or the Quran file) writes that very word with ى and none writes it otherwise.
   letters-sites.tsv  the same decision for one place (deck, slide, word), taken from the same passage in a book, for forms that can be two words.
-  letters-kept.tsv   places that stay exactly as typed: passages of the Quran, which are never changed letter by letter.
+  letters-quran.tsv  quotations of the Quran: deck, slide, word, before (as typed), after (the words of the Quran file at `ref`, without its pause marks;
+                     only a stop or a bracket of the deck at either end stays), ref (sura:verse).
   letters-open.tsv   (record only) words whose last yeh could not be decided; they stay as typed.
 
 Slides and words are counted from 0 in the finished deck. A row whose text is not at its place stops the build.
@@ -22,16 +24,25 @@ HAMZA_ON_YEH = re.compile("%s([%s]*)\u0654" % (FARSI_YEH, MARKS))
 LETTER = "\u0621-\u063a\u0641-\u064a\u0671-\u06d3"
 CORE = re.compile("[%s%s\u0654](?:[%s%s\u0654\ufdf2]*[%s%s\u0654])?" % (LETTER, MARKS, LETTER, MARKS, LETTER, MARKS))
 LAST_YEH = re.compile("^(.*?)([%s%s])([%s]*)$" % (YEH, FARSI_YEH, MARKS))
-KEPT_HEADER = ["deck", "slide", "word", "text", "reason"]
+QURAN_HEADER = ["deck", "slide", "word", "before", "after", "ref"]
 SITES_HEADER = ["deck", "slide", "word", "before", "after", "witnesses"]
 YEH_HEADER = ["before", "after", "sites", "witnesses"]
-Letters = collections.namedtuple("Letters", "yeh sites kept", defaults=({}, {}, {}))
+Letters = collections.namedtuple("Letters", "yeh sites quran", defaults=({}, {}, {}))
 
 
 def folded(s):
     """The text with every variant this module may exchange folded to one form; marks, order and all other letters stay."""
     s = HAMZA_ON_YEH.sub("\u0626\\1", s).replace("\ufdf2", "\u0627\u0644\u0644\u0647").translate(ONE_TO_ONE)
     return s.replace(FARSI_YEH, YEH).replace(MAQSURA, YEH)
+
+
+BARE = str.maketrans({**dict.fromkeys("\u0623\u0625\u0622\u0671\u0672", "\u0627"), "\u0649": "\u064a", "\u06cc": "\u064a", "\u0626": "\u064a", "\u0624": "\u0648", "\u06c3": "\u0629",
+                      "\ufdf2": "\u0627\u0644\u0644\u0647", "\u0621": None})
+
+
+def bare(s):
+    """The letters alone: no marks, no stops, one form for every alef, yeh and seat of a hamza."""
+    return re.sub("[^\u0627-\u063a\u0641-\u064a ]", "", s.translate(BARE))
 
 
 def last_yeh(c):
@@ -76,31 +87,38 @@ def word(w, table, site=None):
 
 
 def apply(deck, tables):
-    """A copy of `deck` with Arabic letter shapes in the text of every slide."""
+    """A copy of `deck` with Arabic letter shapes in the text of every slide, and its quotations of the Quran as the Quran file writes them."""
     did = deck["id"]
     res = collections.OrderedDict(deck)
     res["slides"] = []
-    kept, sites = collections.defaultdict(list), {}
-    for r in tables.kept.get(did, []):
-        kept[int(r["slide"])].append(r)
+    quran, sites = collections.defaultdict(list), {}
+    for r in tables.quran.get(did, []):
+        quran[int(r["slide"])].append(r)
     for r in tables.sites.get(did, []):
-        sites[int(r["slide"]), int(r["word"])] = r
-    if any(i >= len(deck["slides"]) for i in list(kept) + [i for i, _ in sites]):
+        at = int(r["slide"]), int(r["word"])
+        if at in sites:
+            raise SystemExit("letters-sites.tsv: two rows for %s slide %d word %d" % ((did,) + at))
+        sites[at] = r
+    if any(i >= len(deck["slides"]) for i in list(quran) + [i for i, _ in sites]):
         raise SystemExit("letters: a row names a slide %s does not have" % did)
     for i, s in enumerate(deck["slides"]):
         words = s["ar"].split()
-        stay = set()
-        for r in kept.get(i, []):
-            a, t = int(r["word"]), r["text"].split()
-            if words[a:a + len(t)] != t:
-                raise SystemExit("letters-kept.tsv: %s slide %d word %d is not %r" % (did, i, a, r["text"]))
-            stay.update(range(a, a + len(t)))
-        if any(k >= len(words) or k in stay for j, k in sites if j == i):
+        quoted = {}
+        for r in quran.get(i, []):
+            a, old, new = int(r["word"]), r["before"].split(), r["after"].split()
+            if words[a:a + len(old)] != old:
+                raise SystemExit("letters-quran.tsv: %s slide %d word %d is not %r" % (did, i, a, r["before"]))
+            if len(old) != len(new) or any(bare(x) != bare(y) for x, y in zip(old, new)):
+                raise SystemExit("letters-quran.tsv: %s slide %d word %d: the verse has other letters than %r" % (did, i, a, r["before"]))
+            if set(range(a, a + len(old))) & set(quoted):
+                raise SystemExit("letters-quran.tsv: two rows of %s slide %d meet at word %d" % (did, i, a))
+            quoted.update(zip(range(a, a + len(new)), new))
+        if any(k >= len(words) or k in quoted for j, k in sites if j == i):
             raise SystemExit("letters-sites.tsv: a row of %s slide %d has no word of its own" % (did, i))
         n = iter(range(len(words)))
 
         def one(m):
             k = next(n)
-            return m.group(0) if k in stay else word(m.group(0), tables.yeh, sites.get((i, k)))
+            return quoted[k] if k in quoted else word(m.group(0), tables.yeh, sites.get((i, k)))
         res["slides"].append(collections.OrderedDict(s, ar=re.sub(r"\S+", one, s["ar"])))
     return res

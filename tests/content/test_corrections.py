@@ -2,8 +2,11 @@
 import collections
 import re
 import shutil
+import tempfile
 import unicodedata
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import _path  # noqa: F401
 import autohide
@@ -141,28 +144,30 @@ class LettersTests(unittest.TestCase):
     def test_rows_that_do_not_fit_the_deck_stop_the_build(self):
         deck = {"id": "d", "slides": [{"kind": "title", "ar": "x"}, {"kind": "text", "ar": "عَلَي بِهٖ"}]}
         row = {"deck": "d", "slide": "1", "word": "0", "before": "عَلَي", "after": "عَلَى", "witnesses": "x"}
-        keep = {"deck": "d", "slide": "1", "word": "1", "text": "بِهٖ", "reason": "x"}
-        run = lambda sites, kept: shapes.apply(deck, shapes.Letters({}, {"d": sites}, {"d": kept}))["slides"][1]["ar"]
-        self.assertEqual(run([row], [keep]), "عَلَى بِهٖ")
+        keep = {"deck": "d", "slide": "1", "word": "1", "before": "بِهٖ", "after": "بِهَِ", "ref": "1:1"}
+        run = lambda sites, quran: shapes.apply(deck, shapes.Letters({}, {"d": sites}, {"d": quran}))["slides"][1]["ar"]
+        self.assertEqual(run([row], [keep]), "عَلَى بِهَِ")
         self.assertEqual(run([row], []), "عَلَى بِهِ")
-        for s, k in (([dict(row, before="اِلَي")], []), ([dict(row, slide="7")], []), ([dict(row, word="1")], [keep]), ([], [dict(keep, word="0")])):
+        for s, k in (([dict(row, before="اِلَي")], []), ([dict(row, slide="7")], []), ([dict(row, word="1")], [keep]), ([], [dict(keep, word="0")]),
+                     ([], [dict(keep, after="بِكَ")]), ([], [dict(keep, after="بِهِ بِهِ")]), ([], [keep, keep]), ([row, row], [])):
             with self.assertRaises(SystemExit):
                 run(s, k)
 
-    def test_visible_decks_hold_the_indian_forms_only_where_a_row_says_so(self):
-        t = C.load().letters
-        openw = collections.Counter((r["deck"], r["slide"]) for r in C.read_table("letters-open.tsv", ["deck", "slide", "word", "text", "reason"]))
+    def test_a_quotation_has_the_letters_that_stood_there_and_no_pause_mark(self):
+        rows = [r for rs in C.load().letters.quran.values() for r in rs]
+        self.assertGreater(len(rows), 600)
+        for r in rows:
+            self.assertRegex(r["ref"], r"^\d+:\d+(-\d+:\d+)?$")
+            self.assertEqual([letters(w).replace("ء", "") for w in r["before"].replace("ﷲ", "الله").split()], [letters(w).replace("ء", "") for w in r["after"].split()], r)
+            self.assertRegex(r["after"], "^﴿?[\u0621-\u063a\u0641-\u0652\u0670 ]+[.،]?$")
+
+    def test_visible_decks_hold_no_indian_form(self):
         for d in map(D.load_deck, D.deck_files(D.DECKS_DIR)):
             if autohide.visibility(d)[0]:
                 continue
             for i, s in enumerate(d["slides"]):
                 ws = s["ar"].split()
-                for r in t.kept.get(d["id"], []):
-                    if int(r["slide"]) == i:
-                        for k in range(len(r["text"].split())):
-                            ws[int(r["word"]) + k] = ""
-                self.assertNotRegex(" ".join(ws), "[\u0672\u06c3\u06d4\u0656\u0657\ufdf2\u200f\u06f0-\u06f90-9]", (d["id"], i))
-                self.assertLessEqual(sum("\u06cc" in w for w in ws), openw[d["id"], str(i)], (d["id"], i))
+                self.assertNotRegex(" ".join(ws), "[\u0671-\u06d5\u0656\u0657\ufdf2\u200f\u06f0-\u06f90-9]", (d["id"], i))
 
 
 class CommittedDecksTests(unittest.TestCase):
@@ -188,10 +193,13 @@ class CommittedDecksTests(unittest.TestCase):
             self.assertEqual(dict(a, ar=""), dict(b, ar=""))
             if hidden:
                 self.assertEqual(a["ar"], b["ar"], typed["id"])
-            self.assertEqual(plain(a["ar"]), plain(b["ar"]), typed["id"])
-        for r in tables.kept.get(typed["id"], []):
-            i, w, n = int(r["slide"]), int(r["word"]), len(r["text"].split())
-            self.assertEqual(new["slides"][i]["ar"].split()[w:w + n], typed["slides"][i]["ar"].split()[w:w + n], r)
+        old, now = ([s["ar"].split() for s in d["slides"]] for d in (typed, new))
+        for r in tables.quran.get(typed["id"], []):
+            i, w, n = int(r["slide"]), int(r["word"]), len(r["before"].split())
+            self.assertEqual((old[i][w:w + n], now[i][w:w + n]), (r["before"].split(), r["after"].split()), r)
+            now[i][w:w + n] = old[i][w:w + n]
+        for a, b in zip(old, now):
+            self.assertEqual(plain(" ".join(a)), plain(" ".join(b)), typed["id"])
 
     def test_nothing_changed_but_the_rows_of_the_table(self):
         """Read the other way round: undo the table on the committed decks and the uncorrected library must come out."""
@@ -287,6 +295,57 @@ class TitlesTests(unittest.TestCase):
     def test_the_check_of_letters_refuses_persian_urdu_and_latin(self):
         for x in ("دعای کمیل", "نماز ظہر", "ٹ", "Ziyarat", "گ"):
             self.assertIsNone(ARABIC_ONLY.fullmatch(x), x)
+
+
+class TableGuardTests(unittest.TestCase):
+    """A row that no deck would ever read, or that silently wins over another one, stops the build."""
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.dir = Path(td.name) / "review"
+        shutil.copytree(D.REVIEW_DIR, self.dir)
+        p = mock.patch.object(D, "REVIEW_DIR", self.dir)
+        p.start()
+        self.addCleanup(p.stop)
+        self.ids = {p.stem for p in D.deck_files(D.DECKS_DIR)}
+
+    def add(self, name, change=lambda cells: cells):
+        """Append a changed copy of the last row of the table."""
+        text = (self.dir / name).read_text(encoding="utf-8")
+        row = change(text.rstrip("\n").split("\n")[-1].split("\t"))
+        (self.dir / name).write_bytes((text + "\t".join(row) + "\n").encode("utf-8"))
+
+    def test_the_committed_tables_pass(self):
+        C.load()
+        C.check_decks(self.ids)
+
+    def test_an_unknown_deck_in_any_table_stops_the_build(self):
+        self.assertGreaterEqual(len(C.DECK_TABLES), 10)
+        for name in C.DECK_TABLES:
+            whole = (self.dir / name).read_bytes()
+            self.add(name, lambda cells: ["no-such-deck"] + cells[1:])
+            with self.assertRaisesRegex(SystemExit, "%s.*no-such-deck" % re.escape(name)):
+                C.check_decks(self.ids)
+            (self.dir / name).write_bytes(whole)
+        C.check_decks(self.ids)
+
+    def test_every_table_with_a_deck_column_is_checked_or_written_by_the_build(self):
+        have = {p.name for p in self.dir.glob("*.tsv") if p.read_text(encoding="utf-8").startswith("deck\t")}
+        self.assertEqual(have, set(C.DECK_TABLES) | set(C.DERIVED_TABLES))
+
+    def test_the_build_itself_runs_the_check(self):
+        self.add("letters-sites.tsv", lambda cells: ["no-such-deck"] + cells[1:])
+        with self.assertRaisesRegex(SystemExit, "no-such-deck"):
+            migrate.main(["--check"])
+
+    def test_a_second_row_for_one_place_stops_the_build(self):
+        for name in ("letters-sites.tsv", "letters-yeh.tsv"):
+            whole = (self.dir / name).read_bytes()
+            self.add(name)
+            with self.assertRaisesRegex(SystemExit, name):
+                C.load()
+            (self.dir / name).write_bytes(whole)
 
 
 class ApplyTests(unittest.TestCase):

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-tawassul-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدٍ وَعَلَى ابْنَتِهِ وَعَلَي ابْنَيْهَا"
+      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدٍ وَعَلَى ابْنَتِهِ وَعَلَى ابْنَيْهَا"
     },
     {
       "kind": "text",
@@ -66,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِحَقِّ وَلِيَّيْكَ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِحَقِّ وَلِيِّكَ"
     },
     {
       "kind": "text",

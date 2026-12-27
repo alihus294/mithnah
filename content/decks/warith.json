@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
     "notes": [
-      "migrate.py: 14 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -284,6 +284,10 @@
     {
       "kind": "text",
       "ar": "وَلَعَنَ اللهُ أُمَّةً سَمِعَتْ بِذلِكَ فَرَضِيَتْ بِهِ"
+    },
+    {
+      "kind": "note",
+      "ar": "ثم انكب علىٰ القبر وقل:"
     },
     {
       "kind": "text",

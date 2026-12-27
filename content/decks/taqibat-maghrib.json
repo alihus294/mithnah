@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-maghrib.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّ اللهَ وَمَلَائِكَتَهٗ يُصَلُّوْنَ عَلَي النَّبِيِّ"
+      "ar": "إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "اغْفِرْلِيْ ذُنُوْبِيْ كُلَّهَا جَمِيْعًا"
+      "ar": "اغْفِرْ لِيْ ذُنُوْبِيْ كُلَّهَا جَمِيْعًا"
     },
     {
       "kind": "text",

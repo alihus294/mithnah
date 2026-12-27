@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-niabat.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -180,7 +180,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَحْشُرَهُ فِيْ زُمْرَةِ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ صَلَّي اللهُ عَلَيْهِ وَاٰلِهِ"
+      "ar": "وَتَحْشُرَهُ فِيْ زُمْرَةِ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَاٰلِهِ"
     },
     {
       "kind": "text",
@@ -232,7 +232,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَتَقَرَّبُ اِلَى الله عَزَّوَجَلَّ بِذٰلِكَ وَاِلٰى رَسُوْلِهِ وَاِلَيْكَ"
+      "ar": "يَتَقَرَّبُ اِلَى الله عَزَّ وَجَلَّ بِذٰلِكَ وَاِلٰى رَسُوْلِهِ وَاِلَيْكَ"
     },
     {
       "kind": "text",
