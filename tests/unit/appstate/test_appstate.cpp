@@ -387,6 +387,18 @@ private slots:
         QCOMPARE(f.state.repaginateSlideshow().outcome, Outcome::NoChange);
     }
 
+    /// Ruling 901: a phone shows the reading size, so a new size is a change even when every page stays as it was.
+    void aNewReadingSizeIsAChangeEvenWhenNoPageMoves() {
+        Fx f;
+        QCOMPARE(f.state.repaginateSlideshow(true).outcome, Outcome::NoDeck);
+        f.openDeck(12);
+        const auto before = f.state.slideshow().snapshot();
+        const CommandResult r = f.state.repaginateSlideshow(true);
+        QVERIFY(r.applied());
+        QCOMPARE(f.state.slideshow().snapshot(), before);
+        QCOMPARE(f.state.topicRev(Topic::Slideshow), r.rev);
+    }
+
     // --- tracker prayer choice ----------------------------------------------------------------------------------------------------------------
     void trackerOpensOnThePrayerThatIsNow() {
         Fx f;

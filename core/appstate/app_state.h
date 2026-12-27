@@ -101,7 +101,8 @@ public:
     CommandResult slideshowBlank(std::optional<bool> on = std::nullopt, std::optional<qint64> ifRev = std::nullopt);
     CommandResult slideshowClose(std::optional<qint64> ifRev = std::nullopt);
     /// The paginator's settings changed (text size): pages again, keeping the reader's place. NoDeck when closed.
-    CommandResult repaginateSlideshow();
+    /// `sizeChanged`: the reading size itself is news (a phone shows it), so the change counts even when the page and its text stay.
+    CommandResult repaginateSlideshow(bool sizeChanged = false);
 
     // --- tracker --------------------------------------------------------------------------------------------------------------------
     /// The prayer times the tracker chooses its first prayer from (the wall refreshes it with the dashboard). Not a change of state.

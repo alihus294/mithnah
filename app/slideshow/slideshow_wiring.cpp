@@ -71,6 +71,9 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     QWidget* window = &host.window;
     auto* settings = new ReadingSettings(window);
     w.settings = settings;
+    // Whoever changes the reading size (a key, a button, a phone, the stored value at the start), the open deck is cut again, once, and the
+    // screen and the phones hear of it, also where the page and its number stay the same.
+    QObject::connect(settings, &ReadingSettings::changed, window, [&host] { host.state.repaginateSlideshow(true); });
 
     auto* holder = new PaginatorHolder(
         [&host, settings] { return readingGeometry(host.window.size(), host.theme.textScale(), settings->fontScale()); },
@@ -116,7 +119,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
         });
         auto resumed = std::make_shared<bool>(false);
         auto onLoaded = [&host, settings, lib, resumed, resumedDeck] {
-            if (settings->adoptFontScale(lib->savedFontScale()) && host.state.slideshow().active()) host.state.repaginateSlideshow();
+            settings->adoptFontScale(lib->savedFontScale());   // an open deck follows (ReadingSettings::changed)
             if (*resumed) return;
             *resumed = true;
             // Crash-resume (DIRECTOR-VERDICT): a deck that was open less than 30 minutes ago comes back on its page. Not when something already

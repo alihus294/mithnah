@@ -31,6 +31,9 @@ public:
 
     /// The reading size of the slideshow in percent, 70 to 200 ($defs/Slideshow fontPercent).
     virtual int fontPercent() const = 0;
+    /// One step larger (+1) or smaller (-1), or back to 100 % (0), exactly as the wall's own buttons: bounds, keeping and a new cut of the open
+    /// deck included, which reaches the server as AppState's own change. At either end nothing happens.
+    virtual void stepFont(int step) = 0;
 
     /// False while remote changes must wait (onboarding): every mutating command gets `busy`.
     virtual bool acceptsRemoteChanges() const = 0;

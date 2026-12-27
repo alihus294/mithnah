@@ -869,6 +869,50 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Ruling 901: slideshow.font is one step of the wall's own size, for an open deck only.
+    void theTextSizeMovesOneStepAndIsTold() {
+        Wall w;
+        const Paired a = pair(w);
+        const Paired b = pair(w);
+        const QString font = QStringLiteral("slideshow.font");
+        const qint64 closed = w->state().rev();
+        QCOMPARE(codeOf(a.phone->ask(font, {{"step", 1}})), QStringLiteral("no_deck"));
+        QCOMPARE(w->fontPercent(), 100);
+        QCOMPARE(w->state().rev(), closed);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("library.open"), {{"kind", "dua"}, {"id", "kumayl"}})), QStringLiteral("ack"));
+        a.phone->waitFor(QStringLiteral("state.slideshow"));
+        for (const QJsonObject& payload : {QJsonObject{{"step", 2}}, QJsonObject{{"step", 0.5}}, QJsonObject{{"step", "1"}}, QJsonObject{}}) {
+            const QJsonObject refused = a.phone->ask(font, payload);
+            QCOMPARE(codeOf(refused), QStringLiteral("invalid_payload"));
+            QCOMPARE(payloadOf(refused).value(QStringLiteral("field")).toString(), QStringLiteral("step"));
+        }
+        QCOMPARE(w->fontPercent(), 100);
+
+        a.phone->inbox.clear();
+        b.phone->inbox.clear();
+        const QJsonObject larger = a.phone->ask(font, {{"step", 1}});
+        QCOMPARE(codeOf(larger), QStringLiteral("ack"));
+        for (Phone* phone : {a.phone.get(), b.phone.get()}) {   // both phones hear of it, with the revision the ack names
+            const QJsonObject push = phone->waitFor(QStringLiteral("state.slideshow"));
+            QCOMPARE(push.value(QStringLiteral("rev")).toDouble(), payloadOf(larger).value(QStringLiteral("rev")).toDouble(-1));
+            QCOMPARE(push.value(QStringLiteral("slideshow"))[QStringLiteral("fontPercent")].toInt(), 115);
+        }
+        QCOMPARE(a.phone->types(), (QStringList{"ack", "state.slideshow"}));
+        w->advance(10000);
+        QCOMPARE(codeOf(a.phone->ask(font, {{"step", 0}})), QStringLiteral("ack"));
+        QCOMPARE(w->fontPercent(), 100);
+        for (int i = 0; i < 3; ++i) QCOMPARE(codeOf(a.phone->ask(font, {{"step", -1}})), QStringLiteral("ack"));
+        QCOMPARE(w->fontPercent(), 70);
+        const QJsonObject atTheEnd = a.phone->ask(font, {{"step", -1}});   // accepted, and nothing to tell
+        QCOMPARE(codeOf(atTheEnd), QStringLiteral("ack"));
+        QVERIFY(!payloadOf(atTheEnd).contains(QStringLiteral("rev")));
+        w->setAccepting(false);
+        QCOMPARE(codeOf(a.phone->ask(font, {{"step", 1}})), QStringLiteral("busy"));
+        QCOMPARE(w->fontPercent(), 70);
+        QVERIFY(a.phone->schemaErrors.isEmpty() && b.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
     void library() {
         Wall w;
         const Paired p = pair(w);

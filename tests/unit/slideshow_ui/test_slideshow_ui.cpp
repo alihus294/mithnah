@@ -507,6 +507,36 @@ private slots:
         QCOMPARE(ov()->badgeText(), slideshow::strings::pageBadge(page(), st().slideshow().pageCount()));
     }
 
+    /// Ruling 901: the step of the settings is the step of the wall's keys, whoever takes it; the open deck is cut again by the change itself and the
+    /// phones are told of the size even where the largest text cannot grow any more.
+    void aStepOfTheSettingsAloneCutsTheOpenDeckAgain() {
+        startWall();
+        slideshow::ReadingSettings& reading = *g_wiring.settings;
+        QVector<double> saved;
+        reading.setPersist([&](double s) { saved << s; });
+        QVERIFY(reading.step(1));   // closed: only the size
+        QVERIFY(reading.step(0));
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        const int before = st().slideshow().pageCount();
+        QVERIFY(reading.step(1));
+        QCOMPARE(reading.fontScale(), 1.15);
+        QVERIFY(st().slideshow().pageCount() > before);
+        while (reading.fontScale() < 2.0) {
+            const qint64 rev = st().rev();
+            QVERIFY(reading.step(1));
+            QVERIFY(st().rev() > rev);
+        }
+        const qint64 atTheEnd = st().rev();
+        const auto writes = saved.size();
+        QVERIFY(!reading.step(1));
+        QCOMPARE(st().rev(), atTheEnd);
+        QCOMPARE(saved.size(), writes);
+        QVERIFY(reading.step(0));
+        QCOMPARE(reading.fontScale(), 1.0);
+        QCOMPARE(st().slideshow().pageCount(), before);
+        QCOMPARE(saved.last(), 1.0);
+    }
+
     void aTextSizeChangeInTheConfigRepaginatesWithoutMovingTheReader() {
         startWall();
         // the data folder is shared by the tests of this file: the size this one starts from is set here, not left by the tests before it

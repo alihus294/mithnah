@@ -91,6 +91,7 @@ private:
     QJsonObject dashboard() const override;
     std::optional<remote::HijriMonth> currentHijriMonth() const override;
     int fontPercent() const override;
+    void stepFont(int step) override;
     bool acceptsRemoteChanges() const override;
     /// False when the wall is already gone.
     bool inputs(DashboardInputs* in) const;

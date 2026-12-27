@@ -28,6 +28,9 @@ public:
         emit changed();
         return true;
     }
+    /// One step larger (+1) or smaller (-1), or back to 100 % (0): the one step of the wall's buttons and keys and of a phone (ruling 901).
+    /// True when the value changed; at either end it does not.
+    bool step(int direction) { return setFontScale(direction == 0 ? 1.0 : steppedFontScale(fontScale_, direction)); }
     /// Takes a stored value without persisting it again.
     bool adoptFontScale(double scale) {
         const double c = clampFontScale(scale);

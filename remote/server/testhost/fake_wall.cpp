@@ -131,6 +131,13 @@ void FakeWall::advanceOsClock(qint64 ms) {
     server_->refreshDashboard();
 }
 
+void FakeWall::stepFont(int step) {
+    const int next = step == 0 ? 100 : qBound(70, fontPercent_ + 15 * step, 200);
+    if (next == fontPercent_) return;
+    fontPercent_ = next;
+    state_->repaginateSlideshow(true);
+}
+
 std::optional<remote::HijriMonth> FakeWall::currentHijriMonth() const {
     const auto calendar = hijri::HijriCalendar::create(hijri::CalendarId::Jafari);
     if (!calendar.ok()) return std::nullopt;

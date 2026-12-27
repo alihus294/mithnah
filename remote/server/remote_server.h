@@ -284,6 +284,7 @@ private:
     Reply cmdSlideGoto(const Command& c);
     Reply cmdSlideBlank(const Command& c);
     Reply cmdSlideClose(const Command& c);
+    Reply cmdSlideFont(const Command& c);
     Reply cmdLibraryBrowse(const Command& c);
     Reply cmdLibrarySearch(const Command& c);
     Reply cmdLibraryOpen(const Command& c);

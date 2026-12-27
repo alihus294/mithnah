@@ -68,6 +68,8 @@ public:
     QJsonObject dashboard() const override;
     std::optional<remote::HijriMonth> currentHijriMonth() const override;
     int fontPercent() const override { return fontPercent_; }
+    /// The wall's rule (app/slideshow/reading_layout.h): 15 points a step between 70 and 200.
+    void stepFont(int step) override;
     bool acceptsRemoteChanges() const override { return accepting_; }
     bool restarting() const override { return restarting_; }
     void setRestarting(bool on) { restarting_ = on; }

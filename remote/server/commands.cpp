@@ -53,6 +53,7 @@ const QVector<RemoteServer::Entry>& RemoteServer::table() {
         {"slideshow.goto", &S::cmdSlideGoto, Rate::None, true},
         {"slideshow.blank", &S::cmdSlideBlank, Rate::None, true},
         {"slideshow.close", &S::cmdSlideClose, Rate::None, true},
+        {"slideshow.font", &S::cmdSlideFont, Rate::None, true},
         {"library.browse", &S::cmdLibraryBrowse, Rate::None, false},
         {"library.search", &S::cmdLibrarySearch, Rate::Search, false},
         {"library.open", &S::cmdLibraryOpen, Rate::None, true},
@@ -242,6 +243,16 @@ RemoteServer::Reply RemoteServer::cmdSlideBlank(const Command& c) {
     return ofResult(deps_.state.slideshowBlank(on.isBool() ? std::optional<bool>(on.toBool()) : std::nullopt, ifRevOf(c.payload)));
 }
 RemoteServer::Reply RemoteServer::cmdSlideClose(const Command& c) { return ofResult(deps_.state.slideshowClose(ifRevOf(c.payload))); }
+/// The app owns the size (its steps, bounds and where it is kept); the change comes back as AppState's, so its revision is known here.
+RemoteServer::Reply RemoteServer::cmdSlideFont(const Command& c) {
+    if (!deps_.state.slideshow().active()) return refusal(ErrorCode::NoDeck);
+    const qint64 before = deps_.state.topicRev(appstate::Topic::Slideshow);
+    deps_.wall.stepFont(intOf(c.payload, "step"));
+    Reply r;
+    const qint64 after = deps_.state.topicRev(appstate::Topic::Slideshow);
+    if (after > before) r.payload.insert(QStringLiteral("rev"), after);
+    return r;
+}
 
 RemoteServer::Reply RemoteServer::cmdTrackerOpen(const Command& c) {
     std::optional<int> rakahs;

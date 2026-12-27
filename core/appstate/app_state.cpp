@@ -114,9 +114,10 @@ CommandResult AppState::slideshowClose(std::optional<qint64> ifRev) {
     return commit(Topic::Slideshow, slideshow_.close());
 }
 
-CommandResult AppState::repaginateSlideshow() {
+CommandResult AppState::repaginateSlideshow(bool sizeChanged) {
     if (!slideshow_.active()) return precondition(Outcome::NoDeck);
-    return commit(Topic::Slideshow, slideshow_.repaginate());
+    const bool recut = slideshow_.repaginate();
+    return commit(Topic::Slideshow, recut || sizeChanged);
 }
 
 // --- tracker -----------------------------------------------------------------------------------------------------------------------

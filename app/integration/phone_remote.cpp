@@ -160,7 +160,8 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
     // for every overlay, and a settings panel or PIN pad left open over the slideshow must still close.
     connect(server_.get(), &remote::RemoteServer::commandApplied, this, [this](const QString& type) {
         static const QSet<QString> kSlideshow = {QStringLiteral("slideshow.next"), QStringLiteral("slideshow.prev"), QStringLiteral("slideshow.first"),
-                                                 QStringLiteral("slideshow.last"), QStringLiteral("slideshow.goto"), QStringLiteral("slideshow.blank")};
+                                                 QStringLiteral("slideshow.last"), QStringLiteral("slideshow.goto"), QStringLiteral("slideshow.blank"),
+                                                 QStringLiteral("slideshow.font")};
         static const QSet<QString> kTracker = {QStringLiteral("tracker.next"), QStringLiteral("tracker.prev"), QStringLiteral("tracker.reset"),
                                                QStringLiteral("tracker.setRakahs")};
         shell::OverlayManager& ov = d_.host->overlays();
@@ -214,6 +215,10 @@ std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
 }
 
 int PhoneRemote::fontPercent() const { return reading_ ? qRound(reading_->fontScale() * 100) : 100; }
+
+void PhoneRemote::stepFont(int step) {
+    if (reading_) reading_->step(step);
+}
 
 bool PhoneRemote::restarting() const { return d_.restarting && d_.restarting(); }
 
