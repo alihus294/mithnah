@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/daily-12-intervals-duas.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَنَنْتَ عَلٰى عِبَادِكَ بِمَغْفِرَتِكَ"
+      "ar": "وَمَنَنْتَ عَلٰى عِبَادِكَ بِمَعْرِفَتِكَ"
     },
     {
       "kind": "text",
@@ -132,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِذِ ارْتَضٰى هُمْ لِدِيْنِهِ وَأَدَّبَ بِهِمْ عِبَادَهُ"
+      "ar": "اِذِ ارْتَضاهُمْ لِدِيْنِهِ وَأَدَّبَ بِهِمْ عِبَادَهُ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-joshan-kabir.json",
     "notes": [
-      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 10 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -304,7 +304,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَلْجَائِيْ عِنْدَ اضْطِرَارِيْ"
+      "ar": "يَا مَلْجَأي عِنْدَ اضْطِرَارِيْ"
     },
     {
       "kind": "text",

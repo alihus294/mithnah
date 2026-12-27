@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-morning-evening.json",
     "notes": [
-      "migrate.py: 14 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -144,7 +144,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ مَوْتَ الْفُجَائَةِ، أَوْ بِشَيْءٍ مِنْ مِيْتَاتِ السَّوء"
+      "ar": "أَوْ مَوْتَ الفُجأَةِ، أَوْ بِشَيْءٍ مِنْ مِيْتَاتِ السَّوء"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-rizq.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -114,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "لِوُصُوْلِ حَبْلِيْ بِكَرَمِكَ بِالتَّيْسِيْرِ"
+      "ar": "وَلِوُصُولِ حَبْلِيْ بِكَرَمِكَ بِالتَّيْسِيْرِ"
     },
     {
       "kind": "text",
