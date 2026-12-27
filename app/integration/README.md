@@ -152,8 +152,8 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   at the next start or when it is put in again.
 - Enter answers on its release, after a fresh press at least 1 s after the card appeared; auto-repeat never answers (the key router keeps it
   from every screen, ruling 701), so a held Enter does not answer the next queued question (ruling 435). Esc is immediate.
-- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
-  prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Within
+  an hour of fajr, dhuhr or maghrib neither this question nor the reason of a refusal comes, and it is not kept for later (ruling 895).
 - Under an unset clock the update question opens on «لا» (rulings 759, 763): Enter answers the button that has the focus, the arrows and Tab
   move it, and the key names under the buttons follow it. Every other question keeps the focus on «نعم».
 - A package that is refused says why (UX-D7): one toast a look, with the catalogue's words, after any question. Only for a file that is clearly

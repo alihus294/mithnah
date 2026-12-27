@@ -29,6 +29,7 @@ namespace mithnah::update {
 
 constexpr std::int64_t kBeforePrayerMs = 10LL * 60 * 1000;
 constexpr std::int64_t kAfterPrayerMs = 30LL * 60 * 1000;
+constexpr std::int64_t kQuestionHourMs = 60LL * 60 * 1000;
 constexpr int kWindowStartMinute = 2 * 60;        // 02:00 local
 constexpr int kWindowEndMinute = 3 * 60 + 30;     // 03:30 local (exclusive)
 constexpr std::int64_t kPreferredWindowGraceMs = 48LL * 3600 * 1000;
@@ -69,8 +70,12 @@ struct QuietDecision {
 QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity);
 
 /// Rule 3 alone: `now` lies within [prayer - kBeforePrayerMs, prayer + kAfterPrayerMs] of any of `prayers` (both bounds included). An empty
-/// list (times unknown) is never near. decideQuiet uses it, and so does the USB question's text (app/integration, ruling 231b).
+/// list (times unknown) is never near.
 bool nearPrayer(common::UtcMs now, const std::vector<common::UtcMs>& prayers);
+
+/// Ruling 895: `now` lies within an hour of any of `prayers`, before or after (both bounds included): nobody is asked about an update on a stick
+/// then. A rule of the question alone; when an update may be applied is decideQuiet's.
+bool withinQuestionHour(common::UtcMs now, const std::vector<common::UtcMs>& prayers);
 
 /// Fajr, dhuhr, asr, maghrib and isha of request.date - 1, request.date and request.date + 1 (request.date = today's local civil
 /// date). Days the service cannot compute (polar guard, invalid result, out of range) are skipped; all three failing gives an empty

@@ -223,7 +223,6 @@ private slots:
             const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), common::CivilDate{2026, 12, 13}).day;
             QVERIFY(day);
             a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
-            QVERIFY(a.integration->updates()->insidePrayerWindowNow());
         } else if (!other.isEmpty()) {
             a.launcher->present = false;
         }
@@ -387,7 +386,6 @@ private slots:
         const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), shown.wall.date).day;
         QVERIFY(day);
         a.clock.advanceMs(day->dhuhr.ms - shown.utc.ms);
-        QVERIFY(!a.integration->updates()->insidePrayerWindowNow());
         a.integration->updates()->installNow();
         QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }

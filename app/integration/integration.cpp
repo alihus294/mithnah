@@ -576,6 +576,18 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
     else workers_.start(scan);
 }
 
+bool Integration::withinQuestionHourNow() {
+    time::TimeSource* source = timeSource();
+    if (!source || !controller_) return false;
+    const time::TimeReading now = source->read();
+    if (time::trustOf(now.warnings) == time::TimeTrust::Unset) return false;   // the times of a wrong date mean nothing
+    std::vector<common::UtcMs> shown;   // the prayers on the wall; asr and isha are not there
+    for (int day = -1; day <= 1; ++day)
+        if (const auto p = wall::prayerDayFor(host_->config.config(), controller_->data(), common::addDays(now.wall.date, day)).day)
+            shown.insert(shown.end(), {p->fajr, p->dhuhr, p->maghrib});
+    return update::withinQuestionHour(now.utc, shown);
+}
+
 void Integration::askAboutUsb(UsbFindings found) {
     shell::FeatureHost* h = host_;
     if (!h) return;
@@ -614,12 +626,11 @@ void Integration::askAboutUsb(UsbFindings found) {
     const QString package = found.package, version = found.version;
     if (!found.markerRoots.isEmpty()) askAboutPin(found.markerRoots);
     if (!package.isEmpty() && updates_) {
-        // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
         const auto told = std::make_shared<update::ClockHold>(update::ClockHold::None);   // ruling 700: «نعم» answers the text that was shown
         const auto body = [this, told] {
             if (!updates_) return strings::usbUpdateBody();
             *told = updates_->clockHold();
-            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told, launcher_->underLauncher());   // ruling 725 (855 Q8)
+            return strings::usbUpdateBody(*told, launcher_->underLauncher());   // ruling 725 (855 Q8)
         };
         questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
                                [told] { return *told == update::ClockHold::Unset; }, false};
@@ -857,6 +868,14 @@ void Integration::askNext() {
     if (asking_ || !h) return;
     while (!questions_.isEmpty() && questions_.first().pin && h->secrets.pinState() == security::PinState::NotSet)
         questions_.removeFirst();   // a second stick's question, after the first one's «نعم»
+    // Ruling 895: within an hour of a prayer nothing about an update on a stick comes before the worshippers, neither the question nor why a file was
+    // refused. Judged here, when it would come, so one that waited its turn is not late. It is not kept: the next insertion or start asks.
+    const auto ofUpdate = [](const Question& q) { return !q.pin; };
+    if ((usbRefusal_ || std::any_of(questions_.cbegin(), questions_.cend(), ofUpdate)) && !options_.answerUsbQuestionsYes && withinQuestionHourNow()) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb update not asked: within an hour of a prayer"));
+        questions_.erase(std::remove_if(questions_.begin(), questions_.end(), ofUpdate), questions_.end());
+        usbRefusal_.reset();
+    }
     if (questions_.isEmpty()) {
         sayUsbRefusal();
         return;

@@ -2368,3 +2368,10 @@ Open:
      - The six prayer corrections stand in two columns, filled by column, so that down goes from «الفجر» to «الشروق».
      - Shorter labels, the same in the settings, the help, the list of changes and the guide: «شكل الساعة», «التحديث تلقائياً», «المناسبات من المغرب إلى المغرب», «شعار المسجد», «تغيير المدينة».
      - What is in view when «الوقت» opens and what has the focus there does not change (151, 206, 691, 706, 736, 749).
+
+895. **No question about an update on a stick within an hour of a prayer** (the owner, 2026-12-27, under a picture of the question: «ما ابيها تطلع لا قبل الصلاة بساعة ولا بعدها بساعة»; the details: Fable, the same day; 1.0.11). Amends 231b, 434 and 862.
+     - From 60 minutes before to 60 after fajr, dhuhr and maghrib, the prayers the wall shows, a stick with an update brings no question and no message, a refusal included. The log has one line. It is not kept for later: the next insertion or start asks. The guide says so.
+     - The question alone: when an update is applied (10 minutes before to 30 after the five prayers, 02:00 to 03:30), the weekly restart and "install now" do not change.
+     - The question of the forgotten PIN comes at any hour. A question already open stays until it is answered or closes by itself (373). With the time Unset there are no prayer times, and the question comes with its own text on «لا» (641).
+     - The hour is judged when the question or the message would come, so one that waited behind another question is not shown late (review).
+     - One text at any hour: «... ثم يُثبَّت في وقت هادئ بعيداً عن أوقات الصلاة. تتوقف الشاشة نحو دقيقة أثناء التثبيت.» The text «ويُثبَّت بعد الصلاة» and the words «تعود الشاشة بعد دقيقة تقريباً» are gone: near asr and isha the question comes and the update still waits, so the second was not true there (review).

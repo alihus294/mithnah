@@ -517,9 +517,9 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
 
-    /// Ruling 231b: the prayer window of the USB text is the one the arming waits by (quiet_time.h rule 2), both bounds included, to the
-    /// millisecond; no prayer times: never inside (that rule is skipped then).
-    void thePrayerWindowOfTheUsbText() {
+    /// The prayer window the arming waits by (quiet_time.h rule 3), both bounds included, to the millisecond; no prayer times: never inside (that
+    /// rule is skipped then).
+    void thePrayerWindowOfTheArming() {
         constexpr std::int64_t P = 1797240000000LL;
         update::QuietInputs in;
         in.prayers = {common::UtcMs{P - 6LL * 3600 * 1000}, common::UtcMs{P}};
@@ -534,22 +534,18 @@ private slots:
         QVERIFY(!at(P + update::kAfterPrayerMs + 1));
         in.prayers.clear();
         QVERIFY(!at(P));
-        // the controller reads the same through its time source, and the arming agrees with it
+        // the arming agrees with it
         QTemporaryDir root;
         Start s(root);
         s.clock.setUtc(common::UtcMs{P + update::kAfterPrayerMs});
         s.prayers = {common::UtcMs{P}};
         s.stage("2.0.0");
         s.make().start();
-        QVERIFY(s.c->insidePrayerWindowNow());
         s.c->installNow();
-        QVERIFY(s.exits.empty());   // waits until after the prayer, as the text says
+        QVERIFY(s.exits.empty());   // waits until after the prayer
         s.clock.setUtc(common::UtcMs{P + update::kAfterPrayerMs + 1});
-        QVERIFY(!s.c->insidePrayerWindowNow());
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // and goes the first minute after it
-        s.prayers.clear();
-        QVERIFY(!s.c->insidePrayerWindowNow());
     }
     /// Ruling 231c: why a staged update waits is in the log, one line per version, trigger and reason (not one a minute), and the arming
     /// line follows when it goes.

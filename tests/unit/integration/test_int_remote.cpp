@@ -1554,6 +1554,7 @@ private slots:
         o.integration.installInfo = install.filePath(QStringLiteral("install-info.ini"));
         o.integration.update.trusted = update::test::trustA();
         o.integration.usbRoots = [sticks] { return *sticks; };
+        if (screen.startsWith(QLatin1String("usb-"))) o.now = kNow - 3 * 3600000;   // 09:00 at +3: more than an hour from any prayer (ruling 895)
         o.integration.usbPollMs = 30;
         o.integration.remote.limits.allRatePerSec = o.integration.remote.limits.settingsRatePerSec = o.integration.remote.limits.searchRatePerSec = 1e6;
         o.integration.remote.limits.allBurst = o.integration.remote.limits.settingsBurst = o.integration.remote.limits.searchBurst = 1e6;

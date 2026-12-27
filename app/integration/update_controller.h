@@ -94,7 +94,7 @@ struct UsbStagingEnd {
     QString prepared;     ///< the version now prepared, from the signed manifest; empty when refused or busy
 };
 
-/// Ruling 231b: `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
+/// `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
 /// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
 bool insidePrayerWindow(const update::QuietInputs& in);
 
@@ -140,9 +140,6 @@ public:
     update::VerifyContext verifyContext() const;
     /// Something is staged and waits for a quiet moment.
     bool staged() const { return stagedVersion_.has_value(); }
-    /// Ruling 231b: the wall's time now is inside a prayer window (insidePrayerWindow); an update confirmed now waits until after the prayer.
-    /// False without a time source.
-    bool insidePrayerWindowNow() const;
     /// QuietInputs::clock now; None without a time source.
     update::ClockHold clockHold() const;
 

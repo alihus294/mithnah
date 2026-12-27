@@ -142,6 +142,7 @@ private:
     };
     void onUsb(const QStringList& roots, bool marker);
     void askAboutUsb(UsbFindings found);
+    bool withinQuestionHourNow();   ///< ruling 895: within an hour of a prayer the wall shows; false while the time is Unset
     void sayUsbRefusal();
     void showUpdateRefusal(const std::string& code);
     QByteArrayList usbMarks() const;
@@ -174,7 +175,7 @@ private:
     std::unique_ptr<UpdateController> updates_;       // the same
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
-    /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
+    /// `body` is read when the question comes on the screen (the update text depends on the clock at that moment, ruling 700).
     /// `opensOnNo` is read right after it, so the text and the focus are of one reading (of the clock, ruling 763; of the security file for the PIN
     /// question, ruling 759); none: it opens on «نعم».
     struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; bool pin; };
