@@ -825,7 +825,7 @@
   function held(el) { return el.getAttribute('aria-disabled') === 'true'; }
   /** Sends a command that holds its controls until the wall answers (or does not). */
   function sendHolding(key, type, payload, onResult) {
-    var rid = cmd(type, payload, null, function (m) { renderControls(); return onResult && onResult(m); }, renderControls);
+    var rid = cmd(type, payload, null, function (m) { var r = onResult && onResult(m); renderControls(); return r; }, renderControls);
     if (rid) busy[key] = rid;
     renderControls();
   }
@@ -836,6 +836,17 @@
   }
   onFontTap('ss-smaller', -1);
   onFontTap('ss-larger', 1);
+  $('tr-imam').addEventListener('change', function () {
+    var sel = $('tr-imam');
+    if (inFlight('tr-imam')) { sel.value = imamSent; return; }
+    var name = imamSent = sel.value;
+    sendHolding('tr-imam', 'tracker.setImam', { name: name }, function (m) {
+      if (m.type !== 'error') { data.dashboard.mosque.imamNameAr = name; return; }   // taken: shown at once, the push follows
+      if (m.payload.code !== 'not_found') return;
+      toast('هذا الاسم ليس في قائمة الأئمة. اضغط «تحديث» ثم اختر من جديد.', true);
+      return true;
+    });
+  });
 
   // The page on the wall (ruling 901). Sacred text: each string goes into its own element as it came, never trimmed, cut or changed. Redrawn only when it differs.
   var pageShown = '';
@@ -857,6 +868,35 @@
       if (latin) { latin.dir = 'ltr'; latin.lang = 'en'; }
     }
     $('ss-textbox').hidden = !box.firstChild;   // nothing to show: no heading, no empty frame
+  }
+
+  // The imam (ruling 901): one of the wall's list, or none; the phone adds no name. One who is chosen but no longer listed is shown and not offered. Names travel as they came.
+  var imamDrawn = '';
+  var imamSent = '';
+  function renderImam() {
+    var m = data.dashboard && data.dashboard.mosque;
+    var list = (m && m.imamListAr) || [];
+    $('tr-imam-box').hidden = !list.length;
+    if (!list.length) return;
+    var sel = $('tr-imam');
+    var cur = m.imamNameAr;
+    var key = JSON.stringify([list, cur]);
+    if (key !== imamDrawn) {   // redrawn only on a change: the minute's push must not close an open list
+      imamDrawn = key;
+      clear(sel);
+      var add = function (name, text) {
+        var o = sel.appendChild(mk('option', '', text || name));
+        o.value = name;
+        return o;
+      };
+      add('', '— اختر الإمام —');
+      list.forEach(function (n) { add(n); });
+      if (cur && list.indexOf(cur) < 0) add(cur).disabled = true;
+    }
+    var waiting = inFlight('tr-imam');
+    hold('tr-imam', waiting);
+    var want = waiting ? imamSent : cur;
+    if (sel.value !== want) sel.value = want;
   }
 
   function renderControls() {
@@ -894,6 +934,7 @@
       $('tr-close').hidden = !open;
       if (!$('panel-ctrl').hidden) movedGuard.mark();
     }
+    renderImam();
     var waiting = inFlight('tr-prayer');
     [].forEach.call(prayerBtns, function (el, i) {
       var key = el.getAttribute('data-prayer');

@@ -1,5 +1,5 @@
 // Ruling 901: the phone shows the text of the page on the wall, changes its size, and chooses the prayer and the imam, so that the operator need not look at the wall.
-import { test, expect, pairedPage, tab, requireMock, openDeckViaLibrary, waitOutTwoTapGap } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, openDeckViaLibrary, waitOutTwoTapGap, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D } from '../harness/data.mjs';
 
 /** The drawn strings of the page's text, exactly as they are in the document (toHaveText would fold the spaces). */
@@ -195,3 +195,77 @@ test('prayer: «الجمعة» is offered on the wall\'s Friday, when the wall h
   await expect(jumuah).toBeVisible();
   await expect(jumuah).toHaveAttribute('aria-pressed', 'true');
 });
+
+const sentImams = (wall) => wall.mock.commands.filter((c) => c.type === 'tracker.setImam').map((c) => c.payload.name);
+const offered = (page) => page.locator('#tr-imam option').evaluateAll((els) => els.map((o) => [o.value, o.textContent, o.disabled]));
+
+test('imam: none or one of the wall\'s list, with the counter closed too; the wall\'s own choice is followed', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  const imam = page.getByLabel('الإمام', { exact: true });
+  await expect(imam).toHaveValue('الشيخ أحمد');
+  expect(await offered(page)).toEqual([['', '— اختر الإمام —', false], ['الشيخ أحمد', 'الشيخ أحمد', false], ['السيد محمد', 'السيد محمد', false]]);
+  await imam.focus();
+  await imam.selectOption('السيد محمد');
+  await expect.poll(() => wall.mock.imamName).toBe('السيد محمد');
+  await expect(imam).toHaveValue('السيد محمد');
+  await expect(imam).toBeFocused();
+  await expect(imam).toBeEnabled();
+  await imam.selectOption('');
+  await expect.poll(() => wall.mock.imamName).toBe('');
+  await expect(imam).toHaveValue('');
+  expect(sentImams(wall)).toEqual(['السيد محمد', '']);
+
+  // a name with a mark and two spaces goes back letter for letter
+  const odd = 'السيِّد  عليّ';
+  wall.mock.setDashboard({ imamList: ['الشيخ أحمد', odd], imamName: 'الشيخ أحمد' });
+  await expect(imam).toHaveValue('الشيخ أحمد');
+  await imam.selectOption(odd);
+  await expect.poll(() => wall.mock.imamName).toBe(odd);
+
+  // one who is chosen but no longer listed is shown, and not offered; an empty list hides the choice
+  wall.mock.setDashboard({ imamList: ['السيد محمد'], imamName: 'الشيخ أحمد' });
+  await expect(imam).toHaveValue('الشيخ أحمد');
+  expect(await offered(page)).toEqual([['', '— اختر الإمام —', false], ['السيد محمد', 'السيد محمد', false], ['الشيخ أحمد', 'الشيخ أحمد', true]]);
+  wall.mock.setDashboard({ imamList: [] });
+  await expect(page.locator('#tr-imam-box')).toBeHidden();
+});
+
+test('imam: refused (not_found, busy, internal), the list goes back to what the wall has', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  const imam = page.locator('#tr-imam');
+  wall.mock.imamList = ['الشيخ أحمد'];                              // removed at the wall, no push yet
+  await imam.selectOption('السيد محمد');
+  await expect(page.locator('#toast')).toContainText('هذا الاسم ليس في قائمة الأئمة. اضغط «تحديث» ثم اختر من جديد.');
+  await expect(imam).toHaveValue('الشيخ أحمد');
+  wall.mock.imamList = ['الشيخ أحمد', 'السيد محمد'];
+  for (const [code, words] of [['busy', 'الشاشة مشغولة الآن'], ['internal', 'حدث خلل في شاشة المسجد']]) {
+    wall.mock.imamRefusal = code;
+    await imam.selectOption('السيد محمد');
+    await expect(page.locator('#toast')).toContainText(words);
+    await expect(imam).toHaveValue('الشيخ أحمد');
+  }
+  expect(wall.mock.imamName).toBe('الشيخ أحمد');
+});
+
+for (const [width, height] of [[320, 640], [375, 812], [412, 915]]) {
+  test(`at ${width} px: a dua and the counter open, nothing sideways, the new targets 56 px or more`, async ({ page, wall }) => {
+    requireMock(test);
+    await page.setViewportSize({ width, height });
+    await openOnCtrl(page, wall);
+    wall.mock.pageTextOf = () => ({ heading: '', lines: [MARKED.repeat(3), 'ـ'.repeat(120)] });
+    await wall.wallDo('next');
+    wall.mock.wallTracker((t) => { t.open = true; t.prayer = 'jumuah'; });
+    await expect(page.locator('#tr-p-jumuah')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    for (const id of ['ss-smaller', 'ss-larger', 'tr-p-fajr', 'tr-p-dhuhr', 'tr-p-jumuah', 'tr-p-asr', 'tr-p-maghrib', 'tr-p-isha', 'tr-imam']) {
+      const box = await page.locator(`#${id}`).boundingBox();
+      expect(box.height, id).toBeGreaterThanOrEqual(56);
+      expect(box.width, id).toBeGreaterThanOrEqual(56);
+    }
+    expect(await page.locator('#ss-text').evaluate((e) => [e.scrollHeight - e.clientHeight, getComputedStyle(e).overflowY]), 'no scrolling box of its own').toEqual([0, 'visible']);
+  });
+}
