@@ -14,8 +14,8 @@ namespace mithnah::help {
 
 namespace kit = mithnah::settings::kit;
 
-HelpOverlay::HelpOverlay(shell::FeatureHost& host, HelpHub* hub, QWidget* parent)
-    : shell::Overlay(QString::fromLatin1(shell::ids::kHelp), shell::level::kHelp, parent), host_(host), hub_(hub) {
+HelpOverlay::HelpOverlay(shell::FeatureHost& host, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kHelp), shell::level::kHelp, parent), host_(host) {
     keys_.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyScroll));
     keys_.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyScroll));
     keys_.add({Qt::Key_PageUp}, QStringLiteral("pageUp"), str(Str::KeyPage));
@@ -32,7 +32,7 @@ HelpOverlay::HelpOverlay(shell::FeatureHost& host, HelpHub* hub, QWidget* parent
 }
 
 void HelpOverlay::refresh() {
-    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config(), host_.helpSources());
+    content_ = buildHelp(host_.overlays(), host_.config.config());
     update();
 }
 
@@ -60,7 +60,8 @@ void HelpOverlay::wheelEvent(QWheelEvent* e) {
 void HelpOverlay::mousePressEvent(QMouseEvent*) { emit closeRequested(); }
 
 namespace {
-constexpr double kCalloutNotePx = 30;   ///< design px of the callout's second line (the first is 36)
+constexpr double kSupportPx = 56;       ///< design px of the support line
+constexpr double kSupportNotePx = 30;   ///< design px of the line under it
 
 /// The key cap holds Arabic names (a key may have several: «زر الإدخال (Enter) / زر المسافة»). A name never wraps (ruling 208): several keys stand one under
 /// the other, each in its own cap, and the cap column is as wide as the longest single name needs (at most half the page).
@@ -94,9 +95,14 @@ QString HelpOverlay::supportNote(const QString& contact) { return contact.isEmpt
 
 int HelpOverlay::keyColumnWidth(int pageWidth, const kit::Look& look) const {
     QVector<KeyRow> allRows;
-    for (const Section& s : content_.sections)
-        if (!s.collapsed) allRows += s.rows;
+    for (const Section& s : content_.sections) allRows += s.rows;
     return capColumnWidth(allRows, pageWidth, look);
+}
+
+QRect HelpOverlay::closeButton() const {
+    const kit::Look look(&host_.theme, window()->size());
+    const int margin = look.px(theme::space::k6);
+    return QRect(margin, margin, look.px(300), kit::linePitch(look, theme::type::kBody) + look.px(26));
 }
 
 QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) const {
@@ -111,29 +117,22 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
         l.height = h;
         out.push_back(l);
     };
-    add(Line::Kind::Title, str(Str::Title), str(Str::Subtitle),
-        kit::linePitch(look, theme::type::kTitle) + kit::blockHeight(str(Str::Subtitle), kit::style(look, kit::kNoteText, look.pal.textMuted), width) + look.px(10));
-    bool othersHeader = false;
+    add(Line::Kind::Title, str(Str::Title), QString(), kit::linePitch(look, theme::type::kTitle));
+    const QString support = supportText(content_.supportContact), note = supportNote(content_.supportContact);
+    add(Line::Kind::Support, support, note,
+        kit::blockHeight(support, kit::titleStyle(look, kSupportPx, look.pal.accentBright, Qt::AlignHCenter), width) +
+            kit::blockHeight(note, kit::style(look, kSupportNotePx, look.pal.textMuted, Qt::AlignHCenter), width) + look.px(16));
+    add(Line::Kind::Heading, str(Str::Heading), QString(), kit::linePitch(look, kit::kRowText));
+    for (const Str task : {Str::TaskAnnounce, Str::TaskTime, Str::TaskDua, Str::TaskTracker, Str::TaskPhone})
+        add(Line::Kind::Task, str(task), QString(), kit::blockHeight(str(task), kit::style(look, kit::kRowText, look.pal.textPrimary), width));
+    add(Line::Kind::Keys, str(Str::KeysLine), QString(), kit::blockHeight(str(Str::KeysLine), kit::style(look, kit::kNoteText, look.pal.textMuted), width) + look.px(16));
     for (const Section& s : content_.sections) {
-        if (s.collapsed) {   // closed screens: one line each under one heading (ruling 107); their keys are on their own screen's F1
-            if (!othersHeader) add(Line::Kind::Section, str(Str::SectionOthers), QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
-            othersHeader = true;
-            add(Line::Kind::Closed, s.title, str(Str::CollapsedHint), kit::linePitch(look, kit::kRowText) + look.px(10));
-            continue;
-        }
         add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
         for (const KeyRow& r : s.rows) {
             const int dh = kit::blockHeight(r.description, kit::style(look, kit::kRowText, look.pal.textPrimary), width - keyW - gap);
             add(Line::Kind::Key, r.keys, r.description, std::max(dh, capHeight(r.keys, look)) + look.px(10));
         }
     }
-    add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, kit::kRowText) + look.px(20));
-    for (const InfoRow& r : content_.config) add(Line::Kind::Info, r.label, r.value, kit::linePitch(look, kit::kRowText) + look.px(10));
-    const QString support = supportText(content_.supportContact), note = supportNote(content_.supportContact);
-    const int innerW = width - 4 * look.px(16);
-    add(Line::Kind::Callout, support, note,
-        kit::blockHeight(support, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignHCenter), innerW) +
-            (note.isEmpty() ? 0 : look.px(10) + kit::blockHeight(note, kit::style(look, kCalloutNotePx, look.pal.textMuted, Qt::AlignHCenter), innerW)) + 4 * look.px(16));
     return out;
 }
 
@@ -160,8 +159,21 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
         if (r.bottom() < 0 || r.top() > height()) continue;
         switch (l.kind) {
             case Line::Kind::Title:
-                kit::drawLine(&p, QRect(x0, r.top(), W, kit::linePitch(look, theme::type::kTitle)), l.a, kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary));
-                kit::drawBlock(&p, QRect(x0, r.top() + kit::linePitch(look, theme::type::kTitle), W, l.height), l.b, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignHCenter));
+                kit::drawLine(&p, r, l.a, kit::titleStyle(look, theme::type::kTitle, look.pal.textPrimary));
+                break;
+            case Line::Kind::Support: {
+                const int h1 = kit::drawBlock(&p, r, l.a, kit::titleStyle(look, kSupportPx, look.pal.accentBright, Qt::AlignHCenter));
+                kit::drawBlock(&p, r.adjusted(0, h1, 0, 0), l.b, kit::style(look, kSupportNotePx, look.pal.textMuted, Qt::AlignHCenter));   // quieter (ruling 559)
+                break;
+            }
+            case Line::Kind::Heading:
+                kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.accent, Qt::AlignRight));
+                break;
+            case Line::Kind::Task:
+                kit::drawBlock(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
+                break;
+            case Line::Kind::Keys:
+                kit::drawBlock(&p, r.adjusted(0, look.px(16), 0, 0), l.a, kit::style(look, kit::kNoteText, look.pal.textMuted, Qt::AlignRight));
                 break;
             case Line::Kind::Section:
                 kit::drawLine(&p, r.adjusted(0, look.px(10), 0, 0), l.a, kit::style(look, kit::kRowText, look.pal.accent, Qt::AlignRight));
@@ -182,22 +194,6 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                 kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
                 break;
             }
-            case Line::Kind::Closed:
-                kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignRight));
-                kit::drawLine(&p, r, l.b, kit::style(look, kit::kRowText, look.pal.textMuted, Qt::AlignLeft));
-                break;
-            case Line::Kind::Info:
-                kit::drawLine(&p, r, l.a, kit::style(look, kit::kRowText, look.pal.textMuted, Qt::AlignRight));
-                kit::drawLine(&p, r, l.b, kit::style(look, kit::kRowText, look.pal.textPrimary, Qt::AlignLeft));
-                break;
-            case Line::Kind::Callout:
-                kit::drawCard(&p, look, r, false);
-                {
-                    const QRect inner = r.adjusted(look.px(16) * 2, look.px(16) * 2, -look.px(16) * 2, 0);
-                    const int h1 = kit::drawBlock(&p, inner, l.a, kit::style(look, kit::kRowText, look.pal.accentBright, Qt::AlignHCenter));
-                    kit::drawBlock(&p, inner.adjusted(0, h1 + look.px(10), 0, 0), l.b, kit::style(look, kCalloutNotePx, look.pal.textMuted, Qt::AlignHCenter));   // line 2, quieter (ruling 559)
-                }
-                break;
         }
     }
     if (maxScroll_ > 0) {
@@ -208,6 +204,7 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
         p.setBrush(look.pal.hairlineBright);
         p.drawRoundedRect(QRect(look.px(6), by, look.px(8), bh), 4, 4);
     }
+    kit::drawButton(&p, look, closeButton(), str(Str::Close), kit::ButtonKind::Normal, false);
 }
 
 }  // namespace mithnah::help

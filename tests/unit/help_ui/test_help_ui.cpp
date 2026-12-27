@@ -1,5 +1,5 @@
-// Work order 4-4, help: every row is generated from the same key tables the handlers use (no hand-written key row), bound keys appear and
-// vanish with the code, and the glyphs of every row exist in the bundled font.
+// Work order 4-4, help: the page says what to do and whom to call; the keys of the screen under it are generated from the same key table its handler
+// uses (no hand-written key row), and the glyphs of every row exist in the bundled font.
 #include <QRegularExpression>
 #include <QTest>
 
@@ -8,12 +8,6 @@
 #include "help/help_content.h"
 #include "help/help_overlay.h"
 #include "help/strings_ar.h"
-#include "onboarding/feature.h"
-#include "onboarding/strings_ar.h"
-#include "pairing/feature.h"
-#include "pairing/pairing_overlay.h"
-#include "library/strings_ar.h"
-#include "pairing/strings_ar.h"
 #include "real_features.h"
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
@@ -31,10 +25,8 @@ struct HelpFixture : SettingsFixture {
     void startHelp() {
         start({{"help", &mithnah::app::registerFeature_help}, {"settings", &mithnah::app::registerFeature_settings}});
         hub = win().findChild<settings::SettingsHub*>();
-        hh = win().findChild<HelpHub*>();
     }
     HelpOverlay* openHelp() { return qobject_cast<HelpOverlay*>(ov().open(QString::fromLatin1(shell::ids::kHelp))); }
-    HelpHub* hh = nullptr;
 };
 
 const Section* sectionFor(const HelpContent& c, const QString& overlayId) {
@@ -93,35 +85,34 @@ private slots:
         QCOMPARE(overlayTitle(QStringLiteral("never-heard-of-it")), QStringLiteral("never-heard-of-it"));
     }
 
-    void helpListsTheGlobalKeysExactlyAsTheRouterHasThem() {
-        HelpFixture f;
-        f.startHelp();
-        HelpOverlay* h = f.openHelp();
-        QVERIFY(h);
-        const Section* global = nullptr;
-        for (const Section& s : h->content().sections)
-            if (s.title == str(Str::SectionGlobal)) global = &s;
-        QVERIFY(global);
-        const QVector<shell::KeyBinding>& bindings = f.win().keys()->globalBindings();
-        QVERIFY(bindings.size() >= 4);
-        int found = 0;
-        for (const shell::KeyBinding& b : bindings) {
-            bool ok = false;
-            for (const KeyRow& r : global->rows)
-                if (r.description == b.descriptionAr && r.keys.contains(keyLabel(b))) ok = true;
-            QVERIFY2(ok, qPrintable(b.action));
-            ++found;
+    /// Finding 15: with nothing open the page is the support line, what to do, one line of keys and «إغلاق»; at 1280x720 and the normal size it
+    /// needs no scrolling, with a contact written and without.
+    void thePageIsOneScreenAtTheNormalSize() {
+        for (const QString& contact : {QStringLiteral("0770 123 4567"), QString()}) {
+            HelpFixture f;
+            f.startHelp();
+            f.win().resize(1280, 720);
+            QVERIFY(f.cfg().update([&contact](config::Config& c) {
+                        c.textSize = QStringLiteral("normal");
+                        c.supportContact = contact;
+                    }).ok());
+            HelpOverlay* h = f.openHelp();
+            QVERIFY(h);
+            QCoreApplication::processEvents();
+            QVERIFY(h->content().sections.isEmpty());
+            h->grab();
+            h->onAction(QStringLiteral("last"));
+            QCOMPARE(h->scroll(), 0);
+            // «إغلاق» is at the top left (ruling 888) and closes
+            QVERIFY(h->closeButton().right() < h->width() / 2 && h->closeButton().bottom() < h->height() / 2);
+            QTest::mouseClick(h, Qt::LeftButton, Qt::NoModifier, h->closeButton().center());
+            QTRY_VERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
         }
-        QCOMPARE(found, bindings.size());
-        QStringList keys;
-        for (const KeyRow& r : global->rows) keys << r.keys;
-        for (const QString& k : {QStringLiteral("F1"), QStringLiteral("F3"), QStringLiteral("F4"), QStringLiteral("F5")}) QVERIFY2(keys.contains(k), qPrintable(k));
     }
 
-    void aKeyBoundLaterAppearsAndAKeyOfAnOpenOverlayIsListedFromItsOwnMap() {
+    void aKeyOfAnOpenOverlayIsListedFromItsOwnMap() {
         HelpFixture f;
         f.startHelp();
-        f.win().keys()->bindToggle(Qt::Key_F9, QStringLiteral("nothing"), QStringLiteral("مفتاح جديد للاختبار"));
         settings::SettingsOverlay* s = f.openSettings();
         QVERIFY(s);
         HelpOverlay* h = f.openHelp();
@@ -141,111 +132,6 @@ private slots:
         QSet<QString> distinct;
         for (const shell::KeyBinding& b : real) distinct.insert(b.action + QLatin1Char('|') + b.descriptionAr);
         QCOMPARE(sec->rows.size(), distinct.size());
-        // the F9 binding made after the feature registered is in the global section
-        bool f9 = false;
-        for (const Section& g : h->content().sections)
-            if (hasRow(g, QStringLiteral("مفتاح جديد للاختبار"))) f9 = true;
-        QVERIFY(f9);
-    }
-
-    void aClosedFeatureAddsItsMapThroughTheHub() {
-        HelpFixture f;
-        f.startHelp();
-        shell::KeyMap map;
-        map.add({Qt::Key_B}, QStringLiteral("blank"), QStringLiteral("إخفاء الشاشة"));
-        f.hh->addSource({QStringLiteral("العرض"), [&map] { return &map; }});
-        HelpOverlay* h = f.openHelp();
-        bool seen = false;
-        for (const Section& s : h->content().sections)
-            if (s.title == QStringLiteral("العرض") && hasRow(s, QStringLiteral("إخفاء الشاشة"))) seen = true;
-        QVERIFY(seen);
-        // a source that has nothing to say adds no section
-        f.hh->addSource({QStringLiteral("فارغ"), [] { return static_cast<const shell::KeyMap*>(nullptr); }});
-        f.ov().closeTop();
-        h = f.openHelp();
-        for (const Section& s : h->content().sections) QVERIFY(s.title != QStringLiteral("فارغ"));
-    }
-
-    /// Each feature registers the keys of its own screen (FeatureHost::addHelpSource); help lists them while the screen is closed, and the live
-    /// table of the open screen replaces the registered one (no double section).
-    void eachFeatureRegistersItsOwnKeysForTheClosedScreen() {
-        HelpFixture f;
-        f.start({{"help", &mithnah::app::registerFeature_help},
-                 {"pairing", &mithnah::app::registerFeature_pairing},
-                 {"onboarding", &mithnah::app::registerFeature_onboarding}});
-        QVERIFY(f.rt->host().helpSources().size() >= 2);
-        auto countRows = [](const HelpContent& c, const QString& action) {
-            int n = 0;
-            for (const Section& s : c.sections)
-                for (const KeyRow& r : s.rows)
-                    if (r.action == action) ++n;
-            return n;
-        };
-        HelpOverlay* h = f.openHelp();
-        QVERIFY(h);
-        const QString pairingTitle = pairing::str(pairing::Str::Title);
-        bool pairingSection = false, pickerSection = false;
-        for (const Section& s : h->content().sections) {
-            if (s.title == pairingTitle && hasRow(s, pairing::str(pairing::Str::KeyHotspot))) pairingSection = true;
-            if (s.title == onboarding::str(onboarding::Str::SettingsTitle) && hasRow(s, onboarding::str(onboarding::Str::KeyChoose))) pickerSection = true;
-        }
-        QVERIFY2(pairingSection, "the pairing screen's key is listed while the screen is closed");
-        QVERIFY2(pickerSection, "the location picker's keys are listed while the screen is closed");
-        QCOMPARE(countRows(h->content(), QStringLiteral("hotspot")), 1);
-        // with the pairing screen open its live table is listed, once
-        f.ov().closeTop();
-        QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kPairing)));
-        QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kHelp)));
-        h = qobject_cast<HelpOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kHelp)));
-        QVERIFY(h);
-        QCOMPARE(countRows(h->content(), QStringLiteral("hotspot")), 1);
-    }
-
-    /// Ruling 107: with everything the real app registers, the F-keys come first, then the screen that is open, then the other screens
-    /// as collapsed sections in the order people use them; nothing is listed twice and nothing registered is lost.
-    void theFKeysComeFirstThenTheOpenScreenThenTheOthersCollapsed() {
-        HelpFixture f;
-        f.start(helptest::realFeatures());
-        helptest::finishFirstRun(f);
-        QCOMPARE(int(f.rt->host().helpSources().size()), helptest::kRealHelpSources);
-        HelpOverlay* h = f.openHelp();
-        QVERIFY(h);
-        {   // nothing else open: F-keys, then all six screens collapsed, then help's own keys
-            const QVector<Section>& s = h->content().sections;
-            QCOMPARE(s[0].title, str(Str::SectionGlobal));
-            QVERIFY(!s[0].collapsed);
-            QStringList keys;
-            for (const KeyRow& r : s[0].rows) keys << r.keys;
-            for (const QString& k : {QStringLiteral("F1"), QStringLiteral("F3"), QStringLiteral("F4"), QStringLiteral("F5")}) QVERIFY2(keys.contains(k), qPrintable(k));
-            QCOMPARE(s.last().overlayId, QString::fromLatin1(shell::ids::kHelp));   // help's own scroll keys close the page
-            QCOMPARE(int(s.size()), 2 + helptest::kRealHelpSources);
-            QStringList titles;
-            for (int i = 1; i + 1 < s.size(); ++i) {
-                QVERIFY2(s[i].collapsed, qPrintable(s[i].title));
-                QVERIFY(!s[i].rows.isEmpty());   // the rows are still in the data
-                titles << s[i].title;
-            }
-            QCOMPARE(titles.first(), str(Str::TitleSettings));   // the screens people use, in that order
-            QCOMPARE(titles.at(1), library::strings::title());
-            QCOMPARE(titles.last(), onboarding::str(onboarding::Str::SettingsTitle));
-            QCOMPARE(titles.size(), int(QSet<QString>(titles.begin(), titles.end()).size()));
-        }
-        // settings open: ITS section follows the F-keys, live and expanded, and is not repeated among the closed ones
-        f.ov().closeTop();
-        QVERIFY(f.openSettings());
-        h = f.openHelp();
-        QVERIFY(h);
-        const QVector<Section>& s = h->content().sections;
-        QCOMPARE(s[0].title, str(Str::SectionGlobal));
-        QCOMPARE(s[1].overlayId, QString::fromLatin1(shell::ids::kSettings));
-        QVERIFY(!s[1].collapsed);
-        int settingsSections = 0, collapsed = 0;
-        for (const Section& x : s) {
-            if (x.title == str(Str::TitleSettings)) ++settingsSections;
-            if (x.collapsed) ++collapsed;
-        }
-        QCOMPARE(settingsSections, 1);
-        QCOMPARE(collapsed, helptest::kRealHelpSources - 1);
     }
 
     /// Ruling 154: an operator who reads no Latin sees Arabic names; a Latin cap appears only in brackets (the key's own printing), or as an
@@ -254,16 +140,16 @@ private slots:
         HelpFixture f;
         f.start(helptest::realFeatures());
         helptest::finishFirstRun(f);
-        HelpOverlay* h = f.openHelp();
-        QVERIFY(h);
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Return, Qt::NoModifier, QString(), QString()}),
                  QStringLiteral("زر الإدخال (\u2066Enter\u2069)"));
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Left, Qt::NoModifier, QString(), QString()}), QStringLiteral("السهم الأيسر"));
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_D, Qt::ControlModifier, QString(), QString()}), QStringLiteral("زر التحكم + D"));   // ruling 208: no cap for Ctrl
         int rows = 0;
         const QRegularExpression bracketed(QStringLiteral("\\([^)]*\\)"));
-        for (const Section& sec : h->content().sections)
-            for (const KeyRow& r : sec.rows) {
+        for (const shell::FeatureHost::HelpKeySource& source : f.rt->host().helpSources()) {
+            const shell::KeyMap* map = source.map ? source.map() : nullptr;
+            if (!map) continue;
+            for (const KeyRow& r : rowsOf(map->bindings())) {
                 ++rows;
                 QString plain = r.keys;
                 plain.remove(QChar(0x2066)).remove(QChar(0x2069));
@@ -273,23 +159,8 @@ private slots:
                     QVERIFY2(!QRegularExpression(QStringLiteral("[A-Za-z]")).match(token).hasMatch(), qPrintable(r.keys));
                 }
             }
-        QVERIFY(rows > 20);
-    }
-
-    /// Ruling 204: the settings card of the help screen names the place and nothing raw: no coordinates, no zone line, no zone id (ruling 152).
-    void theHelpCardShowsThePlaceNameOnly() {
-        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
-        HelpFixture f;
-        f.startHelp();
-        HelpOverlay* h = f.openHelp();
-        QVERIFY(h);
-        QString place;
-        for (const InfoRow& r : h->content().config) {
-            QVERIFY2(r.label != QStringLiteral("التوقيت") && r.label != QStringLiteral("الإحداثيات"), qPrintable(r.label));
-            if (r.label == str(Str::CfgPlace)) place = r.value;
         }
-        QCOMPARE(place, f.cfg().config().location.name);
-        QVERIFY(!place.isEmpty());
+        QVERIFY(rows > 20);
     }
 
     /// Ruling 208: no key name wraps: every name of every key of the full page fits on one line in the cap column, at the three screen sizes.
@@ -306,7 +177,6 @@ private slots:
             const int cap = h->keyColumnWidth(page, look);
             int names = 0;
             for (const Section& s : h->content().sections) {
-                if (s.collapsed) continue;   // a closed screen shows one line, no key names
                 for (const KeyRow& r : s.rows)
                     for (const QString& n : r.keys.split(QStringLiteral(" / "))) {
                         ++names;
@@ -314,12 +184,11 @@ private slots:
                         QVERIFY2(t.lineCount() == 1, qPrintable(QStringLiteral("%1 cap %2 page %3 size %4").arg(n).arg(cap).arg(page).arg(size.width())));
                     }
             }
-            QVERIFY(names > 20);
+            QVERIFY(names >= 9);
         }
         // a cap holds ONE key: a row of several keys is drawn as several caps (the Enter / space-bar row is two)
         int multi = 0;
         for (const Section& s : h->content().sections) {
-            if (s.collapsed) continue;
             for (const KeyRow& r : s.rows) {
                 const QStringList caps = HelpOverlay::keyCaps(r.keys);
                 QCOMPARE(caps, r.keys.split(QStringLiteral(" / ")));
@@ -362,53 +231,20 @@ private slots:
             }
         }
         QVERIFY(rows >= 8);
-        for (const InfoRow& r : h->content().config) {
-            QVERIFY2(text::layoutText(r.label, text::uiStyle(40), 4000).stats().missing == 0, qPrintable(r.label));
-            QVERIFY2(text::layoutText(r.value, text::uiStyle(40), 4000).stats().missing == 0, qPrintable(r.value));
-        }
     }
 
-    void configRowsAndSupportContactFollowTheConfig() {
+    void theSupportContactFollowsTheConfig() {
         HelpFixture f;
         f.startHelp();
-        QVERIFY(f.cfg().update([](config::Config& c) {
-                    c.mosqueName = QStringLiteral("مسجد الهدى");
-                    c.imamName.clear();
-                    c.supportContact = QStringLiteral("0770 000 0000");
-                    c.locationSource = QStringLiteral("city");
-                    c.locationAccuracyMeters = 150;
-                    c.clockFormat = QStringLiteral("24");
-                    c.method = QStringLiteral("Tehran");
-                }).ok());
+        QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact = QStringLiteral("0770 000 0000"); }).ok());
         HelpOverlay* h = f.openHelp();
-        auto value = [&](Str label) {
-            for (const InfoRow& r : h->content().config)
-                if (r.label == str(label)) return r.value;
-            return QString(QStringLiteral("<missing>"));
-        };
-        QCOMPARE(value(Str::CfgMosque), QStringLiteral("مسجد الهدى"));
-        QCOMPARE(value(Str::CfgImam), str(Str::CfgNone));
-        QCOMPARE(value(Str::CfgMethod), settings::methodNameAr(QStringLiteral("Tehran")));
-        QCOMPARE(value(Str::CfgSource), str(Str::SrcCity));
-        QVERIFY(value(Str::CfgAccuracy).startsWith(str(Str::AccGood)));  // 150 m
-        QCOMPARE(value(Str::CfgClock), str(Str::Clock24));
         QCOMPARE(h->content().supportContact, QStringLiteral("0770 000 0000"));
         // a change while help is open shows at once
-        QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("اسم آخر"); }, config::Origin::Phone).ok());
-        QCOMPARE(value(Str::CfgMosque), QStringLiteral("اسم آخر"));
-        // ruling 629: the typed names keep the order of a telephone number in them (the mosque, the imam, the place)
-        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
-        QVERIFY(f.cfg().update([](config::Config& c) {
-                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
-                    c.imamName = QStringLiteral("للتواصل 055 123 4567");
-                    c.location.name = QStringLiteral("للتواصل 055 123 4567");
-                }, config::Origin::Phone).ok());
-        QCOMPARE(value(Str::CfgMosque), kept);
-        QCOMPARE(value(Str::CfgImam), kept);
-        QCOMPARE(value(Str::CfgPlace), kept);
+        QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact = QStringLiteral("0555"); }, config::Origin::Phone).ok());
+        QCOMPARE(h->content().supportContact, QStringLiteral("0555"));
     }
 
-    /// The callout under the settings table draws the contact through the one helper: three typed groups stay in the typed order (the old
+    /// The support line draws the contact through the one helper: three typed groups stay in the typed order (the old
     /// ltrIsolate(toArabicIndic(...)) drew them reversed), and with none written the callout is the sentence that says so.
     void theSupportCalloutUsesTheTypedNumberHelper() {
         const QString contact = QStringLiteral("0770 123 4567");
@@ -416,7 +252,7 @@ private slots:
         QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")));
         QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
         QVERIFY(HelpOverlay::supportNote(contact).isEmpty());
-        // ruling 754: the card says the toast's own sentence, and the none-case says the same words as the toast's none-case line
+        // ruling 754: the line says the toast's own sentence, and the none-case says the same words as the toast's none-case line
         QCOMPARE(str(Str::SupportTitle), QStringLiteral("للمساعدة اتصل بالدعم:"));
         QVERIFY(shell::strings::supportContactLine(contact).startsWith(str(Str::SupportTitle)));
         QCOMPARE(str(Str::SupportAsk), shell::strings::supportContactAskInstaller());
@@ -467,7 +303,7 @@ private slots:
             QCOMPARE(h->size(), QSize(1280, 720));
             const QImage img = h->grab().toImage().convertToFormat(QImage::Format_RGB32);
             const QRgb bg = img.pixel(img.width() / 2, img.height() - 1);
-            // the last row that holds ink, away from the scroll bar at the left edge: the card's bottom edge, with the page margin below it
+            // the last row that holds ink, away from the scroll bar at the left edge: the last line of the page, with the margin below it
             int lastInk = -1;
             for (int y = img.height() - 1; y >= 0 && lastInk < 0; --y)
                 for (int x = 60; x < img.width(); ++x)
