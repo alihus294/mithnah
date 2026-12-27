@@ -62,7 +62,6 @@ const shell::KeyMap& TrackerOverlay::helpKeys() {
 TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(shell::ids::kTracker), shell::level::kTracker, parent), d_(std::move(deps)), imam_(new QComboBox(this)) {
     setLayoutDirection(Qt::RightToLeft);
-    setMouseTracking(true);
     setAttribute(Qt::WA_OpaquePaintEvent);
 
     keys_ = helpKeys();
@@ -183,10 +182,11 @@ bool TrackerOverlay::handleKey(QKeyEvent* event) {
 /// The first press arms the button, the second goes back to the first rakah, as on the phone.
 void TrackerOverlay::pressReset() {
     if (d_.state->tracker().snapshot().displayOnly) return;
-    showChrome();
     if (!resetArmed_) {
         resetArmed_ = true;
         resetArmedAt_.start();
+        chromeTimer_.start();   // Home shows no buttons, and what it arms still does not outlive the chrome time
+        update();
     } else if (resetArmedAt_.elapsed() >= kResetGuardMs) {
         disarmReset();
         d_.state->trackerReset();
@@ -217,7 +217,6 @@ void TrackerOverlay::aboutToOpen() {
     tasbihCache_.reset();
     if (!d_.state->tracker().isOpen()) d_.state->trackerOpen();   // F5 and the menu open the screen first; the state follows
     refreshImam();
-    showChrome();
 }
 
 bool TrackerOverlay::requestClose() {
@@ -323,8 +322,6 @@ void TrackerOverlay::applyChromeVisibility() {
     imam_->setVisible(show);
 }
 
-void TrackerOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
-
 void TrackerOverlay::resizeEvent(QResizeEvent*) {
     restyle();
     applyChromeVisibility();
@@ -345,7 +342,10 @@ QRect TrackerOverlay::closeRect() const { return chromeVisible_ ? layout().close
 void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
     const bool wasVisible = chromeVisible_;
     showChrome();
-    if (!wasVisible) return;   // the first touch only brings the controls back
+    if (!wasVisible) {   // the first touch only brings the controls
+        disarmReset();   // a Home pressed while they were hidden does not leave «إعادة» one click from the first rakah
+        return;
+    }
     const QPoint pt = e->pos();
     const Layout l = layout();
     const bool tracking = !d_.state->tracker().snapshot().displayOnly;

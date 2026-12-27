@@ -76,8 +76,8 @@ class TestSlideshowGolden : public QObject {
         ov.resize(size);
         QCOMPARE(ov.resumedLineShown(), resumed);
         if (chrome) {
-            QMouseEvent move(QEvent::MouseMove, QPointF(100, 100), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-            QApplication::sendEvent(&ov, &move);
+            QMouseEvent press(QEvent::MouseButtonPress, QPointF(100, 100), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&ov, &press);
             QVERIFY(ov.chromeVisible());
         }
         QImage img = ov.grab().toImage().convertToFormat(QImage::Format_RGB32);
