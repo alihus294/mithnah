@@ -190,6 +190,8 @@ private:
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
     void goToFirstStep();             ///< after «لا»: the first step to mend the time in view, the focus on its control
+    /// Scrolls the list so that the rows `first` to `last` of `view` are in sight; where they do not fit, the first is.
+    void showSpan(const View& view, int first, int last);
     /// A proposal came, was answered or ended: the buttons beneath are held back, then the tab reads again.
     void onProposalsChanged();
     /// The operator answered the time here: a phone's question that is still up is moot (ruling 747), so it is declined through the backend and its panel goes.

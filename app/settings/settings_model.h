@@ -264,7 +264,7 @@ public:
     void cancelWallEntry();
     /// "What was read back is right". No kClockMoved here: the tab's reading is not what is saved, and core voids the entry itself when Windows is set.
     common::Status setTimeAtWall(std::uint64_t id);
-    /// The tab shows how to set Windows' clock, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
+    /// The tab is open, or is about to open Windows' dialog: while the last reading is Unset the source is told, so that the set is
     /// asked about afterwards. In any other trust it does nothing.
     void expectManualSet();
     /// Replaces the application's clock for what the tab asks of it (tests: a fake source of the question states the real one does not give yet).
@@ -272,6 +272,8 @@ public:
     /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to mend the time are under the buttons, and the view goes to the first.
     void showClockFix() { clockFixShown_ = true; }
     bool clockFixShown() const { return clockFixShown_; }
+    /// The button of Windows' date and time was pressed: the typed steps for a window that does not open stand under it from then on.
+    void showWindowsNote() { windowsNoteShown_ = true; }
     /// True when the last reading carried a warning (the date is old or the zone disagrees).
     bool clockSuspect() const { return clock_ && clock_->warnings != 0; }
     /// The kind of screen the last reading gives (trust, question, whether two times show): when it changes under an open tab the focus goes
@@ -323,6 +325,7 @@ private:
     bool unlocked_ = false;
     mutable bool checkAsked_ = false;   ///< a check asked for by the button is not over yet (cleared once the status says up to date, downloading or ready)
     bool clockFixShown_ = false;
+    bool windowsNoteShown_ = false;
     bool clockMoved_ = false;
     TimePort* timePortOverride_ = nullptr;
     mutable std::unique_ptr<TimeSourcePort> sourcePort_;

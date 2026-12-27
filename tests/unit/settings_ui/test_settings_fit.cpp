@@ -115,16 +115,16 @@ private slots:
         }
     }
 
-    // The same doubt with no paired phone (1.0.6, E-5): the button «إقران الجوال» stands where the phone's step does, after «اضبط التاريخ والوقت هنا», which
-    // is the first step now (E-1b) and what ruling 691 keeps in view.
-    void aDoubtWithNoPairedPhoneShowsThePairingButtonAfterTheFirstStep_data() {
+    // The same doubt with no paired phone (1.0.12, finding 19): no word of a phone; «اضبط التاريخ والوقت هنا» is the first step (E-1b) and what ruling 691 keeps in
+    // view.
+    void aDoubtWithNoPairedPhoneShowsTheFirstStep_data() {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<QByteArray>("textSizeName");
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
             for (const char* textSize : {"normal", "large", "x-large"})
                 QTest::addRow("%dx%d %s", size.width(), size.height(), textSize) << size << QByteArray(textSize);
     }
-    void aDoubtWithNoPairedPhoneShowsThePairingButtonAfterTheFirstStep() {
+    void aDoubtWithNoPairedPhoneShowsTheFirstStep() {
         QFETCH(QSize, size);
         QFETCH(QByteArray, textSizeName);
         SettingsFixture f;
@@ -144,14 +144,11 @@ private slots:
             const QRect r = s->rowRect(QString::fromLatin1(id));
             QVERIFY2(!r.isEmpty() && view.contains(r), qPrintable(report + QStringLiteral(" -- not fully in view: ") + QString::fromLatin1(id)));
         }
-        const QRect pair = s->rowRect(QStringLiteral("time.pair"));
         const QRect set = s->rowRect(QStringLiteral("time.set"));
-        QVERIFY2(!pair.isEmpty() && set.bottom() < pair.top(), qPrintable(report));
+        const QRect open = s->rowRect(QStringLiteral("time.open"));
+        QVERIFY2(!set.isEmpty() && s->rowRect(QStringLiteral("time.fix")).isEmpty() && set.bottom() < open.top(), qPrintable(report));
         if (textSizeName != "x-large") QVERIFY2(view.contains(set), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
-        if (!view.contains(pair)) QVERIFY2(s->moreLiesBelow(), qPrintable(report + QStringLiteral(" -- «إقران الجوال» lies below and nothing says so")));
-        s->focusRow(QStringLiteral("time.pair"));
-        s->grab();
-        QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.pair"))), qPrintable(report));
+        if (!view.contains(open)) QVERIFY2(s->moreLiesBelow(), qPrintable(report + QStringLiteral(" -- the way through Windows lies below and nothing says so")));
     }
 
     // The ordinary screen (the time trusted, one time): the date and time, the question and «نعم، صحيحان» whole in view when the tab opens, at every window and

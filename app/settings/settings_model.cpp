@@ -633,16 +633,15 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         out.push_back(r);
     };
 
-    // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
-    // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
+    // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button; once it was pressed,
+    // the typed steps are beneath it for a PC where the dialog does not open (ruling 379, amended by 1.0.12). A zone warning has only the second, with the step that changes the zone.
     // A zone warning gets its step FIRST, whatever else is wrong with the time (ruling 693: a Doubt with a zone warning shows both, one launcher for both).
     auto fixBlock = [&](bool zoneStep, bool phoneStep) {
         if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
-        // no phone is paired: the words cannot be followed, so the button that pairs one stands in their place (1.0.6, E-5)
-        if (phoneStep && env_.secrets->devices().isEmpty()) action(QStringLiteral("time.pair"), str(Str::TimePair));
-        else if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
+        // no phone is paired: the words cannot be followed, so they are not there (a phone is paired from the menu)
+        if (phoneStep && !env_.secrets->devices().isEmpty()) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
-        info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
+        if (windowsNoteShown_) info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));   // whether the window opened or not: one that silently did not is not known here
     };
 
     // The date and time set here, on the wall (1.0.6, E-1b): the one way that needs no phone and no Windows password. It confirms no time by itself.

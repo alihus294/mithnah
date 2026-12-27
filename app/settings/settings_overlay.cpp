@@ -637,7 +637,7 @@ void SettingsOverlay::goToFirstStep() {
     for (int i = 0; i < view.rows.size() && control < 0; ++i) {
         const Row& r = view.rows[i];
         const bool sentence = r.id == QLatin1String("time.fix");
-        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.pair") || r.id == QLatin1String("time.open");
+        const bool button = r.id == QLatin1String("time.set") || r.id == QLatin1String("time.open");
         if (r.id == QLatin1String("time.no")) below = true;
         if (!below) continue;
         if (step < 0 && (sentence || (button && !zone))) step = i;
@@ -648,16 +648,20 @@ void SettingsOverlay::goToFirstStep() {
     if (control < 0) return;
     focusId_ = view.rows[control].id;
     focusSeen_ = focusId_;   // the list goes to the step here, not to the control alone when it is painted
+    showSpan(view, step, control);
+}
+
+void SettingsOverlay::showSpan(const View& view, int first, int last) {
     int top = -1;
     int bottom = -1;
     for (const RowGeom& g : view.l.rows) {
-        if (g.index == step) top = g.rect.top();
-        if (g.index == control) bottom = g.rect.bottom() + 1;
+        if (g.index == first) top = g.rect.top();
+        if (g.index == last) bottom = g.rect.bottom() + 1;
     }
     if (top < 0 || bottom < 0) return;
     const int height = view.l.viewport.height();
     if (bottom > scroll_ + height) scroll_ = bottom - height;
-    if (top - view.l.band < scroll_) scroll_ = top - view.l.band;   // last: when both do not fit, the step is what he reads first
+    if (top - view.l.band < scroll_) scroll_ = top - view.l.band;   // last: when both do not fit, the first is what he reads first
     scroll_ = std::clamp(scroll_, 0, std::max(0, view.l.contentHeight - height));
 }
 
@@ -667,7 +671,7 @@ void SettingsOverlay::refreshClock() {
     const int shape = model_.clockShape();
     const int screenBefore = timeScreenKey();
     model_.refreshClock();
-    model_.expectManualSet();   // the typed steps are on the screen: a clock set by them is asked about as after the button
+    model_.expectManualSet();   // Windows' clock may be set without the button too: that is asked about as after it
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
     if (timeScreenKey() != screenBefore || model_.clockMovedAtLastRefresh()) {
@@ -1028,7 +1032,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
     // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
-    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.pair") || rowId == QLatin1String("time.open"))) return;
+    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeGuard_.refused(true)) {
         // The second press of a double click that began inside the guard is no answer either, nor does it press a step the list brought under it (ruling 890).
@@ -1096,14 +1100,21 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {
         answerTime(model_.useWindowsTime());
-    } else if (rowId == QLatin1String("time.pair")) {
-        host_.overlays().open(QString::fromLatin1(shell::ids::kPairing));   // one panel at a time: the pairing screen takes the place of this one
     } else if (rowId == QLatin1String("time.set")) {
         openTimeSet();   // confirms nothing: only «نعم، صحيحان» on its review saves
     } else if (rowId == QLatin1String("time.open")) {
-        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
+        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). From now on the typed steps stand under the button, for a PC where it does not open.
         model_.expectManualSet();   // before the dialog, whatever the launcher answers
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
+        model_.showWindowsNote();
+        stepsGuard_.hold();   // the list may move under the pointer: the second press of this one presses no step
+        const kit::Look look(&host_.theme, window()->size());
+        const View view = currentView(look);
+        int button = -1;
+        for (int i = 0; i < view.rows.size(); ++i)
+            if (view.rows[i].id == rowId) button = i;
+        if (button >= 0) showSpan(view, button, button + 1);   // the note is the row after it
+        update();
     } else if (rowId == QLatin1String("update.action")) {
         model_.noteCheckAsked();
         hub_->update()->checkNow();

@@ -4684,7 +4684,7 @@ private slots:
         QCOMPARE(yes->label, str(Str::TimeYes));
         QCOMPARE(questions, 1);
         // three buttons, all wanted: the answer, the date and time set here (last on a trusted time, 1.0.6), and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
-        // Phase 3 B; the typed steps stay under it for a PC where the dialog does not open). Named by id, not counted.
+        // Phase 3 B; once it was pressed the typed steps are under it for a PC where the dialog does not open). Named by id, not counted.
         QStringList buttons;
         for (const Row& r : rows)
             if (r.kind == RowKind::Action) buttons << r.id;
@@ -5754,7 +5754,7 @@ private slots:
         const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("<button id=\"time-sync\"[^>]*>([^<]+)</button>")).match(QString::fromUtf8(page.readAll()));
         QVERIFY2(m.hasMatch(), "the phone page has no button with id time-sync");
         QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("«") + m.captured(1).trimmed() + QStringLiteral("»")));
-        QVERIFY(str(Str::TimeStepPhone).contains(QStringLiteral("صفحة الجوال")) && !str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
+        QVERIFY(!str(Str::TimeStepPhone).contains(QStringLiteral("مئذنة")));
         QVERIFY(!str(Str::TimeStepZone).contains(QStringLiteral("«")));
         QVERIFY(str(Str::TimeOpenFailed).endsWith(QLatin1Char('.')));
     }
@@ -5938,7 +5938,7 @@ private slots:
         bool warned = false, step2 = false;
         for (const Row& r : s->currentRows()) {
             warned = warned || r.id == QLatin1String("time.warn");
-            step2 = step2 || r.id == QLatin1String("time.fix2");
+            step2 = step2 || r.id == QLatin1String("time.open");
         }
         QVERIFY2(warned, "the warning is still there");
         QVERIFY2(step2, "«no» shows the rest of the steps in place");
@@ -6138,7 +6138,7 @@ private slots:
                     const bool zone = variant == FitVariant::ZoneWarning;
                     const QString where = fitWhere(variant, twoTimes, QSize(1280, 720), text);
                     SettingsFixture f;
-                    f.startSettings();   // no paired phone: «إقران الجوال» stands between the zone's step and its control
+                    f.startSettings();   // no paired phone: no word of one
                     f.win().resize(1280, 720);
                     f.rt->host().theme.setTextSize(QString::fromLatin1(text));
                     int launched = 0;
@@ -6232,7 +6232,7 @@ private slots:
         f.key(Qt::Key_Down);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the steps are reached with the arrow keys");
+        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix"))), "the steps are reached with the arrow keys");
         f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
@@ -6269,6 +6269,8 @@ private slots:
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
         s->refreshClock();
+        QVERIFY(rowNamed(s->currentRows(), "time.open") && !rowNamed(s->currentRows(), "time.fix2"));   // the typed steps come with the press (finding 19)
+        s->activateRow(QStringLiteral("time.open"));
         const QVector<Row> rows = s->currentRows();
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
         QCOMPARE(rowNamed(rows, "time.open")->label, str(Str::TimeOpen));
@@ -6305,13 +6307,15 @@ private slots:
         const QVector<Row> rows = s->currentRows();
         QCOMPARE(rowNamed(rows, "time.battery")->hint, str(Str::TimeBattery));
         QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
-        QVERIFY(rowNamed(rows, "time.open") && rowNamed(rows, "time.fix2"));
+        QVERIFY(rowNamed(rows, "time.open") && !rowNamed(rows, "time.fix2"));
         QVERIFY(!rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.no") && !rowNamed(rows, "time.fix3"));
         QCOMPARE(launches, 0);
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // the way that needs neither a phone nor Windows
         s->activateRow(QStringLiteral("time.open"));
         QCOMPARE(launches, 1);
         QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
+        QCOMPARE(rowNamed(s->currentRows(), "time.fix2")->hint, str(Str::TimeOpenNote));   // on every press: a window that silently did not open is not known
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Unset);   // and nothing was confirmed
     }
 
     // ---- 1.0.6: E-1a, E-5 and the battery line --------------------------------------------------------------------------------------------------
@@ -6377,15 +6381,9 @@ private slots:
 
     /// E-5: with no paired phone the step «من جوال مقترن» cannot be followed; its place has the button that opens the pairing screen. Once a phone is paired
     /// the step is back. A zone warning alone is not mended from a phone: no button there.
-    void withNoPairedPhoneTheTimeTabOffersPairingInsteadOfThePhoneStep() {
+    void withNoPairedPhoneTheTimeTabLeavesThePhoneStepOut() {
         SettingsFixture f;
         f.startSettings();
-        int opened = 0;
-        // (outside the panel group: the real screen takes the place of the settings, here the settings stay to be looked at)
-        f.ov().registerFactory(QString::fromLatin1(shell::ids::kPairing), [&opened](QWidget* parent) -> shell::Overlay* {
-            ++opened;
-            return new shell::Overlay(QString::fromLatin1(shell::ids::kPairing), shell::level::kSettings + 2, parent);
-        });
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
         SettingsOverlay* s = f.openSettings();
@@ -6404,26 +6402,20 @@ private slots:
             port.reading = r;
             s->refreshClock();
             const QVector<Row> rows = s->currentRows();
-            const Row* pair = rowNamed(rows, "time.pair");
-            QVERIFY(pair);
-            QCOMPARE(pair->kind, RowKind::Action);
-            QCOMPARE(pair->label, shell::strings::menuPairing());   // the name the menu gives the screen
-            QVERIFY(!pair->answersTime);
+            QVERIFY(rowNamed(rows, "time.set") && rowNamed(rows, "time.open"));   // the two ways that need no phone
+            for (const Row& row : rows) QVERIFY(row.label != shell::strings::menuPairing());   // a phone is paired from the menu
             QVERIFY(!phoneWords());
         }
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.set"));   // Unset: the first thing to do
         port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
         s->refreshClock();
-        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
-        port.reading = withPhoneStep.last();
-        s->refreshClock();
-        QCOMPARE(opened, 0);
-        s->activateRow(QStringLiteral("time.pair"));
-        QCOMPARE(opened, 1);
-        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
         QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
-        QVERIFY(!rowNamed(s->currentRows(), "time.pair"));
-        QVERIFY(phoneWords());
+        QVERIFY(!phoneWords());   // a zone warning alone is not mended from a phone
+        for (const time::TimeReading& r : withPhoneStep) {
+            port.reading = r;
+            s->refreshClock();
+            QVERIFY(phoneWords());
+        }
     }
 
     /// The battery line says what to do, and whom to call stands under it: the written contact, else the line that names whoever installed the device.
@@ -6535,6 +6527,7 @@ private slots:
         f.rt->host().setTimeSource(&ts);
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
+        s->activateRow(QStringLiteral("time.open"));   // the note comes with the press
         const QVector<Row> rows = s->currentRows();
         QStringList order;
         for (const Row& r : rows) order << r.id;
@@ -6558,6 +6551,7 @@ private slots:
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
+            s->activateRow(QStringLiteral("time.open"));   // the note comes with the press
             const QVector<Row> rows = s->currentRows();
             QStringList order;
             int launchers = 0;
@@ -6596,11 +6590,15 @@ private slots:
             f.rt->host().setTimeSource(&ts);
             SettingsOverlay* s = f.openSettings();
             s->setTab(Tab::Time);
+            s->focusRow(QStringLiteral("time.open"));
+            s->grab();
             s->activateRow(QStringLiteral("time.open"));
             const shell::ToastSpec* t = f.win().toasts()->current();
             QVERIFY(t);
             QCOMPARE(t->title, str(Str::TimeOpenFailed));
             QVERIFY(rowNamed(s->currentRows(), "time.fix2"));
+            s->grab();
+            QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the message sends to the steps under the button: they are in sight");
         }
     }
 

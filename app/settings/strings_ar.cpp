@@ -276,7 +276,7 @@ const Entry kTable[] = {
     // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
     {Str::TimeTenMinutes, "عشر دقائق"},
     {Str::TimeMoved, "تغيّرت الشاشة قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر."},   // wherever the guard refuses a press (ruling 734): one sentence
-    {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الجوال»، ثم وافق على الاقتراح هنا."},
+    {Str::TimeStepPhone, "أو من الجوال: اضغط «اقتراح وقت هذا الجوال»، ثم وافق هنا."},
     {Str::TimeStepZone, "لتصحيح المنطقة الزمنية: افتح ضبط التاريخ والوقت، ثم غيّر المنطقة الزمنية إلى منطقة المسجد."},
     {Str::TimeOpen, "افتح ضبط التاريخ والوقت في ويندوز"},
     {Str::TimeOpenNote, "إن لم تفتح النافذة فاضغط زر ويندوز في لوحة المفاتيح، واكتب «التاريخ والوقت»، واضغط زر الإدخال (Enter). وقد يطلب ويندوز «نعم» أو كلمة سر المدير."},
@@ -284,7 +284,6 @@ const Entry kTable[] = {
     {Str::TimeThenYes, "بعد التصحيح ارجع إلى هنا واضغط «نعم، صحيحان»."},
     {Str::TimeThenChoose, "بعد التصحيح ارجع إلى هنا واختر الوقت الصحيح."},
     {Str::TimeBattery, "قد تكون بطارية ساعة الجهاز فارغة، ويلزم تغييرها."},   // whom to call stands under it (time.contact)
-    {Str::TimePair, "إقران الجوال"},   // the menu's name of the screen it opens; in place of the phone step while no phone is paired (1.0.6, E-5)
     {Str::CalcHeader, "تفاصيل الحساب"},
     {Str::FajrAngle, "زاوية الفجر الفلكي"},
 
