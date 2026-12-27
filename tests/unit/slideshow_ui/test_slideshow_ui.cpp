@@ -1,9 +1,11 @@
 // The slideshow screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router),
 // never into the overlay directly.
+#include <QApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QTest>
 
 #include <functional>
