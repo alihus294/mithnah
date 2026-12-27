@@ -1220,7 +1220,9 @@ private slots:
             if (size.height() == 720) QVERIFY2(held > 0, "the list is scrolled to its end under the message: this is the case under test");
             f.win().toasts()->dismissCurrent();
             QCOMPARE(s->footerRect(), footer);
-            QCOMPARE(s->rowsViewport(), full);
+            // a list that is scrolled keeps clear of the line of «إغلاق», so only its foot is what it was
+            QCOMPARE(s->rowsViewport().bottom(), full.bottom());
+            QCOMPARE(s->rowsViewport().top() > full.top(), s->scrollOffset() > 0);
             // the message leaving does not move the list under the mouse, on that paint or the next; the wheel then brings it back inside its end
             for (int paint = 0; paint < 2; ++paint) {
                 s->grab();
@@ -5174,7 +5176,8 @@ private slots:
         // runs it (at the default text size, then the others), and a run where none does fails instead of skipping the case for ever
         bool ran = false;
         for (const char* textSize : {"large", "x-large", "normal"}) {
-        for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480)}) {
+        for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 400),
+                                 QSize(1280, 360), QSize(1280, 330), QSize(1280, 300), QSize(1280, 270)}) {
             if (ran) break;
             SettingsFixture f;
             f.guardRuns = true;
@@ -5571,7 +5574,7 @@ private slots:
     void enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt() {
         SettingsFixture f;
         f.startSettings();
-        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
+        f.win().resize(1280, 120);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
         SettingsOverlay* s = f.openSettings();
@@ -6179,8 +6182,9 @@ private slots:
             if (rows[i].id == QLatin1String("time.fix2")) iNote = i;
         }
         QVERIFY2(iFix < iOpen && iOpen < iNote, "the note with the typed steps is under the button");
-        // the question's pointer to the steps below
-        QVERIFY(rowNamed(rows, "time.question")->hint.contains(QStringLiteral("السهم للأسفل")));
+        // the steps are in view under a heading of their own: the question asks and gives no order about the keys (ruling 894)
+        QCOMPARE(rowNamed(rows, "time.question")->hint, str(Str::TimeQuestion));
+        QVERIFY(!str(Str::TimeQuestion).contains(QStringLiteral("السهم")));
     }
 
     // ---- M-G5 Phase 3, B: the rows by state, and the launcher behind its seam ------------------------------------------------------------------
