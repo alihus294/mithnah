@@ -103,7 +103,7 @@ private slots:
                     QVERIFY(a == b);
                     QVERIFY2(slideshow::blockHeight(a, a.linesPerPage) <= a.stage.height() + 0.01, qPrintable(QStringLiteral("%1x%2 ts=%3 fs=%4").arg(sz.width()).arg(sz.height()).arg(ts).arg(fs)));
                     QVERIFY(a.linesPerPage >= 1 && a.linesPerPage <= slideshow::kMaxLinesPerPage);
-                    QVERIFY(a.linesPerPage == 1 || a.pitch >= 2.02 * a.pixelSize);
+                    QVERIFY(a.linesPerPage == 1 || a.pitch >= 2.15 * a.pixelSize);
                     QVERIFY(a.pixelSize >= 12);
                 }
             }
@@ -115,7 +115,7 @@ private slots:
             QCOMPARE(slideshow::readingGeometry(sz, 1.5, 1.0).linesPerPage, 2);
         }
         QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.0, 1.0).pixelSize, 96);
-        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize, 120);
+        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize, 116);   // a little under 120, for three lines whose marks never meet
         QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.5, 1.0).pixelSize, 144);
         // the largest scale on a small wall is capped, not overflowing
         const auto big = slideshow::readingGeometry(QSize(1280, 720), 1.5, 2.0);
