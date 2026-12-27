@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/asharat.json",
     "notes": [
-      "migrate.py: 31 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 34 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -470,6 +470,10 @@
       "ar": "وَكَما يَنْبَغِي لِكَرَمِ وَجْهِكَ وَعِزِّ جَلالِكَ"
     },
     {
+      "kind": "note",
+      "ar": "ثم تقول عشراً:"
+    },
+    {
       "kind": "text",
       "ar": "لا إِلهَ إِلَّا اللهُ وَحْدَهُ لا شَرِيكَ لَهُ"
     },
@@ -606,6 +610,10 @@
       "ar": "اللَّهُمَّ افْعَلْ بِي ما أَنْتَ أَهْلُهُ، آمِينَ آمِينَ"
     },
     {
+      "kind": "note",
+      "ar": "ثم تقول:"
+    },
+    {
       "kind": "text",
       "ar": "اللَّهُمَّ اصْنَعْ بِي ما أَنْتَ أَهْلُهُ"
     },
@@ -624,6 +632,10 @@
     {
       "kind": "text",
       "ar": "فَارْحَمْنِي يا مَوْلايَ، وَأَنْتَ أَرْحَمُ الرَّاحِمِينَ"
+    },
+    {
+      "kind": "note",
+      "ar": "وأيضاً تقول عشراً:"
     },
     {
       "kind": "text",
