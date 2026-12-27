@@ -444,6 +444,29 @@ private slots:
         }
     }
 
+    /// Finding 2: the ends of a page's lines were under the two arrows. No control stands on the stage, where the page's text is.
+    void noControlStandsOnThePage() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            QVERIFY(f.rt->config().update([textSize](config::Config& c) { c.textSize = QString::fromLatin1(textSize); }).ok());
+            for (const QSize& window : {QSize(1280, 720), QSize(1024, 768), QSize(1366, 768), QSize(1920, 1080)}) {
+                auto* o = ov();
+                o->resize(window);
+                QTest::mouseMove(o, QPoint(200, 200));
+                QTest::mouseMove(o, QPoint(210, 210));
+                const QRect stage = o->geometry().stage;
+                const QVector<QRect> buttons{o->closeButtonRect(), o->smallerButtonRect(), o->largerButtonRect(), o->prevButtonRect(), o->nextButtonRect()};
+                for (int i = 0; i < buttons.size(); ++i) {
+                    QVERIFY(!buttons[i].isNull());
+                    QVERIFY2(o->rect().contains(buttons[i]) && !buttons[i].intersects(QRect(0, stage.top(), window.width(), stage.height())), qPrintable(QString::number(i)));
+                    for (int k = 0; k < i; ++k) QVERIFY(!buttons[i].intersects(buttons[k]));
+                }
+                QVERIFY(!o->deckTitleRect().intersects(stage));
+            }
+        }
+    }
+
     /// An own deck's name may have 200 characters: whole, or cut with «…», and clear of every button.
     void anOwnNameOfTwoHundredCharactersIsNeverCutWithoutAMark() {
         const QString title = QStringLiteral("كلمة ").repeated(40).trimmed();

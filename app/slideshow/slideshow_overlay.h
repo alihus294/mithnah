@@ -59,7 +59,7 @@ public:
     void chromeTimedOut();
     /// The geometry the current page was cut with versus the one the window has now.
     ReadingGeometry geometry() const;
-    /// Click targets in window coordinates (empty while the chrome is hidden).
+    /// Click targets in window coordinates (empty while the chrome is hidden; previous and next also while the resumed line is shown).
     QRect closeButtonRect() const;
     QRect smallerButtonRect() const;
     QRect largerButtonRect() const;
