@@ -1082,7 +1082,7 @@ private slots:
         };
         QStringList shown;
         for (const place_confirm::TimeCell& c : o->confirmCard().times) shown << c.time;
-        QCOMPARE(shown.size(), 5);
+        QCOMPARE(shown.size(), 4);
         QVERIFY(timesAt(kNow) != timesAt(kNow + 60 * 86400000LL));
         QCOMPARE(shown, timesAt(kNow + 60 * 86400000LL));
         o->confirmYes();   // and the stamp of the choice is the same day

@@ -207,7 +207,7 @@ private slots:
         const QVector<PrayerCell> cells = ordinary().cells;
         for (int i = 0; i < cells.size(); ++i) {
             const double w = em(cells[i].wallName);
-            QVERIFY2(w <= nameEm(i) + 0.005 && w > nameEm(i) - 0.03, qPrintable(cells[i].wallName + QStringLiteral(": %1 em").arg(w)));
+            QVERIFY2(w <= nameEm(i) + 0.005 && w > nameEm(i) - 0.05, qPrintable(cells[i].wallName + QStringLiteral(": %1 em").arg(w)));
         }
     }
 

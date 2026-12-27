@@ -18,7 +18,7 @@ double baseIn(double top, double lineHeight, double px) { return top + lineHeigh
 /// The advances of the bold digits from ٠ to ٩, of the round colon (shell::kColonEm), and of the bold names of the five cells, in em.
 constexpr double kDigitEm[] = {0.358, 0.343, 0.453, 0.507, 0.450, 0.402, 0.476, 0.485, 0.485, 0.456};
 constexpr double kColonEm = 0.22;
-constexpr double kNameEm[] = {1.97, 2.75, 2.00, 2.57, 4.75};
+constexpr double kNameEm[] = {1.99, 2.77, 2.02, 2.59, 4.78};
 constexpr double kWidestTimeEm = 4 * 0.507 + kColonEm;
 }  // namespace
 
@@ -34,7 +34,7 @@ double timeEm(const QString& time) {
     return colon ? em + kColonEm : kWidestTimeEm;
 }
 
-double nameEm(int cell) { return cell >= 0 && cell < 5 ? kNameEm[cell] : 4.75; }
+double nameEm(int cell) { return cell >= 0 && cell < 5 ? kNameEm[cell] : 4.78; }
 
 QVector<QRectF> WallLayout::zones() const {
     QVector<QRectF> out;
@@ -108,7 +108,9 @@ WallLayout computeLayout(const LayoutInput& in) {
     }
 
     // ---- the warning under the channel, then the prayers down to the bottom line ----
-    double top = channel + 12;
+    // the painted water grows with the plate, which in a window taller than 16:9 is larger than the texts
+    const double plate = std::max(in.size.width() / 1920.0, in.size.height() / 1080.0) / u;
+    double top = channel + 14 * plate - 2;
     if (in.notice) {
         const double rowH = 84;
         L.notice = slot(kMargin, top, W - 2 * kMargin, rowH, top + 63, kNotice);
