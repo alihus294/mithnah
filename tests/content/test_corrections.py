@@ -36,7 +36,7 @@ class CorrectionTableTests(unittest.TestCase):
         self.assertEqual(sorted(self.t.sources), sorted(p.stem for p in D.deck_files(D.DECKS_DIR)))
         self.assertLessEqual(set(self.t.corrections), set(self.t.sources))
         for did, r in self.t.sources.items():
-            self.assertEqual(int(r["corrected"]), len(self.t.corrections.get(did, [])), did)
+            self.assertEqual(int(r["corrected"]), len(self.t.corrections.get(did, [])) + len(self.t.slides.get(did, [])), did)
 
     def test_new_letters_are_the_letters_of_a_named_book(self):
         for r in self.rows:
@@ -83,27 +83,49 @@ class CorrectionTableTests(unittest.TestCase):
 
 
 class CommittedDecksTests(unittest.TestCase):
+    def undo(self, text, rows, old):
+        """The corrected text of a slide with its rows taken back; spaces are compared too unless a row takes words away."""
+        for r in sorted(rows, key=lambda r: r["word"]):
+            at = [m.span() for m in re.finditer(r"\S+", text)] + [(len(text), len(text))]
+            first, n = r["word"], len(r["after"].split())
+            x, y = at[first][0], at[first + n - 1][1] if n else at[first][0]
+            self.assertEqual(text[x:y], r["after"], r)
+            text = text[:x] + (r["before"] if n else " " + r["before"] + " ") + text[y:]
+            # the next index counts words of the uncorrected text, which now stand before it
+        if any(not r["after"] for r in rows):
+            self.assertEqual(text.split(), old.split())
+            return old
+        return text
+
     def test_nothing_changed_but_the_rows_of_the_table(self):
         """Read the other way round: undo the table on the committed decks and the uncorrected library must come out."""
         self.assertIsNotNone(shutil.which("node"), "node is required to read the frozen legacy corpus")
         t = C.load()
         for _, old, _ in migrate.build(migrate.load_sources(), tables=C.NONE):
             new = D.load_deck(D.DECKS_DIR / (old["id"] + ".json"))
-            self.assertEqual(len(new["slides"]), len(old["slides"]), old["id"])
             self.assertIs(new["review"]["reviewed"], False)
             by = collections.defaultdict(list)
             for r in t.corrections.get(old["id"], []):
                 by[r["slide"]].append(r)
-            for i, (a, b) in enumerate(zip(new["slides"], old["slides"])):
-                text = a["ar"]
-                for r in sorted(by[i], key=lambda r: r["word"]):
-                    at = [m.span() for m in re.finditer(r"\S+", text)]
-                    first, n = r["word"], len(r["after"].split())
-                    x, y = at[first][0], at[first + n - 1][1]
-                    self.assertEqual(text[x:y], r["after"], (old["id"], i))
-                    text = text[:x] + r["before"] + text[y:]
-                    # the next index counts words of the uncorrected text, which now stand before it
-                self.assertEqual(dict(a, ar=text), dict(b), (old["id"], i))
+            srows = collections.defaultdict(list)
+            for r in t.slides.get(old["id"], []):
+                srows[r["slide"]].append(r)
+            left = list(new["slides"])
+            for i, b in enumerate(old["slides"]):
+                ops = {r["op"]: r for r in srows[i] if r["op"] != "insert"}
+                if "drop" not in ops:
+                    a = left.pop(0)
+                    if "replace" in ops:
+                        self.assertEqual((a["kind"], a["ar"]), (ops["replace"]["kind"], ops["replace"]["after"]))
+                        a = dict(a, kind=b["kind"], ar=b["ar"])
+                    if "heading" in ops:
+                        self.assertEqual(a["heading"], ops["heading"]["after"])
+                        a = dict(a, heading=b["heading"])
+                    self.assertEqual(dict(a, ar=self.undo(a["ar"], by[i], b["ar"])), dict(b), (old["id"], i))
+                for r in srows[i]:
+                    if r["op"] == "insert":
+                        self.assertEqual(left.pop(0), {"kind": r["kind"], "ar": r["after"]}, (old["id"], i))
+            self.assertEqual(left, [], old["id"])
             for k in ("id", "title", "category", "fiqh"):
                 self.assertEqual(new[k], old[k])
             self.assertEqual(new["source"], t.sources[old["id"]]["source"] or old["source"])
@@ -121,6 +143,38 @@ class ApplyTests(unittest.TestCase):
             C.correct_text("ا ب د", [self.ROW])
         with self.assertRaises(SystemExit):
             C.correct_text("ا ب", [self.ROW])
+
+    def test_an_empty_after_takes_the_words_and_one_space(self):
+        gone = dict(self.ROW, after="")
+        self.assertEqual(C.correct_text("ا ب ج د", [gone]), "ا د")
+        self.assertEqual(C.correct_text("ا ب ج", [gone]), "ا")
+        self.assertEqual(C.correct_text("ب ج\nد", [dict(gone, word=0)]), "د")
+
+    def slides(self, *rows, corrections={}):
+        deck = {"id": "d", "source": "s", "slides": [{"kind": "title", "ar": "t"}, {"kind": "step", "heading": "h", "ar": "ا ب ج"}, {"kind": "text", "ar": "د\nه"}]}
+        res, n = C.apply(deck, C.Tables(corrections, {}, {"d": [dict(zip(C.SLIDES_HEADER, ("d",) + r + ("", ""))) for r in rows]}))
+        self.assertEqual(len(deck["slides"]), 3)          # the input deck is never edited
+        return [dict(s) for s in res["slides"][1:]], n
+
+    def test_slides_are_dropped_inserted_replaced_and_renamed(self):
+        a, b = {"kind": "step", "heading": "h", "ar": "ا ب ج"}, {"kind": "text", "ar": "د\nه"}
+        self.assertEqual(self.slides((1, "drop", "", "ا ب ج", "")), ([b], 1))
+        self.assertEqual(self.slides((2, "drop", "", "د\nه", "")), ([a], 1))
+        new = [(1, "insert", "text", "ا ب ج", "و"), (1, "insert", "note", "ا ب ج", "ز")]
+        self.assertEqual(self.slides(*new), ([a, {"kind": "text", "ar": "و"}, {"kind": "note", "ar": "ز"}, b], 2))
+        self.assertEqual(self.slides(*new, corrections={"d": [self.ROW]})[0][:2], [dict(a, ar="ا ث"), {"kind": "text", "ar": "و"}])
+        self.assertEqual(self.slides((1, "replace", "text", "ا ب ج", "ح")), ([dict(a, kind="text", ar="ح"), b], 1))
+        self.assertEqual(self.slides((1, "heading", "", "h", "ط")), ([dict(a, heading="ط"), b], 1))
+
+    def test_a_slide_row_for_another_text_stops_the_build(self):
+        for r in ((1, "drop", "", "ا ب", ""), (2, "insert", "text", "ا ب ج", "و"), (3, "drop", "", "x", ""), (0, "drop", "", "t", ""),
+                  (2, "heading", "", "h", "ط"), (1, "replace", "text", "ا ب ج ", "ح")):
+            with self.assertRaises(SystemExit, msg=r):
+                self.slides(r)
+        with self.assertRaises(SystemExit):
+            self.slides((1, "drop", "", "ا ب ج", ""), corrections={"d": [self.ROW]})
+        with self.assertRaises(SystemExit):
+            self.slides((1, "drop", "", "ا ب ج", ""), (1, "replace", "text", "ا ب ج", "ح"))
 
     def test_overlapping_rows_stop_the_build(self):
         with self.assertRaises(SystemExit):

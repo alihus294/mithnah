@@ -10,7 +10,7 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 |---|---|
 | `migrate.py` | Legacy decks -> `content/decks/*.json` and the three review lists. Idempotent: a second run changes nothing. `--check` writes nothing and compares. Refuses to overwrite decks marked `reviewed:true` unless `--force`. Prints the codepoint histogram before/after. |
 | `validate.py DIR [--expect N] [--write-reviews] [--check-reviews]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1). Prints the auto-hidden decks with their number of sites (rulings 1-2). Exit 0 = valid. `--write-reviews` rewrites the two derived review lists, `--check-reviews` fails when they are stale. |
-| `corrections.py` | Applies the word corrections of `content/review/text-corrections.tsv` and the citations of `text-sources.tsv` (called by `migrate.py`). A row whose old words are not at its place stops the build. |
+| `corrections.py` | Applies the word corrections of `content/review/text-corrections.tsv`, the whole-slide changes of `text-slides.tsv` and the citations of `text-sources.tsv` (called by `migrate.py`). A row whose old words are not at its place stops the build. |
 | `autohide.py` | The auto-hide rule: a digit directly followed by an Arabic combining mark (a) or directly before U+06DD (b) hides the deck with reason `pending-quran-text-review`. Evaluated from the text at validate and pack time; deck files are never edited. |
 | `reviews.py` | Derives `pending-quran-text-review.tsv` and `nonarabic-letters-review.tsv` from the decks. |
 | `glyph_coverage.py` | Checks that Scheherazade New has a glyph for every code point of every visible deck (and of the city Arabic names). fontTools if installed (`pip install --user fonttools`), else a built-in cmap reader. |
@@ -37,17 +37,23 @@ does not fit its sentence (Mafatih's ending is taken); a word sound in itself th
 where the witness supplies only the characters and the reviewers decided the place by grammar. «الحمد الله» for «الحمد لله» is a TYPO row though «الله»
 is a word: the phrase is quoted, sometimes from another page. When a printing or a footnote of Mafatih has the deck's own word, nothing changes: the
 place goes to `text-open.tsv`. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
-To undo a correction, delete its row (and lower `corrected` in `text-sources.tsv`).
+To undo a correction, delete its row (and lower `corrected` in `text-sources.tsv`, which counts the rows of both tables).
+
+A whole slide is left out, added, replaced or given another heading by a row of `text-slides.tsv` (columns and ops: docstring of `corrections.py`).
+Slide numbers in both tables are those of the uncorrected deck, so a row never moves another one, and `before` must be the whole text of that slide.
+Classes added on 2026-12-27: ONE_BOOK (only Mafatih prints the prayer; accepted by the audit and by its independent review), STUB (dots or «تا آخر» in place
+of the text) and EXTRA (words no book has there, taken away).
 
 ## Review lists (`content/review/*.tsv`, UTF-8, tab separated, header row, `\n` in text shown as U+23CE)
 * `text-corrections.tsv` (input of the build): the corrections. Classes: ERROR (another word than the books), TYPO (no word at all, or a doubled one),
   VOWEL, INCOMPLETE (words restored), SPACE (only a space moved).
+* `text-slides.tsv` (input of the build): whole slides left out, added, replaced or renamed, each with its reason and its book and page.
 * `text-sources.tsv` (input of the build): one row per deck. `classes` = MATCH, SPELLING, ERROR, INCOMPLETE, VARIANT, NOT_FOUND, WRONG_PLACE (all that
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.
   Page numbers of Mafatih al-Jinan are those of the al-Alami edition as published online, which the citation names; they differ in other printings.
 * `text-open.tsv` (derived by hand-run comparison, not read by the build): places where a book differs and the deck was left as it is, for a scholar to decide.
-  None of the three tables replaces the review of a scholar: `review.reviewed` stays false in every deck.
+  None of these tables replaces the review of a scholar: `review.reviewed` stays false in every deck.
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`
   (yes = no Arabic letter follows, skipping marks and tatweel; only these can be ى instead of ي), 12 characters before and after,
   empty `decision` column for the reviewer.
