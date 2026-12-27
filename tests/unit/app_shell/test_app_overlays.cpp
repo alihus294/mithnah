@@ -501,6 +501,22 @@ private slots:
         QVERIFY(u.footer.contains(QStringLiteral("9000")));
     }
 
+    /// Ruling 901: a key does not bring the mouse pointer back over a dua; the mouse does.
+    void aKeyDoesNotWakeTheWatchOfThePointer() {
+        IdleMonitor mon;
+        mon.install();
+        QWidget w;
+        w.show();
+        IdleWatch* any = mon.watch(60);
+        IdleWatch* pointer = mon.watchPointer(60);
+        QTRY_VERIFY_WITH_TIMEOUT(any->idle() && pointer->idle(), 2000);
+        QTest::keyClick(&w, Qt::Key_Left);
+        QVERIFY(!any->idle());
+        QVERIFY(pointer->idle());
+        QTest::mouseClick(&w, Qt::LeftButton);
+        QVERIFY(!pointer->idle());
+    }
+
     void idleWatchFiresOnceAndWakesOnActivity() {
         IdleMonitor mon;
         IdleWatch* w = mon.watch(60);

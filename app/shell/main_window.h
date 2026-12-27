@@ -61,7 +61,7 @@ public:
     /// app runtime sets it to the config's contact; none set: «none registered». Used by that one factory, never kept by the dialog past its own life.
     void setQuitSupportContactSource(std::function<QString()> source) { quitSupportContact_ = std::move(source); }
 
-    /// The cursor is hidden after 10 s of no input, shown again on any input.
+    /// The cursor is hidden after 10 s without the mouse or a touch and shown again by them, not by a key.
     bool cursorHidden() const { return cursorHidden_; }
 
 signals:

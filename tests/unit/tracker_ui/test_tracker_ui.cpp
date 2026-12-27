@@ -407,6 +407,32 @@ private slots:
         QCOMPARE(snap().rakah, 2);
     }
 
+    /// The second press of a double click finds the buttons the first one has shown: it neither closes the counter nor chooses a prayer, which would lose the count.
+    void aDoubleClickPressesNoButtonNobodySaw() {
+        startWall();
+        openTracker();
+        QVERIFY(st().trackerSelectPrayer(Prayer::Maghrib).applied() || snap().prayer == Prayer::Maghrib);
+        f.key(Qt::Key_Left);
+        QCOMPARE(snap().rakah, 2);
+        reveal();
+        const QPoint isha = ov()->presetRect(Prayer::Isha).center(), close = ov()->closeRect().center();
+        ov()->chromeTimedOut();
+        const auto second = [this](const QPoint& at) {
+            QMouseEvent e(QEvent::MouseButtonDblClick, QPointF(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(ov(), &e);
+        };
+        second(isha);
+        QVERIFY(!ov()->chromeVisible());
+        for (const QPoint& at : {isha, close}) {
+            QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, at);
+            second(at);
+            QVERIFY(ov());
+            QCOMPARE(snap().rakah, 2);
+            QVERIFY(snap().prayer == Prayer::Maghrib);
+            ov()->chromeTimedOut();
+        }
+    }
+
     /// Home shows no button, so its arming must end by itself, and a click that only brings the buttons ends it too.
     void whatHomeArmsDoesNotOutliveTheChromeTime() {
         startWall();

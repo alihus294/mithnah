@@ -30,7 +30,14 @@ public:
     }
     /// One step larger (+1) or smaller (-1), or back to 100 % (0): the one step of the wall's buttons and keys and of a phone (ruling 901).
     /// True when the value changed; at either end it does not.
-    bool step(int direction) { return setFontScale(direction == 0 ? 1.0 : steppedFontScale(fontScale_, direction)); }
+    /// `byPhone`: whoever keeps the value must not put a failure on the wall, before the worshippers.
+    bool step(int direction, bool byPhone = false) {
+        byPhone_ = byPhone;
+        const bool changedNow = setFontScale(direction == 0 ? 1.0 : steppedFontScale(fontScale_, direction));
+        byPhone_ = false;
+        return changedNow;
+    }
+    bool byPhone() const { return byPhone_; }
     /// Takes a stored value without persisting it again.
     bool adoptFontScale(double scale) {
         const double c = clampFontScale(scale);
@@ -46,6 +53,7 @@ signals:
 
 private:
     double fontScale_ = 1.0;
+    bool byPhone_ = false;
     std::function<void(double)> persist_;
 };
 

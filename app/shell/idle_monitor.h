@@ -42,6 +42,8 @@ public:
     void install();
     /// A new watch (owned by the monitor). Starts active.
     IdleWatch* watch(int timeoutMs);
+    /// The same, but keys do not count: the watch of the mouse pointer, which a key must not bring back over a dua (ruling 901).
+    IdleWatch* watchPointer(int timeoutMs);
     /// Activity from a source that is not an input event (a phone command, a state change).
     void noteActivity();
 
@@ -49,7 +51,9 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void note(bool byKey);
     std::vector<IdleWatch*> watches_;
+    std::vector<IdleWatch*> pointerWatches_;
     QElapsedTimer sinceLastTouch_;
 };
 

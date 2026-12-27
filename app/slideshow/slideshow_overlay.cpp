@@ -107,7 +107,7 @@ bool SlideshowOverlay::onAction(const QString& a) {
     else if (a == QLatin1String("font-up")) changeFont(+1);
     else if (a == QLatin1String("font-down")) changeFont(-1);
     else if (a == QLatin1String("font-reset")) {
-        if (settings_->setFontScale(1.0)) state_->repaginateSlideshow();
+        settings_->step(0);   // the wiring cuts the open deck again (ReadingSettings::changed)
         update();
     } else if (a == QLatin1String("close")) requestClose();
     else return false;
@@ -115,7 +115,7 @@ bool SlideshowOverlay::onAction(const QString& a) {
 }
 
 void SlideshowOverlay::changeFont(int direction) {
-    if (settings_->setFontScale(steppedFontScale(settings_->fontScale(), direction))) state_->repaginateSlideshow();
+    settings_->step(direction);
     update();
 }
 
@@ -235,6 +235,7 @@ void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
     const bool wasVisible = chromeVisible_;
     showChrome();
     const slideshow::SlideshowSnapshot& snap = state_->slideshow().snapshot();
+    revealedByPress_ = !wasVisible || snap.blanked;
     if (snap.blanked) {  // a click on a blank wall brings the page back
         state_->slideshowBlank(false);
         return;
@@ -245,6 +246,12 @@ void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
     else if (smallerButtonRect().contains(e->pos())) changeFont(-1);
     else if (prevButtonRect().contains(e->pos())) state_->slideshowPrev();
     else if (nextButtonRect().contains(e->pos())) state_->slideshowNext();
+}
+
+/// The second press of a double click is no press of a button that the first one has only just shown; nor does the double click that opened this screen show any.
+void SlideshowOverlay::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (!chromeVisible_ || revealedByPress_) return;
+    mousePressEvent(e);
 }
 
 void SlideshowOverlay::resizeEvent(QResizeEvent*) {

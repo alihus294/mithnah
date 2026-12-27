@@ -10,7 +10,7 @@
 //   Left, PageDown, Space   next        Right, PageUp   previous        Home   back to the first rakah (two presses)        End   to the tasbih
 //   Esc closes (requestClose -> AppState); F5 (shell) toggles.
 // Chrome (presets, mode, imam, prev/next/reset, close top left where the clock is otherwise) shows on a click or a touch only and hides 6 s after the last one; it stays
-// while the imam list is open (ruling 901: the worshippers see no buttons). The screen opens without it, by F5, the menu or the phone, and moving the mouse and the keys show none.
+// while the imam list is open, for 30 s at most (ruling 901: the worshippers see no buttons). The screen opens without it, by F5, the menu or the phone, and moving the mouse and the keys show none.
 // Going back to the first rakah takes two presses, by its button or by Home: the first arms it, the second acts, and any other press disarms it, as do 6 s without one.
 // Home shows nothing: the armed words are seen only while the buttons are.
 // Everything on it is mouse-only (Qt::NoFocus), so a control can never own Space or the arrows (old defect 3: after choosing an imam the
@@ -37,6 +37,8 @@
 namespace mithnah::tracker {
 
 inline constexpr int kChromeHideMs = 6000;
+/// An open imam list nobody chooses from holds the buttons for so many times kChromeHideMs, then it closes.
+inline constexpr int kImamListRounds = 5;
 /// The second press of «إعادة» counts from here on: a double click must not send the count back.
 inline constexpr int kResetGuardMs = 1000;
 
@@ -99,6 +101,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 
 private:
@@ -123,6 +126,8 @@ private:
     QTimer chromeTimer_;
     wall::CornerClock clock_{[this] { update(); }};
     bool chromeVisible_ = false;
+    bool revealedByPress_ = false;   ///< the last press only showed the buttons
+    int listRounds_ = 0;             ///< how often the time of the buttons ran out while the imam list stood open
     bool resetArmed_ = false;   ///< «إعادة» was pressed once
     QElapsedTimer resetArmedAt_;
     void widenImamList();   ///< the open list is as wide as its longest name, however narrow the closed one

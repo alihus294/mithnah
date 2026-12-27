@@ -47,7 +47,7 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
     idle_->install();
     qApp->installEventFilter(this);  // first-paint detection; removes itself
 
-    IdleWatch* cursorWatch = idle_->watch(10000);
+    IdleWatch* cursorWatch = idle_->watchPointer(10000);
     connect(cursorWatch, &IdleWatch::becameIdle, this, [this] {
         cursorHidden_ = true;
         setCursor(Qt::BlankCursor);

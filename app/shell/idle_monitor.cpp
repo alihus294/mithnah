@@ -46,8 +46,18 @@ IdleWatch* IdleMonitor::watch(int timeoutMs) {
     return w;
 }
 
-void IdleMonitor::noteActivity() {
+IdleWatch* IdleMonitor::watchPointer(int timeoutMs) {
+    auto* w = new IdleWatch(timeoutMs, this);
+    pointerWatches_.push_back(w);
+    return w;
+}
+
+void IdleMonitor::noteActivity() { note(false); }
+
+void IdleMonitor::note(bool byKey) {
     for (IdleWatch* w : watches_) w->touch();
+    if (!byKey)
+        for (IdleWatch* w : pointerWatches_) w->touch();
     sinceLastTouch_.restart();
 }
 
@@ -56,7 +66,7 @@ bool IdleMonitor::eventFilter(QObject*, QEvent* event) {
         case QEvent::MouseMove: case QEvent::MouseButtonPress: case QEvent::Wheel: case QEvent::KeyPress: case QEvent::TouchBegin:
         case QEvent::TouchUpdate: case QEvent::TabletMove: case QEvent::TabletPress: {
             // a mouse move arrives dozens of times a second: a restart every 200 ms is plenty for timeouts of seconds
-            if (sinceLastTouch_.elapsed() >= 200 || event->type() != QEvent::MouseMove) noteActivity();
+            if (sinceLastTouch_.elapsed() >= 200 || event->type() != QEvent::MouseMove) note(event->type() == QEvent::KeyPress);
             break;
         }
         default: break;

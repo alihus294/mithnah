@@ -113,9 +113,11 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     // The library feature (registered before this one: directory order) owns the prefs file and the deck library. Without it the slideshow
     // still works: the font scale simply is not remembered and there is no crash-resume.
     if (auto* lib = library::LibraryService::find(window)) {
-        settings->setPersist([&host, lib](double v) {
+        settings->setPersist([&host, lib, settings](double v) {
             const common::Status st = lib->saveFontScale(v);
-            if (!st.ok()) host.errors().show(st.error(), host.config.config().supportContact);
+            if (st.ok()) return;
+            if (settings->byPhone()) host.logger.warning(QStringLiteral("slideshow"), QStringLiteral("the text size a phone chose was not saved: %1").arg(QString::fromStdString(st.error().code)));
+            else host.errors().show(st.error(), host.config.config().supportContact);
         });
         auto resumed = std::make_shared<bool>(false);
         auto onLoaded = [&host, settings, lib, resumed, resumedDeck] {

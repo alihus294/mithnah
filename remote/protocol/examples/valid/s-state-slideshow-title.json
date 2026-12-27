@@ -1,0 +1,33 @@
+{
+  "description": "The title page of a deck: the line under the title comes too.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-state-slideshow-title",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 813,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل",
+          "subtitleAr": "مفاتيح الجنان"
+        },
+        "page": 0,
+        "pageCount": 87,
+        "blanked": false,
+        "pageText": {
+          "heading": "",
+          "lines": [
+            "دعاء كميل"
+          ],
+          "subtitle": "علّمه أمير المؤمنين ع كُمَيل بن زياد"
+        },
+        "fontPercent": 100
+      }
+    }
+  }
+}

@@ -291,16 +291,20 @@ void TrackerOverlay::restyle() {
 
 void TrackerOverlay::showChrome() {
     chromeVisible_ = true;
+    listRounds_ = 0;
     chromeTimer_.start();
     applyChromeVisibility();
     update();
 }
 
 void TrackerOverlay::chromeTimedOut() {
-    if (imam_->view() && imam_->view()->isVisible()) {   // the list is open: keep the chrome (the old tracker kept it while the select had focus)
-        chromeTimer_.start();
-        disarmReset();
-        return;
+    if (imam_->view() && imam_->view()->isVisible()) {   // the list is open: keep the chrome, but not for ever before the worshippers
+        if (++listRounds_ < kImamListRounds) {
+            chromeTimer_.start();
+            disarmReset();
+            return;
+        }
+        imam_->hidePopup();
     }
     chromeVisible_ = false;
     disarmReset();
@@ -339,9 +343,16 @@ QRect TrackerOverlay::nextRect() const { return chromeVisible_ ? layout().next :
 QRect TrackerOverlay::resetRect() const { return chromeVisible_ ? layout().reset : QRect(); }
 QRect TrackerOverlay::closeRect() const { return chromeVisible_ ? layout().close : QRect(); }
 
+/// The second press of a double click is no press of a button that the first one has only just shown; nor does the double click that opened this screen show any.
+void TrackerOverlay::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (!chromeVisible_ || revealedByPress_) return;
+    mousePressEvent(e);
+}
+
 void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
     const bool wasVisible = chromeVisible_;
     showChrome();
+    revealedByPress_ = !wasVisible;
     if (!wasVisible) {   // the first touch only brings the controls
         disarmReset();   // a Home pressed while they were hidden does not leave «إعادة» one click from the first rakah
         return;

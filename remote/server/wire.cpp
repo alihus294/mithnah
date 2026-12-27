@@ -44,7 +44,13 @@ QJsonValue pageTextJson(const slideshow::Page& page) {
     for (const QString& line : page.lines) {
         if (line.isEmpty() || !fitsWhole(line)) return QJsonValue(QJsonValue::Null);
     }
-    return QJsonObject{{QStringLiteral("heading"), page.heading}, {QStringLiteral("lines"), QJsonArray::fromStringList(page.lines)}};
+    QJsonObject o{{QStringLiteral("heading"), page.heading}, {QStringLiteral("lines"), QJsonArray::fromStringList(page.lines)}};
+    if (page.kind == QLatin1String("title")) {   // the wall draws these two on a title page only
+        if (!fitsWhole(page.subtitle) || !fitsWhole(page.latin)) return QJsonValue(QJsonValue::Null);
+        if (!page.subtitle.isEmpty()) o.insert(QStringLiteral("subtitle"), page.subtitle);
+        if (!page.latin.isEmpty()) o.insert(QStringLiteral("latin"), page.latin);
+    }
+    return o;
 }
 
 QJsonObject slideshowJson(const slideshow::Slideshow& show, int fontPercent) {

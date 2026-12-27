@@ -217,7 +217,7 @@ std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
 int PhoneRemote::fontPercent() const { return reading_ ? qRound(reading_->fontScale() * 100) : 100; }
 
 void PhoneRemote::stepFont(int step) {
-    if (reading_) reading_->step(step);
+    if (reading_) reading_->step(step, true);
 }
 
 bool PhoneRemote::restarting() const { return d_.restarting && d_.restarting(); }

@@ -76,6 +76,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 
 private:
@@ -93,6 +94,7 @@ private:
     wall::CornerClock clock_{[this] { update(); }};
     QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
+    bool revealedByPress_ = false;   ///< the last press only showed the buttons
     bool repaginatePending_ = false;
     bool footerJustFreed_ = false;   ///< the line of a deck that came back left within the last kFooterHoldMs: the second press of a double click turns no page
     QSize paginatedFor_;

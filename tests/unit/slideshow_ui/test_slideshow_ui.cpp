@@ -438,6 +438,35 @@ private slots:
         QCOMPARE(page(), 1);
     }
 
+    /// The second press of a double click finds the buttons the first one has shown: it presses none of them. The double click that opened the screen shows none.
+    void aDoubleClickPressesNoButtonNobodySaw() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        auto* o = ov();
+        reveal();
+        const QPoint next = o->nextButtonRect().center(), close = o->closeButtonRect().center();
+        o->chromeTimedOut();
+        const auto second = [o](const QPoint& at) {
+            QMouseEvent e(QEvent::MouseButtonDblClick, QPointF(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(o, &e);
+        };
+        second(next);
+        QVERIFY(!o->chromeVisible());
+        QCOMPARE(page(), 0);
+        for (const QPoint& at : {next, close}) {
+            QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, at);
+            second(at);
+            QVERIFY(o->chromeVisible());
+            QVERIFY(st().slideshow().active());
+            QCOMPARE(page(), 0);
+            o->chromeTimedOut();
+        }
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, next);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, next);
+        second(next);   // on a button that was there, two quick presses are two
+        QCOMPARE(page(), 2);
+    }
+
     void aClickOnABlankPageBringsItBack() {
         startWall();
         QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());

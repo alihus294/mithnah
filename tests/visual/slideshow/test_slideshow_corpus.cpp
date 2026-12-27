@@ -78,7 +78,9 @@ bool onThePhone(const Page& page) {
     const QJsonObject got = QJsonDocument::fromJson(QJsonDocument(sent.toObject()).toJson(QJsonDocument::Compact)).object();
     QStringList lines;
     for (const QJsonValue& line : got.value(QStringLiteral("lines")).toArray()) lines << line.toString();
-    return got.value(QStringLiteral("heading")).toString() == page.heading && lines == page.lines;
+    const bool title = page.kind == QLatin1String("title");
+    return got.value(QStringLiteral("heading")).toString() == page.heading && lines == page.lines &&
+           got.value(QStringLiteral("subtitle")).toString() == (title ? page.subtitle : QString()) && got.value(QStringLiteral("latin")).toString() == (title ? page.latin : QString());
 }
 
 /// The ink of line `line` in window coordinates, where the overlay paints it.
