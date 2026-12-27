@@ -1250,7 +1250,7 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             const bool warning = row.id == QLatin1String("time.warn") && textWidth(look, z.note, row.hint) <= w - beside - 2 * pad;
             if (row.kind == RowKind::Header || warning) {
                 g.band = true;
-                g.rect = QRect(0, 0, w - beside, l.band);
+                g.rect = QRect(beside, 0, w - beside, l.band);
                 l.rows.push_back(g);
                 cy = l.band;
                 continue;
@@ -1331,6 +1331,9 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
             continue;
         }
         const int h = rowHeight(row, w, look, form.large) + room;
+        // the clock is measured by its ink, so at the head of a group it needs air of its own under the rounded edge
+        const int air = !inGroup && row.kind == RowKind::Clock && !tight ? look.px(14) : 0;
+        cy += air;
         g.rect = QRect(0, cy, w, h);
         if (row.kind == RowKind::Toggle) {
             const int sw = look.px(104), sh = look.px(56);
@@ -1338,6 +1341,7 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
         }
         g.ruleTop = lineAbove && ruled(row);
         place(g, row);
+        if (air > 0) l.groups[group].adjust(0, -air, 0, 0);
         l.rows.push_back(g);
         lineAbove = ruled(row);
         cy += h;
@@ -1510,7 +1514,7 @@ void SettingsOverlay::paintRow(QPainter* p, const Row& row, const RowGeom& g, co
 
     switch (row.kind) {
         case RowKind::Header:
-            kit::drawLine(p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, z.section, look.pal.accent, Qt::AlignRight));
+            kit::drawFit(p, look, r.adjusted(pad, 0, -pad, 0), row.label, z.section, minNote, look.pal.accent, Qt::AlignRight);
             return;
         case RowKind::Clock:   // the date and the time of this PC, large enough to read from a few steps away
             for (const ClockPart part : {ClockPart::Caption, ClockPart::Date, ClockPart::Time}) paintClockPart(p, row, part, r, look, z);

@@ -79,7 +79,10 @@ void drawFit(QPainter* p, const Look& look, const QRect& rect, const QString& s,
     const int low = look.textPx(minDesignPx);
     const QString one = QStringLiteral("ا");
     while (st.pixelSize > low && text::layoutText(s, st, rect.width()).height() > text::layoutText(one, st, rect.width(), 1).height()) --st.pixelSize;
-    drawLine(p, rect, s, st);
+    // The line box has more room under the letters than over them: in a row, a button or beside a switch the words look low. They are raised by a tenth of
+    // their size where the rect has that room to spare.
+    const int spare = (rect.height() - static_cast<int>(std::ceil(text::layoutText(s, st, rect.width(), 1).height()))) / 2;
+    drawLine(p, rect.translated(0, -std::clamp(st.pixelSize / 10, 0, std::max(0, spare))), s, st);
 }
 
 int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
