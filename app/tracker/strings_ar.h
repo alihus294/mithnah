@@ -23,6 +23,7 @@ QString imamLine(const QString& name);         // الإمام: name
 QString prev();
 QString next();
 QString reset();
+QString resetArmed();                         // after the first press of reset, the phone's words
 QString close();
 QString tasbihTitleFallback();                 // تسبيح السيدة الزهراء عليها السلام
 QString times(int count);                      // ×٣٤

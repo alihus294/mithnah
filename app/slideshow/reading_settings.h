@@ -1,4 +1,4 @@
-// The slideshow's own reading settings: the font scale (0.7 .. 2.0) and the lines per page. The text SIZE (normal/large/x-large) is the
+// The slideshow's own reading settings: the font scale (0.7 .. 2.0). The text SIZE (normal/large/x-large) is the
 // one global setting in the config; the font scale is the presenter's extra zoom on top of it, kept in the app's own prefs file
 // (library/ui_prefs.h) because the config schema has no key for it. This object only holds the value and says when it changed; whoever
 // owns the prefs file persists it (setPersist).
@@ -18,7 +18,6 @@ public:
     explicit ReadingSettings(QObject* parent = nullptr) : QObject(parent) {}
 
     double fontScale() const { return fontScale_; }
-    int linesPerPage() const { return linesPerPage_; }
 
     /// Clamped to the range. True when the value changed (then `changed()` is emitted and the persist callback runs).
     bool setFontScale(double scale) {
@@ -37,12 +36,6 @@ public:
         emit changed();
         return true;
     }
-    void setLinesPerPage(int lines) {
-        const int l = lines < 1 ? 1 : lines > 4 ? 4 : lines;
-        if (l == linesPerPage_) return;
-        linesPerPage_ = l;
-        emit changed();
-    }
     void setPersist(std::function<void(double)> persist) { persist_ = std::move(persist); }
 
 signals:
@@ -50,7 +43,6 @@ signals:
 
 private:
     double fontScale_ = 1.0;
-    int linesPerPage_ = kDefaultLinesPerPage;
     std::function<void(double)> persist_;
 };
 

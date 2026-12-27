@@ -1,8 +1,11 @@
 // The paginator over every visible deck of the real pack (work order 4-3), at several window sizes, text sizes and font scales.
-// Per page: the lines are exactly what the overlay draws (laid out again at the same width they are exactly that many lines, none cut), they
-// fit the stage, every glyph exists, the text of a deck is preserved, the same input gives the same pages.
+// Per page: the lines are exactly what the overlay draws (laid out again at the same width they are exactly that many lines, none cut), their
+// ink stays in the stage and two neighbouring lines share no pixel (painted where the overlay paints them, at the three text sizes of the
+// setting), every glyph exists, every word of a deck comes once and in its order, the same input gives the same pages.
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QImage>
+#include <QPainter>
 #include <QTest>
 
 #include "content/pack_reader.h"
@@ -27,7 +30,7 @@ struct Combo {
 
 struct Totals {
     int decks = 0, pages = 0, textPages = 0, otherPages = 0, relayoutMismatch = 0, truncated = 0, overHeight = 0, missingGlyphs = 0, foreignFamily = 0;
-    int unfitOther = 0, textLost = 0, unstable = 0, emptyPages = 0, orderBroken = 0, tooManyLines = 0;
+    int unfitOther = 0, touching = 0, outsideStage = 0, wordsLost = 0, textLost = 0, unstable = 0, emptyPages = 0, orderBroken = 0, tooManyLines = 0;
     int minOtherPx = 100000;
     int maxPagesInDeck = 0;
     QString firstProblem;
@@ -40,6 +43,57 @@ QString stripped(QString s) {
     s.remove(QLatin1Char(' '));
     s.remove(QLatin1Char('\n'));
     return s;
+}
+
+bool inWord(QChar c) { return c.isLetter() || c.isMark(); }
+
+/// Walks `source` with the lines that are shown: every line is the next piece of it, only white space lies between two lines, and nothing is left
+/// at the end. With `wholeWords`, no line begins inside a word either.
+bool readsInOrder(const QString& source, const QStringList& lines, bool wholeWords) {
+    int pos = 0;
+    auto skipSpace = [&] {
+        while (pos < source.size() && source.at(pos).isSpace()) ++pos;
+    };
+    for (const QString& line : lines) {
+        const QString t = line.trimmed();
+        if (t.isEmpty()) continue;
+        skipSpace();
+        if (source.mid(pos, t.size()) != t) return false;
+        if (wholeWords && pos > 0 && inWord(source.at(pos - 1)) && inWord(t.at(0))) return false;
+        pos += t.size();
+    }
+    skipSpace();
+    return pos == source.size();
+}
+
+/// The ink of line `line` in window coordinates, where the overlay paints it.
+QRectF inkOf(const ReadingGeometry& g, const text::LaidText& page, int line) {
+    const QRectF ink = page.inkBounds(line);
+    return ink.isEmpty() ? QRectF() : ink.translated(slideshow::lineOrigin(g, page, line));
+}
+
+/// Does a pixel belong to line `line` and to the next one too? Only the band both reach is painted.
+bool linesTouch(const ReadingGeometry& g, const text::LaidText& page, int line) {
+    const QRect band = (inkOf(g, page, line).adjusted(-2, -2, 2, 2) & inkOf(g, page, line + 1).adjusted(-2, -2, 2, 2)).toAlignedRect();
+    if (band.isEmpty()) return false;
+    auto painted = [&](int l) {
+        QImage img(band.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(-band.topLeft());
+        page.paintLine(&p, slideshow::lineOrigin(g, page, l), l);
+        p.end();
+        return img;
+    };
+    const QImage upper = painted(line), lower = painted(line + 1);
+    for (int y = 0; y < band.height(); ++y) {
+        const QRgb* a = reinterpret_cast<const QRgb*>(upper.constScanLine(y));
+        const QRgb* b = reinterpret_cast<const QRgb*>(lower.constScanLine(y));
+        for (int x = 0; x < band.width(); ++x)
+            if (qAlpha(a[x]) > 0 && qAlpha(b[x]) > 0) return true;
+    }
+    return false;
 }
 }  // namespace
 
@@ -54,6 +108,9 @@ private slots:
 
         const QVector<Combo> combos = {
             {QSize(1920, 1080), 1.25, 1.0, true},   // the default wall
+            {QSize(1920, 1080), 1.0, 1.0, true},    // the two other text sizes of the setting
+            {QSize(1920, 1080), 1.5, 1.0, true},
+            {QSize(1280, 720), 1.25, 1.0, false},
             {QSize(1280, 720), 1.5, 2.0, true},     // the extreme: smallest wall, largest text, largest scale
             {QSize(1280, 720), 1.0, 0.7, false},
             {QSize(1366, 768), 1.25, 1.15, false},
@@ -64,7 +121,7 @@ private slots:
         Totals all;
         for (const Combo& c : combos) {
             const ReadingGeometry g = slideshow::readingGeometry(c.window, c.textScale, c.fontScale);
-            QVERIFY(g.pitch * g.linesPerPage <= g.stage.height() + 0.01);
+            QVERIFY(slideshow::blockHeight(g, g.linesPerPage) <= g.stage.height() + 0.01);
             const text::TextStyle style = text::readingStyle(g.pixelSize);
             Totals t;
             int index = 0;
@@ -88,9 +145,14 @@ private slots:
                     continue;
                 }
                 QString joined, source;
+                QString sourceText;
+                QStringList lines;
                 int last = -1;
                 for (const content::Slide& s : deck.value().slides)
-                    if (s.kind == QLatin1String("text") && !s.keepTogether) source += stripped(s.ar);
+                    if (s.kind == QLatin1String("text") && !s.keepTogether) {
+                        source += stripped(s.ar);
+                        sourceText += s.ar + QLatin1Char('\n');
+                    }
                 for (const Page& p : pages) {
                     if (p.slideIndex < last) {
                         ++t.orderBroken;
@@ -104,6 +166,7 @@ private slots:
                     if (p.kind == QLatin1String("text")) {
                         ++t.textPages;
                         joined += stripped(p.lines.join(QString()));
+                        lines += p.lines;
                         if (p.lines.size() > g.linesPerPage) {
                             ++t.tooManyLines;
                             t.problem(QStringLiteral("too many lines ") + rec.id);
@@ -114,9 +177,21 @@ private slots:
                             t.problem(QStringLiteral("relayout %1 lines != %2 in %3 slide %4").arg(laid.lineCount()).arg(p.lines.size()).arg(rec.id).arg(p.slideIndex));
                         }
                         if (laid.truncated()) ++t.truncated;
-                        if (laid.height() > g.stage.height() + 0.01) {
+                        if (slideshow::blockHeight(g, laid.lineCount()) > g.stage.height() + 0.01) {
                             ++t.overHeight;
                             t.problem(QStringLiteral("height ") + rec.id);
+                        }
+                        const QRectF stage(0, g.stage.top() - 1, g.window.width(), g.stage.height() + 2);   // the sides have the margin, the title and the footer do not
+                        for (int l = 0; l < laid.lineCount(); ++l) {
+                            const QRectF ink = inkOf(g, laid, l);
+                            if (!ink.isEmpty() && !stage.contains(ink)) {
+                                ++t.outsideStage;
+                                t.problem(QStringLiteral("outside the stage %1: %2").arg(rec.id, laid.lineText(l)));
+                            }
+                            if (l + 1 < laid.lineCount() && linesTouch(g, laid, l)) {
+                                ++t.touching;
+                                t.problem(QStringLiteral("lines touch %1: %2 / %3").arg(rec.id, laid.lineText(l), laid.lineText(l + 1)));
+                            }
                         }
                         const text::GlyphStats gs = laid.stats();
                         t.missingGlyphs += gs.missing;
@@ -137,6 +212,11 @@ private slots:
                         t.missingGlyphs += gs.missing;
                     }
                 }
+                // at the largest scales a word wider than a line has to be broken; at the setting's sizes none is
+                if (!readsInOrder(sourceText, lines, c.fontScale <= 1.0)) {
+                    ++t.wordsLost;
+                    t.problem(QStringLiteral("words changed ") + rec.id);
+                }
                 if (joined != source) {
                     ++t.textLost;
                     t.problem(QStringLiteral("text changed ") + rec.id);
@@ -149,6 +229,9 @@ private slots:
             QCOMPARE(t.relayoutMismatch, 0);
             QCOMPARE(t.truncated, 0);
             QCOMPARE(t.overHeight, 0);
+            QCOMPARE(t.outsideStage, 0);
+            QCOMPARE(t.touching, 0);
+            QCOMPARE(t.wordsLost, 0);
             QCOMPARE(t.tooManyLines, 0);
             QCOMPARE(t.missingGlyphs, 0);
             QCOMPARE(t.foreignFamily, 0);
