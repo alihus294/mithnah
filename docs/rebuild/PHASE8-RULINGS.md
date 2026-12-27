@@ -2397,3 +2397,9 @@ Open:
      - The library screen has no import or export; own duas travel with the backup of the settings. The phone's list has the five times of the wall; its steps say «الصفحة» or «الركعة»; first, last and the icons of the four tabs are gone.
 
 900. **Kept as it is in 1.0.12** (2026-12-27): the six corrections, and every row of 894 except what 898 names; the guide is corrected, not rewritten; the PIN is still removed only by a stick with the folder made for it.
+
+901. **Nothing that is pressed stands before the worshippers** (the owner, 2026-12-27, under the pictures of the dua and the counter: «المصلين بيشوفون الازرار و الخربطة ذي ظاهره لهم», then «ممتاز» to the three points; the details: Fable, the same day; 1.0.12). Amends 146 and 897.
+     - A dua and the counter open and run without buttons, by phone, keyboard or menu; moving the mouse shows none. A click shows them for 6 seconds and presses nothing itself; the next click presses. The line of keys leaves the first page of a dua.
+     - «إعادة» of the counter still takes two presses, by mouse or by Home. Home shows nothing; what it armed ends after 6 seconds, or at the click that shows the buttons.
+     - The phone shows the text of the page on the wall, whole or not at all, changes the size of the text, and chooses the prayer and the imam from the list. These commands count as somebody being there.
+     - The counter shows all its buttons after a click, not a few: without a phone the prayer and the imam have no other place.
