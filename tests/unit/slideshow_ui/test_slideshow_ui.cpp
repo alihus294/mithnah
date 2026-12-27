@@ -407,7 +407,7 @@ private slots:
     }
 
     void theDecksNameStaysClearOfEveryButtonAndDoesNotMove() {
-        QFile file(QStringLiteral(MITHNAH_CONTENT_DIR "/decks/dream-ziarat-masoom.json"));   // a long real name
+        QFile file(QStringLiteral(MITHNAH_CONTENT_DIR "/decks/ramadan-night27.json"));   // a long real name
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QString title = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("title")).toString();
         QVERIFY(title.size() > 30);
