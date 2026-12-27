@@ -893,6 +893,7 @@ private slots:
             device = QStringLiteral("device:") + paired.value().info.id;
             QVERIFY(f.cfg().update([](config::Config& c) {
                         c.features.announcementBanner = true;
+                        c.announcementText = QStringLiteral("مجلس عزاء الليلة");
                         c.method = QStringLiteral("JafariWide");
                         c.zone = QStringLiteral("Asia/Baghdad");
                         c.locationSource = QStringLiteral("manual");
@@ -1403,6 +1404,7 @@ private slots:
         f.key(Qt::Key_Left);   // left = more: the minutes keep their arrows
         s->setTab(Tab::Mosque);   // writes the pending minute
         QCOMPARE(minutes(), 1);
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("مجلس عزاء الليلة"); }).ok());   // the switch is there with a text
         s->focusRow(QStringLiteral("feature.announcementBanner"));
         f.key(Qt::Key_Return);
         QVERIFY(f.cfg().config().features.announcementBanner);
@@ -1691,8 +1693,15 @@ private slots:
         };
         QCOMPARE(first().id, QStringLiteral("announcementText"));
         QVERIFY(first().value.isEmpty());   // no text is stored: nothing is kept back, the row says «لا شيء»
-        QVERIFY(!has("announcementAutoHideSeconds"));
+        // finding 18: without a text there is nothing to show or hide, so neither row is there, whatever the switch says
+        for (const bool on : {true, false}) {
+            QVERIFY(m.setBool(QStringLiteral("feature.announcementBanner"), on).ok());
+            QVERIFY(!has("feature.announcementBanner"));
+            QVERIFY(!has("announcementAutoHideSeconds"));
+        }
         QVERIFY(f.cfg().update([&](config::Config& c) { c.announcementText = words; }).ok());
+        QVERIFY(has("feature.announcementBanner"));
+        QVERIFY(!has("announcementAutoHideSeconds"));
         QCOMPARE(first().id, QStringLiteral("announcementText"));
         QCOMPARE(first().value, notShown);
         QCOMPARE(m.textSpec(QStringLiteral("announcementText")).initial, words);   // the words are kept, and the dialog opens on them

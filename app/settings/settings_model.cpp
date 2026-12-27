@@ -145,7 +145,8 @@ SettingDef textDef(const char* id, Tab tab, Str label, const char* leaf, int max
 
 std::vector<SettingDef> buildDefinitions() {
     std::vector<SettingDef> v;
-    auto bannerOn = [](const Config& c) { return c.features.announcementBanner; };
+    // the switch and the time to hide are there once there is a text to show or hide
+    auto hasBannerText = [](const Config& c) { return !c.announcementText.trimmed().isEmpty(); };
 
     v.push_back(textDef("mosqueName", Tab::Mosque, Str::MosqueName, "mosqueName", config::kMaxMosqueName,
                         [](const Config& c) { return c.mosqueName; }, [](Config& c, const QString& s) { c.mosqueName = s; }));
@@ -159,7 +160,11 @@ std::vector<SettingDef> buildDefinitions() {
     v.push_back(choiceDef("occasionOverride", Tab::Screen, Str::Occasion, "occasionOverride", occasionChoices,
                           [](const ModelEnv&, const Config& c) { return c.occasionOverride; },
                           [](const ModelEnv&, Config& c, const QString& id) { c.occasionOverride = id; }));
-    v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Mosque));
+    {
+        SettingDef d = toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Mosque);
+        d.visible = hasBannerText;
+        v.push_back(d);
+    }
     // Saving a text shows it (1.0.6, S-4): the wall switches the announcement off when its time is over, and a text written after that must not stay off the
     // wall without a word. The text and the switch are one change, so one undo takes back both. An empty text has nothing to show and leaves the switch alone.
     v.push_back(textDef("announcementText", Tab::Mosque, Str::BannerText, "announcementText", config::kMaxAnnouncement,
@@ -171,7 +176,7 @@ std::vector<SettingDef> buildDefinitions() {
         SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Mosque, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
                                  [](const ModelEnv&, const Config& c) { return QString::number(c.announcementAutoHideSeconds); },
                                  [](const ModelEnv&, Config& c, const QString& id) { c.announcementAutoHideSeconds = id.toInt(); });
-        d.visible = bannerOn;
+        d.visible = [hasBannerText](const Config& c) { return hasBannerText(c) && c.features.announcementBanner; };
         v.push_back(d);
     }
 
