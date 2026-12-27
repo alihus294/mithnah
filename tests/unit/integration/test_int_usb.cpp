@@ -1347,9 +1347,9 @@ private slots:
         QTest::addColumn<QString>("prayer");
         QTest::addColumn<int>("minutes");
         QTest::addColumn<bool>("asked");
-        for (const char* p : {"fajr", "dhuhr", "maghrib"})
+        for (const QString& p : {QStringLiteral("fajr"), QStringLiteral("dhuhr"), QStringLiteral("maghrib")})
             for (const int m : {-61, -59, 0, 59, 61})
-                QTest::addRow("%s %+d", p, m) << QString::fromLatin1(p) << m << (m < -60 || m > 60);
+                QTest::newRow(qPrintable(p + QLatin1Char(' ') + QString::number(m))) << p << m << (m < -60 || m > 60);
         QTest::newRow("asr") << QStringLiteral("asr") << 0 << true;
     }
     void noUpdateQuestionWithinTheHour() {
