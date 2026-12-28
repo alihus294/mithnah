@@ -16,7 +16,6 @@
 
 #include "errors/catalogue.h"
 #include "settings/file_chooser.h"
-#include "shell/main_window.h"
 #include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
 #include "text/text_style.h"
@@ -248,7 +247,6 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
     connect(&host_.secrets, &security::SecretsStore::devicesChanged, this, [this] { update(); });
     connect(&host_.secrets, &security::SecretsStore::pinStateChanged, this, [this] { update(); });
-    connect(&host_.window, &shell::MainWindow::screensChanged, this, [this] { update(); });
     connect(hub_, &SettingsHub::updateBackendChanged, this, [this] { update(); });
     connect(hub_->update(), &UpdateBackend::changed, this, [this] { update(); });
 
@@ -1034,7 +1032,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
     // The press that answered «لا» does not press the step the view went to either. Nothing is said: no time has moved, and the step is under his eyes.
-    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.open") || rowId.startsWith(QLatin1String("screens.")))) return;
+    if (stepsGuard_.held() && (rowId == QLatin1String("time.set") || rowId == QLatin1String("time.open"))) return;
     // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
     if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeGuard_.refused(true)) {
         // The second press of a double click that began inside the guard is no answer either, nor does it press a step the list brought under it (ruling 890).
@@ -1104,13 +1102,6 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.useWindowsTime());
     } else if (rowId == QLatin1String("time.set")) {
         openTimeSet();   // confirms nothing: only «نعم، صحيحان» on its review saves
-    } else if (rowId == QLatin1String("screens.choose")) {
-        if (!hub_->services.openWindowsDisplay || !hub_->services.openWindowsDisplay()) postInfo(QStringLiteral("settings.info"), str(Str::ScreensChooseFailed));
-        stepsGuard_.hold();   // a double click opens one chooser
-    } else if (rowId == QLatin1String("screens.swap")) {
-        stepsGuard_.hold();   // a double click turns them round once
-        const common::Status s = hub_->services.swapScreens ? hub_->services.swapScreens() : common::Status::success();
-        if (!s.ok()) host_.errors().show(s.error(), host_.config.config().supportContact);
     } else if (rowId == QLatin1String("time.open")) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). From now on the typed steps stand under the button, for a PC where it does not open.
         model_.expectManualSet();   // before the dialog, whatever the launcher answers

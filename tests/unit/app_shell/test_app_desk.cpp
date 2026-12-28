@@ -8,7 +8,9 @@
 #include "shell/desk_window.h"
 #include "shell/floating_menu.h"
 #include "shell/pin_pad.h"
+#include "shell/projector.h"
 #include "shell/quit_dialog.h"
+#include "shell/strings_ar.h"
 #include "shell_fixture.h"
 
 using namespace mithnah;
@@ -90,6 +92,23 @@ class TestAppDesk : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 5000);
         QCoreApplication::processEvents();
     }
+
+    // the one button of the projector
+    struct FakeWindows {
+        int connected = 2, extended = 0, chooser = 0;
+        std::function<bool()> extend = [] { return true; };
+    };
+    ProjectorSetup* projector(FakeWindows* w) {
+        ProjectorBackend b;
+        b.connected = [w] { return w->connected; };
+        b.extend = [w] { ++w->extended; return w->extend(); };
+        b.openChooser = [w] { ++w->chooser; return true; };
+        auto* p = new ProjectorSetup(&f().win(), b, nullptr, &f().win());
+        f().win().menu()->setFirst([p] { return p->label(); }, [p] { p->press(); });
+        return p;
+    }
+    QString said() { return f().win().toasts()->current() ? f().win().toasts()->current()->title : QString(); }
+    MenuPanel* menu() { return static_cast<MenuPanel*>(open(ids::kMenu)); }
 
 private slots:
     void cleanup() { f_.reset(); }
@@ -315,6 +334,60 @@ private slots:
         QVERIFY(settings->field->hasFocus());
         QTest::keyClick(desk()->windowHandle(), Qt::Key_7);
         QCOMPARE(settings->field->text(), QStringLiteral("7"));
+    }
+
+    void onePressMakesTheProjectorAScreenOfItsOwnAndTheNextTurnsThemRound() {
+        startWith({kLaptop});
+        bool kept = true;   // from another time
+        f().win().setScreenChoice({[&kept] { return kept; }, [&kept](bool s) { kept = s; return common::Status::success(); }});
+        FakeWindows w;
+        ProjectorSetup* p = projector(&w);
+        MenuPanel* m = menu();
+        QCOMPARE(m->entries().first().label, strings::projectorSetUp());
+        QCOMPARE(m->selected(), 1);   // Enter does not fall on it
+        QCOMPARE(m->entries()[1].overlayId, QString::fromLatin1(ids::kSettings));
+        m->activate(0);
+        QVERIFY(!find(ids::kMenu));
+        QVERIFY(p->working());
+        QCOMPARE(said(), strings::projectorWorking());
+        p->press();   // a second press while Windows works
+        QTRY_COMPARE(w.extended, 1);
+        f().screens = {kLaptop, kProjector};   // Windows did it
+        f().win().screensNoted();
+        QTRY_VERIFY_WITH_TIMEOUT(!p->working(), 5000);
+        QVERIFY(desk());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));   // the usual order, whatever was kept
+        QVERIFY(!kept);
+        QCOMPARE(said(), strings::projectorDone());
+        QCOMPARE(f().win().toasts()->window(), desk());
+        m = menu();
+        QCOMPARE(m->entries().first().label, strings::projectorSwap());
+        QTest::qWait(ProjectorSetup::kPressHoldMs);
+        m->activate(0);
+        p->press();   // the second press of a double click
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+        QVERIFY(kept);
+        QCOMPARE(said(), strings::projectorSwapped());
+        QCOMPARE(w.extended, 1);   // Windows is not touched while it shows two screens
+    }
+
+    void withoutAProjectorOrWithoutWindowsHelpThePressSaysWhatToDo() {
+        startWith({kLaptop});
+        FakeWindows w;
+        w.connected = 1;
+        ProjectorSetup* p = projector(&w);
+        p->press();
+        QCOMPARE(said(), strings::projectorMissing());
+        QVERIFY(!p->working());
+        QCOMPARE(w.extended, 0);
+        w.connected = 2;
+        w.extend = [] { return false; };
+        QTest::qWait(ProjectorSetup::kPressHoldMs);
+        p->press();
+        QTRY_VERIFY(!p->working());
+        QCOMPARE(w.chooser, 1);
+        QCOMPARE(said(), strings::projectorFailed());
+        QVERIFY(!desk());
     }
 
     void theDigitsOfThePinStayWhenTheProjectorComesAndGoes() {

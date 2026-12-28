@@ -116,12 +116,6 @@ struct SettingsServices {
     /// Opens Windows' date and time dialog (control.exe timedate.cpl) above the wall; false when it could not be started. Null where the app has no
     /// such dialog. The settings never start a process themselves: the feature wires the real one, tests count the calls.
     std::function<bool()> openWindowsTime;
-    /// Opens Windows' own chooser of what the projector shows (DisplaySwitch.exe, as the Windows key with P); false when it could not be started. The person
-    /// chooses there: the program never changes it (ruling 902). Null where there is no such chooser.
-    std::function<bool()> openWindowsDisplay;
-    /// The worshippers have a screen of their own now, and the way to turn the two screens round. Null: one screen.
-    std::function<bool()> twoScreens;
-    std::function<common::Status()> swapScreens;
     /// The maghrib of a civil date as the wall shows it (wall::prayerDayFor), for the Hijri month a correction belongs to; none without a wall.
     std::function<std::optional<common::UtcMs>(const common::CivilDate&)> maghribOn;
     /// The time was confirmed here: the wall shows it now, not at its next minute. None without a wall.

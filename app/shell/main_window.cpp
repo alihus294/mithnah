@@ -218,6 +218,12 @@ common::Status MainWindow::swapScreens() {
     return screenChoice_.save ? screenChoice_.save(*swapped_) : common::Status::success();
 }
 
+void MainWindow::forgetSwap() {
+    if (!swapped_) swapped_ = screenChoice_.read && screenChoice_.read();
+    if (*swapped_ && screenChoice_.save) screenChoice_.save(false);   // not kept: the next start turns them round, and the button turns them back
+    swapped_ = false;
+}
+
 void MainWindow::screensNoted() {
     const auto wait = settling_.noted(screens_, wantedScreens(), screenClock_.elapsed());
     if (wait) settleTimer_.start(static_cast<int>(*wait));

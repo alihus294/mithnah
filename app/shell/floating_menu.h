@@ -11,6 +11,8 @@
 #include <QSize>
 #include <QWidget>
 
+#include <functional>
+
 #include "shell/overlay.h"
 #include "shell/overlay_manager.h"
 #include "theme/theme_controller.h"
@@ -49,6 +51,8 @@ public:
     const QVector<MenuEntry>& entries() const { return entries_; }
     /// What a click on row `index` does (tests call it): closes the panel, then opens the entry's overlay (one that stands open stays).
     void activate(int index);
+    /// An entry above the others that does something at once instead of opening a screen. The choice of the keyboard stays on the first of the others.
+    void setFirst(const QString& label, std::function<void()> press);
     /// The row the keyboard stands on (Up/Down move it, Enter opens it); 0 at first. Painted as a frame, so the choice is visible.
     int selected() const { return selected_; }
     void select(int index);
@@ -69,6 +73,7 @@ private:
     OverlayManager* overlays_;
     theme::ThemeController* theme_;
     QVector<MenuEntry> entries_;
+    std::function<void()> first_;
     int selected_ = 0;
     KeyMap keys_;
 };
@@ -79,6 +84,8 @@ public:
     FloatingMenu(OverlayManager* overlays, theme::ThemeController* theme, QWidget* parent);
     /// Registers the "menu" overlay factory (entries filtered at open time) and closes the menu when another overlay opens.
     void attach();
+    /// The button of the projector (shell/projector.h): `label` is asked each time the menu opens.
+    void setFirst(std::function<QString()> label, std::function<void()> press);
     void relayout();
     /// The operator's window when there are two screens, the main one otherwise (ruling 902): the worshippers' screen then has no word on it that is pressed.
     void moveTo(QWidget* window, bool onDesk);
@@ -97,6 +104,8 @@ private:
     theme::ThemeController* theme_;
     QColor labelColor_;
     bool onDesk_ = false;
+    std::function<QString()> firstLabel_;
+    std::function<void()> firstPress_;
 };
 
 }  // namespace mithnah::shell

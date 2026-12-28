@@ -92,9 +92,7 @@ struct SettingsFixture : ShellFixture {
     /// The feature wires the real Windows date and time dialog (control.exe), which the Windows runner of ci would start for real on any Enter or
     /// click that reaches «افتح ضبط التاريخ والوقت». Every test of the screen starts with a stub in its place; a test that counts the calls sets its own.
     void stubLauncher() {
-        if (!hub) return;
-        hub->services.openWindowsTime = [] { return true; };
-        hub->services.openWindowsDisplay = [] { return true; };
+        if (hub) hub->services.openWindowsTime = [] { return true; };
     }
     config::ConfigStore& cfg() { return rt->config(); }
     security::SecretsStore& secrets() { return rt->secrets(); }

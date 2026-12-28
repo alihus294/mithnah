@@ -66,13 +66,17 @@ public:
     void setScreenSource(std::function<std::vector<screens::Screen>()> source) { screenSource_ = std::move(source); }
     /// The source may say something else now (Windows' signals call it): it counts once it has stood still for screens::Settling::kSettleMs.
     void screensNoted();
-    /// Where the operator's choice «بدّل الشاشتين» is kept: `read` is asked once, and only when there are two screens; `save` keeps a new one.
+    /// Where the operator's choice «تبديل الشاشتين» is kept: `read` is asked once, and only when there are two screens; `save` keeps a new one.
     struct ScreenChoice {
         std::function<bool()> read;
         std::function<common::Status(bool swapped)> save;
     };
     void setScreenChoice(ScreenChoice choice) { screenChoice_ = std::move(choice); }
-    /// For the row in the settings: it has something to offer while there are two windows.
+    /// How many screens Windows shows its desktop on now, before anything has settled; 1 where nobody says.
+    int desktopScreens() const { return screenSource_ ? static_cast<int>(screenSource_().size()) : 1; }
+    /// The usual order again, kept for the next start; for a projector that is set up anew.
+    void forgetSwap();
+    /// The operator has a window of his own.
     bool twoScreens() const { return screens_.desk.has_value(); }
     bool screensSwapped() const { return swapped_.value_or(false); }
     /// The two windows change places at once. Nothing happens while there is one. A failure says that the choice could not be kept for the next start: the

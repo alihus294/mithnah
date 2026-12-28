@@ -44,6 +44,15 @@ QString supportContactAskInstaller(); // اتصل بمن ثبّت الجهاز. 
 QString toastDismiss();
 QString placeholderTitle();
 QString worshippersScreen();          // شاشة المصلين (ruling 902: over what the operator's window says of it)
+// the one button of the projector (shell/projector.h)
+QString projectorSetUp();
+QString projectorSwap();
+QString projectorWorking();
+QString projectorDone();
+QString projectorSwapped();
+QString projectorMissing();
+QString projectorFailed();
+QString projectorByHand();
 
 QStringList all();
 

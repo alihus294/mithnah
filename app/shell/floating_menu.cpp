@@ -97,11 +97,23 @@ void MenuPanel::paintEvent(QPaintEvent*) {
     }
 }
 
+void MenuPanel::setFirst(const QString& label, std::function<void()> press) {
+    entries_.prepend({QString(), label, QString(), false});
+    first_ = std::move(press);
+    select(selected_ + 1);
+}
+
 void MenuPanel::activate(int index) {
     if (index < 0 || index >= entries_.size()) return;
     const QString id = entries_[index].overlayId;
-    overlays_->forceClose(overlayId());
-    if (!overlays_->isOpen(id)) overlays_->open(id);   // on two screens the menu stands beside a running counter: choosing the counter does not end it
+    const auto first = id.isEmpty() ? first_ : nullptr;   // closing the panel may delete it
+    OverlayManager* overlays = overlays_;
+    overlays->forceClose(overlayId());
+    if (id.isEmpty()) {
+        if (first) first();
+        return;
+    }
+    if (!overlays->isOpen(id)) overlays->open(id);   // on two screens the menu stands beside a running counter: choosing the counter does not end it
 }
 
 void MenuPanel::mousePressEvent(QMouseEvent* e) {
@@ -135,11 +147,18 @@ void FloatingMenu::attach() {
         QVector<MenuEntry> shown;
         for (const MenuEntry& e : defaultMenuEntries())
             if (e.overlayId == QLatin1String(ids::kQuit) || overlays_->hasFactory(e.overlayId)) shown.push_back(e);
-        return new MenuPanel(overlays_, theme_, shown, parent);
+        auto* panel = new MenuPanel(overlays_, theme_, shown, parent);
+        if (firstLabel_) panel->setFirst(firstLabel_(), firstPress_);
+        return panel;
     });
     connect(overlays_, &OverlayManager::opened, this, [this](const QString& id) {
         if (id != QLatin1String(ids::kMenu)) overlays_->forceClose(QString::fromLatin1(ids::kMenu));
     });
+}
+
+void FloatingMenu::setFirst(std::function<QString()> label, std::function<void()> press) {
+    firstLabel_ = std::move(label);
+    firstPress_ = std::move(press);
 }
 
 void FloatingMenu::toggleFromKeyboard() {
