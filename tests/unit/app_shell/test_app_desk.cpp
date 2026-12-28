@@ -422,6 +422,18 @@ private slots:
         QCOMPARE(w.extended, 0);
     }
 
+    void aMessageNeverCoversTheMenuButton() {
+        startWith({kLaptop});
+        const auto clear = [this] {
+            f().win().toasts()->post({QStringLiteral("t"), ToastSpec::Kind::Error, strings::projectorMissing(), {}, {}, 0, {}, {}});
+            const ToastHost* t = f().win().toasts();
+            return t->isVisible() && !t->geometry().intersects(f().win().menu()->geometry()) && t->parentWidget()->rect().contains(t->geometry());
+        };
+        QVERIFY(clear());
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(clear());
+    }
+
     /// Its first entry would say «تجهيز» and turn the screens round.
     void anOpenMenuClosesWhenTheScreensBecomeTwo() {
         startWith({kLaptop});

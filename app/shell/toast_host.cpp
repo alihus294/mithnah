@@ -1,5 +1,7 @@
 #include "shell/toast_host.h"
 
+#include "shell/floating_menu.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -97,8 +99,9 @@ void ToastHost::dismissCurrent() {
 
 void ToastHost::relayout() { layoutToast(); }
 
-void ToastHost::moveTo(QWidget* window) {
+void ToastHost::moveTo(QWidget* window, bool onDesk) {
     if (window == parentWidget()) return;
+    onDesk_ = onDesk;
     setParent(window);   // hides it
     if (hovering_) {     // the pointer stayed on the other screen
         hovering_ = false;
@@ -122,7 +125,10 @@ void ToastHost::layoutToast() {
     const theme::Metrics m = theme_->metrics(win);
     const int pad = static_cast<int>(m.px(theme::space::k5));
     const int room = win.width() - rightInset_;
-    const int maxW = std::max(200, static_cast<int>(std::min(room * (rightInset_ > 0 ? 0.94 : 0.8), m.px(1500))));
+    // beside «القائمة», never over it: a message may say to press it
+    const int gap = static_cast<int>(m.px(theme::space::k5));
+    const int from = rightInset_ > 0 ? 0 : (onDesk_ ? deskMenuRect(win) : menuPillRect(win)).right() + 1 + gap;
+    const int maxW = std::max(200, static_cast<int>(std::min({room * (rightInset_ > 0 ? 0.94 : 0.8), m.px(1500), double(rightInset_ > 0 ? room : room - from - gap)})));
     const int actionW = current_->actionLabel.isEmpty() ? 0 : static_cast<int>(m.px(260));
     const int textW = maxW - 2 * pad - (actionW ? actionW + pad : 0);
     int h = 0;
@@ -134,7 +140,7 @@ void ToastHost::layoutToast() {
             h += static_cast<int>(text::layoutText(b.words, b.style, textW).height());
         if (h <= win.height() * 2 / 3) break;
     }
-    setGeometry((room - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
+    setGeometry(std::max((room - maxW) / 2, from), win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
     const int btnH = static_cast<int>(m.px(96));
     actionRect_ = actionW ? QRect(pad, (h - btnH) / 2, actionW, btnH) : QRect();
 }

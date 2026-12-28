@@ -277,7 +277,7 @@ void MainWindow::openDesk(const screens::Rect& place) {
     showOnDesk();
     menu_->moveTo(desk_, true);
     overlays_->setDesk(desk_);
-    toasts_->moveTo(desk_);
+    toasts_->moveTo(desk_, true);
     toasts_->raise();
     router_->setDesk(desk_);
     if (!desk_->focusWidget()) desk_->setFocus(Qt::OtherFocusReason);
@@ -315,7 +315,7 @@ void MainWindow::closeDesk() {
     router_->setDesk(nullptr);
     menu_->moveTo(this, false);
     overlays_->setDesk(nullptr);
-    toasts_->moveTo(this);
+    toasts_->moveTo(this, false);
     toasts_->raise();
     if (active) activateWindow();   // before the other one hides: Windows would give the front to any window
     desk_->hide();
