@@ -147,7 +147,7 @@ void MainWindow::lookAtFront() {
         return;
     }
     if (afterScreens_.waiting()) {   // before Watch, for the same reason
-        if (const auto report = front::takeFrontAfterScreens(afterScreens_, winId(), screenClock_.elapsed())) {
+        if (const auto report = front::takeFrontAfterScreens(afterScreens_, winId(), second ? second->winId() : 0, screenClock_.elapsed())) {
             if (report->way == front::Way::Attached && desk_ && overlays_->topOnDesk()) desk_->activateWindow();   // the operator goes on typing where he was
             emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=screens"));
         }

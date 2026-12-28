@@ -25,6 +25,13 @@ enum class Again {
     Other     ///< any other window: a person opened it
 };
 
+/// What the taskbar of a screen that has just come does (AfterScreens). All three were seen on Windows 10.
+enum class Bar {
+    Away,     ///< it is behind the program's windows; or a window a person opened has the front, or a menu is open: nothing is touched then
+    Over,     ///< it stands over them, and the front is the program's own
+    HasFront  ///< it has the front; or no window has it and the bar stands over them: no key reaches the program
+};
+
 /// The Windows calls takeFrontOnce(), SlowStart and AfterScreens order. Unit tests replace them.
 class Calls {
 public:
@@ -41,8 +48,8 @@ public:
     virtual bool setTopmost(bool on) = 0;
     /// As holder(), for SlowStart: remembers the window it saw too.
     virtual Again again() = 0;
-    /// As holder(), for AfterScreens: the front is with the taskbar of a second screen, or with the one before the worshippers, and no menu is open.
-    virtual bool barHasIt() = 0;
+    /// For AfterScreens, of the taskbar of a second screen or the one before the worshippers. holderAnswers(), sameHolder() and attach() then speak of what it saw.
+    virtual Bar bar() = 0;
 };
 
 enum class Way {
@@ -85,8 +92,8 @@ private:
 };
 
 /// When a screen comes, Windows makes a taskbar for it and can give the front to that taskbar itself; the program's own request is then refused, the bar stays over the
-/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came the front is taken from that taskbar, and from
-/// nothing else: the taskbar of the operator's own screen, the Start menu and any window a person opened keep it.
+/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came the windows are raised over that taskbar and
+/// the front is taken from it, and from nothing else: the taskbar of the operator's own screen, the Start menu and any window a person opened keep it.
 class AfterScreens {
 public:
     static constexpr std::int64_t kForMs = 20 * 1000;
@@ -96,17 +103,19 @@ public:
         sinceMs_ = nowMs;
         times_ = 0;
         refused_.reset();
+        toldOver_ = false;
     }
     void stop() { sinceMs_.reset(); }
     bool waiting() const { return sinceMs_.has_value(); }
-    /// One look a second; a request that Windows refuses is made again at the next. The result, each time the front was taken; and at the end the last
-    /// refusal, when nothing was taken after it.
+    /// One look a second; a request that Windows refuses is made again at the next. The result, each time the front was taken; at the end the last refusal,
+    /// when nothing was taken after it; and once Way::Already, when the bar only stood over the windows.
     std::optional<Report> look(Calls& calls, std::int64_t nowMs);
 
 private:
     std::optional<std::int64_t> sinceMs_;
     std::optional<Report> refused_;
     int times_ = 0;
+    bool toldOver_ = false;
 };
 
 /// "event=wall.front way=attached": names only, nothing about the other window.
@@ -151,7 +160,7 @@ std::optional<Report> takeFront(std::uintptr_t window, std::uintptr_t* silent = 
 /// SlowStart::tryAgain() for this window; `silent` as takeFront() gave it, `desk` as in sight().
 std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std::uintptr_t desk, std::uintptr_t silent, std::int64_t nowMs);
 
-/// AfterScreens::look() for this window.
-std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::int64_t nowMs);
+/// AfterScreens::look() for this window; `desk` as in sight().
+std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::uintptr_t desk, std::int64_t nowMs);
 
 }  // namespace mithnah::shell::front
