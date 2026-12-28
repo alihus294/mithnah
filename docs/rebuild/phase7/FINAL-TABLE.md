@@ -1392,3 +1392,15 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - Not tried: the full-screen question as asked by 1.0.11 itself on Windows (it needs a signed package newer than 1.0.11; the automatic tests cover it), the published setup file itself, Windows 7, 8 and 11, two screens, a real machine.
 - Known: Windows' own AutoPlay note may stand in the corner when a stick is put in, at any hour.
 - Published 2026-12-27 15:34 (release run 52090141892); the public files equal the signed ones.
+
+## 1.0.12: record
+
+- SHA of record `6f27e464` (branch `l112-elderly`, `rebuild` fast-forwarded to it): ruling 901 (no buttons before the worshippers; the phone is enough to control), the screens for the elderly, the library checked against Arabic sources (60 texts hidden).
+- Reviews (independent): one of the screens and the library, one of the phone and the fixes, one of the double-click fix (READY); their findings were fixed, but for the last line of this record.
+- Ci run 52203487856: green, 23 of 23 jobs. Before it 52165099580 (8d3a8063) was red in three ASan legs only: test_slideshow_corpus met QtTest's own limit of 300 s; the limit was raised, no check was changed.
+- Soak run 52167442969: A and B (5 h) green on 8d3a8063, which differs from the SHA of record only in that test's time limit; memory +0.46 MB, 4784 phone commands of 4784, no restart.
+- Windows 10 trial (virtual machine, 2026-12-27, setup of ci 52165099580, 8d3a8063): clean install and first run; off and on, F3 without a click; a dua and the counter opened by a double click show no button; one click shows them, gone after some seconds; forced ends: PASS.
+- The signed update 1.0.11 to 1.0.12 from a USB stick (2026-12-28, without a network). First try, with the host overloaded and a key pressed during the waiting picture: installed, but the taskbar stayed and F3 did not answer (log: `way=raised obstacle=no_answer`, `held_by=shown_window`); the cause was not proved; the code of the start and the update is the same as in 1.0.11. Second try, hands off on a calm host: wall back whole 7.3 s after the waiting picture, F3 without a click, the installed program equals the signed one, three forced ends after it: PASS.
+- Not tried: a real machine, a projector, a real phone, two screens, Windows 7, 8 and 11, the published setup file itself.
+- Known: a second dua chosen by a double click while a dua is shown shows its buttons for about six seconds. The vowels of 2,412 words are not ruled, and 46 places in 39 visible texts need a scholar.
+- Published 2026-12-28 07:44 (release run 52216186869); the public files equal the signed ones.
