@@ -25,6 +25,15 @@ add_test(NAME test_app_front COMMAND test_app_front)
 set_tests_properties(test_app_front PROPERTIES TIMEOUT 60
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
 
+# Which screen the worshippers see, and the wait after a change. Plain C++, no Qt, no QtTest.
+add_executable(test_app_screens test_app_screens.cpp "${PROJECT_SOURCE_DIR}/app/shell/screens.cpp")
+target_include_directories(test_app_screens PRIVATE "${PROJECT_SOURCE_DIR}/app")
+set_target_properties(test_app_screens PROPERTIES AUTOMOC OFF)
+mithnah_target_defaults(test_app_screens)
+add_test(NAME test_app_screens COMMAND test_app_screens)
+set_tests_properties(test_app_screens PROPERTIES TIMEOUT 60
+  ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
+
 # tests/visual/text: the corpus test (own pack build, see its CMakeLists.txt)
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/text" "${CMAKE_CURRENT_BINARY_DIR}/visual_text")
 
