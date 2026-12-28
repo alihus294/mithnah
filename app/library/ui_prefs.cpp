@@ -44,6 +44,7 @@ QByteArray serializePrefs(const UiPrefs& p) {
     o.insert(QStringLiteral("favourites"), toArray(p.favourites));
     o.insert(QStringLiteral("recents"), toArray(p.recents));
     o.insert(QStringLiteral("slideshowFontScale"), p.fontScale);
+    if (p.screensSwapped) o.insert(QStringLiteral("screensSwapped"), true);
     return QJsonDocument(o).toJson(QJsonDocument::Compact);
 }
 
@@ -60,6 +61,7 @@ UiPrefs parsePrefs(const QByteArray& bytes, int* schema) {
     p.recents = readKeys(o.value(QStringLiteral("recents")), kMaxRecents);
     const QJsonValue fs = o.value(QStringLiteral("slideshowFontScale"));
     p.fontScale = fs.isDouble() ? clampReadingScale(fs.toDouble()) : 1.0;
+    p.screensSwapped = o.value(QStringLiteral("screensSwapped")).toBool(false);
     return p;
 }
 

@@ -3,6 +3,7 @@
 // picker's `tab:id` strings), the slideshow font scale is the presenter's zoom.
 //
 //   {"schema":1,"favourites":["dua:kumayl"],"recents":["ziyarah:ashura"],"slideshowFontScale":1.15}
+// and, only when the operator turned the two screens round (ruling 902): "screensSwapped":true
 //
 // Parsing is total and lenient per field (a bad entry is dropped, a bad scale becomes 1.0); a file from a newer schema is read-only.
 // Limits as the old picker: favourites 50, recents 8 (the old code stored 50 and showed 8).
@@ -27,8 +28,9 @@ struct UiPrefs {
     QStringList favourites;   ///< newest first
     QStringList recents;      ///< most recent first
     double fontScale = 1.0;
+    bool screensSwapped = false;
 
-    bool operator==(const UiPrefs& o) const { return favourites == o.favourites && recents == o.recents && fontScale == o.fontScale; }
+    bool operator==(const UiPrefs& o) const { return favourites == o.favourites && recents == o.recents && fontScale == o.fontScale && screensSwapped == o.screensSwapped; }
 };
 
 /// The slideshow font scale rules (0.7 .. 2.0, two decimals, NaN gives 1.0); the same numbers as the slideshow module's clampFontScale.

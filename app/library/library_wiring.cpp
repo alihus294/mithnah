@@ -21,6 +21,8 @@ LibraryWiring wireLibrary(shell::FeatureHost& host, const ContentPaths& paths) {
     LibraryWiring w;
     w.service = service;
 
+    host.window.setScreenChoice({[service] { return service->readScreensSwapped(); }, [service](bool swapped) { return service->saveScreensSwapped(swapped); }});
+
     const LibraryUi ui{&host.overlays(), &host.errors(), &host.config};
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kLibrary), [&host, service, ui](QWidget* parent) -> shell::Overlay* {
         return new LibraryOverlay(service, &host.theme, ui, false, parent);

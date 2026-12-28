@@ -65,6 +65,18 @@ public:
     void setScreenSource(std::function<std::vector<screens::Screen>()> source) { screenSource_ = std::move(source); }
     /// The source may say something else now (Windows' signals call it): it counts once it has stood still for screens::Settling::kSettleMs.
     void screensNoted();
+    /// Where the operator's choice «بدّل الشاشتين» is kept: `read` is asked once, and only when there are two screens; `save` keeps a new one.
+    struct ScreenChoice {
+        std::function<bool()> read;
+        std::function<common::Status(bool swapped)> save;
+    };
+    void setScreenChoice(ScreenChoice choice) { screenChoice_ = std::move(choice); }
+    /// For the row in the settings: it has something to offer while there are two windows.
+    bool twoScreens() const { return screens_.desk.has_value(); }
+    bool screensSwapped() const { return swapped_.value_or(false); }
+    /// The two windows change places at once. Nothing happens while there is one. A failure says that the choice could not be kept for the next start: the
+    /// screens are turned round all the same, for the worshippers are waiting before them.
+    common::Status swapScreens();
 
     /// What the operator's window says while the screen `overlayId` (ids::kSlideshow, ids::kTracker) is before the worshippers; an empty id: the wall.
     void setDeskSource(const QString& overlayId, DeskSource source);
@@ -110,7 +122,7 @@ private:
     void registerDefaultBindings();
     void lookAtFront();
     void watchWindowsScreens();
-    screens::Arrangement wantedScreens() const;
+    screens::Arrangement wantedScreens();
     void screensSettled();
     void applyScreens(const screens::Arrangement& next);
     void openDesk(const screens::Rect& place);
@@ -143,6 +155,8 @@ private:
     bool deskRefreshDue_ = false;
     std::function<std::vector<screens::Screen>()> screenSource_;
     screens::Arrangement screens_;
+    ScreenChoice screenChoice_;
+    std::optional<bool> swapped_;   ///< none: not read yet
     screens::Settling settling_;
     QTimer settleTimer_;
     QElapsedTimer screenClock_;

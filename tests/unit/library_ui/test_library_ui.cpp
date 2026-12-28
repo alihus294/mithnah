@@ -971,6 +971,33 @@ private slots:
         QCOMPARE(st().slideshow().page(), 1);
     }
 
+    /// «بدّل الشاشتين» is kept in ui-prefs.json and holds from the first moment of the next start; with one screen the file is not even read for it.
+    void theSwappedScreensAreKeptForTheNextStart() {
+        f.useTwoScreens();
+        startWall();
+        QCOMPARE(f.win().geometry(), QRect(1280, 0, 1024, 768));
+        QVERIFY(!readFile(dataPath(QStringLiteral("ui-prefs.json"))).contains("screensSwapped"));
+        QVERIFY(f.win().swapScreens().ok());
+        const QByteArray kept = readFile(dataPath(QStringLiteral("ui-prefs.json")));
+        QVERIFY(library::parsePrefs(kept).screensSwapped);
+        const auto startAgain = [&] {
+            f.rt.reset();
+            f.start({{"library", &wire}, {"slideshow", &wireSlides}}, [&](const QString& dir) { writeFile(dir + QStringLiteral("/ui-prefs.json"), kept); });
+        };
+        startAgain();
+        QCOMPARE(f.win().geometry(), QRect(0, 0, 1280, 720));
+        QCOMPARE(f.desk()->geometry(), QRect(1280, 0, 1024, 768));
+        QVERIFY(f.win().screensSwapped());
+        svc().ensureLoaded();
+        QVERIFY(f.win().swapScreens().ok());
+        QVERIFY(!readFile(dataPath(QStringLiteral("ui-prefs.json"))).contains("screensSwapped"));   // the file is again as it always was
+        f.screens.resize(1);
+        startAgain();
+        QCOMPARE(f.win().geometry(), QRect(0, 0, 1280, 720));
+        QVERIFY(!f.desk());
+        QVERIFY(!f.win().screensSwapped());
+    }
+
     // --- robustness ----------------------------------------------------------------------------------------------------------------------------
     void missingPackShowsAnEmptyLibraryNotACrash() {
         g_contentDir = contentDir.path();   // nothing in it

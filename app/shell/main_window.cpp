@@ -193,7 +193,22 @@ void MainWindow::watchWindowsScreens() {
     connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, noted);
 }
 
-screens::Arrangement MainWindow::wantedScreens() const { return screenSource_ ? screens::arrange(screenSource_(), false) : screens::Arrangement{}; }
+screens::Arrangement MainWindow::wantedScreens() {
+    if (!screenSource_) return {};
+    const std::vector<screens::Screen> list = screenSource_();
+    const screens::Arrangement plain = screens::arrange(list, false);
+    if (!plain.desk) return plain;   // one screen: the choice says nothing, and its file is not read before the wall is up
+    if (!swapped_) swapped_ = screenChoice_.read && screenChoice_.read();
+    return *swapped_ ? screens::arrange(list, true) : plain;
+}
+
+common::Status MainWindow::swapScreens() {
+    if (!twoScreens()) return common::Status::success();
+    swapped_ = !screensSwapped();
+    applyScreens(wantedScreens());
+    screensNoted();   // what was waited for is measured against the new places
+    return screenChoice_.save ? screenChoice_.save(*swapped_) : common::Status::success();
+}
 
 void MainWindow::screensNoted() {
     const auto wait = settling_.noted(screens_, wantedScreens(), screenClock_.elapsed());

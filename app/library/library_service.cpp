@@ -363,4 +363,15 @@ common::Status LibraryService::saveFontScale(double scale) {
     return updatePrefs([&](UiPrefs& p) { p.fontScale = scale; });
 }
 
+bool LibraryService::readScreensSwapped() const {
+    if (loaded_) return prefs_.prefs().screensSwapped;
+    PrefsStore early(*d_.files, d_.dataDir + QStringLiteral("/ui-prefs.json"));
+    return early.load().ok() && early.prefs().screensSwapped;
+}
+
+common::Status LibraryService::saveScreensSwapped(bool swapped) {
+    ensureLoaded();
+    return updatePrefs([&](UiPrefs& p) { p.screensSwapped = swapped; });
+}
+
 }  // namespace mithnah::library

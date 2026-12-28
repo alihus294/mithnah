@@ -300,6 +300,50 @@ private slots:
         QCOMPARE(desk(), before);
     }
 
+    /// «بدّل الشاشتين»: at once, with everything that is open, and the choice is handed over to be kept.
+    void swappingTurnsTheTwoWindowsRound() {
+        startWith({kLaptop, kProjector});
+        QVector<bool> saved;
+        int reads = 0;
+        f().win().setScreenChoice({[&reads] { ++reads; return true; }, [&saved](bool swapped) { saved << swapped; return common::Status::success(); }});
+        open(ids::kSlideshow);
+        auto* settings = static_cast<Panel*>(open(ids::kSettings));
+        settings->field->setText(QStringLiteral("123"));
+        DeskWindow* before = desk();
+        QVERIFY(f().win().twoScreens());
+        QVERIFY(!f().win().screensSwapped());
+        QVERIFY(f().win().swapScreens().ok());
+        QVERIFY(f().win().screensSwapped());
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+        QCOMPARE(desk()->geometry(), QRect(1280, 0, 1024, 768));
+        QCOMPARE(desk(), before);
+        QCOMPARE(find(ids::kSettings), settings);
+        QCOMPARE(settings->window(), desk());
+        QCOMPARE(settings->geometry(), desk()->rect());
+        QCOMPARE(settings->field->text(), QStringLiteral("123"));
+        QCOMPARE(find(ids::kSlideshow)->window(), &f().win());
+        // the projector goes and comes: one screen has nothing to swap, and then the choice holds again
+        screensBecome({kLaptop});
+        QVERIFY(!f().win().twoScreens());
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+        QVERIFY(f().win().swapScreens().ok());
+        screensBecome({kLaptop, kProjector});
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+        QVERIFY(f().win().swapScreens().ok());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));
+        QCOMPARE(saved, (QVector<bool>{true, false}));
+        QCOMPARE(reads, 0);   // it was known from the start of this run
+    }
+
+    void aChoiceThatCannotBeKeptIsSaidAndTheScreensTurnRoundAllTheSame() {
+        startWith({kLaptop, kProjector});
+        f().win().setScreenChoice({nullptr, [](bool) { return common::Status::failure("storage.disk_full", "test"); }});
+        const common::Status s = f().win().swapScreens();
+        QVERIFY(!s.ok());
+        QCOMPARE(QString::fromStdString(s.error().code), QStringLiteral("storage.disk_full"));
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+    }
+
     void openingAndClosingTheOperatorsWindowLeavesNothingBehind() {
         startWith({kLaptop, kProjector});
         const auto count = [this] {
