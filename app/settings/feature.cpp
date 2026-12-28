@@ -1,6 +1,7 @@
 // Registers the settings screen (F3 / the menu), the time-confirmation panel and the "saved - undo" toast. The hub with the backends is
 // a child of the window (see hub.h) so the Phase 7 wiring can find and fill it.
 #include <QDir>
+#include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
 
@@ -31,6 +32,19 @@ QString controlExePath() {
     const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
     if (n == 0 || n > MAX_PATH) return QString();
     return QDir::toNativeSeparators(QString::fromWCharArray(buf, static_cast<int>(n)) + QStringLiteral("/control.exe"));
+}
+
+// A 32-bit program sees SysWOW64 in the place of System32 on a 64-bit Windows, and DisplaySwitch.exe is not in it: Sysnative is the way to the real folder.
+QString displaySwitchPath() {
+    wchar_t buf[MAX_PATH + 1] = {};
+    const UINT n = GetSystemWindowsDirectoryW(buf, MAX_PATH);
+    if (n == 0 || n > MAX_PATH) return QString();
+    const QString windows = QString::fromWCharArray(buf, static_cast<int>(n));
+    for (const char* folder : {"/Sysnative/", "/System32/"}) {
+        const QString path = windows + QLatin1String(folder) + QStringLiteral("DisplaySwitch.exe");
+        if (QFileInfo::exists(path)) return QDir::toNativeSeparators(path);
+    }
+    return QString();
 }
 #endif
 
@@ -70,6 +84,17 @@ void registerFeature_settings(shell::FeatureHost& host) {
         return false;
 #endif
     };
+    hub->services.openWindowsDisplay = [] {
+#ifdef Q_OS_WIN
+        const QString chooser = displaySwitchPath();
+        return !chooser.isEmpty() && QProcess::startDetached(chooser, QStringList{});
+#else
+        return false;
+#endif
+    };
+    shell::MainWindow* window = &host.window;
+    hub->services.twoScreens = [window] { return window->twoScreens(); };
+    hub->services.swapScreens = [window] { return window->swapScreens(); };
 
     shell::FeatureHost* h = &host;
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSettings), [h, hub](QWidget* parent) -> shell::Overlay* {

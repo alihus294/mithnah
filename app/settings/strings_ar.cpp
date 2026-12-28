@@ -41,6 +41,10 @@ const Entry kTable[] = {
     {Str::Yes, "نعم"},
     {Str::ChooseHere, "اختيار هذا المجلد"},
 
+    {Str::ScreensSwap, "بدّل الشاشتين"},
+    {Str::ScreensChoose, "افتح اختيار العرض في ويندوز"},
+    {Str::ScreensChooseNote, "اختر «توسيع» ليرى المصلون العرض وحده، وتبقى القائمة والإعدادات على شاشة الجهاز."},
+    {Str::ScreensChooseFailed, "تعذّر فتح اختيار العرض في ويندوز."},
     {Str::GateTitle, "الإعدادات مُقفلة"},
     {Str::GateText, "أدخل الرقم السري لفتح الإعدادات"},
     {Str::GateHint, "٤ إلى ٨ أرقام"},

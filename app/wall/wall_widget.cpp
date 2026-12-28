@@ -107,7 +107,7 @@ void WallWidget::syncBannerTimers() {
     // its time counts only while it is on the wall: an event, today's or the coming one, has every other minute of the line, and the pointer on it holds it
     // and nothing of it is seen under another screen (a dua of forty minutes would use it all up)
     auto* window = qobject_cast<shell::MainWindow*>(this->window());
-    const bool covered = window && window->overlays() && window->overlays()->count() > 0;
+    const bool covered = window && window->overlays() && (window->twoScreens() ? window->overlays()->topOnWall() != nullptr : window->overlays()->count() > 0);   // a panel on the operator's screen covers nothing here
     const bool held = hoverBanner_ || covered || !announcementShown();
     // its last moment is not kept for its next minute: a time of whole minutes runs out just as the turn changes, and it would come back for an instant a
     // minute later, saying "on" to the settings until then

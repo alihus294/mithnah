@@ -890,7 +890,7 @@ private slots:
             for (const char* id : ids) wanted.insert(QString::fromLatin1(id), t);
         };
         in(Tab::Mosque, {"announcementText", "feature.announcementBanner", "announcementAutoHideSeconds", "mosqueName", "logo.choose", "logo.remove", "imamName", "imam.list"});
-        in(Tab::Screen, {"textSize", "clockFormat", "occasionOverride", "feature.autoContentToday"});
+        in(Tab::Screen, {"textSize", "clockFormat", "occasionOverride", "feature.autoContentToday", "screens.choose", "screens.note"});
         in(Tab::Prayer, {"method", "calendar", "hijriCorrection", "hijri.hint", "feature.maghribPivot", "adjust.fajr", "adjust.sunrise", "adjust.dhuhr",
                          "adjust.asr", "adjust.maghrib", "adjust.isha"});
         in(Tab::Place, {"loc.warning", "location.name", "loc.coords", "loc.pick", "loc.hint", "loc.zone", "method.angle"});
@@ -6468,6 +6468,40 @@ private slots:
                 s->activateRow(QStringLiteral("time.open"));
                 QCOMPARE(atLaunch, unset ? shown + 1 : 0);
             }
+        }
+    }
+
+    /// Ruling 902: Windows' own chooser is opened, never answered; the two screens are turned round only where there are two. A double click does either once.
+    void theScreensAreChosenInWindowsAndTurnedRoundHere() {
+        SettingsFixture f;
+        f.startSettings();
+        int opened = 0, swapped = 0;
+        bool two = false;
+        f.hub->services.openWindowsDisplay = [&opened] { ++opened; return true; };
+        f.hub->services.twoScreens = [&two] { return two; };
+        f.hub->services.swapScreens = [&swapped] { ++swapped; return common::Status::success(); };
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Screen);
+        const auto has = [s](const char* id) {
+            for (const Row& r : s->model()->rows(Tab::Screen))
+                if (r.id == QLatin1String(id)) return true;
+            return false;
+        };
+        QVERIFY(has("screens.choose"));
+        QVERIFY(!has("screens.swap"));
+        two = true;
+        QVERIFY(has("screens.swap"));
+        std::int64_t still = 100000;   // the fixture's clock jumps between two presses; a double click does not
+        TimeConfirmPanel::setGuardClock([&still] { return still; });
+        for (int i = 1; i <= 2; ++i) {
+            still += 2000;
+            s->activateRow(QStringLiteral("screens.swap"));
+            s->activateRow(QStringLiteral("screens.swap"));
+            QCOMPARE(swapped, i);
+            still += 2000;
+            s->activateRow(QStringLiteral("screens.choose"));
+            s->activateRow(QStringLiteral("screens.choose"));
+            QCOMPARE(opened, i);
         }
     }
 
