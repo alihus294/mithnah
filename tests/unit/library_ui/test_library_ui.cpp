@@ -998,6 +998,38 @@ private slots:
         QVERIFY(!f.win().screensSwapped());
     }
 
+    /// Ruling 901, left from 1.0.12: a second dua chosen by a double click while one is shown. The deck's screen was open already, so nothing opens: the library
+    /// closes over it, and the second press fell on the dua and showed its buttons for six seconds.
+    void aDoubleClickOnARowOverAShownDuaShowsNoButtons_data() {
+        QTest::addColumn<bool>("shown");
+        QTest::newRow("a dua is shown already") << true;
+        QTest::newRow("the first dua (a guard)") << false;
+    }
+    void aDoubleClickOnARowOverAShownDuaShowsNoButtons() {
+        QFETCH(bool, shown);
+        startWall();
+        svc().ensureLoaded();
+        if (shown) QVERIFY(svc().open(svc().rows(0, QString()).first()).ok());
+        openLib();
+        lib()->searchEdit()->setText(QStringLiteral("رقم 4"));
+        lib()->flushSearch();
+        QWindow* w = f.win().windowHandle();
+        const QPoint at = lib()->mapTo(&f.win(), lib()->rowRect(0).center());
+        for (int press = 0; press < 2; ++press) {
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, at);
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, at);
+            QVERIFY(!lib());
+            QVERIFY(deckScreen());
+        }
+        QVERIFY(st().slideshow().snapshot().deck.title.contains(QStringLiteral("رقم 4")));
+        QCOMPARE(st().slideshow().page(), 0);
+        QVERIFY(!deckScreen()->chromeVisible());
+        // and a click that is meant for the dua shows them, a second later
+        QTest::qWait(shell::Overlay::kOpenedByPressHoldMs + 100);
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, QPoint(600, 300));
+        QVERIFY(deckScreen()->chromeVisible());
+    }
+
     // --- robustness ----------------------------------------------------------------------------------------------------------------------------
     void missingPackShowsAnEmptyLibraryNotACrash() {
         g_contentDir = contentDir.path();   // nothing in it

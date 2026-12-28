@@ -211,11 +211,17 @@ void OverlayManager::forceClose(const QString& id) {
 
 void OverlayManager::remove(Overlay* overlay) {
     const QString id = overlay->overlayId();
+    const QWidget* window = overlay->parentWidget();
     overlay->aboutToClose();
     stack_.erase(std::remove_if(stack_.begin(), stack_.end(), [&](const Entry& e) { return !e.overlay || e.overlay.data() == overlay; }), stack_.end());
     overlay->hide();
     overlay->disconnect(this);
     overlay->deleteLater();
+    // Closed by a press (a row of the library that changes the dua under it): the second press of a double click falls on what was underneath (ruling 901).
+    if (QGuiApplication::mouseButtons() != Qt::NoButton) {
+        const auto under = std::find_if(stack_.rbegin(), stack_.rend(), [window](const Entry& e) { return e.overlay && e.overlay->parentWidget() == window; });
+        if (under != stack_.rend()) under->overlay->noteOpened(true);
+    }
     giveFocusToTop();
     scheduleIdle();
     emit closed(id);
