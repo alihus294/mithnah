@@ -1,5 +1,6 @@
 // The order in which a restarted wall takes the front (shell/front.h): every path raises the wall first (the front alone left it under an open Notepad on
 // Windows 10, way=attached), every path detaches, and no path leaves the wall topmost. Plain C++, no Qt, no QtTest.
+#include <cstddef>
 #include <deque>
 #include <iostream>
 #include <string>
@@ -31,6 +32,14 @@ public:
     std::deque<bool> topmostResults;   // the results of setTopmost(), then true
     std::string order;
     int window = 1, seen = 0;          // the window in front, and the one holder() saw last
+    Again front = Again::Same;
+    bool opened = false;               // a person opens another window while the first is waited for
+    int waits = 0;
+
+    Again again() override {
+        seen = window;
+        return front;
+    }
 
     Holder holder() override {
         seen = window;
@@ -39,6 +48,8 @@ public:
     bool sameHolder() override { return seen == window; }
     bool holderAnswers() override {
         order += "answers ";
+        ++waits;
+        if (opened) window = 3;
         if (comesByItself) now = Holder::Wall;
         if (window == 2) return true;
         if (moves) window = 2;
@@ -118,10 +129,59 @@ void watchCases() {
     watched(threeTries + std::string(59, 'W') + "HHH", taken + std::string(62, '.'), "not for a minute: they do not");
 }
 
+// The start's request met a window that did not answer; then one try a second. `fronts`, one letter a try: s the same window, answers not; S it answers;
+// O it answers, and a person opened another window meanwhile; X another window is in front; N none; W the wall. The last letter stays.
+void slowStart(const std::string& fronts, int wantTries, const std::string& want, const std::string& wantOrder, const std::string& name, bool attachWorks = true, bool given = true) {
+    SlowStart slow;
+    slow.begin({Way::Raised, Obstacle::NoAnswer, Order::Raised}, 0);
+    std::string got = "nothing", order;
+    int tries = 0;
+    for (std::int64_t now = SlowStart::kEveryMs; now <= 60 * 1000 && slow.waiting(); now += SlowStart::kEveryMs, ++tries) {
+        const std::size_t at = static_cast<std::size_t>(tries);
+        const char c = at < fronts.size() ? fronts[at] : fronts.back();
+        FakeCalls calls;
+        calls.front = c == 'W' ? Again::Wall : c == 'N' ? Again::Nobody : c == 'X' ? Again::Other : Again::Same;
+        calls.answers = c != 's';
+        calls.opened = c == 'O';
+        calls.attachWorks = attachWorks;
+        calls.given = given;
+        if (const auto report = slow.tryAgain(calls, now)) got = logLine(*report);
+        ::equal(calls.waits <= 1 ? "one" : "more", "one", name + ", the waits of a try");
+        order = calls.order;
+        FakeCalls after;
+        if (!slow.waiting()) ::equal(slow.tryAgain(after, now) || !after.order.empty() ? "again" : "over", "over", name + ", over is over");
+    }
+    equal(std::to_string(tries), std::to_string(wantTries), name + ", the tries");
+    equal(got, "event=wall.front " + want, name + ", the end");
+    equal(order, wantOrder, name + ", the order of the last try");
+}
+
+void slowStartCases() {
+    const std::string took = "answers top notop attach ask detach ";
+    slowStart("ssS", 3, "way=attached", took, "it answers at the third try");
+    slowStart("sX", 2, "way=raised obstacle=other_window", "", "another window appears: neither asked nor raised over");
+    slowStart("sOX", 3, "way=raised obstacle=other_window", "", "another window appears while the first is waited for");
+    slowStart("O", 20, "way=raised obstacle=no_answer", "answers ", "never taken from the window that came during the wait");
+    slowStart("s", 20, "way=raised obstacle=no_answer", "answers ", "it never answers: twenty seconds, no more, and never raised again");
+    slowStart("sNNS", 4, "way=attached", took, "no window in front for a moment");
+    slowStart("N", 20, "way=raised obstacle=no_answer", "", "no window in front, the lock screen");
+    slowStart("sW", 2, "way=already obstacle=no_answer", "", "the wall got the front by itself");
+    slowStart("sS", 2, "way=raised obstacle=attach_refused", "answers top notop attach ", "it answers and has higher rights", false);
+    slowStart("sS", 2, "way=raised obstacle=not_given", took, "it answers and Windows does not give the front", true, false);
+
+    for (const Report& first : {Report{Way::Attached, Obstacle::None, Order::Raised}, Report{Way::Already, Obstacle::NoAnswer, Order::Raised}, Report{Way::Raised, Obstacle::AttachRefused, Order::Raised},
+                                Report{Way::Raised, Obstacle::NotGiven, Order::Raised}}) {
+        SlowStart slow;
+        slow.begin(first, 0);
+        ::equal(slow.waiting() ? "waiting" : "over", "over", "not after " + logLine(first));
+    }
+}
+
 }  // namespace
 
 int main() {
     watchCases();
+    slowStartCases();
     for (const auto& c : kCases) {
         FakeCalls calls;
         calls.now = c.holder;

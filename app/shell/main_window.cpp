@@ -122,8 +122,9 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
         // asked for the front itself (activateWindow), so what Windows refused is known here. The offscreen platform has no HWND.
         if (!frontAsked_ && QGuiApplication::platformName() == QLatin1String("windows")) {
             frontAsked_ = true;
-            taken = front::takeFront(winId());
+            taken = front::takeFront(winId(), &silentWindow_);
             frontClock_.start();
+            if (taken) slowStart_.begin(*taken, 0);
             frontTimer_.start();   // the first looks find the wall active, or a hidden window that took the front meanwhile
         }
     } else if (!wanted.desk) {
@@ -136,6 +137,13 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
 
 void MainWindow::lookAtFront() {
     const DeskWindow* second = desk();
+    if (slowStart_.waiting()) {   // before Watch: it leaves a window that is shown alone for good
+        if (const auto report = front::takeFrontAgain(slowStart_, winId(), second ? second->winId() : 0, silentWindow_, frontClock_.elapsed())) {
+            if (report->way == front::Way::Attached && desk_ && overlays_->topOnDesk()) desk_->activateWindow();
+            emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=slow_start"));
+        }
+        return;
+    }
     const front::Sight sight = front::sight(winId(), second ? second->winId() : 0);
     if (sight == front::Sight::Wall && (isActiveWindow() || (second && QApplication::activeWindow() == second))) frontTimer_.stop();
     switch (frontWatch_.look(sight, frontClock_.elapsed())) {

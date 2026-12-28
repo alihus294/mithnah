@@ -16,6 +16,14 @@ enum class Holder {
     OtherThread  ///< another program's window, the taskbar or the desktop
 };
 
+/// Who has the front while the wall asks again after a slow start (SlowStart).
+enum class Again {
+    Wall,     ///< the wall, or another window of its own thread
+    Nobody,   ///< no window has it for the moment
+    Same,     ///< the window that did not answer at the start; or the taskbar or the desktop, with no menu open and no window over the wall
+    Other     ///< any other window: a person opened it
+};
+
 /// The Windows calls takeFrontOnce() orders. Unit tests replace them.
 class Calls {
 public:
@@ -30,6 +38,8 @@ public:
     /// Asks for the front and the keyboard. Whether Windows gave them, holder() says.
     virtual void ask() = 0;
     virtual bool setTopmost(bool on) = 0;
+    /// As holder(), for SlowStart: remembers the window it saw too.
+    virtual Again again() = 0;
 };
 
 enum class Way {
@@ -39,7 +49,7 @@ enum class Way {
     Raised,
     Failed
 };
-enum class Obstacle { None, NoAnswer, AttachRefused, NotGiven };
+enum class Obstacle { None, NoAnswer, AttachRefused, NotGiven, OtherWindow };   ///< OtherWindow: only from SlowStart
 enum class Order { Raised, NotRaised, StillTopmost };
 
 struct Report {
@@ -51,6 +61,25 @@ struct Report {
 /// The order of decisions. The wall is first raised above every window that is not itself topmost, once and on every path; then it
 /// asks for the front. Whoever attached is detached again.
 Report takeFrontOnce(Calls& calls);
+
+/// On an overloaded machine the window in front does not answer in time at the start (Obstacle::NoAnswer): asked once only, the taskbar stayed over the wall
+/// and no key ever reached it, for Watch leaves a window that is shown alone. So the start's request, and no other, is made again once a second for a while,
+/// as long as nobody opened another window.
+class SlowStart {
+public:
+    static constexpr std::int64_t kEveryMs = 1000;
+    static constexpr std::int64_t kForMs = 20 * 1000;
+
+    /// The result of the start's request.
+    void begin(const Report& first, std::int64_t nowMs);
+    bool waiting() const { return waiting_; }
+    /// One more try, one wait for an answer at most. The end result, once; none: it is asked again. The wall is raised only when the other one has answered.
+    std::optional<Report> tryAgain(Calls& calls, std::int64_t nowMs);
+
+private:
+    bool waiting_ = false;
+    std::int64_t sinceMs_ = 0;
+};
 
 /// "event=wall.front way=attached": names only, nothing about the other window.
 std::string logLine(const Report& report);
@@ -88,7 +117,10 @@ private:
 /// (ruling 902), 0 for none. A window that stands over it counts as one over the wall, and the desktop is behind the two together.
 Sight sight(std::uintptr_t window, std::uintptr_t desk = 0);
 
-/// takeFrontOnce() for this window (an HWND) of the calling thread, the main thread. Nothing on other platforms.
-std::optional<Report> takeFront(std::uintptr_t window);
+/// takeFrontOnce() for this window (an HWND) of the calling thread, the main thread. Nothing on other platforms. `silent` gets the window that did not answer.
+std::optional<Report> takeFront(std::uintptr_t window, std::uintptr_t* silent = nullptr);
+
+/// SlowStart::tryAgain() for this window; `silent` as takeFront() gave it, `desk` as in sight().
+std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std::uintptr_t desk, std::uintptr_t silent, std::int64_t nowMs);
 
 }  // namespace mithnah::shell::front

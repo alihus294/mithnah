@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -146,6 +147,8 @@ private:
     bool cursorHidden_ = false;
     bool frontAsked_ = false;
     front::Watch frontWatch_;
+    front::SlowStart slowStart_;
+    std::uintptr_t silentWindow_ = 0;   // did not answer the start's request for the front
     QTimer frontTimer_;            // runs only while the wall is not the active window
     QElapsedTimer frontClock_;
     DeskWindow* desk_ = nullptr;   ///< made at the first projector, hidden when there is none

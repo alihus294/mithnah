@@ -33,15 +33,19 @@ Obstacle askAttached(Calls& calls) {
     return Obstacle::None;
 }
 
-}  // namespace
-
-Report takeFrontOnce(Calls& calls) {
+Order raise(Calls& calls) {
     // Raised first, whatever comes after: the front does not bring the order with it. Attached to the other thread, the wall is the active window of the
     // shared queue already, so Windows hands it the keyboard and leaves it under the window that was open (Windows 10, Notepad).
     const bool raised = calls.setTopmost(true);
     // Once more if it fails: a wall that stayed topmost would cover the Task Manager.
     const bool lowered = calls.setTopmost(false) || calls.setTopmost(false);
-    const Order order = !raised ? Order::NotRaised : lowered ? Order::Raised : Order::StillTopmost;
+    return !raised ? Order::NotRaised : lowered ? Order::Raised : Order::StillTopmost;
+}
+
+}  // namespace
+
+Report takeFrontOnce(Calls& calls) {
+    const Order order = raise(calls);
 
     Obstacle obstacle = Obstacle::None;
     // Twice at most, at once: the front may have gone to another window between the look and the request, which was then made beside the wrong thread.
@@ -62,7 +66,36 @@ Report takeFrontOnce(Calls& calls) {
         if (obstacle != Obstacle::None) break;
         obstacle = Obstacle::NotGiven;
     }
-    return {raised ? Way::Raised : Way::Failed, obstacle, order};
+    return {order != Order::NotRaised ? Way::Raised : Way::Failed, obstacle, order};
+}
+
+void SlowStart::begin(const Report& first, std::int64_t nowMs) {
+    waiting_ = first.obstacle == Obstacle::NoAnswer && first.way != Way::Already;
+    sinceMs_ = nowMs;
+}
+
+std::optional<Report> SlowStart::tryAgain(Calls& calls, std::int64_t nowMs) {
+    if (!waiting_) return std::nullopt;
+    const auto end = [this](Way way, Obstacle obstacle, Order order) {
+        waiting_ = false;
+        return Report{way, obstacle, order};
+    };
+    const Again front = calls.again();
+    if (front == Again::Wall) return end(Way::Already, Obstacle::NoAnswer, Order::Raised);
+    if (front == Again::Other) return end(Way::Raised, Obstacle::OtherWindow, Order::Raised);
+    // Looked at once more after the answer: a window that a person opened while it was waited for keeps the front.
+    if (front == Again::Same && calls.holderAnswers() && calls.sameHolder()) {
+        const Order order = raise(calls);
+        {
+            const Attached attached(calls);
+            if (!attached) return end(order != Order::NotRaised ? Way::Raised : Way::Failed, Obstacle::AttachRefused, order);
+            calls.ask();
+        }
+        if (calls.holder() == Holder::Wall) return end(Way::Attached, Obstacle::None, order);
+        return end(order != Order::NotRaised ? Way::Raised : Way::Failed, Obstacle::NotGiven, order);
+    }
+    if (nowMs - sinceMs_ >= kForMs) return end(Way::Raised, Obstacle::NoAnswer, Order::Raised);
+    return std::nullopt;
 }
 
 Watch::Do Watch::look(Sight sight, std::int64_t nowMs) {
@@ -96,6 +129,7 @@ std::string logLine(const Report& report) {
     case Obstacle::NoAnswer: line += " obstacle=no_answer"; break;
     case Obstacle::AttachRefused: line += " obstacle=attach_refused"; break;
     case Obstacle::NotGiven: line += " obstacle=not_given"; break;
+    case Obstacle::OtherWindow: line += " obstacle=other_window"; break;
     }
     switch (report.order) {
     case Order::Raised: break;
@@ -106,52 +140,6 @@ std::string logLine(const Report& report) {
 }
 
 #ifdef _WIN32
-
-namespace {
-
-constexpr UINT kAnswerMs = 250;
-
-class WindowsCalls : public Calls {
-public:
-    explicit WindowsCalls(HWND wall) : wall_(wall) {}
-
-    Holder holder() override {
-        front_ = GetForegroundWindow();
-        if (front_ == wall_) return Holder::Wall;
-        thread_ = front_ ? GetWindowThreadProcessId(front_, nullptr) : 0;
-        return thread_ == 0 || thread_ == GetCurrentThreadId() ? Holder::Nobody : Holder::OtherThread;
-    }
-
-    bool holderAnswers() override {
-        DWORD_PTR ignored = 0;
-        return SendMessageTimeoutW(front_, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, kAnswerMs, &ignored) != 0;
-    }
-
-    bool sameHolder() override { return GetForegroundWindow() == front_; }
-
-    bool attach() override {
-        attachedTo_ = thread_;
-        return AttachThreadInput(GetCurrentThreadId(), attachedTo_, TRUE) != 0;
-    }
-    void detach() override { AttachThreadInput(GetCurrentThreadId(), attachedTo_, FALSE); }
-
-    void ask() override {
-        SetForegroundWindow(wall_);
-        SetFocus(wall_);
-    }
-
-    bool setTopmost(bool on) override {
-        return SetWindowPos(wall_, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0;
-    }
-
-private:
-    const HWND wall_;
-    HWND front_ = nullptr;
-    DWORD thread_ = 0;
-    DWORD attachedTo_ = 0;
-};
-
-}  // namespace
 
 namespace {
 
@@ -218,6 +206,63 @@ bool showsMenu(DWORD thread) {
     return !GetGUIThreadInfo(thread, &info) || (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)) || info.hwndCapture;
 }
 
+constexpr UINT kAnswerMs = 250;
+
+class WindowsCalls : public Calls {
+public:
+    explicit WindowsCalls(HWND wall, HWND desk = nullptr, HWND silent = nullptr) : wall_(wall), desk_(desk), silent_(silent) {}
+
+    Holder holder() override {
+        front_ = GetForegroundWindow();
+        if (front_ == wall_) return Holder::Wall;
+        thread_ = front_ ? GetWindowThreadProcessId(front_, nullptr) : 0;
+        return thread_ == 0 || thread_ == GetCurrentThreadId() ? Holder::Nobody : Holder::OtherThread;
+    }
+
+    bool holderAnswers() override {
+        DWORD_PTR ignored = 0;
+        const bool answers = SendMessageTimeoutW(front_, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, kAnswerMs, &ignored) != 0;
+        if (!answers) silent_ = front_;
+        return answers;
+    }
+    HWND silent() const { return silent_; }
+
+    Again again() override {
+        const Holder now = holder();
+        if (now == Holder::Wall) return Again::Wall;
+        if (now == Holder::Nobody) return thread_ == 0 ? Again::Nobody : Again::Wall;
+        if (IsIconic(wall_) || !IsWindowEnabled(wall_) || cloaked(wall_)) return Again::Other;   // a person put it away
+        if (front_ == silent_) return Again::Same;
+        const bool windowsOwn = partOfTaskbar(front_) || hasClass(front_, {L"Progman", L"WorkerW"});
+        return windowsOwn && !showsMenu(thread_) && !covered(wall_, desk_) && !(desk_ && covered(desk_, wall_)) ? Again::Same : Again::Other;
+    }
+
+    bool sameHolder() override { return GetForegroundWindow() == front_; }
+
+    bool attach() override {
+        attachedTo_ = thread_;
+        return AttachThreadInput(GetCurrentThreadId(), attachedTo_, TRUE) != 0;
+    }
+    void detach() override { AttachThreadInput(GetCurrentThreadId(), attachedTo_, FALSE); }
+
+    void ask() override {
+        SetForegroundWindow(wall_);
+        SetFocus(wall_);
+    }
+
+    bool setTopmost(bool on) override {
+        return SetWindowPos(wall_, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0;
+    }
+
+private:
+    const HWND wall_;
+    const HWND desk_;
+    HWND silent_;
+    HWND front_ = nullptr;
+    DWORD thread_ = 0;
+    DWORD attachedTo_ = 0;
+};
+
 }  // namespace
 
 Sight sight(std::uintptr_t window, std::uintptr_t second) {
@@ -232,16 +277,25 @@ Sight sight(std::uintptr_t window, std::uintptr_t second) {
     return showsMenu(thread) || covered(wall, desk) || (desk && covered(desk, wall)) ? Sight::Shown : Sight::Hidden;
 }
 
-std::optional<Report> takeFront(std::uintptr_t window) {
+std::optional<Report> takeFront(std::uintptr_t window, std::uintptr_t* silent) {
     WindowsCalls calls(reinterpret_cast<HWND>(window));
-    return takeFrontOnce(calls);
+    const Report report = takeFrontOnce(calls);
+    if (silent) *silent = reinterpret_cast<std::uintptr_t>(calls.silent());
+    return report;
+}
+
+std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std::uintptr_t desk, std::uintptr_t silent, std::int64_t nowMs) {
+    WindowsCalls calls(reinterpret_cast<HWND>(window), reinterpret_cast<HWND>(desk), reinterpret_cast<HWND>(silent));
+    return slow.tryAgain(calls, nowMs);
 }
 
 #else
 
 Sight sight(std::uintptr_t, std::uintptr_t) { return Sight::Wall; }
 
-std::optional<Report> takeFront(std::uintptr_t) { return std::nullopt; }
+std::optional<Report> takeFront(std::uintptr_t, std::uintptr_t*) { return std::nullopt; }
+
+std::optional<Report> takeFrontAgain(SlowStart&, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::int64_t) { return std::nullopt; }
 
 #endif
 
