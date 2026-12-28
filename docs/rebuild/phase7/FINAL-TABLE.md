@@ -1404,3 +1404,16 @@ The promised list: the plan of 2026-12-23, the rows of the 1.0.5 reconciliation 
 - Not tried: a real machine, a projector, a real phone, two screens, Windows 7, 8 and 11, the published setup file itself.
 - Known: a second dua chosen by a double click while a dua is shown shows its buttons for about six seconds. The vowels of 2,412 words are not ruled, and 46 places in 39 visible texts need a scholar.
 - Published 2026-12-28 07:44 (release run 52216186869); the public files equal the signed ones.
+
+## 1.0.13: record
+
+- SHA of record `0547d33b` (branch `l113-screens`, `rebuild` fast-forwarded to it): two screens (ruling 902). The projector shows the worshippers the wall, the dua or the counter alone; the buttons, the menu and the settings stay on the operator's screen. One entry of the menu, «تجهيز شاشة المصلين», sets it up; «تبديل الشاشتين» changes the two over.
+- Reviews (independent): one of f4456285 (READY AFTER FIXES, all fixed), one check of the fixes (READY), one of the later changes (READY; four rare points left for the next release).
+- Ci run 52276957960: green, 23 of 23 jobs. The start gates were NOT MEASURED in its first attempt (noisy runner, control 1964 ms), so the release run refused; that job was run again: MEASURED, PASS (runner quiet, control 532 ms).
+- Before it: ci 52259785015 was red in one job (test_remote_server, a wait on a slow runner; the cause was not proved, the wait was raised to 15 s). Soak A on 1685fedd was red because the test tool counted the menu's rows without the new first entry; the tool was corrected.
+- Soak run 52276993425 on the SHA of record: A and B (5 h) green; A 730.2 days, memory +0.42 MB.
+- Windows 10 trial (virtual machine, 2026-12-28, setup of 1685fedd, which differs from the SHA of record in one sentence of the product and one test tool): one screen, the button says that no second screen was found; two screens over a remote desktop: changing over, kept over an installation, dua, counter, stopping and starting with both connected, F3: PASS; nothing but the content on the worshippers' screen.
+- The signed update 1.0.12 to 1.0.13 from a USB stick (2026-12-28, without a network, hands off): wall back whole 62 s after the yes, right times, F3 without a click, the installed program equals the signed one, two forced ends after it: PASS. Two tries before it had an unfit clock: at 10:00 the machine was before the commit time of the build, so the program called its clock unset; at 14:30 the update waited because of Asr (14:41). Both are the rules as they stand.
+- Not tried: a real projector, the press that extends Windows' desktop, a real machine, a real phone, Windows 7, 8 and 11, the published setup file itself.
+- Known: right after a second screen is connected the Windows taskbar may stay on the operator's screen (once in about twenty connections, never seen on the worshippers' screen). A second dua chosen by a double click while a dua is shown shows its buttons for about six seconds. The vowels of about 2,400 words are not ruled, and 46 places in 39 visible texts need a scholar.
+- Published 2026-12-28 19:52 (release run 52329760811, second attempt); the public files equal the signed ones.
