@@ -24,6 +24,8 @@ struct ProjectorBackend {
     std::function<std::optional<QPoint>()> laptop;   ///< the corner of the panel built into a laptop on the desktop; none: no such panel, or not in use
     std::function<bool()> openChooser;    ///< Windows' own list (DisplaySwitch.exe): the way that is left when extend() did not do it
 };
+/// The corner of the panel built into a laptop on the desktop; none: no such panel, not in use, or Windows does not say.
+std::optional<QPoint> laptopCorner();
 /// The real one; on anything but Windows nothing is connected.
 ProjectorBackend windowsProjector();
 

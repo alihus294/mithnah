@@ -410,6 +410,18 @@ private slots:
         QCOMPARE(said(), strings::projectorMissing());
     }
 
+    void aPressJustAfterTheCableWentTurnsNothingRound() {
+        startWith({kLaptop, kProjector});
+        FakeWindows w;
+        ProjectorSetup* p = projector(&w);
+        f().screens = {kLaptop};
+        f().win().screensNoted();
+        p->press();
+        QVERIFY(!f().win().screensSwapped());
+        QCOMPARE(said(), strings::projectorMissing());
+        QCOMPARE(w.extended, 0);
+    }
+
     /// Its first entry would say «تجهيز» and turn the screens round.
     void anOpenMenuClosesWhenTheScreensBecomeTwo() {
         startWith({kLaptop});

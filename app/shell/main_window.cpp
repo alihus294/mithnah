@@ -9,6 +9,7 @@
 #include <QWindow>
 
 #include "shell/desk_window.h"
+#include "shell/projector.h"
 #include "shell/quit_dialog.h"
 #include "shell/strings_ar.h"
 
@@ -183,9 +184,10 @@ void MainWindow::watchWindowsScreens() {
     screenSource_ = [] {
         std::vector<screens::Screen> out;
         const QScreen* primary = QGuiApplication::primaryScreen();
+        const std::optional<QPoint> laptop = QGuiApplication::screens().size() > 1 ? laptopCorner() : std::nullopt;
         for (const QScreen* s : QGuiApplication::screens()) {
             const QRect g = s->geometry();
-            out.push_back({s->name().toStdString(), {g.x(), g.y(), g.width(), g.height()}, s == primary});
+            out.push_back({s->name().toStdString(), {g.x(), g.y(), g.width(), g.height()}, s == primary, laptop && *laptop == g.topLeft()});
         }
         return out;
     };

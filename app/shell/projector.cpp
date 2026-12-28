@@ -51,22 +51,6 @@ int connectedDisplays() {
     return static_cast<int>(targets.size());
 }
 
-std::optional<QPoint> laptopCorner() {
-    std::vector<DISPLAYCONFIG_PATH_INFO> path;
-    std::vector<DISPLAYCONFIG_MODE_INFO> mode;
-    if (!displayPaths(QDC_ONLY_ACTIVE_PATHS, &path, &mode)) return std::nullopt;
-    for (const DISPLAYCONFIG_PATH_INFO& p : path) {
-        const auto by = p.targetInfo.outputTechnology;
-        if (by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED &&
-            by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED)
-            continue;
-        const UINT32 at = p.sourceInfo.modeInfoIdx;
-        if (at >= mode.size() || mode[at].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) return std::nullopt;
-        return QPoint(mode[at].sourceMode.position.x, mode[at].sourceMode.position.y);
-    }
-    return std::nullopt;
-}
-
 bool extendDesktop() {
     return SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_TOPOLOGY_EXTEND) == ERROR_SUCCESS;   // the last extended places, or the best ones for a new projector
 }
@@ -86,10 +70,28 @@ bool openDisplaySwitch() {
 
 }  // namespace
 
+std::optional<QPoint> laptopCorner() {
+    std::vector<DISPLAYCONFIG_PATH_INFO> path;
+    std::vector<DISPLAYCONFIG_MODE_INFO> mode;
+    if (!displayPaths(QDC_ONLY_ACTIVE_PATHS, &path, &mode)) return std::nullopt;
+    for (const DISPLAYCONFIG_PATH_INFO& p : path) {
+        const auto by = p.targetInfo.outputTechnology;
+        if (by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED &&
+            by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED)
+            continue;
+        const UINT32 at = p.sourceInfo.modeInfoIdx;
+        if (at >= mode.size() || mode[at].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) return std::nullopt;
+        return QPoint(mode[at].sourceMode.position.x, mode[at].sourceMode.position.y);
+    }
+    return std::nullopt;
+}
+
 ProjectorBackend windowsProjector() { return {&connectedDisplays, &extendDesktop, &laptopCorner, &openDisplaySwitch}; }
 #else
+std::optional<QPoint> laptopCorner() { return std::nullopt; }
+
 ProjectorBackend windowsProjector() {
-    return {[] { return 1; }, [] { return false; }, [] { return std::optional<QPoint>(); }, [] { return false; }};
+    return {[] { return 1; }, [] { return false; }, &laptopCorner, [] { return false; }};
 }
 #endif
 
@@ -117,6 +119,10 @@ void ProjectorSetup::press() {
     if (working_ || (lastPress_.isValid() && lastPress_.elapsed() < kPressHoldMs)) return;
     lastPress_.start();
     if (window_->twoScreens()) {
+        if (window_->desktopScreens() < 2) {   // the cable has just gone, and the window follows in a moment: nothing to turn round
+            say(strings::projectorMissing(), true);
+            return;
+        }
         const common::Status kept = window_->swapScreens();
         if (kept.ok()) say(strings::projectorSwapped());
         else if (saveFailed_) saveFailed_(kept.error());
@@ -128,14 +134,16 @@ void ProjectorSetup::press() {
             say(strings::projectorMissing(), true);
             return;
         }
-        asking_ = true;
-        // Not here: Windows tells every window of the change and waits for each, this one too, and the wall's clock goes on meanwhile.
-        QThreadPool::globalInstance()->start([self = QPointer<ProjectorSetup>(this), extend = backend_.extend] {
-            const bool ok = extend && extend();
-            QMetaObject::invokeMethod(qApp, [self, ok] {
-                if (self) self->extended(ok);
-            }, Qt::QueuedConnection);
-        });
+        if (!asking_) {
+            asking_ = true;
+            // Not here: Windows tells every window of the change and waits for each, this one too, and the wall's clock goes on meanwhile.
+            QThreadPool::globalInstance()->start([self = QPointer<ProjectorSetup>(this), extend = backend_.extend] {
+                const bool ok = extend && extend();
+                QMetaObject::invokeMethod(qApp, [self, ok] {
+                    if (self) self->extended(ok);
+                }, Qt::QueuedConnection);
+            });
+        }
     }   // else Windows has just done it by itself, and the window parts within two seconds
     working_ = true;
     say(strings::projectorWorking());
@@ -144,7 +152,9 @@ void ProjectorSetup::press() {
 
 void ProjectorSetup::extended(bool ok) {
     asking_ = false;
-    if (working_ && !ok) finish(false);
+    if (!working_) return;
+    if (ok) giveUp_.start(kGiveUpMs);   // from now: the window has not heard of it yet
+    else finish(false);
 }
 
 void ProjectorSetup::finish(bool ok) {
@@ -156,7 +166,7 @@ void ProjectorSetup::finish(bool ok) {
     working_ = false;
     giveUp_.stop();
     if (ok) {
-        // Windows gives back the places it had once, and either screen may be its first one: a laptop's own panel is the operator's, whatever it says.
+        // The laptop's own panel is the operator's (screens::arrange); the worshippers' window stands there only after a «تبديل» of another day.
         const std::optional<QPoint> laptop = backend_.laptop ? backend_.laptop() : std::nullopt;
         if (laptop && *laptop == window_->wallCorner()) {
             const common::Status kept = window_->swapScreens();

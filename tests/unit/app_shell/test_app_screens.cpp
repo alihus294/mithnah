@@ -35,6 +35,10 @@ void arrangeCases() {
     check({kLaptop, kProjector}, false, "wall 1024x768@1366,0 desk 1366x768@0,0", "extend: the worshippers' is not the primary, also when it is the smaller one");
     check({kProjector, kLaptop}, false, "wall 1024x768@1366,0 desk 1366x768@0,0", "the order of the list does not matter");
     check({kLaptop, kProjector}, true, "wall 1366x768@0,0 desk 1024x768@1366,0", "swapped");
+    const Screen first{"projector", {0, 0, 1024, 768}, true}, panel{"panel", {1024, 0, 1366, 768}, false, true};
+    check({first, panel}, false, "wall 1024x768@0,0 desk 1366x768@1024,0", "the projector is Windows' primary: the laptop's own panel is the operator's all the same");
+    check({first, panel}, true, "wall 1366x768@1024,0 desk 1024x768@0,0", "... and swapped by hand");
+    check({first, panel, kTelevision}, false, "wall 1920x1080@-1920,0 desk 1366x768@1024,0", "... and of the others the largest is the worshippers'");
     check({kLaptop, kProjector, kTelevision}, false, "wall 1920x1080@-1920,0 desk 1366x768@0,0", "several: the largest");
     check({kLaptop, kTelevision, kProjector}, true, "wall 1366x768@0,0 desk 1920x1080@-1920,0", "several, swapped: the largest is the operator's");
     check({kLaptop, kTelevision, {"copy", kTelevision.geometry, false}}, false, "wall 1920x1080@-1920,0 desk 1366x768@0,0", "a duplicated second screen counts once");

@@ -18,19 +18,21 @@ bool before(const Rect& a, const Rect& b) {
 
 Arrangement arrange(const std::vector<Screen>& screens, bool swapped) {
     std::vector<Rect> places;
-    std::optional<Rect> primary;
+    std::optional<Rect> primary, builtIn;
     for (const Screen& s : screens) {
         if (s.geometry.width <= 0 || s.geometry.height <= 0) continue;
         if (s.primary && !primary) primary = s.geometry;
+        if (s.builtIn && !builtIn) builtIn = s.geometry;
         if (std::find(places.begin(), places.end(), s.geometry) == places.end()) places.push_back(s.geometry);   // two of the same place show one picture
     }
     if (places.empty()) return {};
     if (!primary) primary = places.front();
+    const Rect mine = builtIn.value_or(*primary);   // the operator's
     std::optional<Rect> other;
     for (const Rect& r : places)
-        if (r != *primary && (!other || before(r, *other))) other = r;
-    if (!other) return {*primary, std::nullopt};
-    return swapped ? Arrangement{*primary, other} : Arrangement{*other, primary};
+        if (r != mine && (!other || before(r, *other))) other = r;
+    if (!other) return {mine, std::nullopt};
+    return swapped ? Arrangement{mine, other} : Arrangement{*other, mine};
 }
 
 std::optional<std::int64_t> Settling::noted(const Arrangement& inUse, const Arrangement& seen, std::int64_t nowMs) {

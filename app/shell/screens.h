@@ -2,7 +2,7 @@
 // their own. Here the screens are only read; projector.h asks Windows to change them, on a press.
 //
 //   one screen, or two that show the same picture (duplicate): one window, on it, as always
-//   two or more that extend the desktop: the worshippers' is the one that is not Windows' primary (of several, the largest), the operator's the primary;
+//   two or more that extend the desktop: the operator's is the panel built into a laptop, and where there is none Windows' primary; the worshippers' the other (of several, the largest);
 //   «تبديل الشاشتين» turns the two round
 #pragma once
 
@@ -23,6 +23,7 @@ struct Screen {
     std::string name;
     Rect geometry;
     bool primary = false;
+    bool builtIn = false;   ///< the panel of a laptop
 };
 
 struct Arrangement {
