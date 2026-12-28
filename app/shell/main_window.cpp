@@ -237,10 +237,20 @@ void MainWindow::screensSettled() {
 void MainWindow::applyScreens(const screens::Arrangement& next) {
     if (next == screens_ || next.wall == screens::Rect{}) return;   // no screen at all (Windows says so for a moment): everything stays
     const bool two = next.desk.has_value(), hadTwo = screens_.desk.has_value();
+    const bool active = isActiveWindow() || (desk_ && QApplication::activeWindow() == desk_);
     screens_ = next;
-    placeWindow(this, next.wall);
-    if (two) openDesk(*next.desk);
-    else if (hadTwo) closeDesk();
+    if (two && !hadTwo) {
+        // The operator's panels, the menu and the messages leave this window before it goes to the worshippers' screen: they would be painted there.
+        winId();   // the owner of the other window exists first
+        openDesk(*next.desk);
+        placeWindow(this, next.wall);
+        if (active && overlays_->topOnDesk()) desk_->activateWindow();   // full screen took the keyboard: the operator goes on typing where he was
+    } else {
+        // From one screen to one: Qt sees to the window itself, and one that is minimised or behind a program somebody uses stays there.
+        if (two || hadTwo || active) placeWindow(this, next.wall);
+        if (two) openDesk(*next.desk);
+        else if (hadTwo) closeDesk();
+    }
     if (two || hadTwo) emit frontNoted(QStringLiteral("event=screens windows=%1 wall=%2x%3").arg(two ? 2 : 1).arg(next.wall.width).arg(next.wall.height));
     emit screensChanged();
 }

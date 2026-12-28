@@ -20,7 +20,7 @@ QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }
 QString blankLabel() { return QStringLiteral("إخفاء الشاشة"); }
 
-QString screenHidden() { return QStringLiteral("الشاشة مخفية"); }
+QString screenHidden() { return QStringLiteral("شاشة المصلين مخفية"); }
 QString showScreen() { return QStringLiteral("إظهار الشاشة"); }
 
 QString resumedLine() {

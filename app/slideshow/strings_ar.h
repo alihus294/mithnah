@@ -17,7 +17,7 @@ QString prev();                              // السابق
 QString next();                              // التالي
 QString blankLabel();                        // إخفاء الشاشة
 QString resumedLine();                       // the line on a deck that came back after a restart, until the first key
-QString screenHidden();                      // الشاشة مخفية (the phone's words; on the operator's window, ruling 902)
+QString screenHidden();                      // شاشة المصلين مخفية (on the operator's window, ruling 902)
 QString showScreen();                        // إظهار الشاشة (the phone's words)
 QString keyNext();
 QString keyPrev();

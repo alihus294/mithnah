@@ -90,11 +90,17 @@ public:
     bool pressBelongsToOpening() const { return openedByPress_ && sinceOpened_.elapsed() < kOpenedByPressHoldMs; }
     static constexpr int kOpenedByPressHoldMs = 1000;
 
+    /// True while a projector that came or went takes this screen from one window to the other: Qt shows it anew, and what its showEvent sets for a screen that
+    /// opens (the text selected, the digits cleared) must not touch what the person has typed.
+    bool movingWindow() const { return moving_; }
+
 signals:
     /// The overlay wants to be closed (its own close button): the manager closes it through requestClose().
     void closeRequested();
 
 private:
+    friend class OverlayManager;
+    bool moving_ = false;
     QElapsedTimer sinceOpened_;
     bool openedByPress_ = false;
     QString id_;

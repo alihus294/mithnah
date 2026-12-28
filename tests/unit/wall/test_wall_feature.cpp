@@ -2,6 +2,8 @@
 // and keeps working with its own when nothing was set (today's behaviour).
 #include <QTest>
 
+#include <algorithm>
+
 #include "common/clock.h"
 #include "config/region_profile.h"
 #include "shell/floating_menu.h"
@@ -84,7 +86,7 @@ private slots:
         QCOMPARE(f.desk()->shown().title, QStringLiteral("مسجد الاختبار"));
         const wall::WallState& s = wallWidget->controller()->state();
         QVERIFY(s.hasNext);
-        QVERIFY(f.desk()->shown().headline.contains(s.nextName) && f.desk()->shown().headline.contains(s.nextTime));
+        QVERIFY(f.desk()->shown().headline.contains(s.nextName) && std::any_of(s.cells.begin(), s.cells.end(), [&f](const wall::PrayerCell& c) { return c.next && f.desk()->shown().headline.contains(c.wallTime); }));
         QVERIFY(f.desk()->shown().rows.isEmpty());
         QCOMPARE(f.win().menu()->window(), static_cast<QWidget*>(f.desk()));
         f.savePicture(f.desk(), "desk-wall");

@@ -533,6 +533,16 @@ private slots:
         auto* d = qobject_cast<TextDialog*>(f.ov().top());
         QVERIFY(d);
         d->edit()->setText(QStringLiteral("الشيخ أحمد"));
+        // a projector that comes and goes meanwhile takes the dialog to the other window and back, and the next letter still joins what is typed (ruling 902)
+        QWidget operators;
+        operators.resize(900, 600);
+        operators.show();
+        for (QWidget* place : {&operators, static_cast<QWidget*>(nullptr)}) {
+            d->edit()->deselect();
+            f.ov().setDesk(place);
+            QVERIFY(d->isVisible());
+            QVERIFY(!d->edit()->hasSelectedText());
+        }
         d->submit();
         QCOMPARE(list->footer(), QStringLiteral("اضغط على اسم لحذفه من القائمة"));
         list->choose(1);

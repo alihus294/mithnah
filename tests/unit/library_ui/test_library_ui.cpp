@@ -939,6 +939,10 @@ private slots:
                 st().slideshowGoto(longest);
                 QCoreApplication::processEvents();
                 QCOMPARE(f.desk()->shown().text, st().slideshow().currentPage()->lines);
+                if (decks == 1) {   // the first one, for a person to look at
+                    f.savePicture(&f.win(), "wall-longest");
+                    f.savePicture(f.desk(), "desk-longest");
+                }
                 QVERIFY2(f.desk()->textFit().fits, qPrintable(QStringLiteral("%1 page %2").arg(st().slideshow().snapshot().deck.id).arg(longest + 1)));
             }
         QVERIFY(decks > 50);

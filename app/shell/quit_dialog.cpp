@@ -73,7 +73,9 @@ void QuitDialog::askForHelp() {
     emit helpRequested();
 }
 
-void QuitDialog::showEvent(QShowEvent*) { refreshMode(); }
+void QuitDialog::showEvent(QShowEvent*) {
+    if (!movingWindow()) refreshMode();   // else the digits typed so far would go
+}
 
 void QuitDialog::confirmStop() {
     if (mode_ != Mode::Confirm || quitting_) return;

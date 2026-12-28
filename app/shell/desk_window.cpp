@@ -21,7 +21,7 @@ namespace {
 constexpr double kSide = theme::space::k8, kTop = theme::space::k5, kGap = theme::space::k4, kPad = theme::space::k6;
 constexpr double kCaptionPx = theme::type::kBody, kCaptionHeight = 76;
 constexpr double kButtonPx = theme::type::kBody, kButtonHeight = 104;
-constexpr double kTitleHeight = 130, kNoteHeight = 70;
+constexpr double kTitleHeight = 130, kNoteHeight = 70, kToldHeight = 76;   // of a small line; of what the operator should know now, by the text size
 constexpr double kTextPx = theme::type::kTitle;                 ///< of the page, at most: the operator reads it beside the person before the wall
 constexpr double kLargePx = theme::type::kHeading * 1.6;        ///< the rakah, the next prayer
 constexpr int kFloorPx = 14;
@@ -34,10 +34,37 @@ void paintFitted(QPainter* p, const QString& s, text::TextStyle style, const QRe
     const text::LaidText t = text::layoutText(s, style, area.width());
     t.paint(p, QPointF(area.left(), area.top() + std::max(0.0, (area.height() - t.height()) / 2)));
 }
+
+/// The list drawn as the buttons beside it, with the mark of the settings' rows that open something.
+class DeskList : public QComboBox {
+public:
+    DeskList(theme::ThemeController* theme, QWidget* parent) : QComboBox(parent), theme_(theme) {}
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        const theme::Palette& pal = theme_->palette();
+        const theme::Metrics m = theme_->metrics(window()->size());
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(), pal.bgBase);
+        paintPressable(&p, rect(), pal.bgSurface, pal.hairlineBright, pal.accentBright, m.px(theme::radius::kMd), false, 0);
+        const double pad = m.px(theme::space::k4), mark = m.px(12), x = pad, y = height() / 2.0;
+        p.setPen(QPen(pal.textPrimary, m.px(4), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(QPolygonF({QPointF(x + mark, y - mark), QPointF(x, y), QPointF(x + mark, y + mark)}));
+        const QRectF words(x + mark + pad / 2, 0, width() - (x + mark + pad), height());
+        const int most = static_cast<int>(m.textPx(kButtonPx));
+        text::TextStyle st = text::uiStyle(most, pal.textPrimary);
+        st.pixelSize = text::fitToBox(currentText(), st, QSizeF(words.width(), 3.0 * most), std::min(kFloorPx, most), most, 1).pixelSize;
+        drawCentered(&p, currentText(), st, words);
+    }
+
+private:
+    theme::ThemeController* theme_;
+};
 }  // namespace
 
 DeskWindow::DeskWindow(theme::ThemeController* theme, std::function<bool()> mayClose, QWidget* mainWindow)
-    : QWidget(mainWindow, Qt::Window | Qt::FramelessWindowHint), theme_(theme), mayClose_(std::move(mayClose)), list_(new QComboBox(this)) {
+    : QWidget(mainWindow, Qt::Window | Qt::FramelessWindowHint), theme_(theme), mayClose_(std::move(mayClose)), list_(new DeskList(theme, this)) {
     setWindowTitle(QStringLiteral("Mithnah"));
     setLayoutDirection(Qt::RightToLeft);
     setFocusPolicy(Qt::StrongFocus);
@@ -79,7 +106,7 @@ bool DeskWindow::held() const { return held_.isValid() && held_.elapsed() < Over
 QRect DeskWindow::rowRect(int row) const {
     const theme::Metrics m = theme_->metrics(size());
     const int side = static_cast<int>(m.px(kSide)), h = static_cast<int>(m.px(kButtonHeight)), gap = static_cast<int>(m.px(kGap));
-    const int bottom = menuPillRect(size()).top() - gap;   // «القائمة» has its corner under the rows
+    const int bottom = deskMenuRect(size()).top() - gap;   // «القائمة» has its corner under the rows
     const int rows = now_.rows.size();
     return QRect(side, bottom - (rows - row) * h - (rows - 1 - row) * gap, width() - 2 * side, h);
 }
@@ -101,7 +128,7 @@ QRect DeskWindow::buttonRect(const QString& id) const {
 QRect DeskWindow::cardRect() const {
     const theme::Metrics m = theme_->metrics(size());
     const int side = static_cast<int>(m.px(kSide)), top = static_cast<int>(m.px(kTop + kCaptionHeight));
-    const int bottom = (now_.rows.isEmpty() ? menuPillRect(size()).top() : rowRect(0).top()) - static_cast<int>(m.px(kPad));
+    const int bottom = (now_.rows.isEmpty() ? deskMenuRect(size()).top() : rowRect(0).top()) - static_cast<int>(m.px(kPad));
     return QRect(side, top, width() - 2 * side, std::max(0, bottom - top));
 }
 
@@ -109,7 +136,7 @@ QRect DeskWindow::textRect() const {
     const theme::Metrics m = theme_->metrics(size());
     const int pad = static_cast<int>(m.px(kPad));
     QRect r = cardRect().adjusted(pad, static_cast<int>(m.px(kTitleHeight)), -pad, -pad / 2);
-    if (!now_.note.isEmpty()) r.setBottom(r.bottom() - static_cast<int>(m.px(kNoteHeight)));
+    if (!now_.note.isEmpty()) r.setBottom(r.bottom() - static_cast<int>(m.px(kToldHeight * theme_->textScale())));
     if (!now_.heading.isEmpty()) r.setTop(r.top() + static_cast<int>(m.px(kNoteHeight * theme_->textScale())));
     if (!now_.under.isEmpty()) r.setBottom(r.bottom() - static_cast<int>(now_.under.size() * m.px(kNoteHeight)));
     return r;
@@ -143,17 +170,12 @@ void DeskWindow::placeList() {
     list_->setCurrentIndex(now_.listIndex);
     filling_ = false;
     const auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
-    // as the counter's list of imams (tracker/tracker_overlay.cpp restyle)
-    const QString sheet = QStringLiteral("QComboBox { background: %6; color: %2; border: 2px solid %3; border-radius: %7px; padding: 0px 12px; }"
-                                         "QComboBox::drop-down { border: none; width: 0px; }"
-                                         "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %1; "
+    // the opened list as the counter's list of imams (tracker/tracker_overlay.cpp restyle); the closed one draws itself (DeskList)
+    const QString sheet = QStringLiteral("QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %1; "
                                          "border: 2px solid %3; outline: 0; }")
-                              .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent), css(pal.bgSurface))
-                              .arg(static_cast<int>(m.px(theme::radius::kMd)));
+                              .arg(css(pal.bgBase), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.accent));
     if (list_->styleSheet() != sheet) list_->setStyleSheet(sheet);
     list_->view()->setFont(text::makeFont(text::uiStyle(px)));
-    const text::FitResult fit = text::fitToBox(list_->currentText(), text::uiStyle(px), QSizeF(std::max(10, place.width() - 28), 10.0 * px), kFloorPx, std::max(kFloorPx, px), 1);
-    list_->setFont(text::makeFont(text::uiStyle(fit.pixelSize)));
     double widest = 0;
     for (const QString& name : now_.list) {
         const text::LaidText t = text::layoutText(name, text::uiStyle(px), 100000, 1);
@@ -161,6 +183,7 @@ void DeskWindow::placeList() {
     }
     list_->view()->setMinimumWidth(std::min(static_cast<int>(widest) + 48, std::max(200, width() - 40)));
     list_->setGeometry(place);
+    list_->update();
     list_->show();
 }
 
@@ -228,7 +251,7 @@ void DeskWindow::paintEvent(QPaintEvent*) {
     const int titlePx = static_cast<int>(m.textPx(theme::type::kTitle));
     if (now_.text.isEmpty()) {
         paintFitted(&p, now_.title, title, titleBox, kFloorPx, titlePx, 2);
-        const QRectF middle(inner.left(), titleBox.bottom(), inner.width(), inner.bottom() - titleBox.bottom() - (now_.note.isEmpty() ? 0 : m.px(kNoteHeight)));
+        const QRectF middle(inner.left(), titleBox.bottom(), inner.width(), inner.bottom() - titleBox.bottom() - (now_.note.isEmpty() ? 0 : m.px(kToldHeight * theme_->textScale())));
         text::TextStyle large = text::uiStyle(bodyPx, pal.accentText);
         large.weight = text::kStrong;
         paintFitted(&p, now_.headline, large, middle, kFloorPx, static_cast<int>(m.textPx(kLargePx)), 0);
@@ -257,21 +280,22 @@ void DeskWindow::paintEvent(QPaintEvent*) {
             y += m.px(kNoteHeight);
         }
     }
-    if (!now_.note.isEmpty())
-        paintFitted(&p, now_.note, text::uiStyle(bodyPx, pal.accentText), QRectF(inner.left(), inner.bottom() - m.px(kNoteHeight), inner.width(), m.px(kNoteHeight)), kFloorPx,
-                    static_cast<int>(m.textPx(theme::type::kSmall)), 2);
+    if (!now_.note.isEmpty()) {
+        const double h = m.px(kToldHeight * theme_->textScale());
+        paintFitted(&p, now_.note, text::uiStyle(bodyPx, pal.accentText), QRectF(inner.left(), inner.bottom() - h, inner.width(), h), kFloorPx, bodyPx, 1);
+    }
 
     const int buttonPx = static_cast<int>(m.textPx(kButtonPx));
     for (int row = 0; row < now_.rows.size(); ++row) {
         const QVector<DeskButton>& buttons = now_.rows[row];
-        int px = buttonPx;   // one size for the row
+        int px = buttonPx;   // one size for the row, by the width alone: one line stands in the middle of the button, the room above and below its letters is no matter
         const auto styleOf = [&](const DeskButton& b) {
             text::TextStyle st = text::uiStyle(px, b.chosen ? pal.accentText : pal.textPrimary);
             if (b.chosen) st.weight = text::kStrong;
             return st;
         };
         for (int i = 0; i < buttons.size(); ++i)
-            if (!buttons[i].list) px = std::min(px, text::fitToBox(buttons[i].label, styleOf(buttons[i]), QSizeF(slotRect(row, i).adjusted(pad / 3, 0, -pad / 3, 0).size()), std::min(kFloorPx, buttonPx), buttonPx, 1).pixelSize);
+            if (!buttons[i].list) px = std::min(px, text::fitToBox(buttons[i].label, styleOf(buttons[i]), QSizeF(slotRect(row, i).width() - 2 * (pad / 3), 3.0 * buttonPx), std::min(kFloorPx, buttonPx), buttonPx, 1).pixelSize);
         for (int i = 0; i < buttons.size(); ++i) {
             if (buttons[i].list) continue;
             const QRect r = slotRect(row, i);

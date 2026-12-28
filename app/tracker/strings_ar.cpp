@@ -36,7 +36,7 @@ QString modeTrack() { return QStringLiteral("تتبّع الركعات"); }
 QString modeDisplay() { return QStringLiteral("عرض فقط"); }
 QString imamLabel() { return QStringLiteral("الإمام:"); }
 QString imamPlaceholder() { return QStringLiteral("— اختر الإمام —"); }
-QString imamEmptyHint() { return QStringLiteral("أضف الأئمة من F3 (المسجد) لتظهر القائمة هنا"); }
+QString imamEmptyHint() { return QStringLiteral("أضف الأئمة من «القائمة» ثم «الإعدادات» ثم «المسجد»"); }
 QString imamLine(const QString& name) { return imamLabel() + QLatin1Char(' ') + name; }
 QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }

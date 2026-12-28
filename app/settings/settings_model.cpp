@@ -550,7 +550,10 @@ QVector<Row> SettingsModel::rows(Tab tab, int timeFit) const {
             D("clockFormat");
             D("occasionOverride");
             D("feature.autoContentToday");
-            if (env_.hub && env_.hub->services.twoScreens && env_.hub->services.twoScreens()) action(QStringLiteral("screens.swap"), str(Str::ScreensSwap));
+            if (env_.hub && env_.hub->services.twoScreens && env_.hub->services.twoScreens()) {
+                action(QStringLiteral("screens.swap"), str(Str::ScreensSwap));
+                info(QStringLiteral("screens.swapnote"), QString(), QString(), str(Str::ScreensSwapNote));
+            }
             action(QStringLiteral("screens.choose"), str(Str::ScreensChoose));
             info(QStringLiteral("screens.note"), QString(), QString(), str(Str::ScreensChooseNote));
             break;

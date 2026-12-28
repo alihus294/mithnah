@@ -33,7 +33,10 @@ void registerFeature_wall(mithnah::shell::FeatureHost& host) {
             const wall::WallState& s = controller->state();
             shell::DeskNow now;
             now.title = s.mosqueName;
-            now.headline = s.hasNext ? s.nextLabel + QLatin1Char('\n') + s.nextName + QLatin1Char(' ') + s.nextTime : wall::prayersMissingText(s.prayers);
+            QString next = s.nextName + QLatin1Char(' ') + s.nextTime;
+            for (const wall::PrayerCell& c : s.cells)
+                if (c.next) next = c.wallName + QLatin1Char(' ') + c.wallTime;   // as the worshippers read it
+            now.headline = s.hasNext ? s.nextLabel + QLatin1Char('\n') + next : wall::prayersMissingText(s.prayers);
             now.note = wall::noticeText(wall::noticeRowFor(s));
             return now;
         };

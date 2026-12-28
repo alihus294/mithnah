@@ -7,6 +7,7 @@
 
 #include "shell/desk_window.h"
 #include "shell/floating_menu.h"
+#include "shell/pin_pad.h"
 #include "shell/quit_dialog.h"
 #include "shell_fixture.h"
 
@@ -272,6 +273,58 @@ private slots:
         QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(&f().win()));   // and the keyboard goes on where it was
         QTest::keyClick(f().win().windowHandle(), Qt::Key_9);
         QCOMPARE(settings->field->text(), QStringLiteral("129345"));
+    }
+
+    /// When this window has the worshippers' place, nothing of the operator's is on it any more.
+    void aPanelLeavesTheWindowBeforeItGoesToTheWorshippers() {
+        startWith({kLaptop});
+        QWidget* settings = open(ids::kSettings);
+        struct Watch : QObject {
+            std::function<void()> look;
+            bool eventFilter(QObject*, QEvent* e) override {
+                if (e->type() == QEvent::Move || e->type() == QEvent::Resize || e->type() == QEvent::Paint) look();
+                return false;
+            }
+        } watch;
+        int places = 0, left = 0;
+        watch.look = [&] {
+            if (f().win().x() != kProjector.geometry.x) return;
+            ++places;
+            for (QWidget* w : {settings, static_cast<QWidget*>(f().win().menu()), static_cast<QWidget*>(f().win().toasts())}) left += w->window() == &f().win();
+        };
+        f().win().installEventFilter(&watch);
+        screensBecome({kLaptop, kProjector});
+        f().win().removeEventFilter(&watch);
+        QVERIFY(places > 0);
+        QCOMPARE(left, 0);
+        QCOMPARE(settings->window(), desk());
+    }
+
+    void theDigitsOfThePinStayWhenTheProjectorComesAndGoes() {
+        startWith({kLaptop});
+        QVERIFY(f().rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        auto* quit = qobject_cast<QuitDialog*>(open(ids::kQuit));
+        QVERIFY(quit);
+        QVERIFY(quit->pad()->typeCharacter(QStringLiteral("2")) && quit->pad()->typeCharacter(QStringLiteral("4")));
+        screensBecome({kLaptop, kProjector});
+        QCOMPARE(quit->window(), desk());
+        QCOMPARE(quit->pad()->pin(), QStringLiteral("24"));
+        screensBecome({kLaptop});
+        QCOMPARE(quit->pad()->pin(), QStringLiteral("24"));
+    }
+
+    void theMenuDoesNotEndTheCounterThatRuns() {
+        startWith({kLaptop, kProjector});
+        Overlay* counter = open(ids::kTracker);
+        auto* menu = static_cast<MenuPanel*>(open(ids::kMenu));
+        const QVector<MenuEntry>& entries = menu->entries();
+        for (int i = 0; i < entries.size(); ++i)
+            if (entries[i].overlayId == QLatin1String(ids::kTracker)) {
+                menu->activate(i);
+                break;
+            }
+        QVERIFY(!find(ids::kMenu));
+        QCOMPARE(find(ids::kTracker), counter);
     }
 
     void theOpenMenuDoesNotStayOverADuaWhenTheProjectorGoes() {

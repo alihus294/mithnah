@@ -381,7 +381,7 @@ void TextDialog::focusInEvent(QFocusEvent*) { edit_->setFocus(Qt::OtherFocusReas
 void TextDialog::showEvent(QShowEvent*) {
     placeEdit();
     edit_->setFocus(Qt::OtherFocusReason);
-    edit_->selectAll();
+    if (!movingWindow()) edit_->selectAll();   // else the next letter would replace what is being typed
 }
 
 void TextDialog::paintEvent(QPaintEvent*) {

@@ -101,7 +101,7 @@ void MenuPanel::activate(int index) {
     if (index < 0 || index >= entries_.size()) return;
     const QString id = entries_[index].overlayId;
     overlays_->forceClose(overlayId());
-    overlays_->toggle(id);
+    if (!overlays_->isOpen(id)) overlays_->open(id);   // on two screens the menu stands beside a running counter: choosing the counter does not end it
 }
 
 void MenuPanel::mousePressEvent(QMouseEvent* e) {
@@ -159,6 +159,12 @@ QRect menuPillRect(QSize window) {
     return QRect(margin, window.height() - h - margin, w, h);   // the end side in RTL is the left
 }
 
+QRect deskMenuRect(QSize window) {
+    const theme::Metrics m(window);
+    const int w = static_cast<int>(m.px(360)), h = static_cast<int>(m.px(104)), side = static_cast<int>(m.px(theme::space::k8));
+    return QRect(side, window.height() - h - static_cast<int>(m.px(theme::space::k5)), w, h);
+}
+
 void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double textScale) {
     // the approved wall (1920x1080): 54 px at the text size "large" (1.25), on a baseline 71.3 above the window's edge, which is 47.3 above this rectangle's
     const double unit = rect.height() / 96;
@@ -179,12 +185,12 @@ void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double
 
 void FloatingMenu::relayout() {
     if (!parentWidget()) return;
-    setGeometry(menuPillRect(parentWidget()->size()));
+    setGeometry(onDesk_ ? deskMenuRect(parentWidget()->size()) : menuPillRect(parentWidget()->size()));
 }
 
 void FloatingMenu::moveTo(QWidget* window, bool onDesk) {
+    if (window == parentWidget() && onDesk == onDesk_) return;
     onDesk_ = onDesk;
-    if (window == parentWidget()) return;
     setParent(window);
     relayout();
     show();
@@ -192,6 +198,16 @@ void FloatingMenu::moveTo(QWidget* window, bool onDesk) {
 
 void FloatingMenu::paintEvent(QPaintEvent*) {
     QPainter p(this);
+    if (onDesk_) {
+        const theme::Palette& pal = theme_->palette();
+        const theme::Metrics m = theme_->metrics(parentWidget()->size());
+        p.fillRect(rect(), pal.bgBase);
+        paintPressable(&p, rect(), pal.bgSurface, pal.hairlineBright, pal.accentBright, m.px(theme::radius::kMd), false, 0);
+        const double px = m.textPx(theme::type::kBody), unit = px * 1.25 / (54 * theme_->textScale());   // the label of the size of the other buttons' words
+        const double bottom = height() / 2.0 + 0.24 * px + 47.3 * unit;                                   // its baseline, for the word to stand in the middle
+        paintMenuLabel(&p, QRectF(0, bottom - 96 * unit, width(), 96 * unit), pal.textPrimary, theme_->textScale());
+        return;
+    }
     paintMenuLabel(&p, QRectF(rect()), labelColor(), theme_->textScale());
 }
 

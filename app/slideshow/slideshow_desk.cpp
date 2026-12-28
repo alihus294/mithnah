@@ -27,7 +27,7 @@ void wireSlideshowDesk(shell::FeatureHost& host, ReadingSettings* settings, Resu
         else if (resumed && resumed->pending()) now.note = strings::resumedLine();
         // as on the screen itself: «السابق» at the right, «التالي» at the left
         now.rows = {{{kPrev, strings::prev()}, {kNext, strings::next()}}, {{kSmaller, strings::fontSmaller()}, {kLarger, strings::fontLarger()}, {kClose, strings::close()}}};
-        if (s.blanked) now.rows[1].prepend({kShow, strings::showScreen()});
+        if (s.blanked) now.rows[1].prepend({kShow, strings::showScreen(), true});
         return now;
     };
     source.press = [&host, settings](const QString& id) {

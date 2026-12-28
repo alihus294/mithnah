@@ -308,9 +308,11 @@ void OverlayManager::setDesk(QWidget* desk) {
         if (overlay->parentWidget() == host) continue;
         QPointer<QWidget> focus = overlay->window()->focusWidget();
         if (focus && !overlay->isAncestorOf(focus)) focus.clear();
+        overlay->moving_ = true;
         overlay->setParent(host);
         overlay->setGeometry(host->rect());
         overlay->show();
+        overlay->moving_ = false;
         if (focus) focus->setFocus(Qt::OtherFocusReason);
     }
     sortAndRaise();

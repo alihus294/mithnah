@@ -25,6 +25,8 @@ namespace mithnah::shell {
 /// through the same call, so there is no second copy of the numbers. Pure: it depends on the window's size and nothing else (no text scale). The shell never
 /// includes the wall; the wall includes this.
 QRect menuPillRect(QSize window);
+/// The same on the operator's window, where it is a button like the others: as high as they are, in line with them.
+QRect deskMenuRect(QSize window);
 
 /// Paints the label into `rect` (menuPillRect, or the widget's own rectangle): three lines, the mark of a menu, and the word after them (ruling 896), on whatever
 /// is behind them, in the middle of the rectangle's width, on the baseline the wall's bottom line stands on. FloatingMenu::paintEvent and the tests call this one function.
@@ -45,7 +47,7 @@ class MenuPanel : public Overlay {
 public:
     MenuPanel(OverlayManager* overlays, theme::ThemeController* theme, QVector<MenuEntry> entries, QWidget* parent);
     const QVector<MenuEntry>& entries() const { return entries_; }
-    /// What a click on row `index` does (tests call it): closes the panel, then toggles the entry's overlay.
+    /// What a click on row `index` does (tests call it): closes the panel, then opens the entry's overlay (one that stands open stays).
     void activate(int index);
     /// The row the keyboard stands on (Up/Down move it, Enter opens it); 0 at first. Painted as a frame, so the choice is visible.
     int selected() const { return selected_; }

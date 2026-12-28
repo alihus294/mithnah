@@ -708,6 +708,7 @@ private slots:
         st().slideshowBlank(true);
         QCoreApplication::processEvents();
         QCOMPARE(says().note, slideshow::strings::screenHidden());
+        f.savePicture(f.desk(), "desk-hidden");
         f.pressOnDesk(QStringLiteral("show"));
         QVERIFY(!st().slideshow().blanked());
         QVERIFY2(!ov()->chromeVisible(), "the operator's buttons show none before the worshippers");
