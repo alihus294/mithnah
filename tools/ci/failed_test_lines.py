@@ -10,7 +10,7 @@ FAILED test, prints a header and only the lines that say why:
        Loc: [../tests/unit/common/test_clock.cpp(88)]
 
 A test failed when its log has a FAIL!, XPASS or QFATAL line, a "Totals:" line with a non-zero failed count, or no "Totals:" line at all (the test
-crashed or was cut off). Per failure the line itself and the first Loc: line after it are kept (QtTest prints the place of the failure there);
+crashed or was cut off). Per failure the line itself, what a QCOMPARE saw and the place after it are kept;
 at most --max-lines lines per test are printed (default 12), and the rest are counted in one "... N more" line. A crash without a result line
 prints a NO-TOTALS line with the last line of the log (with a QFATAL, the NO-TOTALS line stands alone). Long lines are cut at 240 characters.
 
@@ -30,7 +30,8 @@ CUT = 240
 RESULT = re.compile(r"^(FAIL!|XPASS|QFATAL)")
 # a line that starts the next result of QtTest's text format: the Loc: of a failure is looked for only up to there
 NEXT_RESULT = re.compile(r"^(PASS|FAIL!|XPASS|XFAIL|SKIP|QFATAL|QWARN|QDEBUG|QSYSTEM|INFO|WARNING|RESULT|BENCHMARK|\*{9}|Totals:)")
-LOC = re.compile(r"^\s*Loc:")
+LOC = re.compile(r"^\s*Loc:|\) : failure location\s*$")   # the second is how QtTest writes it on Windows
+VALUE = re.compile(r"^\s*(Actual|Expected)\b")   # what a QCOMPARE saw
 TOTALS = re.compile(r"^Totals:\s*(\d+)\s+passed,\s*(\d+)\s+failed")
 
 
@@ -45,19 +46,21 @@ def read_lines(path):
 
 
 def failure_lines(lines):
-    """[(result line, Loc line or None)] of every FAIL!, XPASS and QFATAL of one log."""
+    """[(result line, [its Actual, Expected and place lines])] of every FAIL!, XPASS and QFATAL of one log."""
     out = []
     for i, line in enumerate(lines):
         if not RESULT.match(line):
             continue
-        loc = None
+        more = []
         for nxt in lines[i + 1:]:
-            if LOC.match(nxt):
-                loc = nxt
+            if LOC.search(nxt):
+                more.append(nxt)
                 break
             if NEXT_RESULT.match(nxt):
                 break
-        out.append((line, loc))
+            if VALUE.match(nxt):
+                more.append(nxt)
+        out.append((line, more))
     return out
 
 
@@ -77,10 +80,9 @@ def summarize(lines, max_lines):
     elif not fails:
         out.append("Totals: %d failed but the log has no FAIL!, XPASS or QFATAL line" % failed_total)
     body = []
-    for line, loc in fails:
+    for line, more in fails:
         body.append(cut(line))
-        if loc is not None:
-            body.append(cut(loc))
+        body.extend(cut(x) for x in more)
     room = max(max_lines - len(out), 0)
     if len(body) > room:
         hidden = len(body) - room

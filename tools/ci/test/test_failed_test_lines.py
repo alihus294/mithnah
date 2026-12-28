@@ -67,10 +67,17 @@ class SummarizeTests(unittest.TestCase):
     def test_passing_log_is_silent(self):
         self.assertIsNone(ftl.summarize(PASSING.splitlines(), 12))
 
-    def test_fail_and_xpass_keep_their_loc_and_nothing_else(self):
+    def test_windows_writes_the_place_in_its_own_way(self):
+        lines = ["FAIL!  : T::a() Compared values are not the same", "   Actual   (x): 1", "   Expected (y): 2", "D:\\a\\test.cpp(12) : failure location", "PASS   : T::b()",
+                 "Totals: 1 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms"]
+        self.assertEqual(ftl.summarize(lines, 12), lines[:4])
+
+    def test_fail_and_xpass_keep_their_values_and_loc_and_nothing_else(self):
         out = ftl.summarize(FAILING.splitlines(), 12)
         self.assertEqual(out, [
             "FAIL!  : TestBad::a() Compared values are not the same",
+            "   Actual   (x): 1",
+            "   Expected (y): 2",
             "   Loc: [../tests/unit/test_bad.cpp(42)]",
             "XPASS  : TestBad::c() 'x' returned TRUE unexpectedly. ()",
             "   Loc: [../tests/unit/test_bad.cpp(50)]",
@@ -177,7 +184,7 @@ class CommandLineTests(unittest.TestCase):
         logs = Logs(test_bad=FAILING)
         self.addCleanup(logs.close)
         r = self.run_cli(logs.dir, "--max-lines", "2")
-        self.assertIn("2 more", r.stdout)
+        self.assertIn("4 more", r.stdout)
 
 
 if __name__ == "__main__":

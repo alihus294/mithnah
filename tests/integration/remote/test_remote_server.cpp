@@ -33,7 +33,7 @@ using testhost::FakeWall;
 
 namespace {
 
-constexpr int kWaitMs = 5000;
+constexpr int kWaitMs = 15000;   // a wait ends as soon as the thing is there; five seconds were too few twice on a build machine that stood still
 
 #ifdef Q_OS_LINUX
 /// A connected socket without any event loop: the kernel completes the connection, the server has not accepted it yet.
