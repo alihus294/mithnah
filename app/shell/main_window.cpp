@@ -244,13 +244,13 @@ void MainWindow::applyScreens(const screens::Arrangement& next) {
         winId();   // the owner of the other window exists first
         openDesk(*next.desk);
         placeWindow(this, next.wall);
-        if (active && overlays_->topOnDesk()) desk_->activateWindow();   // full screen took the keyboard: the operator goes on typing where he was
     } else {
         // From one screen to one: Qt sees to the window itself, and one that is minimised or behind a program somebody uses stays there.
         if (two || hadTwo || active) placeWindow(this, next.wall);
         if (two) openDesk(*next.desk);
         else if (hadTwo) closeDesk();
     }
+    if (two && active && overlays_->topOnDesk()) desk_->activateWindow();   // full screen took the keyboard: the operator goes on typing where he was
     if (two || hadTwo) emit frontNoted(QStringLiteral("event=screens windows=%1 wall=%2x%3").arg(two ? 2 : 1).arg(next.wall.width).arg(next.wall.height));
     emit screensChanged();
 }

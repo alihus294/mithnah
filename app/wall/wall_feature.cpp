@@ -33,7 +33,7 @@ void registerFeature_wall(mithnah::shell::FeatureHost& host) {
             const wall::WallState& s = controller->state();
             shell::DeskNow now;
             now.title = s.mosqueName;
-            QString next = s.nextName + QLatin1Char(' ') + s.nextTime;
+            QString next = s.countdown;   // no cell is the next one while the clock is in doubt: this says so, as the wall does
             for (const wall::PrayerCell& c : s.cells)
                 if (c.next) next = c.wallName + QLatin1Char(' ') + c.wallTime;   // as the worshippers read it
             now.headline = s.hasNext ? s.nextLabel + QLatin1Char('\n') + next : wall::prayersMissingText(s.prayers);

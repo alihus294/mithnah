@@ -52,7 +52,7 @@ protected:
         p.setPen(QPen(pal.textPrimary, m.px(4), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.drawPolyline(QPolygonF({QPointF(x + mark, y - mark), QPointF(x, y), QPointF(x + mark, y + mark)}));
         const QRectF words(x + mark + pad / 2, 0, width() - (x + mark + pad), height());
-        const int most = static_cast<int>(m.textPx(kButtonPx));
+        const int most = static_cast<int>(std::min(m.textPx(kButtonPx), 0.48 * height()));
         text::TextStyle st = text::uiStyle(most, pal.textPrimary);
         st.pixelSize = text::fitToBox(currentText(), st, QSizeF(words.width(), 3.0 * most), std::min(kFloorPx, most), most, 1).pixelSize;
         drawCentered(&p, currentText(), st, words);
@@ -285,10 +285,10 @@ void DeskWindow::paintEvent(QPaintEvent*) {
         paintFitted(&p, now_.note, text::uiStyle(bodyPx, pal.accentText), QRectF(inner.left(), inner.bottom() - h, inner.width(), h), kFloorPx, bodyPx, 1);
     }
 
-    const int buttonPx = static_cast<int>(m.textPx(kButtonPx));
+    const int buttonPx = static_cast<int>(std::min(m.textPx(kButtonPx), 0.48 * m.px(kButtonHeight)));   // the dots under a letter stay off the edge at the largest text
     for (int row = 0; row < now_.rows.size(); ++row) {
         const QVector<DeskButton>& buttons = now_.rows[row];
-        int px = buttonPx;   // one size for the row, by the width alone: one line stands in the middle of the button, the room above and below its letters is no matter
+        int px = buttonPx;   // one size for the row, by the width: the height is seen to above
         const auto styleOf = [&](const DeskButton& b) {
             text::TextStyle st = text::uiStyle(px, b.chosen ? pal.accentText : pal.textPrimary);
             if (b.chosen) st.weight = text::kStrong;

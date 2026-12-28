@@ -300,6 +300,23 @@ private slots:
         QCOMPARE(settings->window(), desk());
     }
 
+    /// Full screen, as in a mosque: showing the worshippers' window anew takes the keyboard, and the operator who types gets it back.
+    void theKeyboardStaysWithThePanelWhateverTheProjectorDoes() {
+        startWith({kLaptop});
+        f().win().showWall(true, QSize());
+        auto* settings = static_cast<Panel*>(open(ids::kSettings));
+        activate(&f().win());
+        settings->field->setFocus();
+        screensBecome({kLaptop, kProjector});
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(desk()));
+        QVERIFY(settings->field->hasFocus());
+        screensBecome({kLaptop, {"projector", {1280, 0, 1920, 1080}, false}});
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(desk()));
+        QVERIFY(settings->field->hasFocus());
+        QTest::keyClick(desk()->windowHandle(), Qt::Key_7);
+        QCOMPARE(settings->field->text(), QStringLiteral("7"));
+    }
+
     void theDigitsOfThePinStayWhenTheProjectorComesAndGoes() {
         startWith({kLaptop});
         QVERIFY(f().rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
