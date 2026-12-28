@@ -3,6 +3,7 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QSignalSpy>
 
 #include "shell/desk_window.h"
 #include "shell/floating_menu.h"
@@ -77,6 +78,16 @@ class TestAppDesk : public QObject {
     static void keyTo(QWidget* window, int key) {
         activate(window);
         QTest::keyClick(window->windowHandle(), static_cast<Qt::Key>(key));
+    }
+
+    /// Windows says something else of the screens, and it stands still.
+    void screensBecome(std::vector<screens::Screen> screens) {
+        f().screens = std::move(screens);
+        QSignalSpy changed(&f().win(), &MainWindow::screensChanged);
+        f().win().screensNoted();
+        QCOMPARE(changed.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 5000);
+        QCoreApplication::processEvents();
     }
 
 private slots:
@@ -218,6 +229,95 @@ private slots:
             QVERIFY(onDesk.heard >= 1);
         }
         QVERIFY2(desk()->findChild<OverlayManager*>() && f().win().findChild<OverlayManager*>(), "the cards look for the manager under the window they stand in");
+    }
+
+    // --- coming and going ------------------------------------------------------------------------------------------------------------
+    /// What the operator was typing, where the cursor stood in it, the dua and a message: all of it survives the projector's coming, its other size and its going.
+    void aProjectorComesChangesAndGoesAndNothingIsLost() {
+        startWith({kLaptop});
+        auto* dua = static_cast<Page*>(open(ids::kSlideshow));
+        auto* settings = static_cast<Panel*>(open(ids::kSettings));
+        activate(&f().win());
+        settings->field->setFocus();
+        settings->field->setText(QStringLiteral("12345"));
+        settings->field->setCursorPosition(2);
+        f().win().toasts()->post({QStringLiteral("t"), ToastSpec::Kind::Info, QStringLiteral("حُفظ"), {}, {}, 0, {}, {}});
+        const auto nothingLost = [&](QWidget* operators) {
+            QCOMPARE(find(ids::kSlideshow), dua);
+            QCOMPARE(find(ids::kSettings), settings);
+            QVERIFY(dua->isVisible() && settings->isVisible());
+            QCOMPARE(dua->window(), &f().win());
+            QCOMPARE(dua->geometry(), f().win().rect());
+            QCOMPARE(settings->window(), operators);
+            QCOMPARE(settings->geometry(), operators->rect());
+            QCOMPARE(settings->field->text(), QStringLiteral("12345"));
+            QCOMPARE(settings->field->cursorPosition(), 2);
+            QCOMPARE(operators->focusWidget(), static_cast<QWidget*>(settings->field));
+            QCOMPARE(f().win().toasts()->window(), operators);
+            QVERIFY(f().win().toasts()->isVisible());
+            QCOMPARE(f().win().menu()->window(), operators);
+            QCOMPARE(f().win().wall()->geometry(), f().win().rect());
+        };
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(desk());
+        nothingLost(desk());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));
+        screensBecome({kLaptop, {"projector", {1280, 0, 1920, 1080}, false}});
+        nothingLost(desk());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1920, 1080));
+        screensBecome({kLaptop});
+        QVERIFY(!desk());
+        QCOMPARE(f().win().geometry(), QRect(0, 0, 1280, 720));
+        nothingLost(&f().win());
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(&f().win()));   // and the keyboard goes on where it was
+        QTest::keyClick(f().win().windowHandle(), Qt::Key_9);
+        QCOMPARE(settings->field->text(), QStringLiteral("129345"));
+    }
+
+    void theOpenMenuDoesNotStayOverADuaWhenTheProjectorGoes() {
+        startWith({kLaptop, kProjector});
+        open(ids::kTracker);
+        open(ids::kMenu);
+        screensBecome({kLaptop});
+        QVERIFY(find(ids::kTracker));
+        QVERIFY(!find(ids::kMenu));
+    }
+
+    void theScreensAreLeftAloneWhileWindowsIsStillMakingUpItsMind() {
+        startWith({kLaptop, kProjector});
+        QSignalSpy changed(&f().win(), &MainWindow::screensChanged);
+        DeskWindow* before = desk();
+        f().screens = {kLaptop};
+        f().win().screensNoted();
+        QTest::qWait(500);
+        f().screens = {};   // Windows says of no screen for a moment
+        f().win().screensNoted();
+        QTest::qWait(500);
+        f().screens = {kLaptop, kProjector};
+        f().win().screensNoted();
+        QTest::qWait(static_cast<int>(screens::Settling::kSettleMs) + 500);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(desk(), before);
+    }
+
+    void openingAndClosingTheOperatorsWindowLeavesNothingBehind() {
+        startWith({kLaptop, kProjector});
+        const auto count = [this] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return f().win().findChildren<QObject*>().size();
+        };
+        const auto round = [this] {
+            open(ids::kSettings);
+            screensBecome({kLaptop});
+            f().ov().forceClose(QString::fromLatin1(ids::kSettings));
+            screensBecome({kLaptop, kProjector});
+        };
+        round();
+        const int before = count();
+        round();
+        round();
+        QCOMPARE(count(), before);
+        QCOMPARE(f().win().findChildren<DeskWindow*>().size(), 1);
     }
 };
 

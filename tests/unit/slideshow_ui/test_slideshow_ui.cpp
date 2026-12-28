@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <functional>
@@ -743,6 +744,30 @@ private slots:
             const QVector<Page> pages = pagesAt(wall);
             QVERIFY(!pages.isEmpty());
             QCOMPARE(pages, slideshow::TextPaginator::paginateWith(makeDeck(QStringLiteral("a"), 6), slideshow::readingGeometry(wall, f.rt->theme().textScale(), 1.0)));
+        }
+    }
+
+    /// Ruling 902: another projector while a dua is before the worshippers: the pages are cut again for its size, and the passage they were reading stays.
+    void anotherProjectorCutsThePagesAgainAndKeepsThePassage() {
+        f.useTwoScreens();
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 6)).applied());
+        st().slideshowGoto(st().slideshow().pageCount() / 2);
+        const int slide = st().slideshow().currentPage()->slideIndex, pages = st().slideshow().pageCount();
+        for (const QSize wall : {QSize(1920, 1080), QSize(1280, 720)}) {   // the second: the projector is gone and the wall is back on the laptop
+            if (wall.width() == 1920) f.useTwoScreens({1280, 0, 1920, 1080});
+            else f.screens.resize(1);
+            QSignalSpy changed(&f.win(), &shell::MainWindow::screensChanged);
+            f.win().screensNoted();
+            QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 5000);
+            QCOMPARE(f.win().size(), wall);
+            const QVector<Page> cut = slideshow::TextPaginator::paginateWith(makeDeck(QStringLiteral("a"), 6), slideshow::readingGeometry(wall, f.rt->theme().textScale(), 1.0));
+            QTRY_COMPARE(st().slideshow().pageCount(), cut.size());
+            if (wall.width() == 1920) QVERIFY(cut.size() != pages);
+            QCOMPARE(st().slideshow().currentPage()->slideIndex, slide);
+            QCOMPARE(*st().slideshow().currentPage(), cut.at(st().slideshow().page()));
+            QVERIFY(ov());
+            QCOMPARE(ov()->size(), wall);
         }
     }
 

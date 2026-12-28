@@ -308,6 +308,10 @@ void OverlayManager::setDesk(QWidget* desk) {
         if (focus) focus->setFocus(Qt::OtherFocusReason);
     }
     sortAndRaise();
+    // Back on one window: it is not the active one yet, so the field that came along has its focus from the window and not from the program.
+    const Overlay* t = top();
+    const QWidget* kept = host_->focusWidget();
+    if (!desk_ && t && kept && t->isAncestorOf(kept)) return;
     giveFocusToTop();
 }
 
