@@ -50,12 +50,13 @@ QString supportContactLine(const QString& contact) {
 QString supportContactAskInstaller() { return QStringLiteral("اتصل بمن ثبّت الجهاز."); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
+QString worshippersScreen() { return QStringLiteral("شاشة المصلين"); }
 
 QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
             quitPinStop(), pinHelp(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(1), lockedForMinutes(2), lockedForMinutes(5), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
-            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
+            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), worshippersScreen(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
 }  // namespace mithnah::shell::strings

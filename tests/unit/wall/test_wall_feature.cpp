@@ -4,6 +4,7 @@
 
 #include "common/clock.h"
 #include "config/region_profile.h"
+#include "shell/floating_menu.h"
 #include "shell_fixture.h"
 #include "time/time_source.h"
 #include "time/zone.h"
@@ -67,6 +68,30 @@ private slots:
         f.start({{"wall", &wallWithTheSharedTime}});
         QVERIFY(f.win().findChild<wall::WallWidget*>());
         QCOMPARE(f.rt->host().buildTime().ms, 1800000000000LL);
+    }
+
+    /// Ruling 902: with nothing open the operator's window says what the wall says: the mosque and the next prayer, and «القائمة» stands there and not on the wall.
+    void theOperatorsWindowSaysTheMosqueAndTheNextPrayer() {
+        ShellFixture f;
+        f.useTwoScreens();
+        f.clock.setUtc(common::UtcMs{1790000000000LL});   // later than the build: the wall trusts it and shows the times
+        f.start({{"wall", &mithnah::app::registerFeature_wall}});
+        const auto* wallWidget = f.win().findChild<wall::WallWidget*>();
+        QVERIFY(wallWidget);
+        QCOMPARE(wallWidget->size(), QSize(1024, 768));
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.mosqueName = QStringLiteral("مسجد الاختبار"); }).ok());
+        QCoreApplication::processEvents();
+        QCOMPARE(f.desk()->shown().title, QStringLiteral("مسجد الاختبار"));
+        const wall::WallState& s = wallWidget->controller()->state();
+        QVERIFY(s.hasNext);
+        QVERIFY(f.desk()->shown().headline.contains(s.nextName) && f.desk()->shown().headline.contains(s.nextTime));
+        QVERIFY(f.desk()->shown().rows.isEmpty());
+        QCOMPARE(f.win().menu()->window(), static_cast<QWidget*>(f.desk()));
+        f.savePicture(f.desk(), "desk-wall");
+        f.savePicture(&f.win(), "wall-wall");
+        QTest::mouseClick(f.win().menu(), Qt::LeftButton);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kMenu)));
+        f.savePicture(f.desk(), "desk-menu");
     }
 };
 

@@ -97,6 +97,14 @@ public:
     QRect closeRect() const;
     /// The imam picked from the list: writes config.imamName; on failure shows the error and puts the previous choice back.
     void chooseImam(const QString& name);
+    /// The same from the operator's window (ruling 902), where it shows no buttons before the worshippers.
+    void saveImam(const QString& name);
+    /// «إعادة» pressed, here, by Home or on the operator's window: the first press arms it, the second goes back to the first rakah.
+    void pressReset();
+    void disarmReset();
+
+signals:
+    void resetArmedChanged();
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -114,8 +122,6 @@ private:
     };
     Layout layout() const;
     void showChrome();
-    void pressReset();
-    void disarmReset();
     void refreshImam();
     void applyChromeVisibility();
     void restyle();

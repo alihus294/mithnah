@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "shell/app_runtime.h"
+#include "shell/desk_window.h"
 
 namespace testutil {
 
@@ -48,6 +49,25 @@ struct ShellFixture {
         rt->window().activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&rt->window()));
         rt->window().setFocus(Qt::OtherFocusReason);
+    }
+
+    /// A laptop and a projector beside it (ruling 902); the desk is the operator's window. Before start().
+    void useTwoScreens(shell::screens::Rect projector = {1280, 0, 1024, 768}, shell::screens::Rect laptop = {0, 0, 1280, 720}) {
+        screens = {{"laptop", laptop, true}, {"projector", projector, false}};
+    }
+    shell::DeskWindow* desk() { return rt->window().desk(); }
+    /// A click on one of the buttons the operator's window always shows.
+    void pressOnDesk(const QString& id) {
+        QCoreApplication::processEvents();   // what it says follows a change from the event loop
+        const QRect r = desk()->buttonRect(id);
+        QVERIFY2(!r.isEmpty(), qPrintable(id));
+        QTest::mouseClick(desk(), Qt::LeftButton, Qt::NoModifier, r.center());
+        QCoreApplication::processEvents();
+    }
+    /// MITHNAH_DESK_PICTURES=<folder>: the two windows as pictures, for a person to look at. No golden.
+    void savePicture(QWidget* w, const char* name) {
+        const QString dir = qEnvironmentVariable("MITHNAH_DESK_PICTURES");
+        if (!dir.isEmpty()) w->grab().save(dir + QLatin1Char('/') + QString::fromLatin1(name) + QStringLiteral(".png"));
     }
 
     shell::MainWindow& win() { return rt->window(); }

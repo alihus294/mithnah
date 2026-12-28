@@ -7,6 +7,7 @@
 
 #include "appstate/app_state.h"
 #include "library/library_service.h"
+#include "slideshow/slideshow_desk.h"
 #include "slideshow/slideshow_overlay.h"
 #include "slideshow/text_paginator.h"
 
@@ -107,6 +108,8 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
         if (host.state.slideshow().active()) host.overlays().open(id);
         else host.overlays().forceClose(id);
     });
+
+    wireSlideshowDesk(host, settings, resumedDeck);
 
     new SessionRecorder(host, resumedDeck, window);
 

@@ -73,6 +73,7 @@ class TestTrackerUi : public QObject {
 private slots:
     void init() {
         f.rt.reset();
+        f.screens.clear();
         f.clock.setUtc(common::UtcMs{1760000000000LL});   // Thursday
         QDir(f.dir.path()).removeRecursively();
         QDir().mkpath(f.dir.path());
@@ -642,6 +643,62 @@ private slots:
             QVERIFY2(gs.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
             QVERIFY2(gs.families.size() == 1, qPrintable(QStringLiteral("font fallback in: ") + s));
         }
+    }
+
+    // --- the operator's window (ruling 902) -----------------------------------------------------------------------------------------
+    void theOperatorsWindowHasTheCounterAndEveryButtonOfIt() {
+        f.useTwoScreens();
+        startWall();
+        st().trackerOpen();
+        st().trackerSelectPrayer(Prayer::Dhuhr);
+        QCoreApplication::processEvents();
+        QCOMPARE(ov()->window(), static_cast<QWidget*>(&f.win()));
+        const auto says = [this] { return f.desk()->shown(); };
+        QCOMPARE(says().title, tracker::strings::prayerTitle(snap()));
+        QCOMPARE(says().headline, tracker::strings::ordinal(1));
+        f.pressOnDesk(QStringLiteral("next"));
+        QCOMPARE(snap().rakah, 2);
+        QCOMPARE(says().headline, tracker::strings::ordinal(2));
+        f.savePicture(f.desk(), "desk-counter");
+        f.savePicture(&f.win(), "wall-counter");
+        const QString dhuhr = QStringLiteral("prayer:%1").arg(static_cast<int>(Prayer::Dhuhr)), asr = QStringLiteral("prayer:%1").arg(static_cast<int>(Prayer::Asr));
+        f.pressOnDesk(dhuhr);   // the one that is lit
+        QCOMPARE(snap().rakah, 2);
+        // «إعادة» takes two presses (ruling 897), the second not before a second has passed
+        f.pressOnDesk(QStringLiteral("reset"));
+        QCOMPARE(snap().rakah, 2);
+        const auto label = [&](const QString& id) {
+            for (const auto& row : says().rows)
+                for (const auto& b : row)
+                    if (b.id == id) return b.label;
+            return QString();
+        };
+        QCOMPARE(label(QStringLiteral("reset")), tracker::strings::resetArmed());
+        f.pressOnDesk(QStringLiteral("reset"));
+        QCOMPARE(snap().rakah, 2);
+        waitForTheSecondPress();
+        f.pressOnDesk(QStringLiteral("reset"));
+        QCOMPARE(snap().rakah, 1);
+        QCOMPARE(label(QStringLiteral("reset")), tracker::strings::reset());
+        f.pressOnDesk(asr);
+        QCOMPARE(*snap().prayer, Prayer::Asr);
+        f.pressOnDesk(QStringLiteral("mode"));
+        QVERIFY(snap().displayOnly);
+        QVERIFY(f.desk()->buttonRect(QStringLiteral("next")).isEmpty());
+        f.pressOnDesk(QStringLiteral("mode"));
+        QVERIFY(!snap().displayOnly);
+        // the list of imams: the choice is saved, and the worshippers see no button for it
+        QVERIFY(f.desk()->list()->isVisible());
+        QCOMPARE(f.desk()->list()->count(), ov()->imamCombo()->count());
+        emit f.desk()->list()->activated(2);
+        QCoreApplication::processEvents();
+        QCOMPARE(f.rt->config().config().imamName, QStringLiteral("الشيخ علي"));
+        QCOMPARE(f.desk()->list()->currentIndex(), 2);
+        QCOMPARE(ov()->imamCombo()->currentIndex(), 2);
+        QVERIFY(!ov()->chromeVisible());
+        f.pressOnDesk(QStringLiteral("close"));
+        QVERIFY(!snap().open);
+        QVERIFY(!f.desk()->list()->isVisible());
     }
 
     /// Ruling 701: a held Space is one rakah; the arrow repeats (a guard). Before the change: it runs through all of them into the tasbih.

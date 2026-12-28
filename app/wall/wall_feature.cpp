@@ -6,6 +6,7 @@
 #include "wall/feature.h"
 #include "wall/wall_controller.h"
 #include "wall/wall_data.h"
+#include "wall/wall_state.h"
 #include "wall/wall_widget.h"
 
 namespace mithnah::app {
@@ -26,6 +27,20 @@ void registerFeature_wall(mithnah::shell::FeatureHost& host) {
         auto* controller = new wall::WallController(std::move(o), parent);
         auto* widget = new wall::WallWidget(controller, &host.theme, QDir(host.dataDir).filePath(QStringLiteral("logo.png")), parent);
         controller->start();
+        // what the operator's window says while the wall is before the worshippers (ruling 902)
+        shell::DeskSource desk;
+        desk.now = [controller] {
+            const wall::WallState& s = controller->state();
+            shell::DeskNow now;
+            now.title = s.mosqueName;
+            now.headline = s.hasNext ? s.nextLabel + QLatin1Char('\n') + s.nextName + QLatin1Char(' ') + s.nextTime : wall::prayersMissingText(s.prayers);
+            now.note = wall::noticeText(wall::noticeRowFor(s));
+            return now;
+        };
+        host.window.setDeskSource(QString(), std::move(desk));
+        QObject::connect(controller, &wall::WallController::changed, &host.window, [&host](unsigned groups) {
+            if (groups & ~unsigned(wall::kGroupCountdown | wall::kGroupClock)) host.window.refreshDesk();
+        });
         return widget;
     });
 }

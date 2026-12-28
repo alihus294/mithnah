@@ -160,6 +160,7 @@ class TestLibraryUi : public QObject {
 private slots:
     void init() {
         f.rt.reset();
+        f.screens.clear();
         ts_.reset();
         f.clock.setUtc(common::UtcMs{1760000000000LL});
         QDir(f.dir.path()).removeRecursively();   // every test starts from an empty data folder
@@ -915,6 +916,59 @@ private slots:
         // Known content fact (content/review/incomplete.tsv, director verdict): al-hujja is a hidden stub, so on the birth of the Mahdi the card
         // shows nothing rather than opening an unfinished text. This line fails when the set changes, so a change is seen and decided.
         QCOMPARE(hidden, QStringList{QStringLiteral("ziyarah:al-hujja")});
+    }
+
+    /// Ruling 902: the operator's window shows every page whole, never cut: the longest page of every fifth shipped deck, at the largest text size, on a small laptop
+    /// beside a 4:3 projector. (All 12640 pages were walked once, 2026-12-28: they fit. That takes three minutes, and ten times that under ASan.)
+    void theLongestPagesFitTheOperatorsWindow() {
+        g_contentDir = contentDir.path();
+        QVERIFY(QFile::copy(QStringLiteral(MITHNAH_LIBRARY_PACK), g_contentDir + QStringLiteral("/content.pack")));
+        f.useTwoScreens({1024, 0, 1024, 768}, {0, 0, 1024, 600});
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.textSize = QStringLiteral("x-large"); }).ok());
+        svc().ensureLoaded();
+        int decks = 0;
+        for (int tab = 0; tab < 3; ++tab)
+            for (const library::Row& row : svc().rows(tab, QString())) {
+                if (decks++ % 5 != 0) continue;
+                QVERIFY(svc().open(row).ok());
+                const auto length = [this](int i) { return st().slideshow().pageAt(i)->lines.join(QLatin1Char(' ')).size(); };
+                int longest = 0;
+                for (int i = 1; i < st().slideshow().pageCount(); ++i)
+                    if (length(i) > length(longest)) longest = i;
+                st().slideshowGoto(longest);
+                QCoreApplication::processEvents();
+                QCOMPARE(f.desk()->shown().text, st().slideshow().currentPage()->lines);
+                QVERIFY2(f.desk()->textFit().fits, qPrintable(QStringLiteral("%1 page %2").arg(st().slideshow().snapshot().deck.id).arg(longest + 1)));
+            }
+        QVERIFY(decks > 50);
+    }
+
+    /// The second press of the double click that chose a dua falls on the operator's window under the library: it presses none of the buttons there.
+    void theDoubleClickOnARowPressesNothingOnTheOperatorsWindow() {
+        f.useTwoScreens();
+        startWall();
+        openLib();
+        QCOMPARE(lib()->window(), static_cast<QWidget*>(f.desk()));
+        lib()->searchEdit()->setText(QStringLiteral("رقم 4"));
+        lib()->flushSearch();
+        QWindow* w = f.desk()->windowHandle();
+        const QPoint at = lib()->mapTo(f.desk(), lib()->rowRect(0).center());
+        QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, at);
+        QVERIFY(st().slideshow().active());
+        QVERIFY(!lib());
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, at);
+        QCoreApplication::processEvents();
+        QVERIFY(!deckScreen()->chromeVisible());
+        for (const char* id : {"next", "close"}) {
+            const QPoint button = f.desk()->buttonRect(QString::fromLatin1(id)).center();
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, button);
+            QVERIFY(st().slideshow().active());
+            QCOMPARE(st().slideshow().page(), 0);
+        }
+        QTest::qWait(shell::Overlay::kOpenedByPressHoldMs + 100);
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, f.desk()->buttonRect(QStringLiteral("next")).center());
+        QCOMPARE(st().slideshow().page(), 1);
     }
 
     // --- robustness ----------------------------------------------------------------------------------------------------------------------------

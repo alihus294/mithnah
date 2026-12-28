@@ -20,6 +20,9 @@ QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }
 QString blankLabel() { return QStringLiteral("إخفاء الشاشة"); }
 
+QString screenHidden() { return QStringLiteral("الشاشة مخفية"); }
+QString showScreen() { return QStringLiteral("إظهار الشاشة"); }
+
 QString resumedLine() {
     // «N دقائق»: the plural of three to ten (resumed_deck.h pins that range); the number is the one the wall really waits
     return QStringLiteral("عاد التطبيق إلى هذه الصفحة بعد إعادة التشغيل. اضغط أي زر للبقاء فيها، وإلا ظهرت أوقات الصلاة بعد %1 دقائق.")
@@ -39,7 +42,7 @@ QString keyClose() { return QStringLiteral("إغلاق"); }
 QStringList all() {
     return {pageBadge(2, 12), sourceLine(QStringLiteral("مفاتيح الجنان")), close(),
             fontSmaller(),    fontLarger(),                                     fontScaleLabel(1.15), prev(),
-            next(),           blankLabel(),     keyNext(),            keyPrev(),
+            next(),           blankLabel(),     screenHidden(), showScreen(), keyNext(),            keyPrev(),
             keyFirst(),       keyLast(),        keyBlank(),           keyFontUp(),          keyFontDown(),
             keyFontReset(),   keyClose(),       resumedLine()};
 }

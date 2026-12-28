@@ -2,6 +2,7 @@
 
 #include "appstate/app_state.h"
 #include "library/library_service.h"
+#include "tracker/tracker_desk.h"
 #include "tracker/tracker_overlay.h"
 
 namespace mithnah::tracker {
@@ -20,7 +21,9 @@ void wireTracker(shell::FeatureHost& host) {
             d.tasbih = [lib] { return lib->tasbih(); };
             d.ensureLoaded = [lib] { lib->ensureLoaded(); };
         }
-        return new TrackerOverlay(std::move(d), parent);
+        auto* overlay = new TrackerOverlay(std::move(d), parent);
+        QObject::connect(overlay, &TrackerOverlay::resetArmedChanged, window, [&host] { host.window.refreshDesk(); });
+        return overlay;
     });
     // The state is the truth: a tracker opened or closed by the phone shows or removes the screen. (F5 and the menu open the screen first and
     // the overlay then opens the state in aboutToOpen.)
@@ -30,6 +33,7 @@ void wireTracker(shell::FeatureHost& host) {
         if (host.state.tracker().isOpen()) host.overlays().open(id);
         else host.overlays().forceClose(id);
     });
+    wireTrackerDesk(host);
 }
 
 }  // namespace mithnah::tracker

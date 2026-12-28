@@ -188,6 +188,7 @@ void TrackerOverlay::pressReset() {
         resetArmedAt_.start();
         chromeTimer_.start();   // Home shows no buttons, and what it arms still does not outlive the chrome time
         update();
+        emit resetArmedChanged();
     } else if (resetArmedAt_.elapsed() >= kResetGuardMs) {
         disarmReset();
         d_.state->trackerReset();
@@ -198,6 +199,7 @@ void TrackerOverlay::disarmReset() {
     if (!resetArmed_) return;
     resetArmed_ = false;
     update();
+    emit resetArmedChanged();
 }
 
 bool TrackerOverlay::onAction(const QString& a) {
@@ -226,16 +228,18 @@ bool TrackerOverlay::requestClose() {
 }
 
 void TrackerOverlay::chooseImam(const QString& name) {
+    const bool same = name == currentImam();
+    saveImam(name);
+    setFocus();
+    if (!same) showChrome();
+}
+
+void TrackerOverlay::saveImam(const QString& name) {
     disarmReset();
-    if (name == currentImam()) {
-        setFocus();
-        return;
-    }
+    if (name == currentImam()) return;
     const auto r = d_.config->update([&](config::Config& c) { c.imamName = name; });
     if (!r.ok() && d_.errors) d_.errors->show(r.error(), d_.config->config().supportContact);
     refreshImam();   // on failure this puts the saved choice back
-    setFocus();
-    showChrome();
 }
 
 void TrackerOverlay::refreshImam() {

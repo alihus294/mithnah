@@ -82,7 +82,10 @@ class TestSlideshowUi : public QObject {
     void reveal() { QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(200, 200)); }
 
 private slots:
-    void init() { f.rt.reset(); }
+    void init() {
+        f.rt.reset();
+        f.screens.clear();
+    }
 
     // --- geometry -------------------------------------------------------------------------------------------------------------------
     void geometryIsAPureFunctionAndFitsTheStage() {
@@ -672,6 +675,74 @@ private slots:
             QVERIFY2(gs.glyphs > 0, qPrintable(s));
             QVERIFY2(gs.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
             for (const QString& fam : gs.families) QVERIFY2(fam == QLatin1String("Noto Naskh Arabic"), qPrintable(fam + QStringLiteral(" in ") + s));
+        }
+    }
+
+    // --- the operator's window (ruling 902) -----------------------------------------------------------------------------------------
+    void theOperatorsWindowSaysThePageWholeAndItsButtonsCommandTheState() {
+        f.useTwoScreens();
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        QCoreApplication::processEvents();
+        QCOMPARE(ov()->window(), static_cast<QWidget*>(&f.win()));
+        const auto says = [this] { return f.desk()->shown(); };
+        QCOMPARE(says().title, QStringLiteral("دعاء الاختبار"));
+        QCOMPARE(says().text, shown());
+        f.pressOnDesk(QStringLiteral("next"));
+        QCOMPARE(page(), 1);
+        QCOMPARE(says().text, shown());
+        QCOMPARE(says().headline, ov()->badgeText());
+        QVERIFY(f.desk()->textFit().fits);
+        f.savePicture(f.desk(), "desk-dua");
+        f.savePicture(&f.win(), "wall-dua");
+        f.pressOnDesk(QStringLiteral("prev"));
+        QCOMPARE(page(), 0);
+        const double before = g_wiring.settings->fontScale();
+        f.pressOnDesk(QStringLiteral("larger"));
+        QVERIFY(g_wiring.settings->fontScale() > before);
+        f.pressOnDesk(QStringLiteral("smaller"));
+        QCOMPARE(g_wiring.settings->fontScale(), before);
+        QVERIFY(says().note.isEmpty());
+        QVERIFY(f.desk()->buttonRect(QStringLiteral("show")).isEmpty());
+        st().slideshowBlank(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(says().note, slideshow::strings::screenHidden());
+        f.pressOnDesk(QStringLiteral("show"));
+        QVERIFY(!st().slideshow().blanked());
+        QVERIFY2(!ov()->chromeVisible(), "the operator's buttons show none before the worshippers");
+        f.pressOnDesk(QStringLiteral("close"));
+        QVERIFY(!st().slideshow().active());
+        QVERIFY(says().text.isEmpty());
+    }
+
+    /// Ruling 901 holds on their screen as it was: a click shows the buttons, the next one presses.
+    void aClickOnTheWorshippersScreenWorksAsWithOneScreen() {
+        f.useTwoScreens();
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        QTest::mouseMove(ov(), QPoint(300, 300));
+        QVERIFY(!ov()->chromeVisible());
+        reveal();
+        QVERIFY(ov()->chromeVisible());
+        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, ov()->nextButtonRect().center());
+        QCOMPARE(page(), 1);
+    }
+
+    void thePagesAreCutForTheWorshippersScreenAlone() {
+        const auto pagesAt = [this](const QSize& wall) {
+            f.rt.reset();
+            f.useTwoScreens({1366, 0, wall.width(), wall.height()}, {0, 0, 1366, 768});
+            startWall();
+            if (!st().openDeck(makeDeck(QStringLiteral("a"), 6)).applied()) return QVector<Page>();
+            QCoreApplication::processEvents();
+            QVector<Page> pages;
+            for (int i = 0; i < st().slideshow().pageCount(); ++i) pages.append(*st().slideshow().pageAt(i));
+            return pages;
+        };
+        for (const QSize wall : {QSize(1024, 768), QSize(1920, 1080)}) {
+            const QVector<Page> pages = pagesAt(wall);
+            QVERIFY(!pages.isEmpty());
+            QCOMPARE(pages, slideshow::TextPaginator::paginateWith(makeDeck(QStringLiteral("a"), 6), slideshow::readingGeometry(wall, f.rt->theme().textScale(), 1.0)));
         }
     }
 

@@ -17,10 +17,12 @@
 #include <QWidget>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <vector>
 
 #include "security/secrets_store.h"
+#include "shell/desk_now.h"
 #include "shell/error_presenter.h"
 #include "shell/floating_menu.h"
 #include "shell/front.h"
@@ -63,6 +65,11 @@ public:
     void setScreenSource(std::function<std::vector<screens::Screen>()> source) { screenSource_ = std::move(source); }
     /// The source may say something else now (Windows' signals call it): it counts once it has stood still for screens::Settling::kSettleMs.
     void screensNoted();
+
+    /// What the operator's window says while the screen `overlayId` (ids::kSlideshow, ids::kTracker) is before the worshippers; an empty id: the wall.
+    void setDeskSource(const QString& overlayId, DeskSource source);
+    /// Something a source reads has changed. Cheap: it is asked once, from the event loop, and only while there is an operator's window.
+    void refreshDesk();
 
     /// What a close request does: opens the quit dialog.
     void requestQuit();
@@ -108,6 +115,8 @@ private:
     void applyScreens(const screens::Arrangement& next);
     void openDesk(const screens::Rect& place);
     void closeDesk();
+    void showOnDesk();
+    void changedOnScreens();
     void placeWindow(QWidget* window, const screens::Rect& place);
     void relayActivation(QWidget* window);
 
@@ -130,6 +139,8 @@ private:
     DeskWindow* desk_ = nullptr;   ///< made at the first projector, hidden when there is none
     bool fullscreen_ = false;
     bool relaying_ = false;
+    std::map<QString, DeskSource> deskSources_;
+    bool deskRefreshDue_ = false;
     std::function<std::vector<screens::Screen>()> screenSource_;
     screens::Arrangement screens_;
     screens::Settling settling_;

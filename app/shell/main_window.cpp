@@ -232,16 +232,46 @@ void MainWindow::openDesk(const screens::Rect& place) {
             if (active) relayActivation(this);
             else if (frontAsked_) frontTimer_.start();
         });
+        connect(overlays_, &OverlayManager::opened, desk_, [this] { changedOnScreens(); });
+        connect(overlays_, &OverlayManager::closed, desk_, [this] { changedOnScreens(); });
         // the cards of the settings look for the manager under the window they stand in (settings/time_confirm.cpp); from this window it is found through the desk
         overlays_->setParent(desk_);
     }
     placeWindow(desk_, place);
+    showOnDesk();
     menu_->moveTo(desk_, true);
     overlays_->setDesk(desk_);
     toasts_->moveTo(desk_);
     toasts_->raise();
     router_->setDesk(desk_);
     if (!desk_->focusWidget()) desk_->setFocus(Qt::OtherFocusReason);
+}
+
+/// A screen came or went, on either window.
+void MainWindow::changedOnScreens() {
+    if (QGuiApplication::mouseButtons() != Qt::NoButton) desk_->holdPresses();
+    refreshDesk();
+}
+
+void MainWindow::setDeskSource(const QString& overlayId, DeskSource source) {
+    deskSources_[overlayId] = std::move(source);
+    refreshDesk();
+}
+
+void MainWindow::refreshDesk() {
+    if (!desk() || deskRefreshDue_) return;
+    deskRefreshDue_ = true;
+    // from the event loop: whoever else hears of the same change (the counter's own list of imams) has then heard of it
+    QMetaObject::invokeMethod(this, [this] {
+        deskRefreshDue_ = false;
+        if (desk()) showOnDesk();
+    }, Qt::QueuedConnection);
+}
+
+void MainWindow::showOnDesk() {
+    const Overlay* o = overlays_->topOnWall();
+    const auto it = deskSources_.find(o ? o->overlayId() : QString());
+    desk_->setSource(it == deskSources_.end() ? nullptr : &it->second);
 }
 
 void MainWindow::closeDesk() {

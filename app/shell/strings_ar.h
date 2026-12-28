@@ -43,6 +43,7 @@ QString supportContactLine(const QString& contact);   // للمساعدة اتص
 QString supportContactAskInstaller(); // اتصل بمن ثبّت الجهاز. (ruling 559; the toast's none-case, ruling 631)
 QString toastDismiss();
 QString placeholderTitle();
+QString worshippersScreen();          // شاشة المصلين (ruling 902: over what the operator's window says of it)
 
 QStringList all();
 
