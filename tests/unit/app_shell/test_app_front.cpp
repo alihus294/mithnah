@@ -36,6 +36,12 @@ public:
     bool opened = false;               // a person opens another window while the first is waited for
     int waits = 0;
 
+    bool bar = false;
+    bool barHasIt() override {
+        seen = window;
+        return bar;
+    }
+
     Again again() override {
         seen = window;
         return front;
@@ -177,45 +183,54 @@ void slowStartCases() {
     }
 }
 
-// The screens changed; then one look a second. The letters are those of slowStart(), and P: Windows' Project pane, a window of another kind. `want`: '1' where the
-// front was asked for.
-void afterScreens(const std::string& fronts, const std::string& want, const std::string& name, bool given = true) {
+// A second screen came; then one look a second. B: its taskbar has the front, b: and does not answer, O: a person opens another window meanwhile, r: Windows refuses;
+// any other letter: another window has it. `want`: '1' where the front was taken, 'x' where the last refusal was told, and '|' where the looking is over.
+void afterScreens(const std::string& fronts, const std::string& want, const std::string& name) {
     AfterScreens after;
     after.begin(0);
-    std::string got, order;
-    for (std::size_t n = 0; n < fronts.size(); ++n) {
+    std::string got;
+    for (std::size_t n = 0; n < fronts.size() && after.waiting(); ++n) {
         const char c = fronts[n];
         FakeCalls calls;
-        calls.front = c == 'W' ? Again::Wall : c == 'N' ? Again::Nobody : c == 'P' ? Again::Other : Again::Same;
-        calls.answers = c != 's';
+        calls.bar = c == 'B' || c == 'b' || c == 'O' || c == 'r';
+        calls.answers = c != 'b';
         calls.opened = c == 'O';
-        calls.given = given;
+        calls.given = c != 'r';
         const auto report = after.look(calls, static_cast<std::int64_t>(n + 1) * Watch::kLookMs);
-        got += report ? '1' : '.';
-        if (report) {
-            ::equal(logLine(*report), given ? "event=wall.front way=attached" : "event=wall.front way=raised obstacle=not_given", name + ", the log line");
-            order = calls.order;
-            ::equal(order, "answers top notop attach ask detach ", name + ", the order");
-        } else {
-            ::equal(calls.order == "" || calls.order == "answers " ? "left" : calls.order, "left", name + ", nothing raised");
-        }
+        got += !report ? '.' : report->way == Way::Attached ? '1' : 'x';
+        if (!after.waiting()) got += '|';
+        const std::string order = c == 'B' || c == 'r' ? "answers top notop attach ask detach " : c == 'b' || c == 'O' ? "answers " : "";
+        ::equal(calls.order, after.waiting() ? order : "", name + ", the order at look " + std::to_string(n + 1));
     }
     equal(got, want, name);
 }
 
 void afterScreensCases() {
-    afterScreens("WWWSWW", "...1..", "the new taskbar gets the front some seconds after the screens: the wall had it before");
-    afterScreens("S", "1", "it has it at the first look");
-    afterScreens("PPPS", "...1", "the Project pane keeps the front, and the taskbar it leaves behind does not");
-    afterScreens("NNS", "..1", "no window for a moment");
-    afterScreens("ssS", "..1", "it is busy, then answers");
+    const auto dots = [](std::size_t n) { return std::string(n, '.'); };
+    afterScreens("WWWBWW", "...1..", "the new taskbar gets the front some seconds later: the wall had it before");
+    afterScreens("B", "1", "it has it at the first look");
+    afterScreens("PPPB", "...1", "another window keeps the front, and the taskbar it leaves behind does not");
+    afterScreens("bbB", "..1", "it is busy, then answers");
     afterScreens("OW", "..", "a person opened a window while the bar was waited for");
-    afterScreens("SWSWSWSW", "1.1.1...", "three times at most");
-    afterScreens("SSSSS", "111..", "refused: three requests, no more", false);
-    afterScreens(std::string(19, 'W') + "SS", std::string(21, '.'), "twenty seconds, no longer");
-    AfterScreens never;
-    FakeCalls calls;
-    ::equal(never.look(calls, 1000) || never.waiting() || !calls.order.empty() ? "asked" : "left", "left", "the screens did not change");
+    afterScreens("BWBWBWBW", "1.1.1.|", "three times, then a person is left to it");
+    afterScreens("rrrrrB", ".....1", "refused, and asked again until it is given");
+    afterScreens("rrrrrB" + std::string(14, 'W'), ".....1" + dots(14) + "|", "a refusal before it is not told");
+    afterScreens(std::string(20, 'r'), dots(19) + "x|", "always refused: told once, at the end");
+    afterScreens(std::string(21, 'W'), dots(20) + "|", "twenty seconds, no longer");
+    AfterScreens after;
+    const auto takes = [&after](std::int64_t now) {
+        FakeCalls calls;
+        calls.bar = true;
+        return after.look(calls, now).has_value();
+    };
+    ::equal(takes(1000) || after.waiting() ? "asked" : "left", "left", "no screen came");
+    after.begin(0);
+    after.stop();
+    ::equal(takes(1000) || after.waiting() ? "asked" : "left", "left", "it went again");
+    after.begin(0);
+    ::equal(takes(1000) && takes(2000) && takes(3000) && !takes(4000) ? "three" : "other", "three", "three times");
+    after.begin(5000);
+    ::equal(takes(6000) && takes(7000) && takes(8000) && !takes(9000) ? "three" : "other", "three", "another screen: the times count anew");
 }
 
 }  // namespace

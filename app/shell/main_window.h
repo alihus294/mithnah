@@ -76,6 +76,8 @@ public:
     int desktopScreens() const { return screenSource_ ? static_cast<int>(screenSource_().size()) : 1; }
     /// The operator has a window of his own.
     bool twoScreens() const { return screens_.desk.has_value(); }
+    /// A second screen came a moment ago: its taskbar does not keep the front (front::AfterScreens).
+    bool watchesNewBar() const { return afterScreens_.waiting(); }
     /// Where the worshippers' window stands on the desktop.
     QPoint wallCorner() const { return {screens_.wall.x, screens_.wall.y}; }
     bool screensSwapped() const { return swapped_.value_or(false); }
@@ -126,6 +128,7 @@ private:
     void relayoutAll();
     void registerDefaultBindings();
     void lookAtFront();
+    void watchNewBar();
     void watchWindowsScreens();
     screens::Arrangement wantedScreens();
     void screensSettled();
@@ -154,7 +157,7 @@ private:
     front::SlowStart slowStart_;
     front::AfterScreens afterScreens_;
     std::uintptr_t silentWindow_ = 0;   // did not answer the start's request for the front
-    QTimer frontTimer_;            // runs only while the wall is not the active window
+    QTimer frontTimer_;            // runs while the wall is not the active window, and for a while after a second screen came
     QElapsedTimer frontClock_;
     DeskWindow* desk_ = nullptr;   ///< made at the first projector, hidden when there is none
     bool fullscreen_ = false;

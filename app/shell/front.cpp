@@ -107,13 +107,16 @@ std::optional<Report> SlowStart::tryAgain(Calls& calls, std::int64_t nowMs) {
 
 std::optional<Report> AfterScreens::look(Calls& calls, std::int64_t nowMs) {
     if (!sinceMs_) return std::nullopt;
-    if (nowMs - *sinceMs_ >= kForMs || tries_ >= kTries) {
+    if (nowMs - *sinceMs_ >= kForMs || times_ >= kTimes) {
         sinceMs_.reset();
-        return std::nullopt;
+        return refused_;
     }
-    if (calls.again() != Again::Same || !calls.holderAnswers() || !calls.sameHolder()) return std::nullopt;
-    ++tries_;
-    return raiseAndAsk(calls);
+    if (!calls.barHasIt() || !calls.holderAnswers() || !calls.sameHolder()) return std::nullopt;
+    const Report report = raiseAndAsk(calls);
+    refused_ = report.way == Way::Attached ? std::nullopt : std::optional<Report>(report);
+    if (refused_) return std::nullopt;
+    ++times_;
+    return report;
 }
 
 Watch::Do Watch::look(Sight sight, std::int64_t nowMs) {
@@ -255,6 +258,12 @@ public:
         return windowsOwn && !showsMenu(thread_) && !covered(wall_, desk_) && !(desk_ && covered(desk_, wall_)) ? Again::Same : Again::Other;
     }
 
+    bool barHasIt() override {
+        if (holder() != Holder::OtherThread || !partOfTaskbar(front_) || IsIconic(wall_) || !IsWindowEnabled(wall_) || cloaked(wall_)) return false;
+        const bool here = hasClass(front_, {L"Shell_SecondaryTrayWnd"}) || MonitorFromWindow(front_, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(wall_, MONITOR_DEFAULTTONEAREST);
+        return here && !showsMenu(thread_);
+    }
+
     bool sameHolder() override { return GetForegroundWindow() == front_; }
 
     bool attach() override {
@@ -307,8 +316,8 @@ std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std
     return slow.tryAgain(calls, nowMs);
 }
 
-std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::uintptr_t desk, std::int64_t nowMs) {
-    WindowsCalls calls(reinterpret_cast<HWND>(window), reinterpret_cast<HWND>(desk));
+std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::int64_t nowMs) {
+    WindowsCalls calls(reinterpret_cast<HWND>(window));
     return after.look(calls, nowMs);
 }
 
@@ -320,7 +329,7 @@ std::optional<Report> takeFront(std::uintptr_t, std::uintptr_t*) { return std::n
 
 std::optional<Report> takeFrontAgain(SlowStart&, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::int64_t) { return std::nullopt; }
 
-std::optional<Report> takeFrontAfterScreens(AfterScreens&, std::uintptr_t, std::uintptr_t, std::int64_t) { return std::nullopt; }
+std::optional<Report> takeFrontAfterScreens(AfterScreens&, std::uintptr_t, std::int64_t) { return std::nullopt; }
 
 #endif
 

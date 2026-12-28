@@ -143,10 +143,11 @@ void MainWindow::lookAtFront() {
             if (report->way == front::Way::Attached && desk_ && overlays_->topOnDesk()) desk_->activateWindow();
             emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=slow_start"));
         }
+        if (!slowStart_.waiting() && afterScreens_.waiting()) watchNewBar();   // its time counts from here
         return;
     }
     if (afterScreens_.waiting()) {   // before Watch, for the same reason
-        if (const auto report = front::takeFrontAfterScreens(afterScreens_, winId(), second ? second->winId() : 0, screenClock_.elapsed())) {
+        if (const auto report = front::takeFrontAfterScreens(afterScreens_, winId(), screenClock_.elapsed())) {
             if (report->way == front::Way::Attached && desk_ && overlays_->topOnDesk()) desk_->activateWindow();   // the operator goes on typing where he was
             emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=screens"));
         }
@@ -163,6 +164,12 @@ void MainWindow::lookAtFront() {
         }
         break;
     }
+}
+
+void MainWindow::watchNewBar() {
+    if (!fullscreen_) return;
+    afterScreens_.begin(screenClock_.elapsed());
+    if (frontAsked_) frontTimer_.start();   // at the start showWall() starts it
 }
 
 bool MainWindow::event(QEvent* event) {
@@ -201,8 +208,9 @@ void MainWindow::watchWindowsScreens() {
     const auto noted = [this] { QMetaObject::invokeMethod(this, [this] { screensNoted(); }, Qt::QueuedConnection); };
     const auto watch = [this, noted](QScreen* s) { connect(s, &QScreen::geometryChanged, this, noted); };
     for (QScreen* s : QGuiApplication::screens()) watch(s);
-    connect(qGuiApp, &QGuiApplication::screenAdded, this, [watch, noted](QScreen* s) {
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, [this, watch, noted](QScreen* s) {
         watch(s);
+        if (twoScreens()) watchNewBar();   // gone and back before the windows moved: they stay, but Windows has made its taskbar anew
         noted();
     });
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, noted);
@@ -260,10 +268,8 @@ void MainWindow::applyScreens(const screens::Arrangement& next) {
         else if (hadTwo) closeDesk();
     }
     if (two && active && overlays_->topOnDesk()) desk_->activateWindow();   // full screen took the keyboard: the operator goes on typing where he was
-    if (fullscreen_ && (two || hadTwo)) {
-        afterScreens_.begin(screenClock_.elapsed());
-        if (frontAsked_) frontTimer_.start();   // at the start showWall() starts it
-    }
+    if (two) watchNewBar();
+    else afterScreens_.stop();
     if (two || hadTwo) emit frontNoted(QStringLiteral("event=screens windows=%1 wall=%2x%3").arg(two ? 2 : 1).arg(next.wall.width).arg(next.wall.height));
     emit screensChanged();
 }

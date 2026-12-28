@@ -1,6 +1,7 @@
-// The wall takes the front when it starts full screen, and while it runs only from a window nobody can see (Qt-free; does nothing on other platforms). After the app ended, Windows refuses the front to
+// The wall takes the front when it starts full screen, and while it runs only from a window nobody can see, or for a while from the taskbar of a screen that has
+// just come (AfterScreens). Qt-free; does nothing on other platforms. After the app ended, Windows refuses the front to
 // the app the launcher starts again: neither of the two is in front, so the taskbar or an open window stays over the wall and the keyboard goes there.
-// A window a person can see over the running wall keeps the front. A hidden one does not (Watch): Windows gives the front to windows that are not shown too
+// Any other window a person can see over the running wall keeps the front. A hidden one does not (Watch): Windows gives the front to windows that are not shown too
 // (Copilot, started at logon), and the wall then looks right while no key reaches it. No key is ever sent, and the wall never stays topmost.
 #pragma once
 
@@ -24,7 +25,7 @@ enum class Again {
     Other     ///< any other window: a person opened it
 };
 
-/// The Windows calls takeFrontOnce() orders. Unit tests replace them.
+/// The Windows calls takeFrontOnce(), SlowStart and AfterScreens order. Unit tests replace them.
 class Calls {
 public:
     virtual ~Calls() = default;
@@ -40,6 +41,8 @@ public:
     virtual bool setTopmost(bool on) = 0;
     /// As holder(), for SlowStart: remembers the window it saw too.
     virtual Again again() = 0;
+    /// As holder(), for AfterScreens: the front is with the taskbar of a second screen, or with the one before the worshippers, and no menu is open.
+    virtual bool barHasIt() = 0;
 };
 
 enum class Way {
@@ -82,24 +85,28 @@ private:
 };
 
 /// When a screen comes, Windows makes a taskbar for it and can give the front to that taskbar itself; the program's own request is then refused, the bar stays over the
-/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after the screens changed the front is taken from the
-/// taskbar and the desktop, and from nothing else: a window that a person opened, the Start menu and Windows' own Project pane keep it.
+/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came the front is taken from that taskbar, and from
+/// nothing else: the taskbar of the operator's own screen, the Start menu and any window a person opened keep it.
 class AfterScreens {
 public:
     static constexpr std::int64_t kForMs = 20 * 1000;
-    static constexpr int kTries = 3;   ///< a person who clicks the bar again and again is not fought
+    static constexpr int kTimes = 3;   ///< taken this often and it has it again: a person clicks it, and is left to it
 
     void begin(std::int64_t nowMs) {
         sinceMs_ = nowMs;
-        tries_ = 0;
+        times_ = 0;
+        refused_.reset();
     }
+    void stop() { sinceMs_.reset(); }
     bool waiting() const { return sinceMs_.has_value(); }
-    /// One look a second. The result of a request that was made; none: there was nothing to take.
+    /// One look a second; a request that Windows refuses is made again at the next. The result, each time the front was taken; and at the end the last
+    /// refusal, when nothing was taken after it.
     std::optional<Report> look(Calls& calls, std::int64_t nowMs);
 
 private:
     std::optional<std::int64_t> sinceMs_;
-    int tries_ = 0;
+    std::optional<Report> refused_;
+    int times_ = 0;
 };
 
 /// "event=wall.front way=attached": names only, nothing about the other window.
@@ -144,7 +151,7 @@ std::optional<Report> takeFront(std::uintptr_t window, std::uintptr_t* silent = 
 /// SlowStart::tryAgain() for this window; `silent` as takeFront() gave it, `desk` as in sight().
 std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std::uintptr_t desk, std::uintptr_t silent, std::int64_t nowMs);
 
-/// AfterScreens::look() for this window; `desk` as in sight().
-std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::uintptr_t desk, std::int64_t nowMs);
+/// AfterScreens::look() for this window.
+std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::int64_t nowMs);
 
 }  // namespace mithnah::shell::front

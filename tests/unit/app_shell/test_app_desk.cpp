@@ -341,6 +341,28 @@ private slots:
         QCOMPARE(settings->field->text(), QStringLiteral("7"));
     }
 
+    /// 1.0.13 left the taskbar that Windows makes for a new screen over the worshippers' screen: it is looked for after a second screen came, never with one screen.
+    void theTaskbarOfANewScreenIsLookedForOnlyWhileThereAreTwo() {
+        startWith({kLaptop});
+        QVERIFY(!f().win().watchesNewBar());
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(!f().win().watchesNewBar());   // not full screen: a window among others
+        screensBecome({kLaptop});
+        f().win().showWall(true, QSize());
+        QVERIFY(!f().win().watchesNewBar());
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(f().win().watchesNewBar());
+        screensBecome({kLaptop});
+        QVERIFY(!f().win().watchesNewBar());
+    }
+
+    void theTaskbarIsLookedForWhenTheProgramStartsWithTwoScreens() {
+        startWith({kLaptop, kProjector});
+        f().win().showWall(true, QSize());
+        QVERIFY(f().win().swapScreens().ok());
+        QVERIFY(f().win().watchesNewBar());
+    }
+
     void onePressMakesTheProjectorAScreenOfItsOwnAndTheNextTurnsThemRound() {
         startWith({kLaptop});
         bool kept = true;   // from a time when the projector was the first screen of Windows; now that would put the wall on the laptop
