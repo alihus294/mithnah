@@ -1659,7 +1659,7 @@ class PairingUi(unittest.TestCase):
                     open(pf, "w").write("{}")
             esc = []
             got = pairing_ui.open_pairing((100, 50, 1024, 576), click, pf, lambda: esc.append(1), wait_s=0.3)
-            self.assertEqual(got, (6, 3))
+            self.assertEqual(got, (7, 4))
             self.assertEqual(len(clicks), 4)
             self.assertEqual(len(esc), 2)           # the first layout failed: the menu was closed again
             self.assertTrue(all(c[0] >= 100 and c[1] >= 50 for c in clicks))
@@ -1675,7 +1675,7 @@ class PairingUi(unittest.TestCase):
             keys, clicks = [], []
             sel = {"open": False, "i": 0}
 
-            def press(name):                     # a model of the menu: 6 rows, selection kept between openings
+            def press(name):                     # a model of the menu: 7 rows, selection kept between openings
                 keys.append(name)
                 if name == "Escape":
                     sel["open"] = False
@@ -1684,14 +1684,14 @@ class PairingUi(unittest.TestCase):
                 elif name == "Up":
                     sel["i"] = max(0, sel["i"] - 1)
                 elif name == "Down":
-                    sel["i"] = min(5, sel["i"] + 1)
-                elif name == "Return" and sel["open"] and sel["i"] == 3:
+                    sel["i"] = min(6, sel["i"] + 1)
+                elif name == "Return" and sel["open"] and sel["i"] == 4:
                     open(pf, "w").write("{}")
             with mock.patch.object(pairing_ui.time, "sleep", lambda s: None):
                 got = pairing_ui.open_pairing((0, 0, 1024, 576), lambda x, y: clicks.append((x, y)), pf, lambda: keys.append("Esc"), wait_s=0.01, press=press)
-            self.assertEqual(got, (6, 3))
+            self.assertEqual(got, (7, 4))
             self.assertEqual(clicks, [])
-            self.assertEqual(keys.count("F2"), 2)          # the 7-row attempt landed on another row, then the 6-row attempt worked
+            self.assertEqual(keys.count("F2"), 2)          # the 8-row attempt landed on another row, then the 7-row attempt worked
 
     def test_clicks_follow_when_the_keys_open_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1704,7 +1704,7 @@ class PairingUi(unittest.TestCase):
                     open(pf, "w").write("{}")
             with mock.patch.object(pairing_ui.time, "sleep", lambda s: None):
                 got = pairing_ui.open_pairing((0, 0, 1024, 576), click, pf, lambda: None, wait_s=0.01, press=lambda n: None)
-            self.assertEqual(got, (7, 4))
+            self.assertEqual(got, (8, 5))
             self.assertEqual(len(clicks), 2)
 
 

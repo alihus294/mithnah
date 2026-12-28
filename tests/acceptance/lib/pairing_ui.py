@@ -7,8 +7,8 @@ is never reset), so the keys first press Up as many times as there are rows (it 
 follow from the layout code (app/shell/floating_menu.cpp, app/theme/tokens.cpp: one design unit u = min(W / 1920, H / 1080), clamped to 0.4..3):
 
   button: x = 24u, y = H - 96u - 24u, 280u x 96u
-  panel:  x = 24u, 680u wide, rows of 110u, 12u padding, bottom = H - 24u - 110u; the rows are the overlays that exist, in this order:
-          settings, library, favourites, tracker, pairing, help, quit   (pairing is row 4 of 7; row 3 of 6 when favourites is not registered)
+  panel:  x = 24u, 680u wide, rows of 110u, 12u padding, bottom = H - 24u - 110u; the rows are the projector's button (ruling 902) and the overlays that exist, in this order:
+          projector, settings, library, favourites, tracker, pairing, help, quit   (pairing is row 5 of 8; row 4 of 7 when favourites is not registered)
 
 A window must be fully on the screen for the clicks to land: the callers start the app with --size 1024x576 (a runner desktop is 1024x768).
 """
@@ -20,7 +20,7 @@ def unit(w, h):
     return max(0.4, min(3.0, min(w / 1920.0, h / 1080.0)))
 
 
-def menu_click_points(w, h, rows=7, row=4):
+def menu_click_points(w, h, rows=8, row=5):
     """((button_x, button_y), (row_x, row_y)) in window-client coordinates."""
     u = unit(w, h)
     button = (24 * u + 140 * u, h - 96 * u - 24 * u + 48 * u)
@@ -30,7 +30,7 @@ def menu_click_points(w, h, rows=7, row=4):
     return button, (24 * u + 340 * u, top + pad + row * row_h + row_h / 2)
 
 
-LAYOUTS = ((7, 4), (6, 3))     # (rows shown, index of the pairing row)
+LAYOUTS = ((8, 5), (7, 4))     # (rows shown, index of the pairing row)
 
 
 def key_sequence(rows, row, clear=3):

@@ -56,7 +56,7 @@ QString projectorSwap() { return QStringLiteral("تبديل الشاشتين"); 
 QString projectorWorking() { return QStringLiteral("جارٍ تجهيز شاشة المصلين… قد تومض الشاشة لحظات."); }
 QString projectorDone() { return QStringLiteral("تم. المصلون يرون العرض وحده، والأزرار على شاشة الجهاز."); }
 QString projectorDoneLook() { return QStringLiteral("تم تجهيز شاشة المصلين. إن ظهرت الأزرار أمامهم فافتح «القائمة» واضغط «تبديل الشاشتين»."); }
-QString projectorSwapped() { return QStringLiteral("تم تبديل الشاشتين. إن لم يصحّ العرض فاضغطه مرة أخرى."); }
+QString projectorSwapped() { return QStringLiteral("تم تبديل الشاشتين. إن ظهرت الأزرار أمام المصلين فاضغط «تبديل الشاشتين» مرة أخرى."); }
 QString projectorMissing() { return QStringLiteral("لم يُعثر على شاشة ثانية. تأكّد من سلك شاشة العرض ومن تشغيلها، ثم اضغط مرة أخرى. وإن كانت تعمل فاضغط مفتاح ويندوز مع الحرف P واختر «توسيع»."); }
 QString projectorFailed() { return QStringLiteral("تعذّر تجهيز شاشة المصلين تلقائياً. اختر «توسيع» من قائمة ويندوز التي ظهرت."); }
 QString projectorByHand() { return QStringLiteral("تعذّر تجهيز شاشة المصلين تلقائياً. اضغط مفتاح ويندوز مع الحرف P ثم اختر «توسيع»."); }
