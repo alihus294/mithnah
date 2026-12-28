@@ -357,9 +357,11 @@ private slots:
     }
 
     void theTaskbarIsLookedForWhenTheProgramStartsWithTwoScreens() {
-        startWith({kLaptop, kProjector});
-        f().win().showWall(true, QSize());
-        QVERIFY(f().win().swapScreens().ok());
+        f_ = std::make_unique<ShellFixture>();
+        f().screens = {kLaptop, kProjector};
+        f().fullScreen = true;
+        f().start({{"test", &registerScreens}});
+        QVERIFY(f().win().twoScreens());
         QVERIFY(f().win().watchesNewBar());
     }
 

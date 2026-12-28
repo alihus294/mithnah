@@ -27,6 +27,7 @@ struct ShellFixture {
     common::FakeClock clock{common::UtcMs{1760000000000LL}, 10800};
     std::vector<int> exits;
     std::vector<shell::screens::Screen> screens;   ///< what "Windows" says of the screens (ruling 902); empty: the plain window of every other test
+    bool fullScreen = false;   ///< the first show, as in a mosque
     std::unique_ptr<shell::AppRuntime> rt;
 
     // A test of the wall and not of a set clock: setUtc() moves the date here as time passing, so the judgement of a set clock (M-J plan 2.4) is off, as in 1.0.3.
@@ -44,7 +45,7 @@ struct ShellFixture {
         rt->start();
         rt->window().setExitFunction([this](int code) { exits.push_back(code); });
         if (!screens.empty()) rt->window().setScreenSource([this] { return screens; });
-        rt->window().showWall(false, QSize(1280, 720));
+        rt->window().showWall(fullScreen, QSize(1280, 720));
         QVERIFY2(QTest::qWaitForWindowExposed(&rt->window()), "window not exposed");
         rt->window().activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&rt->window()));

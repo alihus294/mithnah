@@ -27,7 +27,7 @@ enum class Again {
 
 /// What the taskbar of a screen that has just come does (AfterScreens). All three were seen on Windows 10.
 enum class Bar {
-    Away,     ///< it is behind the program's windows; or a window a person opened has the front, or a menu is open: nothing is touched then
+    Away,     ///< it is behind the program's windows; or a window a person opened has the front or stands over them, or a menu is open: nothing is touched then
     Over,     ///< it stands over them, and the front is the program's own
     HasFront  ///< it has the front; or no window has it and the bar stands over them: no key reaches the program
 };
@@ -93,7 +93,8 @@ private:
 
 /// When a screen comes, Windows makes a taskbar for it and can give the front to that taskbar itself; the program's own request is then refused, the bar stays over the
 /// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came the windows are raised over that taskbar and
-/// the front is taken from it, and from nothing else: the taskbar of the operator's own screen, the Start menu and any window a person opened keep it.
+/// the front is taken from it, and from nothing else: the Start menu and any window a person opened keep it, and Windows' first taskbar on the operator's screen. When the operator's screen has the second one
+/// (the screens turned round, or the projector is Windows' first), that one is not left alone: there too it stayed over the program (Windows 10).
 class AfterScreens {
 public:
     static constexpr std::int64_t kForMs = 20 * 1000;

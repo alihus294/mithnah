@@ -114,7 +114,7 @@ std::optional<Report> AfterScreens::look(Calls& calls, std::int64_t nowMs) {
     const Bar bar = calls.bar();
     if (bar == Bar::Over) {
         const Order order = raise(calls);
-        if (toldOver_) return std::nullopt;
+        if (toldOver_ || calls.bar() == Bar::Over) return std::nullopt;   // told when the bar has gone behind
         toldOver_ = true;
         return Report{Way::Already, Obstacle::None, order};
     }
@@ -199,7 +199,8 @@ bool partOfTaskbar(HWND window) {
 }
 
 /// A window that can be seen stands over the wall. The menu of an icon beside the clock is often one, while the program's hidden window has the front.
-bool covered(HWND wall, HWND other) {
+/// `raising`: only what raising `wall` would hide, windows of other threads that are not topmost themselves.
+bool covered(HWND wall, HWND other, bool raising = false) {
     RECT mine{};
     GetWindowRect(wall, &mine);
     HWND above = wall;
@@ -208,6 +209,7 @@ bool covered(HWND wall, HWND other) {
         if (above == other) continue;
         if (!IsWindowVisible(above) || IsIconic(above) || (GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) continue;
         if (!GetWindowRect(above, &rect) || !IntersectRect(&common, &mine, &rect) || cloaked(above) || partOfTaskbar(above)) continue;
+        if (raising && ((GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) || GetWindowThreadProcessId(above, nullptr) == GetCurrentThreadId())) continue;
         return true;
     }
     return false;
@@ -268,6 +270,7 @@ public:
     Bar bar() override {
         const Holder now = holder();
         if (IsIconic(wall_) || !IsWindowEnabled(wall_) || cloaked(wall_)) return Bar::Away;
+        if (covered(wall_, desk_, true) || (desk_ && covered(desk_, wall_, true))) return Bar::Away;   // the display settings, for instance, with their question
         if (now == Holder::OtherThread) return ofNewScreen(front_) && !showsMenu(thread_) ? Bar::HasFront : Bar::Away;
         bar_ = barOver();
         if (!bar_) return Bar::Away;
