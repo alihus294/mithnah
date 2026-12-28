@@ -2403,3 +2403,10 @@ Open:
      - «إعادة» of the counter still takes two presses, by mouse or by Home. Home shows nothing; what it armed ends after 6 seconds, or at the click that shows the buttons.
      - The phone shows the text of the page on the wall, whole or not at all, changes the size of the text, and chooses the prayer and the imam from the list. These commands count as somebody being there. Another prayer takes two taps when the count is past the first rakah. A failure to keep the size a phone chose goes to the log, never to the wall.
      - The counter shows all its buttons after a click, not a few: without a phone the prayer and the imam have no other place.
+
+902. **Two screens** (the owner: «العرض في اللابتوب و المصلين بيشوفونه في بروجكترو شاشات ثانيه اصلا»; the release after 1.0.12). 892 covers both windows. The program never changes Windows' display mode.
+     - When Windows extends the desktop, the worshippers' screen has the wall, a dua and the counter only, drawn as today. The laptop's has the opened menu, library, settings, pairing, help, questions, PIN, quit, toasts and errors; with nothing open it shows what is on now (name, page, page text) and the reserve buttons, always visible. With one screen, or two that show the same, nothing changes.
+     - The worshippers' screen is the one that is not Windows' primary; if several, the largest. One button swaps the two, and the choice is kept in the app's prefs file, not the config schema.
+     - A projector plugged in while running: after 2 seconds of quiet the wall moves to it and the laptop's window appears. Removed, or dropped by Windows: the wall returns to the laptop as the single window and the open panel goes with it. Off with the cable in: Windows keeps the screen, so nothing changes. Another size: the pages are cut again and the same passage stays up.
+     - The screens are read once before the first show; the swap choice survives a restart and an update.
+     - The program never switches Windows to extend: a button in the settings opens Windows' own chooser, and the person chooses there.
