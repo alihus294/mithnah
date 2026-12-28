@@ -1,0 +1,225 @@
+// The operator's window (shell/desk_window.h, ruling 902): with two screens the worshippers' has the wall, a dua and the counter, and everything else is on the
+// operator's; with one screen nothing is different. Lists of screens of our own on the offscreen platform; keys go through the real path of either window.
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPushButton>
+
+#include "shell/desk_window.h"
+#include "shell/floating_menu.h"
+#include "shell/quit_dialog.h"
+#include "shell_fixture.h"
+
+using namespace mithnah;
+using namespace mithnah::shell;
+using testutil::ShellFixture;
+
+namespace {
+
+const screens::Screen kLaptop{"laptop", {0, 0, 1280, 720}, true};
+const screens::Screen kProjector{"projector", {1280, 0, 1024, 768}, false};
+
+/// A screen before the worshippers: counts the keys that reach it.
+class Page : public Overlay {
+public:
+    Page(const char* id, int lvl, QWidget* parent) : Overlay(QString::fromLatin1(id), lvl, parent) {
+        keys_.add({Qt::Key_PageDown}, QStringLiteral("next"), QStringLiteral("التالي"));
+    }
+    const KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString&) override {
+        ++turned;
+        return true;
+    }
+    int turned = 0;
+
+private:
+    KeyMap keys_;
+};
+
+/// A panel of the operator with a field and a «نعم».
+class Panel : public Overlay {
+public:
+    Panel(const char* id, int lvl, QWidget* parent) : Overlay(QString::fromLatin1(id), lvl, parent), yes(new QPushButton(QStringLiteral("نعم"), this)), field(new QLineEdit(this)) {
+        yes->setGeometry(10, 60, 100, 30);
+        field->setGeometry(10, 10, 300, 30);
+    }
+    QString exclusiveGroup() const override { return QStringLiteral("panel"); }
+    QPushButton* yes;
+    QLineEdit* field;
+};
+
+void registerScreens(FeatureHost& host) {
+    host.overlays().registerFactory(QString::fromLatin1(ids::kSettings), [](QWidget* parent) -> Overlay* { return new Panel(ids::kSettings, level::kSettings, parent); });
+    host.overlays().registerFactory(QString::fromLatin1(ids::kLibrary), [](QWidget* parent) -> Overlay* { return new Panel(ids::kLibrary, level::kLibrary, parent); });
+    host.overlays().registerFactory(QString::fromLatin1(ids::kSlideshow), [](QWidget* parent) -> Overlay* { return new Page(ids::kSlideshow, level::kSlideshow, parent); });
+    host.overlays().registerFactory(QString::fromLatin1(ids::kTracker), [](QWidget* parent) -> Overlay* { return new Page(ids::kTracker, level::kTracker, parent); });
+}
+
+}  // namespace
+
+class TestAppDesk : public QObject {
+    Q_OBJECT
+    std::unique_ptr<ShellFixture> f_;
+
+    ShellFixture& f() { return *f_; }
+    void startWith(std::vector<screens::Screen> screens) {
+        f_ = std::make_unique<ShellFixture>();
+        f().screens = std::move(screens);
+        f().start({{"test", &registerScreens}});
+    }
+    DeskWindow* desk() { return f().win().desk(); }
+    Overlay* open(const char* id) { return f().ov().open(QString::fromLatin1(id)); }
+    Overlay* find(const char* id) { return f().ov().find(QString::fromLatin1(id)); }
+    /// Not qWaitForWindowActive() nor isActiveWindow(): Qt calls a window active when the one that owns it is.
+    static void activate(QWidget* window) {
+        window->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), window);
+    }
+    static void keyTo(QWidget* window, int key) {
+        activate(window);
+        QTest::keyClick(window->windowHandle(), static_cast<Qt::Key>(key));
+    }
+
+private slots:
+    void cleanup() { f_.reset(); }
+
+    void oneScreenHasOneWindow_data() {
+        QTest::addColumn<int>("screens");
+        QTest::newRow("no list, as every other test") << 0;
+        QTest::newRow("one screen") << 1;
+        QTest::newRow("two that show the same") << 2;
+    }
+    void oneScreenHasOneWindow() {
+        QFETCH(int, screens);
+        const screens::Screen copy{"projector", kLaptop.geometry, false};
+        startWith(screens == 0 ? std::vector<screens::Screen>{} : screens == 1 ? std::vector<screens::Screen>{kLaptop} : std::vector<screens::Screen>{kLaptop, copy});
+        QVERIFY(!desk());
+        QVERIFY(!f().win().findChild<DeskWindow*>());
+        QCOMPARE(f().win().size(), QSize(1280, 720));
+        for (const char* id : {ids::kSlideshow, ids::kSettings}) QCOMPARE(open(id)->parentWidget(), &f().win());
+        QCOMPARE(f().ov().top(), find(ids::kSettings));
+        QCOMPARE(f().win().menu()->parentWidget(), &f().win());
+        QCOMPARE(f().win().toasts()->parentWidget(), &f().win());
+    }
+
+    void withTwoScreensTheWorshippersSeeOnlyTheWallADuaAndTheCounter() {
+        startWith({kLaptop, kProjector});
+        QVERIFY(desk());
+        QVERIFY(desk()->isVisible());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));
+        QCOMPARE(desk()->geometry(), QRect(0, 0, 1280, 720));
+        for (const char* id : {ids::kSlideshow, ids::kTracker}) {
+            Overlay* o = open(id);
+            QCOMPARE(o->window(), &f().win());
+            QCOMPARE(o->geometry(), f().win().rect());
+        }
+        for (const char* id : {ids::kSettings, ids::kLibrary, ids::kMenu, ids::kQuit}) {
+            Overlay* o = open(id);
+            QVERIFY2(o, id);
+            QCOMPARE(o->window(), desk());
+            QCOMPARE(o->geometry(), desk()->rect());
+            QVERIFY(o->isVisible());
+        }
+        f().win().toasts()->post({QStringLiteral("t"), ToastSpec::Kind::Info, QStringLiteral("حُفظ"), {}, {}, 0, {}, {}});
+        QCOMPARE(f().win().toasts()->window(), desk());
+        QCOMPARE(f().win().menu()->window(), desk());
+        QCOMPARE(f().win().wall()->window(), &f().win());
+        // nothing else stands on the worshippers' screen
+        for (QWidget* w : f().win().findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+            if (w->isVisible() && !w->isWindow()) QVERIFY(w == f().win().wall() || w == find(ids::kSlideshow) || w == find(ids::kTracker));
+    }
+
+    void f3WithoutAClickWorksOnEitherWindow() {   // ruling 892
+        startWith({kLaptop, kProjector});
+        keyTo(&f().win(), Qt::Key_F3);
+        QVERIFY(find(ids::kSettings));
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(desk()));   // where the keyboard is needed next
+        keyTo(desk(), Qt::Key_F3);
+        QVERIFY(!find(ids::kSettings));
+        keyTo(desk(), Qt::Key_F3);
+        QVERIFY(find(ids::kSettings));
+        keyTo(&f().win(), Qt::Key_Escape);
+        QVERIFY(!find(ids::kSettings));
+    }
+
+    void aPanelOfTheOperatorOwnsTheKeyboardWhateverStandsBeforeTheWorshippers() {
+        startWith({kLaptop, kProjector});
+        auto* settings = static_cast<Panel*>(open(ids::kSettings));
+        auto* counter = static_cast<Page*>(open(ids::kTracker));   // a phone opens it: its level is above the settings'
+        QCOMPARE(f().ov().top(), settings);
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(desk()));
+        settings->field->setFocus();
+        for (const int k : {Qt::Key_1, Qt::Key_2}) QTest::keyClick(desk()->windowHandle(), static_cast<Qt::Key>(k));
+        QCOMPARE(settings->field->text(), QStringLiteral("12"));
+        QTest::keyClick(desk()->windowHandle(), Qt::Key_Escape);
+        QVERIFY(!find(ids::kSettings));
+        QVERIFY(find(ids::kTracker));
+        keyTo(desk(), Qt::Key_PageDown);   // and the presenter turns the page from the operator's window
+        QCOMPARE(counter->turned, 1);
+        keyTo(&f().win(), Qt::Key_PageDown);
+        QCOMPARE(counter->turned, 2);
+    }
+
+    void theMenuOpensOverADuaAndLeavesThePresenterItsKeys() {
+        startWith({kLaptop, kProjector});
+        auto* dua = static_cast<Page*>(open(ids::kSlideshow));
+        keyTo(desk(), Qt::Key_F2);
+        QVERIFY(find(ids::kMenu));
+        QCOMPARE(f().ov().top(), find(ids::kMenu));
+        keyTo(desk(), Qt::Key_PageDown);
+        QCOMPARE(dua->turned, 1);
+        keyTo(desk(), Qt::Key_Escape);
+        QVERIFY(!find(ids::kMenu));
+        QVERIFY(find(ids::kSlideshow));
+        QTest::mouseClick(f().win().menu(), Qt::LeftButton);
+        QVERIFY(find(ids::kMenu));
+    }
+
+    void onOneScreenTheMenuStillDoesNotOpenOverADua() {
+        startWith({kLaptop});
+        open(ids::kSlideshow);
+        f().key(Qt::Key_F2);
+        QVERIFY(!find(ids::kMenu));
+    }
+
+    void anOpenedPanelPutsTheFocusOnItselfAndNotOnYes() {   // ruling 151
+        startWith({kLaptop, kProjector});
+        keyTo(&f().win(), Qt::Key_F3);
+        auto* settings = static_cast<Panel*>(find(ids::kSettings));
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(desk()));
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(settings));
+        QVERIFY(!settings->yes->hasFocus());
+    }
+
+    void closingTheOperatorsWindowAsksToQuit() {
+        startWith({kLaptop, kProjector});
+        QVERIFY(!desk()->close());
+        QVERIFY(desk()->isVisible());
+        QVERIFY(find(ids::kQuit));
+        QCOMPARE(find(ids::kQuit)->window(), desk());
+        QVERIFY(f().exits.empty());
+    }
+
+    void whoWatchesOneWindowHearsTheActivationOfBoth() {   // ruling 735: the time questions hold their buttons back then
+        startWith({kLaptop, kProjector});
+        struct Watcher : QObject {
+            int heard = 0;
+            bool eventFilter(QObject*, QEvent* e) override {
+                if (e->type() == QEvent::WindowActivate) ++heard;
+                return false;
+            }
+        } onWall, onDesk;
+        f().win().installEventFilter(&onWall);
+        desk()->installEventFilter(&onDesk);
+        activate(&f().win());
+        for (QWidget* window : {static_cast<QWidget*>(desk()), static_cast<QWidget*>(&f().win())}) {
+            onWall.heard = onDesk.heard = 0;
+            activate(window);
+            QVERIFY(onWall.heard >= 1);   // on this platform Qt tells the owner by itself as well
+            QVERIFY(onDesk.heard >= 1);
+        }
+        QVERIFY2(desk()->findChild<OverlayManager*>() && f().win().findChild<OverlayManager*>(), "the cards look for the manager under the window they stand in");
+    }
+};
+
+QTEST_MAIN(TestAppDesk)
+#include "test_app_desk.moc"

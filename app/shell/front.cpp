@@ -183,12 +183,13 @@ bool partOfTaskbar(HWND window) {
 }
 
 /// A window that can be seen stands over the wall. The menu of an icon beside the clock is often one, while the program's hidden window has the front.
-bool covered(HWND wall) {
+bool covered(HWND wall, HWND other) {
     RECT mine{};
     GetWindowRect(wall, &mine);
     HWND above = wall;
     for (int n = 0; n < 1000 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++n) {   // bounded: the order can change under the walk
         RECT rect{}, common{};
+        if (above == other) continue;
         if (!IsWindowVisible(above) || IsIconic(above) || (GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) continue;
         if (!GetWindowRect(above, &rect) || !IntersectRect(&common, &mine, &rect) || cloaked(above) || partOfTaskbar(above)) continue;
         return true;
@@ -198,10 +199,13 @@ bool covered(HWND wall) {
 
 /// `front` is the desktop, wholly behind the wall: it gets the front after the last window over the wall was closed (Windows 10). Only the desktop: the open
 /// Start menu can be seen and stands lower than the wall in this order (Windows 10).
-bool desktopBehind(HWND wall, HWND front) {
+bool desktopBehind(HWND wall, HWND desk, HWND front) {
     if (!hasClass(front, {L"Progman", L"WorkerW"})) return false;
     RECT mine{}, rect{}, common{};
-    if (!GetWindowRect(wall, &mine) || !GetWindowRect(front, &rect) || !IntersectRect(&common, &mine, &rect) || !EqualRect(&common, &rect)) return false;
+    if (!GetWindowRect(wall, &mine) || !GetWindowRect(front, &rect)) return false;
+    RECT second{}, both{};
+    if (desk && GetWindowRect(desk, &second) && UnionRect(&both, &mine, &second)) mine = both;   // the desktop is one window over all the screens
+    if (!IntersectRect(&common, &mine, &rect) || !EqualRect(&common, &rect)) return false;
     HWND below = wall;
     for (int n = 0; n < 1000 && (below = GetWindow(below, GW_HWNDNEXT)) != nullptr; ++n)
         if (below == front) return true;
@@ -216,15 +220,16 @@ bool showsMenu(DWORD thread) {
 
 }  // namespace
 
-Sight sight(std::uintptr_t window) {
+Sight sight(std::uintptr_t window, std::uintptr_t second) {
     const HWND wall = reinterpret_cast<HWND>(window);
+    const HWND desk = reinterpret_cast<HWND>(second);
     const HWND front = GetForegroundWindow();
     if (front == wall) return Sight::Wall;
     if (!front || IsIconic(wall) || !IsWindowEnabled(wall) || cloaked(wall)) return Sight::None;
     const DWORD thread = GetWindowThreadProcessId(front, nullptr);
     if (thread == GetCurrentThreadId()) return Sight::Wall;
-    if (IsWindowVisible(front) && !IsIconic(front) && !desktopBehind(wall, front)) return Sight::Shown;
-    return showsMenu(thread) || covered(wall) ? Sight::Shown : Sight::Hidden;
+    if (IsWindowVisible(front) && !IsIconic(front) && !desktopBehind(wall, desk, front)) return Sight::Shown;
+    return showsMenu(thread) || covered(wall, desk) || (desk && covered(desk, wall)) ? Sight::Shown : Sight::Hidden;
 }
 
 std::optional<Report> takeFront(std::uintptr_t window) {
@@ -234,7 +239,7 @@ std::optional<Report> takeFront(std::uintptr_t window) {
 
 #else
 
-Sight sight(std::uintptr_t) { return Sight::Wall; }
+Sight sight(std::uintptr_t, std::uintptr_t) { return Sight::Wall; }
 
 std::optional<Report> takeFront(std::uintptr_t) { return std::nullopt; }
 

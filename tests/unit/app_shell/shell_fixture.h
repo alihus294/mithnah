@@ -25,6 +25,7 @@ struct ShellFixture {
     QTemporaryDir dir;
     common::FakeClock clock{common::UtcMs{1760000000000LL}, 10800};
     std::vector<int> exits;
+    std::vector<shell::screens::Screen> screens;   ///< what "Windows" says of the screens (ruling 902); empty: the plain window of every other test
     std::unique_ptr<shell::AppRuntime> rt;
 
     // A test of the wall and not of a set clock: setUtc() moves the date here as time passing, so the judgement of a set clock (M-J plan 2.4) is off, as in 1.0.3.
@@ -41,6 +42,7 @@ struct ShellFixture {
         rt = std::make_unique<shell::AppRuntime>(std::move(o));
         rt->start();
         rt->window().setExitFunction([this](int code) { exits.push_back(code); });
+        if (!screens.empty()) rt->window().setScreenSource([this] { return screens; });
         rt->window().showWall(false, QSize(1280, 720));
         QVERIFY2(QTest::qWaitForWindowExposed(&rt->window()), "window not exposed");
         rt->window().activateWindow();

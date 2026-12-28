@@ -4,8 +4,11 @@
 #include <QCloseEvent>
 #include <QGuiApplication>
 #include <QPaintEvent>
+#include <QScreen>
 #include <QTimer>
+#include <QWindow>
 
+#include "shell/desk_window.h"
 #include "shell/quit_dialog.h"
 #include "shell/strings_ar.h"
 
@@ -59,13 +62,19 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
     frontTimer_.setInterval(int(front::Watch::kLookMs));
     connect(&frontTimer_, &QTimer::timeout, this, &MainWindow::lookAtFront);
+    settleTimer_.setSingleShot(true);
+    connect(&settleTimer_, &QTimer::timeout, this, &MainWindow::screensSettled);
+    screenClock_.start();
     toasts_->raise();
     menu_->show();
 }
 
 MainWindow::~MainWindow() {
     qApp->removeEventFilter(this);
+    if (desk_) disconnect(desk_, nullptr, this, nullptr);   // it goes with the children, after the members its signals reach
 }
+
+DeskWindow* MainWindow::desk() const { return screens_.desk ? desk_ : nullptr; }
 
 void MainWindow::registerDefaultBindings() {
     router_->bindToggle(Qt::Key_F1, QString::fromLatin1(ids::kHelp), QStringLiteral("المساعدة"));
@@ -99,8 +108,16 @@ void MainWindow::setWall(QWidget* wall) {
 
 std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& size) {
     std::optional<front::Report> taken;
+    fullscreen_ = fullscreen;
+    if (fullscreen && !screenSource_) watchWindowsScreens();
+    const screens::Arrangement wanted = wantedScreens();
+    if (wanted.desk) {
+        applyScreens(wanted);   // each window on its screen before the front is taken: raised, this one brings the other along
+    } else {
+        screens_ = wanted;
+    }
     if (fullscreen) {
-        showFullScreen();
+        if (!wanted.desk) showFullScreen();
         // Now, not at the first expose: Qt creates the window at the size of the screen and calls ShowWindow before showFullScreen() returns, and has then
         // asked for the front itself (activateWindow), so what Windows refused is known here. The offscreen platform has no HWND.
         if (!frontAsked_ && QGuiApplication::platformName() == QLatin1String("windows")) {
@@ -109,7 +126,7 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
             frontClock_.start();
             frontTimer_.start();   // the first looks find the wall active, or a hidden window that took the front meanwhile
         }
-    } else {
+    } else if (!wanted.desk) {
         resize(size);
         show();
     }
@@ -118,13 +135,17 @@ std::optional<front::Report> MainWindow::showWall(bool fullscreen, const QSize& 
 }
 
 void MainWindow::lookAtFront() {
-    const front::Sight sight = front::sight(winId());
-    if (sight == front::Sight::Wall && isActiveWindow()) frontTimer_.stop();
+    const DeskWindow* second = desk();
+    const front::Sight sight = front::sight(winId(), second ? second->winId() : 0);
+    if (sight == front::Sight::Wall && (isActiveWindow() || (second && QApplication::activeWindow() == second))) frontTimer_.stop();
     switch (frontWatch_.look(sight, frontClock_.elapsed())) {
     case front::Watch::Do::Nothing: break;
     case front::Watch::Do::Tell: emit frontNoted(QStringLiteral("event=wall.front held_by=shown_window")); break;
     case front::Watch::Do::Take:
-        if (const auto report = front::takeFront(winId())) emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=hidden_window"));
+        if (const auto report = front::takeFront(winId())) {
+            if (desk_ && overlays_->topOnDesk()) desk_->activateWindow();   // the operator goes on typing where he was
+            emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=hidden_window"));
+        }
         break;
     }
 }
@@ -132,7 +153,123 @@ void MainWindow::lookAtFront() {
 bool MainWindow::event(QEvent* event) {
     // The type first: children made in the constructor's own list send events here before frontAsked_ has its value.
     if (event->type() == QEvent::WindowDeactivate && frontAsked_) frontTimer_.start();
+    if (event->type() == QEvent::WindowActivate) {
+        if (relaying_) return true;
+        if (desk_) relayActivation(desk_);
+    }
     return QWidget::event(event);
+}
+
+/// The time questions hold their buttons back when their window is activated (ruling 735), and each watches the window it was opened in, or this one: with two
+/// windows, and after a card has moved from one to the other, the activation of either is told to both. Only the watchers hear it; the window itself does nothing.
+void MainWindow::relayActivation(QWidget* window) {
+    relaying_ = true;
+    QEvent activated(QEvent::WindowActivate);
+    QApplication::sendEvent(window, &activated);
+    relaying_ = false;
+}
+
+// ---- two screens (ruling 902) ----
+
+void MainWindow::watchWindowsScreens() {
+    screenSource_ = [] {
+        std::vector<screens::Screen> out;
+        const QScreen* primary = QGuiApplication::primaryScreen();
+        for (const QScreen* s : QGuiApplication::screens()) {
+            const QRect g = s->geometry();
+            out.push_back({s->name().toStdString(), {g.x(), g.y(), g.width(), g.height()}, s == primary});
+        }
+        return out;
+    };
+    // Queued: Qt says so in the middle of its own work on the list, and moves the windows of a screen that went by itself.
+    const auto noted = [this] { QMetaObject::invokeMethod(this, [this] { screensNoted(); }, Qt::QueuedConnection); };
+    const auto watch = [this, noted](QScreen* s) { connect(s, &QScreen::geometryChanged, this, noted); };
+    for (QScreen* s : QGuiApplication::screens()) watch(s);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, [watch, noted](QScreen* s) {
+        watch(s);
+        noted();
+    });
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, noted);
+    connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, noted);
+}
+
+screens::Arrangement MainWindow::wantedScreens() const { return screenSource_ ? screens::arrange(screenSource_(), false) : screens::Arrangement{}; }
+
+void MainWindow::screensNoted() {
+    const auto wait = settling_.noted(screens_, wantedScreens(), screenClock_.elapsed());
+    if (wait) settleTimer_.start(static_cast<int>(*wait));
+    else settleTimer_.stop();
+}
+
+void MainWindow::screensSettled() {
+    const qint64 now = screenClock_.elapsed();
+    if (const auto next = settling_.settled(screens_, wantedScreens(), now)) {
+        applyScreens(*next);
+        return;
+    }
+    const qint64 left = settling_.waitMs(now);   // the timer came a little early, or Windows says something else again
+    if (left >= 0) settleTimer_.start(static_cast<int>(left) + 1);
+}
+
+void MainWindow::applyScreens(const screens::Arrangement& next) {
+    if (next == screens_ || next.wall == screens::Rect{}) return;   // no screen at all (Windows says so for a moment): everything stays
+    const bool two = next.desk.has_value(), hadTwo = screens_.desk.has_value();
+    screens_ = next;
+    placeWindow(this, next.wall);
+    if (two) openDesk(*next.desk);
+    else if (hadTwo) closeDesk();
+    if (two || hadTwo) emit frontNoted(QStringLiteral("event=screens windows=%1 wall=%2x%3").arg(two ? 2 : 1).arg(next.wall.width).arg(next.wall.height));
+    emit screensChanged();
+}
+
+void MainWindow::openDesk(const screens::Rect& place) {
+    if (!desk_) {
+        desk_ = new DeskWindow(theme_, [this] { return allowClose_ || qGuiApp->isSavingSession(); }, this);
+        connect(desk_, &DeskWindow::resized, this, &MainWindow::relayoutAll);
+        connect(desk_, &DeskWindow::closeAsked, this, &MainWindow::requestQuit);
+        connect(desk_, &DeskWindow::activeChanged, this, [this](bool active) {
+            if (relaying_) return;
+            if (active) relayActivation(this);
+            else if (frontAsked_) frontTimer_.start();
+        });
+        // the cards of the settings look for the manager under the window they stand in (settings/time_confirm.cpp); from this window it is found through the desk
+        overlays_->setParent(desk_);
+    }
+    placeWindow(desk_, place);
+    menu_->moveTo(desk_, true);
+    overlays_->setDesk(desk_);
+    toasts_->moveTo(desk_);
+    toasts_->raise();
+    router_->setDesk(desk_);
+    if (!desk_->focusWidget()) desk_->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::closeDesk() {
+    const bool active = QApplication::activeWindow() == desk_;
+    router_->setDesk(nullptr);
+    menu_->moveTo(this, false);
+    overlays_->setDesk(nullptr);
+    toasts_->moveTo(this);
+    toasts_->raise();
+    if (active) activateWindow();   // before the other one hides: Windows would give the front to any window
+    desk_->hide();
+}
+
+void MainWindow::placeWindow(QWidget* window, const screens::Rect& place) {
+    const QRect at(place.x, place.y, place.width, place.height);
+    if (!fullscreen_) {
+        window->setGeometry(at);
+        window->show();
+        return;
+    }
+    if (window->isVisible() && window->isFullScreen() && window->geometry() == at) return;
+    // Full screen is the screen Qt believes the window to be on: said first, and entered anew there. Windows itself moved the window only if its old screen went.
+    if (window->isFullScreen()) window->setWindowState(window->windowState() & ~Qt::WindowFullScreen);
+    window->setGeometry(at);
+    window->winId();   // makes windowHandle()
+    for (QScreen* s : QGuiApplication::screens())
+        if (s->geometry() == at) window->windowHandle()->setScreen(s);
+    window->showFullScreen();
 }
 
 void MainWindow::relayoutAll() {

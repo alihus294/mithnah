@@ -13,7 +13,8 @@
 // A key nobody consumes goes on to Qt as usual (Tab focus changes). Focus that sits in a layer below the top overlay is ignored, so a
 // field of a covered overlay cannot own the keyboard.
 //
-// The router only looks at key presses sent to the window it was given (and its children). Global bindings are data (KeyBinding), so the
+// The router only looks at key presses sent to the window it was given (and its children), and to the operator's window while there are two screens
+// (ruling 902): whichever of the two is active, F3 opens the settings and the presenter's keys turn the page. Global bindings are data (KeyBinding), so the
 // help screen is generated from globalBindings() and Overlay::keyMap() and cannot disagree with the code.
 #pragma once
 
@@ -34,6 +35,9 @@ public:
 
     /// Starts filtering (QApplication-wide filter; keys of other windows are ignored).
     void install();
+
+    /// The operator's window (shell/desk_window.h); null: none.
+    void setDesk(QWidget* desk) { desk_ = desk; }
 
     /// Binds a global key to an action. `binding.action` is the id (for "toggle:<overlayId>" bindings see bindToggle()).
     void bindGlobal(const KeyBinding& binding, std::function<void()> action);
@@ -64,6 +68,7 @@ private:
 
     OverlayManager* overlays_;
     QWidget* window_;
+    QWidget* desk_ = nullptr;
     std::vector<Global> globals_;
     QVector<KeyBinding> globalBindings_;
     std::function<bool(QKeyEvent*)> base_;

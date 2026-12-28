@@ -122,7 +122,7 @@ FloatingMenu::FloatingMenu(OverlayManager* overlays, theme::ThemeController* the
     connect(theme_, &theme::ThemeController::changed, this, [this] { relayout(); update(); });
 }
 
-QColor FloatingMenu::labelColor() const { return labelColor_.isValid() ? labelColor_ : theme_->palette().textSecondary; }
+QColor FloatingMenu::labelColor() const { return !onDesk_ && labelColor_.isValid() ? labelColor_ : theme_->palette().textSecondary; }
 
 void FloatingMenu::setLabelColor(const QColor& color) {
     if (color == labelColor_) return;
@@ -148,7 +148,7 @@ void FloatingMenu::toggleFromKeyboard() {
         overlays_->close(menu);
         return;
     }
-    if (overlays_->count() == 0) {
+    if (overlays_->count() == 0 || (overlays_->desk() && !overlays_->topOnDesk())) {
         overlays_->open(menu);
     }
 }
@@ -180,6 +180,14 @@ void paintMenuLabel(QPainter* p, const QRectF& rect, const QColor& color, double
 void FloatingMenu::relayout() {
     if (!parentWidget()) return;
     setGeometry(menuPillRect(parentWidget()->size()));
+}
+
+void FloatingMenu::moveTo(QWidget* window, bool onDesk) {
+    onDesk_ = onDesk;
+    if (window == parentWidget()) return;
+    setParent(window);
+    relayout();
+    show();
 }
 
 void FloatingMenu::paintEvent(QPaintEvent*) {

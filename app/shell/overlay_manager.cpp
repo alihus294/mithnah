@@ -51,7 +51,7 @@ qint64 OverlayManager::idleTimeoutFor(const Overlay* o) const {
     if (own >= 0) return own;
     const QString id = o->overlayId();
     if (id == QLatin1String(ids::kMenu) || id == QLatin1String(ids::kOnboarding)) return 0;   // the menu fades by itself; the first-run flow is not a panel
-    if (id == QLatin1String(ids::kSlideshow) || id == QLatin1String(ids::kTracker)) return policy_.wallContentMs;
+    if (forTheWorshippers(id)) return policy_.wallContentMs;
     return policy_.panelMs;
 }
 
@@ -142,7 +142,7 @@ Overlay* OverlayManager::open(const QString& id) {
     if (Overlay* existing = find(id)) return existing;
     auto f = factories_.find(id);
     if (f == factories_.end()) return nullptr;
-    Overlay* overlay = f->second(host_);
+    Overlay* overlay = f->second(hostFor(id));
     return overlay ? open(overlay) : nullptr;
 }
 
@@ -167,8 +167,9 @@ Overlay* OverlayManager::open(Overlay* overlay) {
             remove(o.data());
         }
     }
-    overlay->setParent(host_);
-    overlay->setGeometry(host_->rect());
+    QWidget* host = hostFor(overlay->overlayId());
+    overlay->setParent(host);
+    overlay->setGeometry(host->rect());
     connect(overlay, &Overlay::closeRequested, this, [this, id = overlay->overlayId()] { close(id); });
     stack_.push_back({overlay, nextSeq_++, nowMs(), 0});
     overlay->aboutToOpen();
@@ -221,7 +222,9 @@ void OverlayManager::remove(Overlay* overlay) {
 }
 
 void OverlayManager::sortAndRaise() {
-    std::stable_sort(stack_.begin(), stack_.end(), [](const Entry& a, const Entry& b) {
+    const auto onDesk = [this](const Entry& e) { return desk_ && e.overlay && e.overlay->parentWidget() == desk_; };
+    std::stable_sort(stack_.begin(), stack_.end(), [&onDesk](const Entry& a, const Entry& b) {
+        if (onDesk(a) != onDesk(b)) return onDesk(b);
         const int la = a.overlay ? a.overlay->level() : 0, lb = b.overlay ? b.overlay->level() : 0;
         return la != lb ? la < lb : a.seq < b.seq;
     });
@@ -230,6 +233,10 @@ void OverlayManager::sortAndRaise() {
 }
 
 void OverlayManager::giveFocusToTop() {
+    if (desk_) {
+        giveFocusOnTwoScreens();
+        return;
+    }
     Overlay* t = top();
     QWidget* focus = QApplication::focusWidget();
     if (!t) {
@@ -242,9 +249,66 @@ void OverlayManager::giveFocusToTop() {
     t->setFocus(Qt::OtherFocusReason);
 }
 
+void OverlayManager::giveFocusOnTwoScreens() {
+    // Each window remembers its own focus: the one QApplication names may be in the other window, or in none.
+    Overlay* onDesk = topOnDesk();
+    const auto give = [](QWidget* window, Overlay* t) {
+        QWidget* focus = window->focusWidget();
+        QWidget* want = t ? static_cast<QWidget*>(t) : window;
+        if (focus && (focus == want || (t && t->isAncestorOf(focus)))) return;   // the overlay already placed focus on one of its controls
+        want->setFocus(Qt::OtherFocusReason);
+    };
+    give(host_, topOnWall());
+    give(desk_, onDesk);   // before the activation: a window that is activated without a focus gives it to its first control, which may be a «نعم» (ruling 151)
+    // The router takes keys from both windows, but only the active one types into a field. Never from another program: then nobody of ours is active.
+    // (Not isActiveWindow(): Qt calls a window active when the one that owns it is.)
+    if (onDesk && QApplication::activeWindow() && QApplication::activeWindow() != desk_) desk_->activateWindow();
+}
+
 void OverlayManager::relayout() {
     for (const Entry& e : stack_)
-        if (e.overlay) e.overlay->setGeometry(host_->rect());
+        if (e.overlay) e.overlay->setGeometry(e.overlay->parentWidget()->rect());
+}
+
+// ---- two screens (ruling 902) ----
+
+bool OverlayManager::forTheWorshippers(const QString& id) { return id == QLatin1String(ids::kSlideshow) || id == QLatin1String(ids::kTracker); }
+
+Overlay* OverlayManager::topOnDesk() const {
+    if (!desk_) return nullptr;
+    Overlay* t = top();
+    return t && t->parentWidget() == desk_ ? t : nullptr;
+}
+
+Overlay* OverlayManager::topOnWall() const {
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it)
+        if (it->overlay && forTheWorshippers(it->overlay->overlayId())) return it->overlay.data();
+    return nullptr;
+}
+
+Overlay* OverlayManager::underMenu() const {
+    const Overlay* t = topOnDesk();
+    return t && t->overlayId() == QLatin1String(ids::kMenu) ? topOnWall() : nullptr;
+}
+
+void OverlayManager::setDesk(QWidget* desk) {
+    if (desk == desk_) return;
+    if (!desk && topOnWall()) forceClose(QString::fromLatin1(ids::kMenu));   // on one screen its list never stands with a dua
+    desk_ = desk;
+    for (const Entry& e : stack_) {   // from the bottom: the top one places its focus last
+        if (!e.overlay) continue;
+        Overlay* overlay = e.overlay.data();
+        QWidget* host = hostFor(overlay->overlayId());
+        if (overlay->parentWidget() == host) continue;
+        QPointer<QWidget> focus = overlay->window()->focusWidget();
+        if (focus && !overlay->isAncestorOf(focus)) focus.clear();
+        overlay->setParent(host);
+        overlay->setGeometry(host->rect());
+        overlay->show();
+        if (focus) focus->setFocus(Qt::OtherFocusReason);
+    }
+    sortAndRaise();
+    giveFocusToTop();
 }
 
 }  // namespace mithnah::shell

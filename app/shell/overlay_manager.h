@@ -13,6 +13,9 @@
 // An unfinished PIN entry goes with its overlay. One timer, set to the earliest deadline and re-set when it wakes (input only moves a time stamp,
 // so there is no per-event timer work). Never while Overlay::idleCloseBlocked() or the global blocker (a Windows consent prompt, the place
 // confirmation: installed by the integration) says no; then, or when requestClose() refuses, the overlay is asked again a minute later.
+//
+// Two screens (ruling 902): while there is a desk (setDesk) a dua and the counter live in the host, before the worshippers, and every other overlay in the desk,
+// before the operator. It stays one stack with one keyboard owner: what is open on the desk is above what is on the wall, whatever the levels say.
 #pragma once
 
 #include <QObject>
@@ -62,8 +65,20 @@ public:
     /// Ids from the bottom of the stack to the top.
     QStringList openIds() const;
 
-    /// Sizes every overlay to the host rectangle (the window calls it on resize).
+    /// Sizes every overlay to the rectangle of its host (the windows call it on resize).
     void relayout();
+
+    /// ---- two screens (ruling 902) ----
+    /// The operator's window, or null when there is one screen and everything is in the host. What is open moves to its place as it is: nothing is closed and
+    /// nothing typed is lost, except the menu's list where it would end under a dua.
+    void setDesk(QWidget* desk);
+    QWidget* desk() const { return desk_; }
+    /// The top overlay of the desk; null: none, or no desk.
+    Overlay* topOnDesk() const;
+    /// The top overlay of the worshippers' screen while there is a desk; without one, of those that would stay there.
+    Overlay* topOnWall() const;
+    /// The dua or the counter under the menu's list on the desk: it gets the keys the list has no use for, or a presenter remote would be dead while the list stands open.
+    Overlay* underMenu() const;
 
     /// ---- idle close (ruling 146) ----
     struct IdlePolicy {
@@ -108,10 +123,14 @@ private:
     void sortAndRaise();
     void remove(Overlay* overlay);
     void giveFocusToTop();
+    void giveFocusOnTwoScreens();
+    static bool forTheWorshippers(const QString& id);
+    QWidget* hostFor(const QString& id) const { return desk_ && !forTheWorshippers(id) ? desk_ : host_; }
     std::vector<Entry>::iterator findEntry(const QString& id);
     std::vector<Entry>::const_iterator findEntry(const QString& id) const;
 
     QWidget* host_;
+    QWidget* desk_ = nullptr;
     std::vector<Entry> stack_;   ///< sorted bottom -> top
     std::map<QString, Factory> factories_;
     quint64 nextSeq_ = 1;

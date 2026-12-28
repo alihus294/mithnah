@@ -84,8 +84,9 @@ private:
     std::optional<std::int64_t> wallSinceMs_;
 };
 
-/// For the wall's window (an HWND) in the calling thread, the main thread. Sight::Wall on other platforms.
-Sight sight(std::uintptr_t window);
+/// For the wall's window (an HWND) in the calling thread, the main thread. Sight::Wall on other platforms. `desk`: the operator's window on the other screen
+/// (ruling 902), 0 for none. A window that stands over it counts as one over the wall, and the desktop is behind the two together.
+Sight sight(std::uintptr_t window, std::uintptr_t desk = 0);
 
 /// takeFrontOnce() for this window (an HWND) of the calling thread, the main thread. Nothing on other platforms.
 std::optional<Report> takeFront(std::uintptr_t window);

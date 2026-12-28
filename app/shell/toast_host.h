@@ -44,6 +44,8 @@ public:
     int remainingMs() const;
     /// Recomputes size and place from the parent's rectangle (the window calls it on resize).
     void relayout();
+    /// The operator's window when there are two screens, the main one otherwise (ruling 902); what is shown goes along with the time it has left.
+    void moveTo(QWidget* window);
     /// A screen with something to read at the right of the window (the settings' list of sections) keeps the message off that many pixels while it is open.
     void setRightInset(int px);
     /// The design size the line of whom to call is drawn at now: 48, less only where the message would be taller than two thirds of the window.

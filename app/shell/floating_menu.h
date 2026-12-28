@@ -78,10 +78,12 @@ public:
     /// Registers the "menu" overlay factory (entries filtered at open time) and closes the menu when another overlay opens.
     void attach();
     void relayout();
-    /// The label's colour: the wall sets the one that reads on its plate; until then the theme's secondary text.
+    /// The operator's window when there are two screens, the main one otherwise (ruling 902): the worshippers' screen then has no word on it that is pressed.
+    void moveTo(QWidget* window, bool onDesk);
+    /// The label's colour: the wall sets the one that reads on its plate; until then, and on the operator's window, the theme's secondary text.
     void setLabelColor(const QColor& color);
     QColor labelColor() const;
-    /// F2: opens the menu when nothing else is open, closes it when it is the open one (a panel in front keeps the key to itself).
+    /// F2: opens the menu when nothing else is open (on two screens: nothing else on the operator's), closes it when it is the open one (a panel in front keeps the key to itself).
     void toggleFromKeyboard();
 
 protected:
@@ -92,6 +94,7 @@ private:
     OverlayManager* overlays_;
     theme::ThemeController* theme_;
     QColor labelColor_;
+    bool onDesk_ = false;
 };
 
 }  // namespace mithnah::shell

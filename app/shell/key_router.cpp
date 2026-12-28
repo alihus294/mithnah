@@ -68,7 +68,8 @@ bool KeyRouter::eventFilter(QObject* watched, QEvent* event) {
     QWidget* target = focus ? focus : QApplication::activeWindow();
     if (!target) target = window_;
     if (w != target) return false;
-    if (window_ && target != window_ && !window_->isAncestorOf(target)) return false;
+    const auto in = [target](const QWidget* window) { return target == window || window->isAncestorOf(target); };
+    if (window_ && !in(window_) && !(desk_ && in(desk_))) return false;
     return route(static_cast<QKeyEvent*>(event), focus);
 }
 
@@ -102,7 +103,11 @@ bool KeyRouter::route(QKeyEvent* ev, QWidget* focus) {
             default: break;
         }
     }
-    if (top) return top->handleKey(ev);                                     // 7
+    if (top) {                                                              // 7
+        if (top->handleKey(ev)) return true;
+        Overlay* under = overlays_->underMenu();
+        return under && under->handleKey(ev);
+    }
     return base_ ? base_(ev) : false;
 }
 

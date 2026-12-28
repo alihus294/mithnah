@@ -97,6 +97,19 @@ void ToastHost::dismissCurrent() {
 
 void ToastHost::relayout() { layoutToast(); }
 
+void ToastHost::moveTo(QWidget* window) {
+    if (window == parentWidget()) return;
+    setParent(window);   // hides it
+    if (hovering_) {     // the pointer stayed on the other screen
+        hovering_ = false;
+        startTimer();
+    }
+    if (!current_) return;
+    layoutToast();
+    QWidget::show();
+    raise();
+}
+
 void ToastHost::setRightInset(int px) {
     if (px == rightInset_) return;
     rightInset_ = px;

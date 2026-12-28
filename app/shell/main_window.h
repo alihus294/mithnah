@@ -6,6 +6,10 @@
 // quit) never closes. It opens the quit dialog (QuitDialog: confirm, or PIN when one is set). Only quitNow() ends the process: the
 // dialog calls it after a granted PIN, and the launcher's quit request (Phase 7, MITHNAH_QUIT_EVENT: no PIN, exit 0) and its update/restart
 // exit codes (75/76) call it directly. A Windows logoff/shutdown (QGuiApplication::isSavingSession) is not blocked.
+//
+// Two screens (ruling 902, shell/screens.h): when Windows extends the desktop to a projector this window goes to the worshippers' screen with the wall, a dua and
+// the counter, and a second one (shell/desk_window.h) on the operator's screen takes everything else. The screens are read before the first show; a change
+// counts after it has stood still for two seconds. With one screen, or two that show the same, there is this window alone, as always.
 #pragma once
 
 #include <QElapsedTimer>
@@ -14,6 +18,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include "security/secrets_store.h"
 #include "shell/error_presenter.h"
@@ -22,10 +27,13 @@
 #include "shell/idle_monitor.h"
 #include "shell/key_router.h"
 #include "shell/overlay_manager.h"
+#include "shell/screens.h"
 #include "shell/toast_host.h"
 #include "theme/theme_controller.h"
 
 namespace mithnah::shell {
+
+class DeskWindow;
 
 class MainWindow : public QWidget {
     Q_OBJECT
@@ -48,6 +56,14 @@ public:
     /// (shell/front.h) and returns how; nothing otherwise.
     std::optional<front::Report> showWall(bool fullscreen, const QSize& size);
 
+    /// ---- two screens (ruling 902) ----
+    /// The operator's window while there are two screens; null otherwise.
+    DeskWindow* desk() const;
+    /// Where the list of screens comes from: Windows in the full screen run; a list of their own in tests, set before showWall().
+    void setScreenSource(std::function<std::vector<screens::Screen>()> source) { screenSource_ = std::move(source); }
+    /// The source may say something else now (Windows' signals call it): it counts once it has stood still for screens::Settling::kSettleMs.
+    void screensNoted();
+
     /// What a close request does: opens the quit dialog.
     void requestQuit();
     /// Ends the application with `exitCode` without asking anything (a granted PIN, the launcher's quit event, update/restart codes).
@@ -69,7 +85,10 @@ signals:
     void firstPaint();
     /// quitNow() was called (before the event loop exits): flush what must be flushed.
     void quitRequested(int exitCode);
-    /// For the log: a window nobody can see had the front of the running wall and the wall asked for it back, or a window that is shown keeps it.
+    /// Two windows became one, one became two, or they went to other screens.
+    void screensChanged();
+    /// For the log: a window nobody can see had the front of the running wall and the wall asked for it back, or a window that is shown keeps it; and
+    /// the screens the wall went to while there are two.
     void frontNoted(const QString& line);
 
 protected:
@@ -83,6 +102,14 @@ private:
     void relayoutAll();
     void registerDefaultBindings();
     void lookAtFront();
+    void watchWindowsScreens();
+    screens::Arrangement wantedScreens() const;
+    void screensSettled();
+    void applyScreens(const screens::Arrangement& next);
+    void openDesk(const screens::Rect& place);
+    void closeDesk();
+    void placeWindow(QWidget* window, const screens::Rect& place);
+    void relayActivation(QWidget* window);
 
     theme::ThemeController* theme_;
     security::SecretsStore* secrets_;
@@ -100,6 +127,14 @@ private:
     front::Watch frontWatch_;
     QTimer frontTimer_;            // runs only while the wall is not the active window
     QElapsedTimer frontClock_;
+    DeskWindow* desk_ = nullptr;   ///< made at the first projector, hidden when there is none
+    bool fullscreen_ = false;
+    bool relaying_ = false;
+    std::function<std::vector<screens::Screen>()> screenSource_;
+    screens::Arrangement screens_;
+    screens::Settling settling_;
+    QTimer settleTimer_;
+    QElapsedTimer screenClock_;
     std::function<void(int)> exit_;
     std::function<QString()> quitSupportContact_;
 };
