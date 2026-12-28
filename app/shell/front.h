@@ -81,6 +81,27 @@ private:
     std::int64_t sinceMs_ = 0;
 };
 
+/// When a screen comes, Windows makes a taskbar for it and can give the front to that taskbar itself; the program's own request is then refused, the bar stays over the
+/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after the screens changed the front is taken from the
+/// taskbar and the desktop, and from nothing else: a window that a person opened, the Start menu and Windows' own Project pane keep it.
+class AfterScreens {
+public:
+    static constexpr std::int64_t kForMs = 20 * 1000;
+    static constexpr int kTries = 3;   ///< a person who clicks the bar again and again is not fought
+
+    void begin(std::int64_t nowMs) {
+        sinceMs_ = nowMs;
+        tries_ = 0;
+    }
+    bool waiting() const { return sinceMs_.has_value(); }
+    /// One look a second. The result of a request that was made; none: there was nothing to take.
+    std::optional<Report> look(Calls& calls, std::int64_t nowMs);
+
+private:
+    std::optional<std::int64_t> sinceMs_;
+    int tries_ = 0;
+};
+
 /// "event=wall.front way=attached": names only, nothing about the other window.
 std::string logLine(const Report& report);
 
@@ -122,5 +143,8 @@ std::optional<Report> takeFront(std::uintptr_t window, std::uintptr_t* silent = 
 
 /// SlowStart::tryAgain() for this window; `silent` as takeFront() gave it, `desk` as in sight().
 std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std::uintptr_t desk, std::uintptr_t silent, std::int64_t nowMs);
+
+/// AfterScreens::look() for this window; `desk` as in sight().
+std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::uintptr_t desk, std::int64_t nowMs);
 
 }  // namespace mithnah::shell::front

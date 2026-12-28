@@ -177,9 +177,51 @@ void slowStartCases() {
     }
 }
 
+// The screens changed; then one look a second. The letters are those of slowStart(), and P: Windows' Project pane, a window of another kind. `want`: '1' where the
+// front was asked for.
+void afterScreens(const std::string& fronts, const std::string& want, const std::string& name, bool given = true) {
+    AfterScreens after;
+    after.begin(0);
+    std::string got, order;
+    for (std::size_t n = 0; n < fronts.size(); ++n) {
+        const char c = fronts[n];
+        FakeCalls calls;
+        calls.front = c == 'W' ? Again::Wall : c == 'N' ? Again::Nobody : c == 'P' ? Again::Other : Again::Same;
+        calls.answers = c != 's';
+        calls.opened = c == 'O';
+        calls.given = given;
+        const auto report = after.look(calls, static_cast<std::int64_t>(n + 1) * Watch::kLookMs);
+        got += report ? '1' : '.';
+        if (report) {
+            ::equal(logLine(*report), given ? "event=wall.front way=attached" : "event=wall.front way=raised obstacle=not_given", name + ", the log line");
+            order = calls.order;
+            ::equal(order, "answers top notop attach ask detach ", name + ", the order");
+        } else {
+            ::equal(calls.order == "" || calls.order == "answers " ? "left" : calls.order, "left", name + ", nothing raised");
+        }
+    }
+    equal(got, want, name);
+}
+
+void afterScreensCases() {
+    afterScreens("WWWSWW", "...1..", "the new taskbar gets the front some seconds after the screens: the wall had it before");
+    afterScreens("S", "1", "it has it at the first look");
+    afterScreens("PPPS", "...1", "the Project pane keeps the front, and the taskbar it leaves behind does not");
+    afterScreens("NNS", "..1", "no window for a moment");
+    afterScreens("ssS", "..1", "it is busy, then answers");
+    afterScreens("OW", "..", "a person opened a window while the bar was waited for");
+    afterScreens("SWSWSWSW", "1.1.1...", "three times at most");
+    afterScreens("SSSSS", "111..", "refused: three requests, no more", false);
+    afterScreens(std::string(19, 'W') + "SS", std::string(21, '.'), "twenty seconds, no longer");
+    AfterScreens never;
+    FakeCalls calls;
+    ::equal(never.look(calls, 1000) || never.waiting() || !calls.order.empty() ? "asked" : "left", "left", "the screens did not change");
+}
+
 }  // namespace
 
 int main() {
+    afterScreensCases();
     watchCases();
     slowStartCases();
     for (const auto& c : kCases) {

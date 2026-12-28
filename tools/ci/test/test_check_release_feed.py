@@ -321,7 +321,7 @@ class VersionLine(unittest.TestCase):
         with open(os.path.join(REPO, "CMakeLists.txt"), encoding="utf-8") as f:
             text = f.read()
         lines = [l for l in text.splitlines() if re.match(r"^project\(Mithnah VERSION ", l)]
-        self.assertEqual(lines, ["project(Mithnah VERSION 1.0.13 LANGUAGES C CXX)"])
+        self.assertEqual(lines, ["project(Mithnah VERSION 1.0.14 LANGUAGES C CXX)"])
         with open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             self.assertIn("project(Mithnah VERSION", f.read())
         with open(os.path.join(REPO, "tools", "ci", "build_installer.ps1"), encoding="utf-8") as f:

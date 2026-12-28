@@ -152,6 +152,7 @@ private:
     bool frontAsked_ = false;
     front::Watch frontWatch_;
     front::SlowStart slowStart_;
+    front::AfterScreens afterScreens_;
     std::uintptr_t silentWindow_ = 0;   // did not answer the start's request for the front
     QTimer frontTimer_;            // runs only while the wall is not the active window
     QElapsedTimer frontClock_;

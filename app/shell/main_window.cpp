@@ -145,8 +145,14 @@ void MainWindow::lookAtFront() {
         }
         return;
     }
+    if (afterScreens_.waiting()) {   // before Watch, for the same reason
+        if (const auto report = front::takeFrontAfterScreens(afterScreens_, winId(), second ? second->winId() : 0, screenClock_.elapsed())) {
+            if (report->way == front::Way::Attached && desk_ && overlays_->topOnDesk()) desk_->activateWindow();   // the operator goes on typing where he was
+            emit frontNoted(QString::fromStdString(front::logLine(*report)) + QStringLiteral(" from=screens"));
+        }
+    }
     const front::Sight sight = front::sight(winId(), second ? second->winId() : 0);
-    if (sight == front::Sight::Wall && (isActiveWindow() || (second && QApplication::activeWindow() == second))) frontTimer_.stop();
+    if (!afterScreens_.waiting() && sight == front::Sight::Wall && (isActiveWindow() || (second && QApplication::activeWindow() == second))) frontTimer_.stop();
     switch (frontWatch_.look(sight, frontClock_.elapsed())) {
     case front::Watch::Do::Nothing: break;
     case front::Watch::Do::Tell: emit frontNoted(QStringLiteral("event=wall.front held_by=shown_window")); break;
@@ -254,6 +260,10 @@ void MainWindow::applyScreens(const screens::Arrangement& next) {
         else if (hadTwo) closeDesk();
     }
     if (two && active && overlays_->topOnDesk()) desk_->activateWindow();   // full screen took the keyboard: the operator goes on typing where he was
+    if (fullscreen_ && (two || hadTwo)) {
+        afterScreens_.begin(screenClock_.elapsed());
+        if (frontAsked_) frontTimer_.start();   // at the start showWall() starts it
+    }
     if (two || hadTwo) emit frontNoted(QStringLiteral("event=screens windows=%1 wall=%2x%3").arg(two ? 2 : 1).arg(next.wall.width).arg(next.wall.height));
     emit screensChanged();
 }

@@ -42,6 +42,19 @@ Order raise(Calls& calls) {
     return !raised ? Order::NotRaised : lowered ? Order::Raised : Order::StillTopmost;
 }
 
+/// From a window that has just answered.
+Report raiseAndAsk(Calls& calls) {
+    const Order order = raise(calls);
+    const Way refused = order != Order::NotRaised ? Way::Raised : Way::Failed;
+    {
+        const Attached attached(calls);
+        if (!attached) return {refused, Obstacle::AttachRefused, order};
+        calls.ask();
+    }
+    if (calls.holder() == Holder::Wall) return {Way::Attached, Obstacle::None, order};
+    return {refused, Obstacle::NotGiven, order};
+}
+
 }  // namespace
 
 Report takeFrontOnce(Calls& calls) {
@@ -85,17 +98,22 @@ std::optional<Report> SlowStart::tryAgain(Calls& calls, std::int64_t nowMs) {
     if (front == Again::Other) return end(Way::Raised, Obstacle::OtherWindow, Order::Raised);
     // Looked at once more after the answer: a window that a person opened while it was waited for keeps the front.
     if (front == Again::Same && calls.holderAnswers() && calls.sameHolder()) {
-        const Order order = raise(calls);
-        {
-            const Attached attached(calls);
-            if (!attached) return end(order != Order::NotRaised ? Way::Raised : Way::Failed, Obstacle::AttachRefused, order);
-            calls.ask();
-        }
-        if (calls.holder() == Holder::Wall) return end(Way::Attached, Obstacle::None, order);
-        return end(order != Order::NotRaised ? Way::Raised : Way::Failed, Obstacle::NotGiven, order);
+        waiting_ = false;
+        return raiseAndAsk(calls);
     }
     if (nowMs - sinceMs_ >= kForMs) return end(Way::Raised, Obstacle::NoAnswer, Order::Raised);
     return std::nullopt;
+}
+
+std::optional<Report> AfterScreens::look(Calls& calls, std::int64_t nowMs) {
+    if (!sinceMs_) return std::nullopt;
+    if (nowMs - *sinceMs_ >= kForMs || tries_ >= kTries) {
+        sinceMs_.reset();
+        return std::nullopt;
+    }
+    if (calls.again() != Again::Same || !calls.holderAnswers() || !calls.sameHolder()) return std::nullopt;
+    ++tries_;
+    return raiseAndAsk(calls);
 }
 
 Watch::Do Watch::look(Sight sight, std::int64_t nowMs) {
@@ -289,6 +307,11 @@ std::optional<Report> takeFrontAgain(SlowStart& slow, std::uintptr_t window, std
     return slow.tryAgain(calls, nowMs);
 }
 
+std::optional<Report> takeFrontAfterScreens(AfterScreens& after, std::uintptr_t window, std::uintptr_t desk, std::int64_t nowMs) {
+    WindowsCalls calls(reinterpret_cast<HWND>(window), reinterpret_cast<HWND>(desk));
+    return after.look(calls, nowMs);
+}
+
 #else
 
 Sight sight(std::uintptr_t, std::uintptr_t) { return Sight::Wall; }
@@ -296,6 +319,8 @@ Sight sight(std::uintptr_t, std::uintptr_t) { return Sight::Wall; }
 std::optional<Report> takeFront(std::uintptr_t, std::uintptr_t*) { return std::nullopt; }
 
 std::optional<Report> takeFrontAgain(SlowStart&, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::int64_t) { return std::nullopt; }
+
+std::optional<Report> takeFrontAfterScreens(AfterScreens&, std::uintptr_t, std::uintptr_t, std::int64_t) { return std::nullopt; }
 
 #endif
 
