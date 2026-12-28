@@ -74,10 +74,10 @@ public:
     void setScreenChoice(ScreenChoice choice) { screenChoice_ = std::move(choice); }
     /// How many screens Windows shows its desktop on now, before anything has settled; 1 where nobody says.
     int desktopScreens() const { return screenSource_ ? static_cast<int>(screenSource_().size()) : 1; }
-    /// The usual order again, kept for the next start; for a projector that is set up anew.
-    void forgetSwap();
     /// The operator has a window of his own.
     bool twoScreens() const { return screens_.desk.has_value(); }
+    /// Where the worshippers' window stands on the desktop.
+    QPoint wallCorner() const { return {screens_.wall.x, screens_.wall.y}; }
     bool screensSwapped() const { return swapped_.value_or(false); }
     /// The two windows change places at once. Nothing happens while there is one. A failure says that the choice could not be kept for the next start: the
     /// screens are turned round all the same, for the worshippers are waiting before them.

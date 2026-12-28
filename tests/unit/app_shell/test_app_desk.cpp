@@ -4,6 +4,9 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QThread>
+
+#include <atomic>
 
 #include "shell/desk_window.h"
 #include "shell/floating_menu.h"
@@ -96,12 +99,14 @@ class TestAppDesk : public QObject {
     // the one button of the projector
     struct FakeWindows {
         int connected = 2, extended = 0, chooser = 0;
+        std::optional<QPoint> laptop = QPoint(0, 0);
         std::function<bool()> extend = [] { return true; };
     };
     ProjectorSetup* projector(FakeWindows* w) {
         ProjectorBackend b;
         b.connected = [w] { return w->connected; };
         b.extend = [w] { ++w->extended; return w->extend(); };
+        b.laptop = [w] { return w->laptop; };
         b.openChooser = [w] { ++w->chooser; return true; };
         auto* p = new ProjectorSetup(&f().win(), b, nullptr, &f().win());
         f().win().menu()->setFirst([p] { return p->label(); }, [p] { p->press(); });
@@ -338,7 +343,7 @@ private slots:
 
     void onePressMakesTheProjectorAScreenOfItsOwnAndTheNextTurnsThemRound() {
         startWith({kLaptop});
-        bool kept = true;   // from another time
+        bool kept = true;   // from a time when the projector was the first screen of Windows; now that would put the wall on the laptop
         f().win().setScreenChoice({[&kept] { return kept; }, [&kept](bool s) { kept = s; return common::Status::success(); }});
         FakeWindows w;
         ProjectorSetup* p = projector(&w);
@@ -356,7 +361,7 @@ private slots:
         f().win().screensNoted();
         QTRY_VERIFY_WITH_TIMEOUT(!p->working(), 5000);
         QVERIFY(desk());
-        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));   // the usual order, whatever was kept
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));   // the laptop is the operator's, whatever was kept
         QVERIFY(!kept);
         QCOMPARE(said(), strings::projectorDone());
         QCOMPARE(f().win().toasts()->window(), desk());
@@ -369,6 +374,48 @@ private slots:
         QVERIFY(kept);
         QCOMPARE(said(), strings::projectorSwapped());
         QCOMPARE(w.extended, 1);   // Windows is not touched while it shows two screens
+    }
+
+    void withTwoOutsideScreensTheMessageNamesTheWayToTurnThemRound() {
+        startWith({kLaptop});
+        FakeWindows w;
+        w.laptop.reset();
+        ProjectorSetup* p = projector(&w);
+        p->press();
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(!p->working());
+        QCOMPARE(said(), strings::projectorDoneLook());
+        QCOMPARE(f().win().geometry(), QRect(1280, 0, 1024, 768));
+    }
+
+    /// Windows that needs longer than the button waits: nothing is given up and nothing asked twice while it works.
+    void aSlowWindowsIsWaitedFor() {
+        startWith({kLaptop});
+        FakeWindows w;
+        std::atomic<bool> go{false};
+        w.extend = [&go] {
+            while (!go) QThread::msleep(20);
+            return false;
+        };
+        ProjectorSetup* p = projector(&w);
+        p->press();
+        QTest::qWait(ProjectorSetup::kGiveUpMs + 500);
+        const bool waited = p->working() && w.chooser == 0;
+        w.connected = 1;   // and the cable was pulled out in the end
+        go = true;
+        QVERIFY(waited);
+        QTRY_VERIFY(!p->working());
+        QCOMPARE(w.extended, 1);
+        QCOMPARE(w.chooser, 0);
+        QCOMPARE(said(), strings::projectorMissing());
+    }
+
+    /// Its first entry would say «تجهيز» and turn the screens round.
+    void anOpenMenuClosesWhenTheScreensBecomeTwo() {
+        startWith({kLaptop});
+        open(ids::kMenu);
+        screensBecome({kLaptop, kProjector});
+        QVERIFY(!find(ids::kMenu));
     }
 
     void withoutAProjectorOrWithoutWindowsHelpThePressSaysWhatToDo() {

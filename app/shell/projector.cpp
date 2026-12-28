@@ -25,27 +25,50 @@ namespace mithnah::shell {
 #ifdef Q_OS_WIN
 namespace {
 
-int connectedDisplays() {
+/// What Windows says of the displays; false when it does not.
+bool displayPaths(UINT32 which, std::vector<DISPLAYCONFIG_PATH_INFO>* path, std::vector<DISPLAYCONFIG_MODE_INFO>* mode) {
     for (int tries = 0; tries < 3; ++tries) {   // the list may grow between the two calls
         UINT32 paths = 0, modes = 0;
-        if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &paths, &modes) != ERROR_SUCCESS) return -1;
-        std::vector<DISPLAYCONFIG_PATH_INFO> path(paths);
-        std::vector<DISPLAYCONFIG_MODE_INFO> mode(modes);
-        const LONG r = QueryDisplayConfig(QDC_ALL_PATHS, &paths, path.data(), &modes, mode.data(), nullptr);
+        if (GetDisplayConfigBufferSizes(which, &paths, &modes) != ERROR_SUCCESS) return false;
+        path->resize(paths);
+        mode->resize(modes);
+        const LONG r = QueryDisplayConfig(which, &paths, path->data(), &modes, mode->data(), nullptr);
         if (r == ERROR_INSUFFICIENT_BUFFER) continue;
-        if (r != ERROR_SUCCESS) return -1;
-        std::set<std::tuple<LONG, DWORD, UINT32>> targets;   // each display stands in many paths
-        for (UINT32 i = 0; i < paths; ++i)
-            if (path[i].targetInfo.targetAvailable) targets.insert({path[i].targetInfo.adapterId.HighPart, path[i].targetInfo.adapterId.LowPart, path[i].targetInfo.id});
-        return static_cast<int>(targets.size());
+        path->resize(paths);
+        mode->resize(modes);
+        return r == ERROR_SUCCESS;
     }
-    return -1;
+    return false;
+}
+
+int connectedDisplays() {
+    std::vector<DISPLAYCONFIG_PATH_INFO> path;
+    std::vector<DISPLAYCONFIG_MODE_INFO> mode;
+    if (!displayPaths(QDC_ALL_PATHS, &path, &mode)) return -1;
+    std::set<std::tuple<LONG, DWORD, UINT32>> targets;   // each display stands in many paths
+    for (const DISPLAYCONFIG_PATH_INFO& p : path)
+        if (p.targetInfo.targetAvailable) targets.insert({p.targetInfo.adapterId.HighPart, p.targetInfo.adapterId.LowPart, p.targetInfo.id});
+    return static_cast<int>(targets.size());
+}
+
+std::optional<QPoint> laptopCorner() {
+    std::vector<DISPLAYCONFIG_PATH_INFO> path;
+    std::vector<DISPLAYCONFIG_MODE_INFO> mode;
+    if (!displayPaths(QDC_ONLY_ACTIVE_PATHS, &path, &mode)) return std::nullopt;
+    for (const DISPLAYCONFIG_PATH_INFO& p : path) {
+        const auto by = p.targetInfo.outputTechnology;
+        if (by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS && by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED &&
+            by != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED)
+            continue;
+        const UINT32 at = p.sourceInfo.modeInfoIdx;
+        if (at >= mode.size() || mode[at].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) return std::nullopt;
+        return QPoint(mode[at].sourceMode.position.x, mode[at].sourceMode.position.y);
+    }
+    return std::nullopt;
 }
 
 bool extendDesktop() {
-    if (SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_TOPOLOGY_EXTEND) == ERROR_SUCCESS) return true;
-    // a projector Windows has never seen extended may have nothing stored to go back to
-    return SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_TOPOLOGY_EXTEND | SDC_PATH_PERSIST_IF_REQUIRED) == ERROR_SUCCESS;
+    return SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_TOPOLOGY_EXTEND) == ERROR_SUCCESS;   // the last extended places, or the best ones for a new projector
 }
 
 // A 32-bit program sees SysWOW64 in the place of System32 on a 64-bit Windows, and DisplaySwitch.exe is not in it: Sysnative is the way to the real folder.
@@ -63,10 +86,10 @@ bool openDisplaySwitch() {
 
 }  // namespace
 
-ProjectorBackend windowsProjector() { return {&connectedDisplays, &extendDesktop, &openDisplaySwitch}; }
+ProjectorBackend windowsProjector() { return {&connectedDisplays, &extendDesktop, &laptopCorner, &openDisplaySwitch}; }
 #else
 ProjectorBackend windowsProjector() {
-    return {[] { return 1; }, [] { return false; }, [] { return false; }};
+    return {[] { return 1; }, [] { return false; }, [] { return std::optional<QPoint>(); }, [] { return false; }};
 }
 #endif
 
@@ -99,43 +122,55 @@ void ProjectorSetup::press() {
         else if (saveFailed_) saveFailed_(kept.error());
         return;
     }
-    if (window_->desktopScreens() > 1) return;   // Windows has just done it: the window parts within two seconds
-    const int connected = backend_.connected ? backend_.connected() : -1;
-    if (connected >= 0 && connected < 2) {
-        say(strings::projectorMissing(), true);
-        return;
-    }
+    if (window_->desktopScreens() < 2) {
+        const int connected = backend_.connected ? backend_.connected() : -1;
+        if (connected >= 0 && connected < 2) {
+            say(strings::projectorMissing(), true);
+            return;
+        }
+        asking_ = true;
+        // Not here: Windows tells every window of the change and waits for each, this one too, and the wall's clock goes on meanwhile.
+        QThreadPool::globalInstance()->start([self = QPointer<ProjectorSetup>(this), extend = backend_.extend] {
+            const bool ok = extend && extend();
+            QMetaObject::invokeMethod(qApp, [self, ok] {
+                if (self) self->extended(ok);
+            }, Qt::QueuedConnection);
+        });
+    }   // else Windows has just done it by itself, and the window parts within two seconds
     working_ = true;
-    window_->forgetSwap();   // the usual order: the worshippers' screen is the one Windows does not call the first
     say(strings::projectorWorking());
     giveUp_.start(kGiveUpMs);
-    // Not here: Windows tells every window of the change and waits for each, this one too, and the wall's clock goes on meanwhile.
-    QThreadPool::globalInstance()->start([self = QPointer<ProjectorSetup>(this), extend = backend_.extend] {
-        const bool ok = extend && extend();
-        QMetaObject::invokeMethod(qApp, [self, ok] {
-            if (self) self->extended(ok);
-        }, Qt::QueuedConnection);
-    });
 }
 
 void ProjectorSetup::extended(bool ok) {
-    if (!working_) return;
-    if (!ok && window_->desktopScreens() < 2) finish(false);
+    asking_ = false;
+    if (working_ && !ok) finish(false);
 }
 
 void ProjectorSetup::finish(bool ok) {
     if (!working_) return;
-    if (!ok && window_->desktopScreens() > 1) {   // Windows did it and still moves things about: the window follows by itself
+    if (!ok && (asking_ || window_->desktopScreens() > 1)) {   // Windows is slow, or did it and still moves things about: the window follows by itself
         giveUp_.start(kGiveUpMs);
         return;
     }
     working_ = false;
     giveUp_.stop();
     if (ok) {
-        say(strings::projectorDone());
+        // Windows gives back the places it had once, and either screen may be its first one: a laptop's own panel is the operator's, whatever it says.
+        const std::optional<QPoint> laptop = backend_.laptop ? backend_.laptop() : std::nullopt;
+        if (laptop && *laptop == window_->wallCorner()) {
+            const common::Status kept = window_->swapScreens();
+            if (!kept.ok() && saveFailed_) {
+                saveFailed_(kept.error());
+                return;
+            }
+        }
+        say(laptop ? strings::projectorDone() : strings::projectorDoneLook());
         return;
     }
-    say(backend_.openChooser && backend_.openChooser() ? strings::projectorFailed() : strings::projectorByHand(), true);
+    const int connected = backend_.connected ? backend_.connected() : -1;
+    if (connected >= 0 && connected < 2) say(strings::projectorMissing(), true);   // pulled out meanwhile
+    else say(backend_.openChooser && backend_.openChooser() ? strings::projectorFailed() : strings::projectorByHand(), true);
 }
 
 }  // namespace mithnah::shell

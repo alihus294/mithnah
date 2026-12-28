@@ -153,7 +153,7 @@ public:
     // --- slideshow font scale (persisted here; the slideshow feature adopts and writes it) ---------------------------------------------
     double savedFontScale() const { return prefs_.prefs().fontScale; }
     common::Status saveFontScale(double scale);
-    /// «بدّل الشاشتين» (ruling 902). It is asked before the wall's first paint: until ensureLoaded() it reads that small file alone, not the library.
+    /// «تبديل الشاشتين» (ruling 902). It is asked before the wall's first paint: until ensureLoaded() it reads that small file alone, not the library.
     bool readScreensSwapped() const;
     common::Status saveScreensSwapped(bool swapped);
 

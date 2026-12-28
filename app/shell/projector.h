@@ -5,10 +5,12 @@
 
 #include <QElapsedTimer>
 #include <QObject>
+#include <QPoint>
 #include <QString>
 #include <QTimer>
 
 #include <functional>
+#include <optional>
 
 #include "common/result.h"
 
@@ -19,6 +21,7 @@ class MainWindow;
 struct ProjectorBackend {
     std::function<int()> connected;       ///< how many displays are plugged in, whatever Windows shows on them; -1: it does not say
     std::function<bool()> extend;         ///< tells Windows to extend the desktop; called on a worker thread, may take seconds
+    std::function<std::optional<QPoint>()> laptop;   ///< the corner of the panel built into a laptop on the desktop; none: no such panel, or not in use
     std::function<bool()> openChooser;    ///< Windows' own list (DisplaySwitch.exe): the way that is left when extend() did not do it
 };
 /// The real one; on anything but Windows nothing is connected.
@@ -48,6 +51,7 @@ private:
     QTimer giveUp_;
     QElapsedTimer lastPress_;
     bool working_ = false;
+    bool asking_ = false;   ///< Windows has not answered yet: no giving up and no second question before it has
 };
 
 }  // namespace mithnah::shell

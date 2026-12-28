@@ -48,7 +48,8 @@ QString worshippersScreen();          // شاشة المصلين (ruling 902: ov
 QString projectorSetUp();
 QString projectorSwap();
 QString projectorWorking();
-QString projectorDone();
+QString projectorDone();       // the laptop's own panel is known: true wherever it is shown
+QString projectorDoneLook();   // two outside screens: which is the worshippers' is Windows' guess
 QString projectorSwapped();
 QString projectorMissing();
 QString projectorFailed();

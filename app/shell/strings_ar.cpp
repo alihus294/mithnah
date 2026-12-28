@@ -55,8 +55,9 @@ QString projectorSetUp() { return QStringLiteral("تجهيز شاشة المصل
 QString projectorSwap() { return QStringLiteral("تبديل الشاشتين"); }
 QString projectorWorking() { return QStringLiteral("جارٍ تجهيز شاشة المصلين… قد تومض الشاشة لحظات."); }
 QString projectorDone() { return QStringLiteral("تم. المصلون يرون العرض وحده، والأزرار على شاشة الجهاز."); }
+QString projectorDoneLook() { return QStringLiteral("تم تجهيز شاشة المصلين. إن ظهرت الأزرار أمامهم فافتح «القائمة» واضغط «تبديل الشاشتين»."); }
 QString projectorSwapped() { return QStringLiteral("تم تبديل الشاشتين. إن لم يصحّ العرض فاضغطه مرة أخرى."); }
-QString projectorMissing() { return QStringLiteral("لم يُعثر على شاشة ثانية. تأكّد من سلك شاشة العرض ومن تشغيلها، ثم اضغط مرة أخرى."); }
+QString projectorMissing() { return QStringLiteral("لم يُعثر على شاشة ثانية. تأكّد من سلك شاشة العرض ومن تشغيلها، ثم اضغط مرة أخرى. وإن كانت تعمل فاضغط مفتاح ويندوز مع الحرف P واختر «توسيع»."); }
 QString projectorFailed() { return QStringLiteral("تعذّر تجهيز شاشة المصلين تلقائياً. اختر «توسيع» من قائمة ويندوز التي ظهرت."); }
 QString projectorByHand() { return QStringLiteral("تعذّر تجهيز شاشة المصلين تلقائياً. اضغط مفتاح ويندوز مع الحرف P ثم اختر «توسيع»."); }
 
@@ -64,7 +65,7 @@ QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
             quitPinStop(), pinHelp(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(1), lockedForMinutes(2), lockedForMinutes(5), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
-            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), worshippersScreen(), projectorSetUp(), projectorSwap(), projectorWorking(), projectorDone(), projectorSwapped(), projectorMissing(), projectorFailed(), projectorByHand(), text::toArabicIndic(QStringLiteral("0123456789"))};
+            supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), worshippersScreen(), projectorSetUp(), projectorSwap(), projectorWorking(), projectorDone(), projectorDoneLook(), projectorSwapped(), projectorMissing(), projectorFailed(), projectorByHand(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
 }  // namespace mithnah::shell::strings

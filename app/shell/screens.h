@@ -1,9 +1,9 @@
 // Which screen the worshippers see and which one the operator has (ruling 902). Plain C++, no Qt: the window hands in what Windows says, the tests a list of
-// their own. The program only reads the screens; it never changes how Windows shows them.
+// their own. Here the screens are only read; projector.h asks Windows to change them, on a press.
 //
 //   one screen, or two that show the same picture (duplicate): one window, on it, as always
 //   two or more that extend the desktop: the worshippers' is the one that is not Windows' primary (of several, the largest), the operator's the primary;
-//   «بدّل الشاشتين» turns the two round
+//   «تبديل الشاشتين» turns the two round
 #pragma once
 
 #include <cstdint>

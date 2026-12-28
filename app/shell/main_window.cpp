@@ -218,12 +218,6 @@ common::Status MainWindow::swapScreens() {
     return screenChoice_.save ? screenChoice_.save(*swapped_) : common::Status::success();
 }
 
-void MainWindow::forgetSwap() {
-    if (!swapped_) swapped_ = screenChoice_.read && screenChoice_.read();
-    if (*swapped_ && screenChoice_.save) screenChoice_.save(false);   // not kept: the next start turns them round, and the button turns them back
-    swapped_ = false;
-}
-
 void MainWindow::screensNoted() {
     const auto wait = settling_.noted(screens_, wantedScreens(), screenClock_.elapsed());
     if (wait) settleTimer_.start(static_cast<int>(*wait));
@@ -245,6 +239,7 @@ void MainWindow::applyScreens(const screens::Arrangement& next) {
     const bool two = next.desk.has_value(), hadTwo = screens_.desk.has_value();
     const bool active = isActiveWindow() || (desk_ && QApplication::activeWindow() == desk_);
     screens_ = next;
+    if (two != hadTwo) overlays_->forceClose(QString::fromLatin1(ids::kMenu));   // its first entry says what a press does with the screens as they were
     if (two && !hadTwo) {
         // The operator's panels, the menu and the messages leave this window before it goes to the worshippers' screen: they would be painted there.
         winId();   // the owner of the other window exists first
