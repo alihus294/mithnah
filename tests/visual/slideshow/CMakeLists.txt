@@ -25,6 +25,8 @@ mithnah_add_unit_test(test_slideshow_corpus TIMEOUT 1500 LIBRARIES mithnah_app_s
 add_dependencies(test_slideshow_corpus mithnah_visual_slideshow_pack)
 target_compile_definitions(test_slideshow_corpus PRIVATE "MITHNAH_SLIDESHOW_PACK=\"${MITHNAH_SLIDESHOW_PACK}\"")
 set_property(TEST test_slideshow_corpus APPEND PROPERTY ENVIRONMENT "${_lsan}")
+# QtTest's own 300 s per function: all visible decks at nine sizes take 37 s plain and more than 300 s under ASan (ci 52165099580). Just under the ctest TIMEOUT above.
+set_property(TEST test_slideshow_corpus APPEND PROPERTY ENVIRONMENT "QTEST_FUNCTION_TIMEOUT=1400000")
 
 mithnah_add_unit_test(test_slideshow_golden TIMEOUT 120 LIBRARIES mithnah_app_slideshow mithnah_app_text mithnah_app_shell)
 target_compile_definitions(test_slideshow_golden PRIVATE "MITHNAH_SLIDESHOW_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/golden\"")
