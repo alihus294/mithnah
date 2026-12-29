@@ -17,16 +17,15 @@
 ;     and never installs over it); app\ is not touched before that, so the old app can still start after a refusal. Order: app.new, app.failed, update\
 ;     (journal, snapshot, staging) and only then app.old (the rollback copy a journal could still point to).
 ;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
-;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe AND for
-;     app.old\mithnah.exe (two rules of the same name: a rolled-back update runs the old version in place from app.old\), remote
-;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
+;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of Windows' own netsh.exe). Allow inbound for app\mithnah.exe, remote
+;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). It is added only when it is missing, so an
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
 ;     An interactive install looks at the rules first and asks (Arabic, Yes/No) only when they are missing, so a reinstall neither asks again nor
 ;     raises UAC (M7, UX-A11); a silent install adds the rule only with /FIREWALL.
 ;     The value always comes from LOOKING at the rules (netsh show rule, no elevation), never from the earlier value in the ini:
-;       added and both rules confirmed = ok;  added but not confirmed = unconfirmed;
-;       not added (no /FIREWALL, "No") or the prompt declined: both rules already there (an earlier install) = ok, else skipped / declined.
+;       added and the rule confirmed = ok;  added but not confirmed = unconfirmed;
+;       not added (no /FIREWALL, "No") or the prompt declined: the rule already there (an earlier install) = ok, else skipped / declined.
 ;     So a plain /S over an install whose rules still exist says ok (the pairing screen shows no hint), and over one whose rules are gone says skipped.
 ;   * A custom folder (/D=<folder>) is accepted only when it does not exist, is empty, or already is ours: it holds our marker file
 ;     (.mithnah-install, written first thing by this installer) or the registry says we installed there, or it has the shape of an earlier
@@ -209,36 +208,30 @@ Var TreeTries
       Sleep 500
     ${Loop}
   FunctionEnd
-
-  ; $Tmp = yes when $INSTDIR holds a percent sign (cmd.exe would expand %NAME% in a line that holds the folder), else no.
-  Function ${un}InstdirHasPercent
-    Push $0
-    Push $1
-    Push $2
-    StrCpy $Tmp "no"
-    StrLen $0 "$INSTDIR"
-    StrCpy $1 0
-    ${DoWhile} $1 < $0
-      StrCpy $2 "$INSTDIR" 1 $1
-      ${If} "$2" == "%"
-        StrCpy $Tmp "yes"
-        ${Break}
-      ${EndIf}
-      IntOp $1 $1 + 1
-    ${Loop}
-    Pop $2
-    Pop $1
-    Pop $0
-  FunctionEnd
-
-  ; Runs netsh elevated (one UAC prompt). in: $0 = the command line after "cmd.exe /c". Error flag set = declined or not started.
-  Function ${un}RunElevatedCmd
-    ClearErrors
-    ExecShellWait "runas" "$SYSDIR\cmd.exe" '/c $0' SW_HIDE
-  FunctionEnd
 !macroend
 !insertmacro StopMithnahMacro ""
 !insertmacro StopMithnahMacro "un."
+
+; $Tmp = yes when $INSTDIR holds a percent sign (cmd.exe would expand %NAME% in a line that holds the folder), else no.
+Function InstdirHasPercent
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $Tmp "no"
+  StrLen $0 "$INSTDIR"
+  StrCpy $1 0
+  ${DoWhile} $1 < $0
+    StrCpy $2 "$INSTDIR" 1 $1
+    ${If} "$2" == "%"
+      StrCpy $Tmp "yes"
+      ${Break}
+    ${EndIf}
+    IntOp $1 $1 + 1
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
 
 ; Decides whether $INSTDIR may be installed into. Out: $Tmp = ok | refused. Nothing is changed here.
 ;   ok: the folder does not exist or is empty; it is the default folder; it holds our marker; the registry says it is the folder of
@@ -310,21 +303,16 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Adds (after deleting) the firewall rules. Out: $Tmp = ok | declined | unconfirmed
-; TWO rules with the same name, one per program path: app\mithnah.exe (the running version) and app.old\mithnah.exe (PHASE7-RULINGS-1 ruling 8):
-; after a rolled-back update the launcher starts the old version IN PLACE from app.old\ (launcher/README.md section 6), and the firewall
-; matches rules by program path, so without the second rule the phone remote would be silently blocked until the next successful update.
-; Both are deleted by name + program first, so an upgrade never duplicates them. Both are removed by the uninstaller.
+; Adds the firewall rule. Out: $Tmp = ok | declined | unconfirmed
+; Windows' own netsh.exe is started directly with one plain command and in an ordinary window (one UAC prompt); nothing is deleted first, because this runs
+; only when the rule is missing. One rule, for app\mithnah.exe: netsh takes one program per call. An old version that runs in place from app.old\ (a blocked
+; update, launcher/README.md section 6) offers the button of its pairing screen for itself. Before 1.0.14 this was a hidden elevated cmd.exe with a
+; loop; Microsoft Defender logged suspicious behaviour right after it and deleted the setup file.
 Function AddFirewallRule
-  ; ONE cmd line, one UAC prompt: `for %p in (<program> <program>) do (netsh delete ... program=%p & netsh add ... program=%p)`. The loop keeps the line
-  ; short: NSIS cuts every string at NSIS_MAX_STRLEN = 1024 characters WITHOUT an error, and four spelled-out netsh commands are already ~1030
-  ; characters with the default install folder (the single-rule version was ~510). This form is ~540 with the default folder and ~840 with a
-  ; 200-character one (tools/ci/test/test_nsis_firewall.py expands it and fails above 1000). cmd strips the outer pair of quotes (/c "..."), %p keeps
-  ; the quotes of its set item, so program=%p is program="<path>". In command-line mode cmd leaves an unmatched %p as it is.
-  StrCpy $0 '${FW_ADD_LINE}'
-  StrCpy $0 '"$0"'
+  StrCpy $0 '${FW_ADD_ARGS}'
   StrLen $FwCmdLen $0
-  Call RunElevatedCmd
+  ClearErrors
+  ExecShellWait "runas" "${FW_ELEVATED_EXE}" '$0' SW_SHOWNORMAL
   ${If} ${Errors}
     StrCpy $Tmp "declined"
     Return
@@ -387,15 +375,14 @@ Function RuleDisabled
   Pop $R1
 FunctionEnd
 
-; Looks at the rules that exist NOW (nothing is added or changed). Out: $FwShowExit = 0 when both rules (app\ and app.old\) exist and neither is
-; disabled ("disabled" or another non-zero value else); the diagnostics $FwShowCount. install-info.ini is never the source of this: a rule a user or a firewall reset removed since the earlier install must not be
-; reported as "ok" (the pairing screen shows its hint from that value).
+; Looks at the rules that exist NOW (nothing is added or changed). Out: $FwShowExit = 0 when a rule of ours for app\mithnah.exe exists and is not switched
+; off ("disabled" or another non-zero value else); the diagnostics $FwShowCount. install-info.ini is never the source of this: a rule a user or a firewall
+; reset removed since the earlier install must not be reported as "ok" (the pairing screen shows its hint from that value).
 Function ConfirmFirewallRules
   ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest (not 0).
   ; The DECISION is an exit code and nothing else (CI run 49031354625: the same pipeline printed "2" by hand, but the text that nsExec::ExecToStack captured
   ; came back as 0 - nsExec runs IsTextUnicode over the captured bytes, and a very short "2" + CRLF can be taken for UTF-16, so no output of a child may be parsed):
-  ; find /c counts the lines of netsh's listing that hold our (ASCII, never localized) rule name = how many rules exist, findstr succeeds (exit 0) only
-  ; when that number starts with 2-9 or has two digits (2, 3 ... 9, 10 ...), i.e. at least two rules. The exit code of a pipeline is the last command's.
+  ; findstr succeeds (exit 0) only when a line of netsh's listing ends with the path of our program. The exit code of a pipeline is the last command's.
   StrCpy $0 '"$SYSDIR\cmd.exe" ${FW_CONFIRM_ARGS}'
   nsExec::Exec '$0'
   Pop $1
@@ -403,12 +390,8 @@ Function ConfirmFirewallRules
   ; a rule that exists and is switched off lets no phone in: it counts as missing, so the step asks again and AddFirewallRule writes it anew
   ${If} $FwShowExit == 0
     Push $R0
-    StrCpy $R0 "$INSTDIR\app\mithnah.exe"
+    StrCpy $R0 "${FW_PROGRAM}"
     Call RuleDisabled
-    ${If} $R0 == ""
-      StrCpy $R0 "$INSTDIR\app.old\mithnah.exe"
-      Call RuleDisabled
-    ${EndIf}
     ${If} $R0 != ""
       StrCpy $FwShowExit $R0
     ${EndIf}
@@ -501,7 +484,7 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
   ; Firewall: an interactive install looks at the rules first and asks only when they are missing (M7: a reinstall over rules that exist asks nothing and
-  ; raises no UAC); a silent install only with /FIREWALL, which re-adds them as before. Never fails the install.
+  ; raises no UAC); a silent install only with /FIREWALL, and it too adds the rule only when it is missing. Never fails the install.
   StrCpy $Tmp "skipped"
   StrCpy $FwShowExit "-"
   StrCpy $FwShowCount "-"
@@ -522,11 +505,16 @@ Section "Install"
       ${EndIf}
     ${EndIf}
   ${Else}
-    Call AddFirewallRule
+    Call ConfirmFirewallRules
+    ${If} $FwShowExit == 0
+      StrCpy $Tmp "ok"
+    ${Else}
+      Call AddFirewallRule
+    ${EndIf}
   ${EndIf}
   fw_done:
   ; A run that did not (successfully) add the rules (no /FIREWALL, "No", or a declined UAC prompt) says what is TRUE now, by looking at the rules, not by
-  ; copying the earlier value of the ini: both rules still there (an earlier install added them; a declined prompt leaves them alone) = "ok", so the
+  ; copying the earlier value of the ini: the rule still there (an earlier install added it) = "ok", so the
   ; pairing screen shows no hint and the uninstaller removes them; no rules = "skipped" (nothing asked) or "declined" (the prompt was refused).
   ${If} $Tmp == "skipped"
   ${OrIf} $Tmp == "declined"
@@ -617,13 +605,7 @@ Section "Uninstall"
 SectionEnd
 
 Function un.RemoveFirewallRule
-  ; a folder with a percent sign cannot be put into a cmd line safely (an install made before the installer refused such folders): leave the rule
-  Call un.InstdirHasPercent
-  ${If} $Tmp == "yes"
-    Return
-  ${EndIf}
-  ; both rules (app\ and app.old\) in one elevated command line, same loop form as AddFirewallRule (string length: see there)
-  StrCpy $0 '${FW_DELETE_LINE}'
-  StrCpy $0 '"$0"'
-  Call un.RunElevatedCmd
+  ; this install's own rule only: another Windows user's Mithnah on this PC keeps the rule it relies on. A rule for app.old\ of an install made before
+  ; 1.0.14 stays behind; it is for a program that no longer exists.
+  ExecShellWait "runas" "${FW_ELEVATED_EXE}" '${FW_DELETE_ARGS}' SW_SHOWNORMAL
 FunctionEnd

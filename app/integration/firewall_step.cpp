@@ -1,10 +1,10 @@
 #include "integration/firewall_step.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
 
-#include "integration/environment.h"
 #include "packaging/nsis/firewall_rule.h"
 
 #ifdef Q_OS_WIN
@@ -17,19 +17,6 @@
 namespace mithnah::integration {
 
 namespace {
-
-QString fill(const char* templ, const QString& systemDir, const QString& installDir) {
-    QString s = QString::fromUtf8(templ);
-    s.replace(QLatin1String(firewall::kSysdirPlaceholder), systemDir);
-    s.replace(QLatin1String(firewall::kInstdirPlaceholder), installDir);
-    return s;
-}
-
-QString noTrailingSlash(QString p) {
-    p = QDir::toNativeSeparators(p);
-    while (p.size() > 3 && (p.endsWith(QLatin1Char('\\')) || p.endsWith(QLatin1Char('/')))) p.chop(1);
-    return p;
-}
 
 #ifdef Q_OS_WIN
 /// One IDispatch property read or method call by name (late binding: no netfw.h, only ole32/oleaut32). `out` is VariantClear'ed by the caller.
@@ -61,17 +48,12 @@ QString pathKey(const QString& p) { return p.trimmed().replace(QLatin1Char('/'),
 
 }  // namespace
 
-bool firewallProgramsCoverInstall(const QStringList& programs, const QString& installDir) {
-    const QString inst = noTrailingSlash(installDir);
-    if (inst.isEmpty()) return false;
-    for (const char* rel : firewall::kProgramsRelative) {
-        const QString want = inst + QLatin1Char('\\') + QString::fromUtf8(rel);
-        bool found = false;
-        for (const QString& p : programs)
-            if (QString::compare(pathKey(p), want, Qt::CaseInsensitive) == 0) found = true;
-        if (!found) return false;
-    }
-    return true;
+bool firewallProgramsHold(const QStringList& programs, const QString& program) {
+    const QString want = pathKey(program);
+    if (want.isEmpty()) return false;
+    for (const QString& p : programs)
+        if (QString::compare(pathKey(p), want, Qt::CaseInsensitive) == 0) return true;
+    return false;
 }
 
 std::optional<QStringList> firewallRuleProgramsNow(const QString& ruleName) {
@@ -120,20 +102,21 @@ std::optional<QStringList> firewallRuleProgramsNow(const QString& ruleName) {
 #endif
 }
 
-FirewallCommands firewallCommands(const QString& systemDir, const QString& installDir) {
-    const QString sys = noTrailingSlash(systemDir);
-    const QString inst = noTrailingSlash(installDir);
+FirewallCommands firewallCommands(const QString& systemDir, const QString& program) {
+    // a quote would end the argument; a folder with a percent sign is one the installer refuses (ruling 163): no command, the step says "no"
+    for (const QString& p : {systemDir, program})
+        if (p.isEmpty() || p.contains(QLatin1Char('%')) || p.contains(QLatin1Char('"'))) return {};
     FirewallCommands c;
-    // cmd would expand %…% inside the line and a quote would end the argument: such a folder gets no command (the step reports "no")
-    for (const QString& p : {sys, inst})
-        if (p.isEmpty() || p.contains(QLatin1Char('%')) || p.contains(QLatin1Char('"'))) return c;
-    c.program = sys + QString::fromUtf8(firewall::kCmdExeRelative);
-    c.elevatedArgs = QString::fromUtf8(firewall::kElevatedArgsPrefix) + fill(firewall::kAddLine, sys, inst) + QString::fromUtf8(firewall::kElevatedArgsSuffix);
-    c.confirmArgs = fill(firewall::kConfirmArgs, sys, inst);
+    c.exe = QString::fromUtf8(firewall::kElevatedExe).replace(QLatin1String(firewall::kSysdirPlaceholder), systemDir);
+    c.args = QString::fromUtf8(firewall::kAddArgs).replace(QLatin1String(firewall::kProgramPlaceholder), pathKey(program));
     return c;
 }
 
-QString installDirOfThisApp() { return noTrailingSlash(QDir::cleanPath(executableDir() + QStringLiteral("/.."))); }
+QString thisProgram() { return QDir::toNativeSeparators(QCoreApplication::applicationFilePath()); }
+
+bool isOldTree(const QString& program) {
+    return pathKey(program).section(QLatin1Char('\\'), -2, -2).compare(QLatin1String("app.old"), Qt::CaseInsensitive) == 0;
+}
 
 QString systemDir() {
 #ifdef Q_OS_WIN
@@ -146,11 +129,12 @@ QString systemDir() {
 #endif
 }
 
-bool addFirewallRuleNow(const FirewallCommands& c) {
+bool addFirewallRuleNow(const QString& program) {
 #ifdef Q_OS_WIN
-    if (c.program.isEmpty()) return false;
-    const std::wstring file = c.program.toStdWString();
-    const std::wstring params = c.elevatedArgs.toStdWString();
+    const FirewallCommands c = firewallCommands(systemDir(), program);
+    if (c.exe.isEmpty()) return false;
+    const std::wstring file = c.exe.toStdWString();
+    const std::wstring params = c.args.toStdWString();
     // ShellExecuteEx may use COM (shell extensions); this is a worker thread of our own
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     struct ComGuard {
@@ -163,7 +147,7 @@ bool addFirewallRuleNow(const FirewallCommands& c) {
     info.lpVerb = L"runas";
     info.lpFile = file.c_str();
     info.lpParameters = params.c_str();
-    info.nShow = SW_HIDE;
+    info.nShow = SW_SHOWMINNOACTIVE;   // in the taskbar, not over the wall
     if (!ShellExecuteExW(&info) || !info.hProcess) return false;   // ERROR_CANCELLED: the operator said no
     WaitForSingleObject(info.hProcess, 120000);
     DWORD code = 1;
@@ -171,16 +155,16 @@ bool addFirewallRuleNow(const FirewallCommands& c) {
     CloseHandle(info.hProcess);
     if (!got || code != 0) return false;
     // confirmed by looking at the rules, unelevated, as the installer does
-    return firewallRulePresentNow(installDirOfThisApp());
+    return firewallRulePresentNow(program);
 #else
-    Q_UNUSED(c)
+    Q_UNUSED(program)
     return false;
 #endif
 }
 
-bool firewallRulePresentNow(const QString& installDir) {
+bool firewallRulePresentNow(const QString& program) {
     const std::optional<QStringList> programs = firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName));
-    return programs && firewallProgramsCoverInstall(*programs, installDir);
+    return programs && firewallProgramsHold(*programs, program);
 }
 
 bool recordFirewallOk(const QString& installInfoFile) {

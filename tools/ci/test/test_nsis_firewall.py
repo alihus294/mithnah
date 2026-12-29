@@ -2,9 +2,9 @@
 
 The real firewall is only reachable on the Windows runner (tools/ci/installer_lifecycle.ps1) and not at all under Wine, so this test reads
 the ONE source of the rule (packaging/nsis/firewall.json), what is generated from it (firewall.nsh for the installer, firewall_rule.h for the app)
-and packaging/nsis/mithnah.nsi, and pins the contract on every platform: the elevated step adds one LocalSubnet rule per program, for
-app\\mithnah.exe AND app.old\\mithnah.exe (a rolled-back update starts the old version in place from app.old\\), deletes both before adding
-(an upgrade never duplicates), the uninstaller deletes both, and the installer and the app can not drift apart.
+and packaging/nsis/mithnah.nsi, and pins the contract on every platform: the elevated step is Windows' own netsh.exe, started directly and visibly
+with one plain command (1.0.14: a hidden elevated cmd.exe was flagged by Microsoft Defender), which adds one LocalSubnet rule for app\\mithnah.exe, only when
+it is missing; the uninstaller deletes that rule; and the installer and the app can not drift apart.
 """
 import os
 import re
@@ -17,7 +17,7 @@ NSI = os.path.join(NSIS_DIR, "mithnah.nsi")
 sys.path.insert(0, NSIS_DIR)
 import gen_firewall as gen  # noqa: E402
 
-PROGRAMS = ("{INSTDIR}\\app\\mithnah.exe", "{INSTDIR}\\app.old\\mithnah.exe")
+PROGRAM = "$INSTDIR\\app\\mithnah.exe"
 NSIS_MAX_STRLEN = 1024   # stock NSIS: every string is cut at this length at run time, silently (the 1024 includes the terminating NUL)
 SYSDIR = "C:\\Windows\\System32"
 
@@ -26,15 +26,6 @@ def function_body(text, name):
     m = re.search(r"^Function %s\s*$(.*?)^FunctionEnd" % re.escape(name), text, re.M | re.S)
     assert m, "Function %s not found in mithnah.nsi" % name
     return m.group(1)
-
-
-def loop_commands(line):
-    """-> (programs of the `for %p in (...)` loop, [netsh verbs in order]) of one template line."""
-    m = re.search(r"for %p in \((.*?)\) do ", line)
-    assert m, "a netsh firewall command outside a `for %p in (...) do` loop: " + line
-    verbs = re.findall(r"advfirewall firewall (delete|add) rule", line)
-    assert line.count("program=%p") == len(verbs), "every command takes program=%p"
-    return re.findall(r'"([^"]+)"', m.group(1)), verbs
 
 
 def header_constants(text):
@@ -70,53 +61,54 @@ class NsisFirewall(unittest.TestCase):
         # independent of the generator: the NSIS defines and the C++ constants, with the same sample folders put in, must be the same text
         h = header_constants(self.header)
         n = nsh_defines(self.nsh)
-        inst, sysd = "C:\\Users\\x\\AppData\\Local\\Programs\\Mithnah", "C:\\Windows\\SysWOW64"
-        as_nsis = lambda v: v.replace("$INSTDIR", inst).replace("$SYSDIR", sysd)
-        as_app = lambda v: v.replace("{INSTDIR}", inst).replace("{SYSDIR}", sysd)
-        self.assertEqual(as_nsis(n["FW_ADD_LINE"]), as_app(h["kAddLine"]))
-        self.assertEqual(as_nsis(n["FW_CONFIRM_ARGS"]), as_app(h["kConfirmArgs"]))
+        as_app = lambda v: v.replace("{PROGRAM}", PROGRAM).replace("{SYSDIR}", "$SYSDIR")
+        self.assertEqual(n["FW_PROGRAM"], PROGRAM)
+        self.assertEqual(n["FW_ELEVATED_EXE"], as_app(h["kElevatedExe"]))
+        self.assertEqual(n["FW_ADD_ARGS"], as_app(h["kAddArgs"]))
         self.assertEqual(n["FW_RULE"], h["kRuleName"])
-        # what the elevated cmd.exe gets is /c "<line>" in both
-        self.assertEqual(as_app(h["kElevatedArgsPrefix"] + h["kAddLine"] + h["kElevatedArgsSuffix"]), '/c "' + as_nsis(n["FW_ADD_LINE"]) + '"')
         # the only things the app has to fill in
-        for k in ("kAddLine", "kConfirmArgs"):
-            self.assertEqual(set(re.findall(r"\{[A-Z]+\}", h[k])) - {"{SYSDIR}", "{INSTDIR}"}, set(), k)
-        self.assertEqual(re.findall(r"\{(?:SYSDIR|INSTDIR|RULE|DESC|PROGRAMS|COUNTFILE)\}", self.nsh), [], "no placeholder is left in the .nsh")
+        self.assertEqual(set(re.findall(r"\{[A-Z]+\}", h["kElevatedExe"] + h["kAddArgs"])), {"{SYSDIR}", "{PROGRAM}"})
+        self.assertEqual(re.findall(r"\{(?:SYSDIR|INSTDIR|RULE|DESC|PROGRAM|COUNTFILE)\}", self.nsh), [], "no placeholder is left in the .nsh")
 
     def test_the_installer_spells_no_firewall_command_itself(self):
         code = "\n".join(self.code_lines(self.text))
         self.assertIn('!include "firewall.nsh"', code)
         for word in ("advfirewall", "netsh.exe", "find.exe", "findstr.exe", "!define FW_RULE"):
             self.assertNotIn(word, code, "%s belongs to packaging/nsis/firewall.json only" % word)
-        for define in ("FW_ADD_LINE", "FW_DELETE_LINE", "FW_CONFIRM_ARGS", "FW_COUNT_ARGS"):
+        for define in ("FW_PROGRAM", "FW_ELEVATED_EXE", "FW_ADD_ARGS", "FW_DELETE_ARGS", "FW_CONFIRM_ARGS", "FW_COUNT_ARGS"):
             self.assertIn("${%s}" % define, code, define + " is used")
 
     # ---- what the commands do --------------------------------------------------------------------------------------------------------
-    def test_add_line_deletes_then_adds_both_programs(self):
-        programs, verbs = loop_commands(self.t["add_line"])
-        self.assertEqual(programs, list(PROGRAMS), "one loop over exactly app\\ and app.old\\")
-        self.assertEqual(verbs, ["delete", "add"], "per program: delete first (no duplicates on upgrade), then add")
-        for need in ("dir=in", "action=allow", "enable=yes", "remoteip=LocalSubnet", "protocol=TCP", "profile=any", 'name="%s"' % self.src["rule_name"]):
-            self.assertIn(need, self.t["add_line"])
-        self.assertIn("${FW_ADD_LINE}", function_body(self.text, "AddFirewallRule"))
+    def test_the_elevated_step_is_one_plain_visible_command_of_windows(self):
+        self.assertEqual(self.src["elevated_exe"], "{SYSDIR}\\netsh.exe")
+        for name, verb in (("add_args", "add"), ("delete_args", "delete")):
+            line = self.t[name]
+            self.assertTrue(line.startswith('advfirewall firewall %s rule name="%s" ' % (verb, self.src["rule_name"])), line)
+            self.assertEqual(line.count("advfirewall"), 1, "one command")
+            self.assertEqual(line.count('program="{PROGRAM}"'), 1, "for this program only")
+            for word in ("cmd", "for %", "&", "|", ">", ".exe"):
+                self.assertNotIn(word, line)
+        for need in ("dir=in", "action=allow", "enable=yes", "remoteip=LocalSubnet", "protocol=TCP", "profile=any"):
+            self.assertIn(need, self.t["add_args"])
+        code = "\n".join(self.code_lines(self.text))
+        elevated = [l.strip() for l in code.splitlines() if '"runas"' in l]
+        self.assertEqual(elevated, ['ExecShellWait "runas" "${FW_ELEVATED_EXE}" \'$0\' SW_SHOWNORMAL',
+                                    'ExecShellWait "runas" "${FW_ELEVATED_EXE}" \'${FW_DELETE_ARGS}\' SW_SHOWNORMAL'], "every elevated start")
+        self.assertIn("StrCpy $0 '${FW_ADD_ARGS}'", function_body(self.text, "AddFirewallRule"))
+        self.assertIn("${FW_DELETE_ARGS}", function_body(self.text, "un.RemoveFirewallRule"))
+        with open(os.path.join(ROOT, "app", "integration", "firewall_step.cpp"), encoding="utf-8") as f:
+            app = f.read()
+        self.assertNotIn("SW_HIDE", app)
+        self.assertNotIn("cmd.exe", app)
 
-    def test_uninstall_deletes_both_programs(self):
-        programs, verbs = loop_commands(self.t["delete_line"])
-        self.assertEqual(programs, list(PROGRAMS))
-        self.assertEqual(verbs, ["delete"])
-        self.assertIn("${FW_DELETE_LINE}", function_body(self.text, "un.RemoveFirewallRule"))
-
-    def test_both_rules_are_confirmed_by_an_exit_code_not_by_text(self):
+    def test_the_rule_is_confirmed_by_an_exit_code_not_by_text(self):
         # CI run 49031354625: nsExec::ExecToStack lost the very short output "2" + CRLF (IsTextUnicode), the count came back 0. No child output is parsed:
-        # find /c | findstr decides with its exit code, and the installer takes only nsExec's return value.
+        # the exit code of findstr decides, and the installer takes only nsExec's return value.
         c = self.t["confirm_args"]
-        # ruling 161: a rule counts only when its PROGRAM is this install's app\\mithnah.exe / app.old\\mithnah.exe: one findstr per program, joined by &&,
-        # each a literal, case-insensitive match at the END of the "Program:" line of `netsh ... show rule name=... verbose`
-        for prog in PROGRAMS:
-            self.assertIn('/c:"%s"' % prog, c)
-        self.assertEqual(c.count("findstr.exe\" /i /e /l /c:"), len(PROGRAMS))
-        self.assertEqual(c.count(" && "), len(PROGRAMS) - 1)
-        self.assertEqual(c.count('show rule name="%s" verbose' % self.src["rule_name"]), len(PROGRAMS))
+        # ruling 161: a rule counts only when its PROGRAM is this install's app\\mithnah.exe: a literal, case-insensitive match at the END of the
+        # "Program:" line of `netsh ... show rule name=... verbose`
+        self.assertEqual(c.count("findstr.exe\" /i /e /l /c:\"{PROGRAM}\""), 1)
+        self.assertEqual(c.count('show rule name="%s" verbose' % self.src["rule_name"]), 1)
         self.assertNotIn("find.exe", c, "the old count of rule NAMES (any program) is gone")
         code = self.code_lines(function_body(self.text, "ConfirmFirewallRules"))
         decide = [l for l in code if "${FW_CONFIRM_ARGS}" in l]
@@ -131,7 +123,7 @@ class NsisFirewall(unittest.TestCase):
         # model of the decision on a netsh listing (findstr /i /e /l /c:<path> = the path at the end of a line, any case): which listings confirm
         def confirms(listing, inst):
             lines = listing.splitlines()
-            return all(any(l.lower().endswith(prog.replace("{INSTDIR}", inst).lower()) for l in lines) for prog in PROGRAMS)
+            return any(l.lower().endswith(PROGRAM.replace("$INSTDIR", inst).lower()) for l in lines)
         inst = "C:\\Users\\a\\AppData\\Local\\Programs\\Mithnah"
 
         def rule(prog):
@@ -139,11 +131,11 @@ class NsisFirewall(unittest.TestCase):
         ours = rule(inst + "\\app\\mithnah.exe") + rule(inst + "\\app.old\\mithnah.exe")
         self.assertTrue(confirms(ours, inst))
         self.assertTrue(confirms(ours.upper(), inst), "case does not matter")
-        # two rules of the same name for ANOTHER program (an old install elsewhere, or an unrelated program) no longer count
-        self.assertFalse(confirms(rule("D:\\Other\\app\\mithnah.exe") + rule("D:\\Other\\app.old\\mithnah.exe"), inst))
-        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe") + rule("D:\\Other\\app.old\\mithnah.exe"), inst))
-        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe"), inst), "only the app\\ rule: app.old\\ is missing")
-        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe.bak") + rule(inst + "\\app.old\\mithnah.exe"), inst))
+        self.assertTrue(confirms(rule(inst + "\\app\\mithnah.exe"), inst), "one rule is enough")
+        # a rule of the same name for ANOTHER program (an old install elsewhere, or an unrelated program) does not count
+        self.assertFalse(confirms(rule("D:\\Other\\app\\mithnah.exe"), inst))
+        self.assertFalse(confirms(rule(inst + "\\app.old\\mithnah.exe"), inst))
+        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe.bak"), inst))
         self.assertFalse(confirms("", inst))
 
     def test_declined_text_names_the_button_of_the_pairing_screen(self):
@@ -171,7 +163,6 @@ class NsisFirewall(unittest.TestCase):
             self.assertIn('StrCpy $0 "%s"' % exe, code)
         self.assertIn("GetModuleFileNameExW", code)
         self.assertIn("InstdirHasPercent", function_body(self.text, "CheckInstallDir"))
-        self.assertIn("InstdirHasPercent", function_body(self.text, "un.RemoveFirewallRule"))
         self.assertIn("SetErrorLevel 5", code)
 
     def test_a_run_that_added_nothing_looks_at_the_rules_and_never_copies_the_ini(self):
@@ -191,27 +182,19 @@ class NsisFirewall(unittest.TestCase):
 
     # ---- the 1024-character limit ----------------------------------------------------------------------------------------------------
     def test_elevated_command_lines_fit_nsis_max_strlen(self):
-        # NSIS truncates a longer string silently; the four-commands-spelled-out form was ~1030 characters even with the default folder.
-        # The app has no such limit, but it passes the very same text, so the installer's limit is the one that counts.
+        # NSIS truncates a longer string silently.
         limit = NSIS_MAX_STRLEN - 24
         default = "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Mithnah"
         long_one = "C:\\" + "x" * 232 + "\\Mithnah"   # about the longest folder that still holds app.old\\mithnah.exe within MAX_PATH
         for instdir in (default, long_one):
-            add = gen.expand(self.t["add_line"], SYSDIR, instdir)
-            self.assertLess(len('/c "') + len(add) + len('"'), limit, "elevated /c parameter with an install folder of %d" % len(instdir))
-            self.assertLess(len(gen.expand(self.t["delete_line"], SYSDIR, instdir)) + 2 + len("/c "), limit)
-            self.assertLess(len('"%s\\cmd.exe" ' % SYSDIR) + len(gen.expand(self.t["confirm_args"], SYSDIR, instdir)), limit)
-            self.assertLess(len('"%s\\cmd.exe" ' % SYSDIR) + len(gen.expand(self.t["count_args"], SYSDIR, instdir)), limit)
-        # and the check itself must be able to fail: the old spelled-out form really is over the limit
-        spelled = " & ".join('"%s\\netsh.exe" advfirewall firewall %s rule name="%s" program="%s%s"%s' % (SYSDIR, verb, self.src["rule_name"], default, prog,
-                              "" if verb == "delete" else " dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet description=\"Mithnah phone remote on the local network only\"")
-                             for verb in ("delete", "add") for prog in ("\\app\\mithnah.exe", "\\app.old\\mithnah.exe"))
-        self.assertGreater(len(spelled) + 5, limit)
+            for name in ("add_args", "delete_args", "confirm_args", "count_args"):
+                line = gen.expand(self.t[name], SYSDIR, PROGRAM.replace("$INSTDIR", instdir))
+                self.assertLess(len('"%s\\cmd.exe" ' % SYSDIR) + len(line), limit, name)
 
     # ---- an interactive reinstall (M7: UX-A11, ruling 371 point 10, ruling 855) ------------------------------------------------------------------
     def test_an_interactive_install_looks_at_the_rules_before_asking(self):
-        # A reinstall over an install whose two rules exist must neither ask again nor raise UAC: an interactive run looks at the rules first, and
-        # the question (with its elevated step) comes only when they are missing. /FIREWALL keeps adding them as before. The interactive branch cannot
+        # A reinstall over an install whose rule exists must neither ask again nor raise UAC: an interactive run looks at the rules first, and
+        # the question (with its elevated step) comes only when they are missing. /FIREWALL looks first too and asks nothing. The interactive branch cannot
         # run in ci (an NSIS MessageBox is skipped under /S): this static order and the owner's real-device check (ruling 346) are what holds it.
         # Red on 51620e0: the box comes first, and the rules are looked at only after the run (fw_done).
         section = self.text.split('Section "Install"')[1].split("SectionEnd")[0]
@@ -221,14 +204,14 @@ class NsisFirewall(unittest.TestCase):
                          "interactive: look at the rules, then ask only when they are missing")
         self.assertEqual(code.count('"${TXT_FW_ASK}"'), 1, "one question, inside the branch taken when the rules are missing")
         self.assertLess(code.index("Call ConfirmFirewallRules"), code.index('"${TXT_FW_ASK}"'))
-        self.assertRegex(code, r'\$\{Else\}\s+Call AddFirewallRule\s+\$\{EndIf\}\s+fw_done:', "/FIREWALL adds the rules as before, without looking first")
+        self.assertRegex(code, r'\$\{Else\}\s+Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"\s+\$\{Else\}\s+Call AddFirewallRule\s+'
+                               r'\$\{EndIf\}\s+\$\{EndIf\}\s+fw_done:', "/FIREWALL looks first too: nothing deletes a rule before the add, so a second add would duplicate it")
 
     def test_a_disabled_rule_counts_as_missing(self):
         # netsh's words for «enabled» are Windows' language; the registry string of a rule is not translated (installer_lifecycle.ps1 3b1 is the real check)
         confirm = "\n".join(self.code_lines(function_body(self.text, "ConfirmFirewallRules")))
-        self.assertEqual(confirm.count("Call RuleDisabled"), 2, "both programs")
-        for program in ("$INSTDIR\\app\\mithnah.exe", "$INSTDIR\\app.old\\mithnah.exe"):
-            self.assertIn('StrCpy $R0 "%s"' % program, confirm)
+        self.assertEqual(confirm.count("Call RuleDisabled"), 1)
+        self.assertIn('StrCpy $R0 "${FW_PROGRAM}"', confirm)
         self.assertRegex(confirm, r'\$\{If\} \$R0 != ""\s+StrCpy \$FwShowExit \$R0\s+\$\{EndIf\}', "what was found decides")
         uninstall = "\n".join(self.code_lines(self.text.split('Section "Uninstall"')[1].split("SectionEnd")[0]))
         self.assertRegex(uninstall, r'"firewall_show_exit"\s+\$\{If\} \$1 == "disabled"\s+StrCpy \$2 "ok"', "the uninstaller still removes them")

@@ -931,6 +931,31 @@ private slots:
         QVERIFY(readAll(file).contains("firewall=ok") && readAll(file).contains("version=1.0.0"));
     }
 
+    /// 1.0.14: an old version running in place from app.old\ does not trust the record of app\ (nothing listens, or Windows would show its prompt
+    /// over the wall, ruling 120), offers its button, and never writes "ok" for app\ after its own rule was made.
+    void theOldTreeInPlaceLooksForItsOwnRule() {
+        for (const bool old : {true, false}) {
+            QTemporaryDir data, install;
+            seedConfig(data.path());
+            const QString file = install.filePath(QStringLiteral("install-info.ini"));
+            writeAll(file, old ? "[install]\r\nfirewall=ok\r\n" : "[install]\r\nfirewall=declined\r\n");
+            App::Options o = App::defaults();
+            o.integration.installInfo = file;
+            o.integration.program = install.filePath(old ? QStringLiteral("app.old/mithnah.exe") : QStringLiteral("app/mithnah.exe"));
+            o.integration.firewallRulePresent = [] { return false; };
+            o.integration.addFirewallRule = [] { return true; };
+            App a(full_.path(), data.path(), std::move(o));
+            QVERIFY(a.settled());
+            QCOMPARE(pairingHub(a)->firewallStatus(), pairing::FirewallStatus::Missing);
+            QVERIFY(!a.integration->phone());
+            if (old) writeAll(file, "[install]\r\nfirewall=skipped\r\n");
+            pairingHub(a)->requestFirewallRule();
+            QTRY_COMPARE(pairingHub(a)->firewallStatus(), pairing::FirewallStatus::Ok);
+            QVERIFY(a.integration->phone());
+            QCOMPARE(readAll(file).contains("firewall=ok"), !old);
+        }
+    }
+
     /// Ruling 116: the pairing code goes to a file only under --test-hooks, and nowhere at all without it.
     void thePairingCodeIsWrittenOnlyUnderTheTestHooks_data() {
         QTest::addColumn<bool>("testHooks");

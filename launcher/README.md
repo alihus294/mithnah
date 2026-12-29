@@ -287,8 +287,8 @@ trial start. Starting what is at `app\` would leave the wall dark. The launcher 
 the try that is under way; one try takes up to 5 s per blocked step) it starts the old version **in place, from `app.old\`**
 (`UpdateApplier::mustStartOldTree()`), with its own settings unless the blocked step is the restore itself. The rest is finished at the next start of the
 app at which it is possible; until then each start tries once and does not wait 10 s again. For the app all this means: its folder is
-`applicationDirPath()`, never a fixed `R\app`. The installer adds a firewall rule for each of `app\mithnah.exe` and `app.old\mithnah.exe`, so phones
-connect either way.
+`applicationDirPath()`, never a fixed `R\app`. The installer's firewall rule is for `app\mithnah.exe`; from `app.old\` the app looks
+for a rule of its own, and without one the phone server stays off and the pairing screen offers its button (1.0.14).
 
 **No trial start without a record** (ruling 56). After a restart of the PC a launcher cannot know what an earlier one saw but could not write down. So it
 does not need to: the new version is started only after `attempts` was raised **on disk**. The signal is therefore the write itself. The journal says

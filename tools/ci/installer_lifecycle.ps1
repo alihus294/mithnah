@@ -5,15 +5,14 @@
  Steps (every line prints PASS or FAIL; exit 1 when any FAIL):
    1  clean start (an earlier install, e.g. the footprint step's, is uninstalled first); %APPDATA%\Mithnah\config.json seeded with a sentinel
    2  install with /S /FIREWALL: files, Run value (quoted launcher path), uninstall key, Start Menu shortcut, install-info.ini;
-      the firewall rules: exactly TWO rules named "Mithnah remote (local network)" (PHASE7-RULINGS-1 ruling 8), one for program app\mithnah.exe and one
-      for app.old\mithnah.exe (a rolled-back update runs the old version in place from there), each inbound, allow, RemoteIP LocalSubnet, TCP,
+      the firewall rule: exactly ONE rule named "Mithnah remote (local network)", for program app\mithnah.exe: inbound, allow, RemoteIP LocalSubnet, TCP,
       all profiles. A hosted runner is an elevated admin without UAC, so "ok" is expected: with -RequireFirewall anything else FAILS, without it
       "declined/unconfirmed" is a warning (that is exactly the graceful-decline path: the install itself must still succeed).
-   3  upgrade over the existing install: stale file in app\ and leftovers (app.old, app.new, app.failed, update\) removed; still exactly two rules (no duplicates),
+   3  upgrade over the existing install: stale file in app\ and leftovers (app.old, app.new, app.failed, update\) removed; still exactly one rule (no duplicate),
       one Run value
    3c a file held open in each of app.old, app.failed, app.new and update\ (journal, snapshot): exit code 4 after ~5 s, app\ untouched; after release the install succeeds
    4  upgrade while launcher.exe and mithnah.exe RUN: both stopped, install completes
-   5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, BOTH firewall rules gone; %APPDATA%\Mithnah survives byte for byte
+   5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, the firewall rule gone; %APPDATA%\Mithnah survives byte for byte
    6  custom folders (/D=, a space in the path): a non-empty folder that is not ours (a foreign file; the user's own app\ and update\) is REFUSED with
       exit code 3 and nothing in it changes; an empty, a new and an earlier-install-of-ours folder are accepted (marker .mithnah-install written);
       an upgrade there keeps the user's files; uninstall removes only ours and the marker; an uninstall.exe copied into a foreign folder removes nothing
@@ -79,19 +78,17 @@ function Show-FirewallDiagnostics([string]$label) {
   Write-Host "[netsh show rule name=""$rule"" verbose] BEFORE the manual run:"
   (Get-FirewallRules).Split("`n") | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
   $sys = "$env:SystemRoot\System32"
-  $a = Join-Path $inst 'app\mithnah.exe'; $b = Join-Path $inst 'app.old\mithnah.exe'
-  $line = 'for %p in ("' + $a + '" "' + $b + '") do ("' + $sys + '\netsh.exe" advfirewall firewall delete rule name="' + $rule + '" program=%p >nul 2>&1 & "' + $sys + '\netsh.exe" advfirewall firewall add rule name="' + $rule + '" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description="Mithnah phone remote on the local network only")'
-  $param = '/c "' + $line + '"'
-  Write-Host "[elevated command, $($param.Length) chars; the installer passes exactly this to cmd.exe]"
-  Write-Host "  cmd.exe $param"
-  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $param -Wait -PassThru -WindowStyle Hidden
+  $param = 'advfirewall firewall add rule name="' + $rule + '" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="' + (Join-Path $inst 'app\mithnah.exe') + '" description="Mithnah phone remote on the local network only"'
+  Write-Host "[elevated command, $($param.Length) chars; the installer passes exactly this to netsh.exe]"
+  Write-Host "  netsh.exe $param"
+  $p = Start-Process -FilePath "$sys\netsh.exe" -ArgumentList $param -Wait -PassThru -WindowStyle Hidden
   Write-Host "[manual run] exit code $($p.ExitCode)"
   Write-Host "[netsh show rule ...] AFTER the manual run:"
   (Get-FirewallRules).Split("`n") | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
-  # the installer's decision: an exit code only (find /c | findstr: 0 = at least two rules); its count is also printed here for the reader
-  $confirm = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '" | "' + $sys + '\findstr.exe" /r "^[2-9] ^[1-9][0-9]""'
+  # the installer's decision: an exit code only (findstr: 0 = a rule for app\mithnah.exe is listed)
+  $confirm = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\findstr.exe" /i /e /l /c:"' + (Join-Path $inst 'app\mithnah.exe') + '""'
   $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $confirm -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $OutDir 'fw-confirm.txt')
-  Write-Host "[decision command, as the installer runs it] exit code $($p.ExitCode) (0 = at least two rules found)"
+  Write-Host "[decision command, as the installer runs it] exit code $($p.ExitCode) (0 = the rule was found)"
   $count = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '""'
   $of = Join-Path $OutDir 'fw-count.txt'
   $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $count -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $of
@@ -130,15 +127,15 @@ function Assert-Rule([string]$label) {
   if ($fw -eq 'ok') {
     $t = Get-FirewallRules
     $blocks = @(Get-RuleBlocks $t)
-    Check "${label}: exactly two firewall rules named '$rule' (one per program: app\mithnah.exe and app.old\mithnah.exe; got $(Get-RuleCount $t))" ((Get-RuleCount $t) -eq 2 -and $blocks.Count -eq 2)
-    if ((Get-RuleCount $t) -ne 2) { Show-FirewallDiagnostics $label }
-    $wantPrograms = @((Join-Path $inst 'app\mithnah.exe'), (Join-Path $inst 'app.old\mithnah.exe'))
+    Check "${label}: exactly one firewall rule named '$rule' (for app\mithnah.exe; got $(Get-RuleCount $t))" ((Get-RuleCount $t) -eq 1 -and $blocks.Count -eq 1)
+    if ((Get-RuleCount $t) -ne 1) { Show-FirewallDiagnostics $label }
+    $wantPrograms = @((Join-Path $inst 'app\mithnah.exe'))
     foreach ($prog in $wantPrograms) {
       $b = @($blocks | Where-Object { $_ -match ('(?im)^\s*Program:\s+' + [regex]::Escape($prog) + '\s*$') })
       Check "${label}: a rule for $prog (exactly one)" ($b.Count -eq 1)
       if ($b.Count -eq 1) {
         $x = $b[0]
-        $short = if ($prog -like '*\app.old\mithnah.exe') { 'app.old\mithnah.exe' } else { 'app\mithnah.exe' }
+        $short = 'app\mithnah.exe'
         Check "${label}: rule for $short is inbound + allow + enabled + TCP" (($x -match '(?im)^\s*Enabled:\s+Yes') -and ($x -match '(?im)^\s*Direction:\s+In') -and ($x -match '(?im)^\s*Action:\s+Allow') -and ($x -match '(?im)^\s*Protocol:\s+TCP'))
         Check "${label}: rule for ${short}: remote address LocalSubnet" ($x -match '(?im)^\s*RemoteIP:\s+LocalSubnet')
         Check "${label}: rule for $short covers every profile" ($x -match '(?im)^\s*Profiles:\s+Domain,Private,Public')
@@ -178,18 +175,18 @@ Assert-Rule 'upgrade'
 # there, so "ok" (the installer looks at the rules; it never copies the old value of the ini), and a stale "ok" must not survive their removal.
 Plant-Leftovers
 $before = Get-RuleCount (Get-FirewallRules)
-Check "silent install without /FIREWALL: the two rules of the earlier run are there to be left alone (got $before; 0 would make the next check vacuous)" ($before -eq 2 -or -not $RequireFirewall)
+Check "silent install without /FIREWALL: the rule of the earlier run is there to be left alone (got $before; 0 would make the next check vacuous)" ($before -eq 1 -or -not $RequireFirewall)
 $rc = Invoke-Setup $Installer '/S'
 Check "silent install without /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
-$want = if ($before -eq 2) { 'ok' } else { 'skipped' }
-Check "silent install without /FIREWALL, both rules exist: install-info.ini firewall=$want (the rules are confirmed by looking, got '$(Get-InstallInfo $inst 'firewall')', rules counted $(Get-InstallInfo $inst 'firewall_rule_count'))" ((Get-InstallInfo $inst 'firewall') -eq $want)
+$want = if ($before -eq 1) { 'ok' } else { 'skipped' }
+Check "silent install without /FIREWALL, the rule exists: install-info.ini firewall=$want (the rule is confirmed by looking, got '$(Get-InstallInfo $inst 'firewall')', rules counted $(Get-InstallInfo $inst 'firewall_rule_count'))" ((Get-InstallInfo $inst 'firewall') -eq $want)
 Check 'silent install without /FIREWALL: the existing rule is left as it was' ((Get-RuleCount (Get-FirewallRules)) -eq $before)
 Assert-Installed 'upgrade-no-firewall'
 # 3b1: the rules exist but are switched OFF (a user in Windows' firewall window): no phone gets in, so they count as missing. The netsh decision alone
 # passes them (its exit code is printed); the installer also reads the rules' own strings in the registry, printed here as the machine holds them.
-if ($before -eq 2) {
+if ($before -eq 1) {
   $null = (& "$env:SystemRoot\System32\netsh.exe" advfirewall firewall set rule name="$rule" new enable=no 2>&1 | Out-String)
-  Check '3b1: both rules disabled by hand' (@(Get-RuleBlocks (Get-FirewallRules) | Where-Object { $_ -match '(?im)^\s*Enabled:\s+No' }).Count -eq 2)
+  Check '3b1: the rule disabled by hand' (@(Get-RuleBlocks (Get-FirewallRules) | Where-Object { $_ -match '(?im)^\s*Enabled:\s+No' }).Count -eq 1)
   $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
   (Get-ItemProperty $key).PSObject.Properties | Where-Object { [string]$_.Value -like "*|Name=$rule|*" } | ForEach-Object { Write-Host "INFO  3b1 registry: $($_.Value)" }
   $sys = "$env:SystemRoot\System32"
@@ -200,13 +197,15 @@ if ($before -eq 2) {
   Check "3b1: silent install over disabled rules: exit code 0 (rc=$rc)" ($rc -eq 0)
   Check "3b1: disabled rules are not 'ok' (got '$(Get-InstallInfo $inst 'firewall')', show exit $(Get-InstallInfo $inst 'firewall_show_exit'))" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
   $rc = Invoke-Setup $Installer '/S /FIREWALL'
-  Check "3b1: /S /FIREWALL writes them anew: exit code 0 (rc=$rc)" ($rc -eq 0)
-  Assert-Rule '3b1-enabled-again'
+  Check "3b1: /S /FIREWALL adds an enabled rule: exit code 0 (rc=$rc)" ($rc -eq 0)
+  # nothing is deleted: the switched-off rule stays beside the new one, and an enabled rule is enough
+  Check "3b1: 'ok' again (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq 'ok')
+  Check '3b1: exactly one enabled rule' (@(Get-RuleBlocks (Get-FirewallRules) | Where-Object { $_ -match '(?im)^\s*Enabled:\s+Yes' }).Count -eq 1)
 }
 # 3b2: the rules are gone (a user or a firewall reset removed them) while install-info.ini still says ok: a plain /S must NOT keep that value
 $null = Remove-FirewallRules
 $left = Get-RuleCount (Get-FirewallRules)
-Check "both firewall rules removed by hand (left: $left; otherwise the next check proves nothing)" ($left -eq 0)
+Check "every rule of ours removed by hand (left: $left; otherwise the next check proves nothing)" ($left -eq 0)
 Check "install-info.ini still holds the old value before the install (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq $want)
 Plant-Leftovers
 $rc = Invoke-Setup $Installer '/S'
@@ -269,7 +268,7 @@ Write-Host ('INFO  the app''s own throwaway data folder holds: ' + ((Get-ChildIt
 Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue
 
 # ---- 5 -------------------------------------------------------------------------------------------------------------------------------
-Check "before the uninstall: both firewall rules exist (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'both gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 2 -or -not $RequireFirewall)
+Check "before the uninstall: the firewall rule exists (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 1 -or -not $RequireFirewall)
 $rc = Invoke-Uninstall $inst '/FIREWALL'
 Check "uninstall /S /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check 'uninstall: app\ and launcher.exe gone' ((Wait-Gone (Join-Path $inst 'app') 20) -and -not (Test-Path (Join-Path $inst 'launcher.exe')))
@@ -278,7 +277,7 @@ Check 'uninstall: Run value gone' (-not ((Get-Item $runKey).Property -contains '
 Check 'uninstall: uninstall key gone' (-not (Test-Path $unKey))
 Check 'uninstall: Start Menu shortcut gone' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk')))
 Check 'uninstall: the card, its docs\ folder and its Start Menu shortcut gone (ruling 863)' ($cardName -and -not ((Test-Path (Join-Path $inst 'docs')) -or (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$cardName.lnk"))))
-Check "uninstall: both firewall rules gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
+Check "uninstall: the firewall rule gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
 Check 'uninstall: %APPDATA%\Mithnah survives byte for byte' ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 
 # ---- 6 -------------------------------------------------------------------------------------------------------------------------------

@@ -56,6 +56,8 @@ struct IntegrationOptions {
     bool testHooks = false;
     /// The elevated firewall step of ruling 130 (blocking; run off the UI thread). Empty: firewall_step.h addFirewallRuleNow.
     std::function<bool()> addFirewallRule;
+    /// The program file the firewall rule must be for. Empty: the running one.
+    QString program;
     /// Whether the rule exists now, asked at the start when the record does not say ok (ruling 144). Empty: firewallRulePresentNow.
     std::function<bool()> firewallRulePresent;
     /// The removable drives now (usb_watch.h); empty: update::removableDriveRoots. `usbPollMs`: how often they are looked at.

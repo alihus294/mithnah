@@ -14,64 +14,66 @@ using namespace mithnah::integration;
 class TestIntFirewall : public QObject {
     Q_OBJECT
 private slots:
-    /// The installer's own line, with the two placeholders filled; a folder with spaces and Arabic letters stays one quoted argument.
-    void theCommandsAreTheInstallersWithThisFolder() {
+    /// Windows' own netsh.exe itself and one plain command: no cmd.exe, no loop, nothing deleted. A folder with spaces and Arabic letters stays
+    /// one quoted argument.
+    void theCommandIsTheInstallersForThisProgram() {
         const QString sys = QStringLiteral("C:\\Windows\\System32");
-        const QString inst = QStringLiteral("C:\\Users\\مسجد النور\\AppData\\Local\\Programs\\Mithnah");
-        const FirewallCommands c = firewallCommands(sys, inst + QStringLiteral("\\"));
-        QCOMPARE(c.program, sys + QStringLiteral("\\cmd.exe"));
-        QVERIFY(c.elevatedArgs.startsWith(QStringLiteral("/c \"for %p in (\"") + inst + QStringLiteral("\\app\\mithnah.exe\" \"") + inst + QStringLiteral("\\app.old\\mithnah.exe\")")));
-        QVERIFY(c.elevatedArgs.endsWith(QStringLiteral("\"")));
-        QVERIFY(c.elevatedArgs.contains(QStringLiteral("\"") + sys + QStringLiteral("\\netsh.exe\" advfirewall firewall add rule")));
-        QVERIFY(!c.elevatedArgs.contains(QStringLiteral("{")) && !c.confirmArgs.contains(QStringLiteral("{")));
-        QCOMPARE(c.confirmArgs, QString::fromUtf8(firewall::kConfirmArgs).replace(QStringLiteral("{SYSDIR}"), sys).replace(QStringLiteral("{INSTDIR}"), inst));   // the installer's check; the app confirms through COM (161)
-        // nothing but the two placeholders differs from the generated line
-        QString back = c.elevatedArgs;
-        back.replace(inst, QStringLiteral("{INSTDIR}")).replace(sys, QStringLiteral("{SYSDIR}"));
-        QCOMPARE(back, QString::fromUtf8(firewall::kElevatedArgsPrefix) + QString::fromUtf8(firewall::kAddLine) + QString::fromUtf8(firewall::kElevatedArgsSuffix));
+        const QString program = QStringLiteral("C:\\Users\\مسجد النور\\AppData\\Local\\Programs\\Mithnah\\app\\mithnah.exe");
+        const FirewallCommands c = firewallCommands(sys, program);
+        QCOMPARE(c.exe, sys + QStringLiteral("\\netsh.exe"));
+        QVERIFY(c.args.startsWith(QStringLiteral("advfirewall firewall add rule name=\"")));
+        QVERIFY(c.args.contains(QStringLiteral(" program=\"") + program + QStringLiteral("\" ")));
+        QVERIFY(c.args.contains(QStringLiteral("remoteip=LocalSubnet")));
+        for (const char* no : {"{", "cmd", "delete", "&", "|", ">", "%"}) QVERIFY2(!c.args.contains(QLatin1String(no)), no);
+        QCOMPARE(QString(c.args).replace(program, QStringLiteral("{PROGRAM}")), QString::fromUtf8(firewall::kAddArgs));
     }
-    /// A folder cmd would change gets no command at all (the step then answers "no" and the screen stays as it was).
+    /// A folder with a percent sign or a quote gets no command at all (the step then answers "no" and the screen stays as it was).
     void aFolderWithAPercentOrAQuoteGetsNoCommand() {
-        for (const char* bad : {"C:\\100%PATH%\\Mithnah", "C:\\a\"b", ""}) {
+        for (const char* bad : {"C:\\100%PATH%\\Mithnah\\app\\mithnah.exe", "C:\\a\"b\\mithnah.exe", ""}) {
             const FirewallCommands c = firewallCommands(QStringLiteral("C:\\Windows\\System32"), QString::fromUtf8(bad));
-            QVERIFY(c.program.isEmpty() && c.elevatedArgs.isEmpty() && c.confirmArgs.isEmpty());
-            QVERIFY(!addFirewallRuleNow(c));
+            QVERIFY(c.exe.isEmpty() && c.args.isEmpty());
+            QVERIFY(!addFirewallRuleNow(QString::fromUtf8(bad)));
         }
     }
-    /// Ruling 161: a rule counts only for this install's own programs; a rule of the same name for another folder does not.
-    void onlyThisInstallsProgramsCount_data() {
-        QTest::addColumn<QString>("inst");
+    void theOldTreeIsKnownByItsFolder() {
+        QVERIFY(isOldTree(QStringLiteral("C:\\M\\app.old\\mithnah.exe")));
+        QVERIFY(isOldTree(QStringLiteral("C:/M/APP.OLD/mithnah.exe")));
+        QVERIFY(!isOldTree(QStringLiteral("C:\\M\\app\\mithnah.exe")));
+        QVERIFY(!isOldTree(QStringLiteral("C:\\app.old\\Mithnah\\app\\mithnah.exe")));
+        QVERIFY(!isOldTree(QString()));
+    }
+    /// Ruling 161: a rule counts only for the running program itself; a rule of the same name for another folder does not.
+    void onlyThisProgramCounts_data() {
+        QTest::addColumn<QString>("program");
         QTest::addColumn<QStringList>("programs");
         QTest::addColumn<bool>("ok");
+        auto app = [](const QString& i) { return i + QStringLiteral("\\app\\mithnah.exe"); };
+        auto old = [](const QString& i) { return i + QStringLiteral("\\app.old\\mithnah.exe"); };
         const QString inst = QStringLiteral("C:\\Users\\imam\\AppData\\Local\\Mithnah");
-        const QString arabic = QStringLiteral("C:\\Users\\") + QString::fromUtf8("\xd8\xb9\xd8\xa8\xd8\xaf \xd8\xa7\xd9\x84\xd9\x84\xd9\x87") +
-                               QStringLiteral("\\AppData\\Local\\Mithnah");
-        auto both = [](const QString& i) { return QStringList{i + QStringLiteral("\\app\\mithnah.exe"), i + QStringLiteral("\\app.old\\mithnah.exe")}; };
-        QTest::newRow("this install") << inst << both(inst) << true;
-        QTest::newRow("another folder (another user, an old /D=)") << inst << both(QStringLiteral("C:\\Users\\other\\AppData\\Local\\Mithnah")) << false;
-        QTest::newRow("both installs") << inst << (both(QStringLiteral("D:\\Old\\Mithnah")) + both(inst)) << true;
-        QTest::newRow("only app\\, not app.old\\") << inst << QStringList{inst + QStringLiteral("\\app\\mithnah.exe")} << false;
-        QTest::newRow("a folder that only ends like ours") << inst << both(QStringLiteral("X:\\x") + inst.mid(2)) << false;
-        QTest::newRow("a longer folder") << inst << both(inst + QStringLiteral("2")) << false;
-        QTest::newRow("case differs") << inst << both(inst.toUpper()) << true;
-        QTest::newRow("forward slashes, spaces around") << inst
-                                                         << QStringList{QStringLiteral(" C:/Users/imam/AppData/Local/Mithnah/app/mithnah.exe "),
-                                                                        QStringLiteral("c:\\users\\imam\\appdata\\local\\mithnah\\APP.OLD\\MITHNAH.EXE")} << true;
-        QTest::newRow("spaces in the folder") << QStringLiteral("C:\\Program Files (x86)\\Mithnah") << both(QStringLiteral("C:\\Program Files (x86)\\Mithnah")) << true;
-        QTest::newRow("spaces: the folder without them") << QStringLiteral("C:\\Program Files (x86)\\Mithnah") << both(QStringLiteral("C:\\ProgramFiles(x86)\\Mithnah")) << false;
-        QTest::newRow("Arabic user name") << arabic << both(arabic) << true;
-        QTest::newRow("Arabic user name, another user") << arabic << both(QStringLiteral("C:\\Users\\") + QString::fromUtf8("\xd8\xb9\xd8\xa8\xd8\xaf") + QStringLiteral("\\AppData\\Local\\Mithnah")) << false;
-        QTest::newRow("Arabic user name read through a code page") << arabic << both(QStringLiteral("C:\\Users\\??? ????\\AppData\\Local\\Mithnah")) << false;
-        QTest::newRow("trailing backslash on the install folder") << inst + QStringLiteral("\\") << both(inst) << true;
-        QTest::newRow("no rule") << inst << QStringList() << false;
-        QTest::newRow("a rule for any program (empty path)") << inst << QStringList{QString(), QString()} << false;
-        QTest::newRow("no install folder") << QString() << both(QString()) << false;
+        const QString arabic = QStringLiteral("C:\\Users\\عبد الله\\AppData\\Local\\Mithnah");
+        const QString other = QStringLiteral("C:\\Users\\other\\AppData\\Local\\Mithnah");
+        QTest::newRow("its own rule") << app(inst) << QStringList{app(inst)} << true;
+        QTest::newRow("the two rules of an install before 1.0.14") << app(inst) << QStringList{app(inst), old(inst)} << true;
+        QTest::newRow("running from app.old\\, both rules") << old(inst) << QStringList{app(inst), old(inst)} << true;
+        QTest::newRow("running from app.old\\, only the app\\ rule") << old(inst) << QStringList{app(inst)} << false;
+        QTest::newRow("only the app.old\\ rule") << app(inst) << QStringList{old(inst)} << false;
+        QTest::newRow("another folder (another user, an old /D=)") << app(inst) << QStringList{app(other)} << false;
+        QTest::newRow("both installs") << app(inst) << QStringList{app(other), app(inst)} << true;
+        QTest::newRow("a longer name") << app(inst) << QStringList{app(inst) + QStringLiteral(".bak")} << false;
+        QTest::newRow("case differs") << app(inst) << QStringList{app(inst).toUpper()} << true;
+        QTest::newRow("forward slashes, spaces around") << app(inst) << QStringList{QStringLiteral(" C:/Users/imam/AppData/Local/Mithnah/app/mithnah.exe ")} << true;
+        QTest::newRow("spaces in the folder") << app(QStringLiteral("C:\\Program Files (x86)\\M")) << QStringList{app(QStringLiteral("C:\\Program Files (x86)\\M"))} << true;
+        QTest::newRow("Arabic user name") << app(arabic) << QStringList{app(arabic)} << true;
+        QTest::newRow("Arabic user name read through a code page") << app(arabic) << QStringList{app(QStringLiteral("C:\\Users\\??? ????\\AppData\\Local\\Mithnah"))} << false;
+        QTest::newRow("no rule") << app(inst) << QStringList() << false;
+        QTest::newRow("a rule for any program (empty path)") << app(inst) << QStringList{QString()} << false;
+        QTest::newRow("no program") << QString() << QStringList{QString()} << false;
     }
-    void onlyThisInstallsProgramsCount() {
-        QFETCH(QString, inst);
+    void onlyThisProgramCounts() {
+        QFETCH(QString, program);
         QFETCH(QStringList, programs);
         QFETCH(bool, ok);
-        QCOMPARE(firewallProgramsCoverInstall(programs, inst), ok);
+        QCOMPARE(firewallProgramsHold(programs, program), ok);
     }
     /// Windows: the rules are readable unelevated through COM (an answer, maybe an empty list). Elsewhere: nothing to read, never "present".
     void theRulesAreReadable() {
@@ -80,7 +82,7 @@ private slots:
 #else
         QVERIFY(!firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName)));
 #endif
-        QVERIFY(!firewallRulePresentNow(QStringLiteral("C:\\no such install")));
+        QVERIFY(!firewallRulePresentNow(QStringLiteral("C:\\no such install\\app\\mithnah.exe")));
     }
     void theRecordIsRewrittenKeepingTheRest() {
         QTemporaryDir d;

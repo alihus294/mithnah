@@ -65,6 +65,7 @@ Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(
     if (options_.contentDir.isEmpty()) options_.contentDir = wall::resolveContentDir();
     if (!options_.launcher) options_.launcher = systemLauncherSignals();
     if (options_.installInfo.isEmpty()) options_.installInfo = installInfoPath();
+    if (options_.program.isEmpty()) options_.program = thisProgram();
     if (!options_.setCrashLog) options_.setCrashLog = [](const std::string& path) { shell::platform::setCrashLogFile(path); };
     launcher_ = std::make_unique<LauncherLink>(std::move(options_.launcher));
     pinWaitTimer_.setSingleShot(true);
@@ -304,7 +305,9 @@ void Integration::runDetached(std::function<bool()> work, std::function<void(boo
 void Integration::watchFirewall(shell::FeatureHost& host) {
     auto* hub = host.window.findChild<pairing::PairingHub*>();
     using S = pairing::FirewallStatus;
-    const S recorded = firewallStatus(options_.installInfo);
+    // the record speaks of app\: an old version running from app.old\ looks for its own rule, or Windows would show its prompt over the wall (120)
+    const QString program = options_.program;
+    const S recorded = isOldTree(program) ? S::Missing : firewallStatus(options_.installInfo);
     // the installer's record says the rule is there; no record at all is "no rule" except under --test-hooks (ruling 128)
     firewallOk_ = recorded == S::Allowed || (recorded == S::Unknown && options_.testHooks);
     if (options_.testHooks && recorded == S::Unknown) host.logger.warning(QStringLiteral("app"), QStringLiteral("test hooks: no install record, taken as firewall ok"));
@@ -314,15 +317,15 @@ void Integration::watchFirewall(shell::FeatureHost& host) {
     QPointer<pairing::PairingHub> guard(hub);
     // a rule made in an earlier run whose answer never came back (the app quit during the prompt, ruling 144): the real state first
     std::function<bool()> present = options_.firewallRulePresent;
-    if (!present) present = [] { return firewallRulePresentNow(installDirOfThisApp()); };
+    if (!present) present = [program] { return firewallRulePresentNow(program); };
     runDetached(present, [this, guard](bool yes) {
         if (yes && !firewallOk_) firewallRuleMade(guard);
     });
-    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, guard] {
+    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, guard, program] {
         if (askingFirewall_ || firewallOk_) return;
         askingFirewall_ = true;
         std::function<bool()> step = options_.addFirewallRule;
-        if (!step) step = [] { return addFirewallRuleNow(firewallCommands(systemDir(), installDirOfThisApp())); };
+        if (!step) step = [program] { return addFirewallRuleNow(program); };
         // the prompt waits for the operator: never on the UI thread, and never joined (ruling 144)
         runDetached(step, [this, guard](bool ok) {
             askingFirewall_ = false;
@@ -341,7 +344,8 @@ void Integration::watchFirewall(shell::FeatureHost& host) {
 void Integration::firewallRuleMade(QPointer<pairing::PairingHub> hub) {
     shell::FeatureHost* h = host_;
     if (!hub || !h) return;
-    if (!recordFirewallOk(options_.installInfo)) h->logger.warning(QStringLiteral("app"), QStringLiteral("install-info.ini not written"));
+    // the record is about app\: a rule for app.old\ is not written there, the next start in place looks for it again
+    if (!isOldTree(options_.program) && !recordFirewallOk(options_.installInfo)) h->logger.warning(QStringLiteral("app"), QStringLiteral("install-info.ini not written"));
     firewallOk_ = true;
     startPhone(*h);   // the server first, then the screen opens pairing by itself
     hub->setFirewallStatus(pairing::FirewallStatus::Ok);
