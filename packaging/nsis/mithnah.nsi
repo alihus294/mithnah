@@ -325,10 +325,10 @@ Function AddFirewallRule
   ${EndIf}
 FunctionEnd
 
-; In: $R0 = a program path. Out: $R0 = "disabled" when the rules of our name for that program include a disabled one and no enabled one, else "".
+; In: $R0 = a program path. Out: $R0 = "enabled" when a rule of our name for that program is switched on, "disabled" when there is only a switched-off one, else "".
 ; netsh's listing says «Enabled: Yes» in Windows' own language, so the registry string of each rule is read instead (v2.x|...|Active=FALSE|...|App=...|
 ; Name=...|): its words are never translated. A rule that cannot be read or has another shape is left to the check by netsh (never "disabled" by guess).
-Function RuleDisabled
+Function RuleState
   Push $R1
   Push $R2
   Push $R3
@@ -363,8 +363,9 @@ Function RuleDisabled
     ${EndIf}
   ${Loop}
   StrCpy $R0 ""
-  ${If} $R5 == "1"
-  ${AndIf} $R6 != "1"
+  ${If} $R6 == "1"
+    StrCpy $R0 "enabled"
+  ${ElseIf} $R5 == "1"
     StrCpy $R0 "disabled"
   ${EndIf}
   Pop $R6
@@ -387,16 +388,17 @@ Function ConfirmFirewallRules
   nsExec::Exec '$0'
   Pop $1
   StrCpy $FwShowExit $1
-  ; a rule that exists and is switched off lets no phone in: it counts as missing, so the step asks again and AddFirewallRule writes it anew
-  ${If} $FwShowExit == 0
-    Push $R0
-    StrCpy $R0 "${FW_PROGRAM}"
-    Call RuleDisabled
-    ${If} $R0 != ""
-      StrCpy $FwShowExit $R0
-    ${EndIf}
-    Pop $R0
+  ; The registry string decides when it says something: a rule that is switched off lets no phone in and counts as missing, and an enabled one is there
+  ; even when netsh's listing went through a code page that cannot hold an Arabic folder name (or every reinstall would ask again and add another).
+  Push $R0
+  StrCpy $R0 "${FW_PROGRAM}"
+  Call RuleState
+  ${If} $R0 == "enabled"
+    StrCpy $FwShowExit 0
+  ${ElseIf} $R0 == "disabled"
+    StrCpy $FwShowExit "disabled"
   ${EndIf}
+  Pop $R0
   ; Diagnostics ONLY (never decides): the same count written to a file and read back with FileRead (no pipe capture involved), for install-info.ini.
   Delete "$TEMP\mithnah-fw-count.txt"
   StrCpy $0 '"$SYSDIR\cmd.exe" ${FW_COUNT_ARGS}'
@@ -525,7 +527,7 @@ Section "Install"
   ${EndIf}
   WriteINIStr "$INSTDIR\install-info.ini" "install" "version" "${VERSION}"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall" "$Tmp"
-  ; firewall_show_exit: exit code of the confirming netsh|find, or "disabled", which the uninstaller reads. The other two are diagnostics only (the app reads
+  ; firewall_show_exit: exit code of the confirming netsh|findstr (0 also when the registry shows the rule), or "disabled", which the uninstaller reads. The other two are diagnostics only (the app reads
   ; just version and firewall): how many rules it counted, length of the elevated line
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_show_exit" "$FwShowExit"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_rule_count" "$FwShowCount"
@@ -605,7 +607,7 @@ Section "Uninstall"
 SectionEnd
 
 Function un.RemoveFirewallRule
-  ; this install's own rule only: another Windows user's Mithnah on this PC keeps the rule it relies on. A rule for app.old\ of an install made before
-  ; 1.0.14 stays behind; it is for a program that no longer exists.
+  ; this install's own rule only: another Windows user's Mithnah on this PC keeps the rule it relies on. A rule for app.old\ (an install made before
+  ; 1.0.14, or the pairing button pressed from there) stays behind; it is for a program that no longer exists.
   ExecShellWait "runas" "${FW_ELEVATED_EXE}" '${FW_DELETE_ARGS}' SW_SHOWNORMAL
 FunctionEnd

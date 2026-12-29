@@ -25,7 +25,7 @@
 # Not provable under Wine: the UAC prompt and its decline (ShellExecute "runas"), the real Windows Firewall, the Arabic installer UI.
 #   The firewall rule (app\mithnah.exe) is therefore asserted elsewhere: the real rule on
 #   the Windows runner (installer_lifecycle.ps1), the netsh command lines of the installer source on every platform (test/test_nsis_firewall.py).
-#   Here, sections 4 and 5 only prove that the longer elevated command line (2 deletes + 2 adds; 2 deletes in the uninstaller) does not break
+#   Here, sections 4 and 5 only prove that the elevated step (one netsh command; another in the uninstaller) does not break
 #   the install or the uninstall.
 set -uo pipefail
 

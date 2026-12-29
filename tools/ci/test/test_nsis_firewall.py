@@ -98,7 +98,7 @@ class NsisFirewall(unittest.TestCase):
         self.assertIn("${FW_DELETE_ARGS}", function_body(self.text, "un.RemoveFirewallRule"))
         with open(os.path.join(ROOT, "app", "integration", "firewall_step.cpp"), encoding="utf-8") as f:
             app = f.read()
-        self.assertNotIn("SW_HIDE", app)
+        self.assertEqual(re.findall(r"nShow = (\w+)", app), ["SW_SHOWMINNOACTIVE"], "seen in the taskbar, never over the wall")
         self.assertNotIn("cmd.exe", app)
 
     def test_the_rule_is_confirmed_by_an_exit_code_not_by_text(self):
@@ -210,12 +210,13 @@ class NsisFirewall(unittest.TestCase):
     def test_a_disabled_rule_counts_as_missing(self):
         # netsh's words for «enabled» are Windows' language; the registry string of a rule is not translated (installer_lifecycle.ps1 3b1 is the real check)
         confirm = "\n".join(self.code_lines(function_body(self.text, "ConfirmFirewallRules")))
-        self.assertEqual(confirm.count("Call RuleDisabled"), 1)
+        self.assertEqual(confirm.count("Call RuleState"), 1)
         self.assertIn('StrCpy $R0 "${FW_PROGRAM}"', confirm)
-        self.assertRegex(confirm, r'\$\{If\} \$R0 != ""\s+StrCpy \$FwShowExit \$R0\s+\$\{EndIf\}', "what was found decides")
+        self.assertRegex(confirm, r'\$\{If\} \$R0 == "enabled"\s+StrCpy \$FwShowExit 0\s+\$\{ElseIf\} \$R0 == "disabled"\s+StrCpy \$FwShowExit "disabled"\s+\$\{EndIf\}',
+                         "the registry decides: an Arabic folder name does not survive every code page of netsh | findstr")
         uninstall = "\n".join(self.code_lines(self.text.split('Section "Uninstall"')[1].split("SectionEnd")[0]))
         self.assertRegex(uninstall, r'"firewall_show_exit"\s+\$\{If\} \$1 == "disabled"\s+StrCpy \$2 "ok"', "the uninstaller still removes them")
-        body = "\n".join(self.code_lines(function_body(self.text, "RuleDisabled")))
+        body = "\n".join(self.code_lines(function_body(self.text, "RuleState")))
         for word in ('"|Name=${FW_RULE}|"', '"|App=$R0|"', '"|Active=FALSE|"'):
             self.assertIn(word, body)
 

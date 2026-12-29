@@ -71,8 +71,8 @@ logo copy and the exports of the settings screen (all need the operator).
 - The server starts only when `install-info.ini` (next to `launcher.exe`) says `firewall=ok`, so Windows never shows its own firewall
   prompt over the wall. A missing record counts as "no rule", except under `--test-hooks`. Otherwise the pairing screen gets `Missing`:
   no code, no QR, one button.
-- The button (`PairingHub::firewallRuleRequested`) runs `firewall_step.h` off the UI thread: Windows' `cmd.exe` by its full path with
-  "runas", with the installer's own line from `packaging/nsis/firewall_rule.h`. `{INSTDIR}` comes from the app's own path only. Then the
+- The button (`PairingHub::firewallRuleRequested`) runs `firewall_step.h` off the UI thread: Windows' own `netsh.exe` by its full path with
+  "runas", with the installer's command from `packaging/nsis/firewall_rule.h`, for the running program's own path. Then the
   unelevated confirmation. On success the app writes `firewall=ok` (keeping the installer's other lines), starts the server, and only then
   sets `Ok`. A declined prompt gives `Missing` again.
 
@@ -81,9 +81,9 @@ logo copy and the exports of the settings screen (all need the operator).
   before trusting the record, so a rule made in a run that quit during the prompt is found.
 - Ruling 161: the confirmation reads the rules in-process through the firewall's COM object (`HNetCfg.FwPolicy2`, late-bound through
   `IDispatch`, ole32/oleaut32 only, no elevation): Unicode, so an Arabic Windows user name in the install path compares right on any UI
-  language. A rule counts only when its program equals this install's `app\mithnah.exe`, and the `app.old\` one must be there too
-  (case-insensitive). A rule of the same name for another folder does not count. The installer keeps its own netsh check
-  (`kConfirmArgs`), which the app does not run.
+  language. A rule counts only when its program is the running program's own file (case-insensitive); a rule of the same name for another
+  folder does not. An old version running in place from `app.old\` does not trust the installer's record, which speaks of `app\`, and
+  never writes it (1.0.14).
 
 ## The phone and the PIN (rulings 142, 143)
 

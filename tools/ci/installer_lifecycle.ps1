@@ -268,7 +268,12 @@ Write-Host ('INFO  the app''s own throwaway data folder holds: ' + ((Get-ChildIt
 Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue
 
 # ---- 5 -------------------------------------------------------------------------------------------------------------------------------
-Check "before the uninstall: the firewall rule exists (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 1 -or -not $RequireFirewall)
+# 1.0.14: an install made before it has a second rule, for app.old\. An upgrade adds nothing, and the uninstaller removes this install's own rule only.
+$oldRule = 'advfirewall firewall add rule name="' + $rule + '" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="' + (Join-Path $inst 'app.old\mithnah.exe') + '"'
+$null = Start-Process -FilePath "$env:SystemRoot\System32\netsh.exe" -ArgumentList $oldRule -Wait -PassThru -WindowStyle Hidden
+$rc = Invoke-Setup $Installer '/S /FIREWALL'
+Check "upgrade over the two rules of an older install: ok and still two (rc=$rc, got $(Get-RuleCount (Get-FirewallRules)))" (($rc -eq 0 -and (Get-InstallInfo $inst 'firewall') -eq 'ok' -and (Get-RuleCount (Get-FirewallRules)) -eq 2) -or -not $RequireFirewall)
+Check "before the uninstall: the firewall rule exists (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 2 -or -not $RequireFirewall)
 $rc = Invoke-Uninstall $inst '/FIREWALL'
 Check "uninstall /S /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check 'uninstall: app\ and launcher.exe gone' ((Wait-Gone (Join-Path $inst 'app') 20) -and -not (Test-Path (Join-Path $inst 'launcher.exe')))
@@ -277,7 +282,9 @@ Check 'uninstall: Run value gone' (-not ((Get-Item $runKey).Property -contains '
 Check 'uninstall: uninstall key gone' (-not (Test-Path $unKey))
 Check 'uninstall: Start Menu shortcut gone' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk')))
 Check 'uninstall: the card, its docs\ folder and its Start Menu shortcut gone (ruling 863)' ($cardName -and -not ((Test-Path (Join-Path $inst 'docs')) -or (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$cardName.lnk"))))
-Check "uninstall: the firewall rule gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
+$left = Get-FirewallRules
+Check "uninstall: this install's rule gone, only the planted app.old one is left" (((Get-RuleCount $left) -eq 1 -and $left.Contains('app.old\mithnah.exe')) -or -not $RequireFirewall)
+Remove-FirewallRules
 Check 'uninstall: %APPDATA%\Mithnah survives byte for byte' ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 
 # ---- 6 -------------------------------------------------------------------------------------------------------------------------------
