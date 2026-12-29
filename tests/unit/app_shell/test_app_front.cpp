@@ -37,10 +37,8 @@ public:
     int waits = 0;
 
     Bar taskbar = Bar::Away;
-    bool sinks = true;   // raising the windows puts the bar behind them
     Bar bar() override {
         seen = window;
-        if (sinks && (order.find("notop") != std::string::npos || order.find("lower") != std::string::npos)) return Bar::Away;
         return taskbar;
     }
     void lowerBar() override { order += "lower "; }
@@ -186,10 +184,9 @@ void slowStartCases() {
     }
 }
 
-// A second screen came; then one look a second. B: its taskbar has the front, b: and does not answer, O: a person opens another window meanwhile, r: Windows refuses, v: the bar only stands over
-// the windows, V: and stays there when they are raised (it is topmost), u: a person uses another
-// window;
-// any other letter: another window has it. `want`: '1' where the front was taken, 'x' where the last refusal was told, 'v' where a bar that only stood over them was told, and '|' where the looking is over.
+// A second screen came; then one look a second. B: its taskbar has the front, b: and does not answer, O: a person opens another window meanwhile, r: Windows refuses,
+// v: the bar only stands over the windows; any other letter: it is away. `want`: '1' where the front was taken, 'v' where it was told that a bar has gone, 'x' where a
+// failure was told at the end, and '|' where the looking is over.
 void afterScreens(const std::string& fronts, const std::string& want, const std::string& name) {
     AfterScreens after;
     after.begin(0);
@@ -197,15 +194,14 @@ void afterScreens(const std::string& fronts, const std::string& want, const std:
     for (std::size_t n = 0; n < fronts.size() && after.waiting(); ++n) {
         const char c = fronts[n];
         FakeCalls calls;
-        calls.taskbar = c == 'v' || c == 'V' ? Bar::Over : c == 'u' ? Bar::Beside : c == 'B' || c == 'b' || c == 'O' || c == 'r' ? Bar::HasFront : Bar::Away;
-        calls.sinks = c != 'V';
+        calls.taskbar = c == 'v' ? Bar::Over : c == 'B' || c == 'b' || c == 'O' || c == 'r' ? Bar::HasFront : Bar::Away;
         calls.answers = c != 'b';
         calls.opened = c == 'O';
         calls.given = c != 'r';
         const auto report = after.look(calls, static_cast<std::int64_t>(n + 1) * Watch::kLookMs);
         got += !report ? '.' : report->way == Way::Attached ? '1' : report->way == Way::Already ? 'v' : 'x';
         if (!after.waiting()) got += '|';
-        const std::string order = c == 'B' || c == 'r' ? "answers top notop attach ask detach " : c == 'b' || c == 'O' ? "answers " : c == 'v' || c == 'V' ? "top notop " : c == 'u' ? "lower " : "";
+        const std::string order = c == 'B' || c == 'r' ? "lower answers top notop attach ask detach " : c == 'b' || c == 'O' ? "lower answers " : c == 'v' ? "lower " : "";
         ::equal(calls.order, after.waiting() ? order : "", name + ", the order at look " + std::to_string(n + 1));
     }
     equal(got, want, name);
@@ -217,17 +213,17 @@ void afterScreensCases() {
     afterScreens("B", "1", "it has it at the first look");
     afterScreens("PPPB", "...1", "another window keeps the front, and the taskbar it leaves behind does not");
     afterScreens("bbB", "..1", "it is busy, then answers");
-    afterScreens("OW", "..", "a person opened a window while the bar was waited for");
+    afterScreens("OW", ".v", "a person opened a window while the bar was waited for: only the bar went");
     afterScreens("BWBWBWBW", "1.1.1.|", "three times, then a person is left to it");
     afterScreens("rrrrrB", ".....1", "refused, and asked again until it is given");
     afterScreens("rrrrrB" + std::string(14, 'W'), ".....1" + dots(14) + "|", "a refusal before it is not told");
     afterScreens(std::string(20, 'r'), dots(19) + "x|", "always refused: told once, at the end");
+    afterScreens("r" + std::string(19, 'W'), ".v" + dots(17) + "x|", "refused, though the bar has gone: both are told");
     afterScreens(std::string(21, 'W'), dots(20) + "|", "twenty seconds, no longer");
-    afterScreens("vvvvvW", "v.....", "it stands over them: raised each time, never asked for, told once");
-    afterScreens("VVvW", "..v.", "a topmost bar: tried until it goes, and told only then");
-    afterScreens("uuPW", "v...", "a person uses another window: only the bar goes down, each time it comes, told once");
-    afterScreens("uB", "v1", "the window is closed and the bar gets the front");
-    afterScreens("vB", "v1", "then it gets the front too");
+    afterScreens("vWvWW", ".v...", "it stands over them: put behind each time, never asked for, told once and only when it has gone");
+    afterScreens("vvvW", "...v", "it goes at the third time");
+    afterScreens(std::string(20, 'v'), dots(19) + "x|", "it never goes: told at the end");
+    afterScreens("vB", ".1", "then it gets the front too");
     AfterScreens after;
     const auto takes = [&after](std::int64_t now) {
         FakeCalls calls;

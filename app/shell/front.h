@@ -27,10 +27,9 @@ enum class Again {
 
 /// What the taskbar of a screen that has just come does (AfterScreens). All of it was seen on Windows 10.
 enum class Bar {
-    Away,     ///< it is behind the program's windows, or its menu is open: nothing is touched then
-    Beside,   ///< it stands over the worshippers' screen while a person uses a window of another program: the bar is put behind the wall, and nothing else is touched
-    Over,     ///< it stands over them, and the front is the program's own
-    HasFront  ///< it has the front; or no window has it and the bar stands over them: no key reaches the program
+    Away,     ///< it is behind the program's windows, or its menu is open, or the wall itself cannot be seen: nothing is touched then
+    Over,     ///< it stands over them; while anything else is in use (another program, the Start menu), only the one over the worshippers' screen counts
+    HasFront  ///< it has the front and no other window is in use; or no window has the front and it stands over the program's: no key reaches the program
 };
 
 /// The Windows calls takeFrontOnce(), SlowStart and AfterScreens order. Unit tests replace them.
@@ -95,9 +94,9 @@ private:
 };
 
 /// When a screen comes, Windows makes a taskbar for it and can give the front to that taskbar itself; the program's own request is then refused, the bar stays over the
-/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came the windows are raised over that taskbar and
-/// the front is taken from it, and from nothing else: the Start menu and any window a person opened keep it, and Windows' first taskbar on the operator's screen. When the operator's screen has the second one
-/// (the screens turned round, or the projector is Windows' first), that one is not left alone: there too it stayed over the program (Windows 10).
+/// worshippers' screen, and Watch leaves it as a window that is shown (Windows 10). So for a while after a second screen came that taskbar is put behind the wall, and the
+/// front is taken from it when it has it, and from nothing else: the Start menu and any window a person opened keep it and stay where they are, and so does Windows' first
+/// taskbar on the operator's screen.
 class AfterScreens {
 public:
     static constexpr std::int64_t kForMs = 20 * 1000;
@@ -107,19 +106,20 @@ public:
         sinceMs_ = nowMs;
         times_ = 0;
         refused_.reset();
-        toldOver_ = false;
+        lowered_ = toldGone_ = false;
     }
     void stop() { sinceMs_.reset(); }
     bool waiting() const { return sinceMs_.has_value(); }
-    /// One look a second; a request that Windows refuses is made again at the next. The result, each time the front was taken; at the end the last refusal,
-    /// when nothing was taken after it; and once Way::Already, when the bar only stood over the windows.
+    /// One look a second; a request that Windows refuses is made again at the next. The result, each time the front was taken; once Way::Already, when a bar that only
+    /// stood over the windows has gone; at the end the last refusal, when nothing was taken after it, and Way::Raised when the bar still stands there.
     std::optional<Report> look(Calls& calls, std::int64_t nowMs);
 
 private:
     std::optional<std::int64_t> sinceMs_;
     std::optional<Report> refused_;
     int times_ = 0;
-    bool toldOver_ = false;
+    bool lowered_ = false;   // put behind the wall, and not yet seen to be there
+    bool toldGone_ = false;
 };
 
 /// "event=wall.front way=attached": names only, nothing about the other window.

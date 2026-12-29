@@ -109,21 +109,23 @@ std::optional<Report> AfterScreens::look(Calls& calls, std::int64_t nowMs) {
     if (!sinceMs_) return std::nullopt;
     if (nowMs - *sinceMs_ >= kForMs || times_ >= kTimes) {
         sinceMs_.reset();
-        return refused_;
+        return lowered_ ? Report{Way::Raised, Obstacle::NotGiven, Order::Raised} : refused_;
     }
     const Bar bar = calls.bar();
-    if (bar == Bar::Beside || bar == Bar::Over) {
-        Order order = Order::Raised;
-        if (bar == Bar::Beside) calls.lowerBar();
-        else order = raise(calls);
-        if (toldOver_ || calls.bar() == bar) return std::nullopt;   // told when the bar has gone behind
-        toldOver_ = true;
-        return Report{Way::Already, Obstacle::None, order};
+    if (bar == Bar::Away) {
+        const bool tell = lowered_ && !toldGone_;
+        lowered_ = false;
+        if (!tell) return std::nullopt;
+        toldGone_ = true;
+        return Report{Way::Already, Obstacle::None, Order::Raised};
     }
-    if (bar == Bar::Away || !calls.holderAnswers() || !calls.sameHolder()) return std::nullopt;
+    calls.lowerBar();
+    lowered_ = true;
+    if (bar == Bar::Over || !calls.holderAnswers() || !calls.sameHolder()) return std::nullopt;
     const Report report = raiseAndAsk(calls);
     refused_ = report.way == Way::Attached ? std::nullopt : std::optional<Report>(report);
     if (refused_) return std::nullopt;
+    lowered_ = false;
     ++times_;
     return report;
 }
@@ -273,10 +275,13 @@ public:
         const Holder now = holder();
         if (IsIconic(wall_) || !IsWindowEnabled(wall_) || cloaked(wall_)) return Bar::Away;
         const bool used = covered(wall_, desk_, true) || (desk_ && covered(desk_, wall_, true));   // the display settings, for instance, with their question
-        if (!used && now == Holder::OtherThread && ofNewScreen(front_)) return !showsMenu(thread_) ? Bar::HasFront : Bar::Away;
+        if (!used && now == Holder::OtherThread && ofNewScreen(front_)) {
+            bar_ = front_;
+            return !showsMenu(thread_) ? Bar::HasFront : Bar::Away;
+        }
         if (used || now == Holder::OtherThread) {
             bar_ = barOver(wall_);
-            return bar_ && !showsMenu(GetWindowThreadProcessId(bar_, nullptr)) ? Bar::Beside : Bar::Away;
+            return bar_ && !showsMenu(GetWindowThreadProcessId(bar_, nullptr)) ? Bar::Over : Bar::Away;
         }
         bar_ = barOver(wall_);
         if (!bar_ && desk_) bar_ = barOver(desk_);
