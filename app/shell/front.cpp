@@ -112,9 +112,11 @@ std::optional<Report> AfterScreens::look(Calls& calls, std::int64_t nowMs) {
         return refused_;
     }
     const Bar bar = calls.bar();
-    if (bar == Bar::Over) {
-        const Order order = raise(calls);
-        if (toldOver_ || calls.bar() == Bar::Over) return std::nullopt;   // told when the bar has gone behind
+    if (bar == Bar::Beside || bar == Bar::Over) {
+        Order order = Order::Raised;
+        if (bar == Bar::Beside) calls.lowerBar();
+        else order = raise(calls);
+        if (toldOver_ || calls.bar() == bar) return std::nullopt;   // told when the bar has gone behind
         toldOver_ = true;
         return Report{Way::Already, Obstacle::None, order};
     }
@@ -270,13 +272,22 @@ public:
     Bar bar() override {
         const Holder now = holder();
         if (IsIconic(wall_) || !IsWindowEnabled(wall_) || cloaked(wall_)) return Bar::Away;
-        if (covered(wall_, desk_, true) || (desk_ && covered(desk_, wall_, true))) return Bar::Away;   // the display settings, for instance, with their question
-        if (now == Holder::OtherThread) return ofNewScreen(front_) && !showsMenu(thread_) ? Bar::HasFront : Bar::Away;
-        bar_ = barOver();
+        const bool used = covered(wall_, desk_, true) || (desk_ && covered(desk_, wall_, true));   // the display settings, for instance, with their question
+        if (!used && now == Holder::OtherThread && ofNewScreen(front_)) return !showsMenu(thread_) ? Bar::HasFront : Bar::Away;
+        if (used || now == Holder::OtherThread) {
+            bar_ = barOver(wall_);
+            return bar_ && !showsMenu(GetWindowThreadProcessId(bar_, nullptr)) ? Bar::Beside : Bar::Away;
+        }
+        bar_ = barOver(wall_);
+        if (!bar_ && desk_) bar_ = barOver(desk_);
         if (!bar_) return Bar::Away;
         if (front_) return Bar::Over;
         thread_ = GetWindowThreadProcessId(bar_, nullptr);
         return showsMenu(thread_) ? Bar::Away : Bar::HasFront;
+    }
+
+    void lowerBar() override {   // not waited for: it is another program's window, and that program may hang
+        SetWindowPos(bar_, wall_, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
     }
 
     bool sameHolder() override { return GetForegroundWindow() == front_; }
@@ -303,16 +314,14 @@ private:
         return hasClass(window, {L"Shell_SecondaryTrayWnd"}) || MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(wall_, MONITOR_DEFAULTTONEAREST);
     }
 
-    /// Such a taskbar that can be seen over one of the program's two windows.
-    HWND barOver() const {
-        for (const HWND mine : {wall_, desk_}) {
-            RECT own{};
-            if (!mine || !GetWindowRect(mine, &own)) continue;
-            HWND above = mine;
-            for (int n = 0; n < 1000 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++n) {   // bounded: the order can change under the walk
-                RECT rect{}, common{};
-                if (IsWindowVisible(above) && GetWindowRect(above, &rect) && IntersectRect(&common, &own, &rect) && !cloaked(above) && ofNewScreen(above)) return above;
-            }
+    /// Such a taskbar that can be seen over `mine`.
+    HWND barOver(HWND mine) const {
+        RECT own{};
+        if (!GetWindowRect(mine, &own)) return nullptr;
+        HWND above = mine;
+        for (int n = 0; n < 1000 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++n) {   // bounded: the order can change under the walk
+            RECT rect{}, common{};
+            if (IsWindowVisible(above) && GetWindowRect(above, &rect) && IntersectRect(&common, &own, &rect) && !cloaked(above) && ofNewScreen(above)) return above;
         }
         return nullptr;
     }

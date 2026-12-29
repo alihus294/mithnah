@@ -25,9 +25,10 @@ enum class Again {
     Other     ///< any other window: a person opened it
 };
 
-/// What the taskbar of a screen that has just come does (AfterScreens). All three were seen on Windows 10.
+/// What the taskbar of a screen that has just come does (AfterScreens). All of it was seen on Windows 10.
 enum class Bar {
-    Away,     ///< it is behind the program's windows; or a window a person opened has the front or stands over them, or a menu is open: nothing is touched then
+    Away,     ///< it is behind the program's windows, or its menu is open: nothing is touched then
+    Beside,   ///< it stands over the worshippers' screen while a person uses a window of another program: the bar is put behind the wall, and nothing else is touched
     Over,     ///< it stands over them, and the front is the program's own
     HasFront  ///< it has the front; or no window has it and the bar stands over them: no key reaches the program
 };
@@ -50,6 +51,8 @@ public:
     virtual Again again() = 0;
     /// For AfterScreens, of the taskbar of a second screen or the one before the worshippers. holderAnswers(), sameHolder() and attach() then speak of what it saw.
     virtual Bar bar() = 0;
+    /// Puts the taskbar bar() saw behind the wall; no other window moves and the front stays where it is.
+    virtual void lowerBar() = 0;
 };
 
 enum class Way {
