@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-ahad.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -42,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "مِنْ الظُّلْمِ وَالعُدْوانِ"
+      "ar": "مِنَ الظُّلْمِ وَالعُدْوانِ"
     },
     {
       "kind": "text",
@@ -54,11 +56,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ انْقضاءِ المُدَّةِ قَبْلَ التَّأَهُّبِ وَالعُدَّةِ"
+      "ar": "وَمِنِ انْقضاءِ المُدَّةِ قَبْلَ التَّأَهُّبِ وَالعُدَّةِ"
     },
     {
       "kind": "text",
-      "ar": "وَإِياكَ أَسْتَرْشِدُ لِما فِيهِ الصَّلاحُ وَالإِصْلاحُ"
+      "ar": "وَإِيَّاكَ أَسْتَرْشِدُ لِما فِيهِ الصَّلاحُ وَالإِصْلاحُ"
     },
     {
       "kind": "text",

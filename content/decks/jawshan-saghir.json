@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/jawshan-saghir.json",
     "notes": [
       "migrate.py: 247 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -421,7 +421,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَعَدِيًّا لِحُدُوْدِكَ، وَغَفْلَةً عَنْ وَعِيْدِكَ"
+      "ar": "وَتَعَدِّيًا لِحُدُوْدِكَ، وَغَفْلَةً عَنْ وَعِيْدِكَ"
     },
     {
       "kind": "text",
@@ -589,7 +589,7 @@
     },
     {
       "kind": "text",
-      "ar": "مُنْجَحِرًا فِيْ مَضِيْقٍ، وَمَخْبَأَةٍ مِنَ الْمَخَابِيَ"
+      "ar": "مُنْجَحِرًا فِيْ مَضِيْقٍ، وَمَخْبَأَةٍ مِنَ الْمَخَابِيْ"
     },
     {
       "kind": "text",

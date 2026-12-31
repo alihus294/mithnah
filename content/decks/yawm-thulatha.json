@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-thulatha.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسُلْطانٍ جائِرٍ، وَعَدُوٍ قاهِرٍ"
+      "ar": "وَسُلْطانٍ جائِرٍ، وَعَدُوٍّ قاهِرٍ"
     },
     {
       "kind": "text",
@@ -88,11 +88,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ الحَياةَ زِيادَةً لِي فِي كُلِّ خَيْرٍ"
+      "ar": "وَاجْعَلِ الحَياةَ زِيادَةً لِي فِي كُلِّ خَيْرٍ"
     },
     {
       "kind": "text",
-      "ar": "وَالوَفاةَ راحَةً لِي مِنْ كُلِّ شَرٍ"
+      "ar": "وَالوَفاةَ راحَةً لِي مِنْ كُلِّ شَرٍّ"
     },
     {
       "kind": "text",

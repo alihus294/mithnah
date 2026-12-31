@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-ithnayn.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -190,7 +192,7 @@
     },
     {
       "kind": "text",
-      "ar": "اللَّهُمَّ أَوْلِنِي فِي كُلِّ يَوْمِ اثْنِينِ نِعْمَتَيْنِ مِنْكَ اثنْتَيْنِ"
+      "ar": "اللَّهُمَّ أَوْلِنِي فِي كُلِّ يَوْمِ اثْنَيْنِ نِعْمَتَيْنِ مِنْكَ ثِنْتَيْنِ"
     },
     {
       "kind": "text",

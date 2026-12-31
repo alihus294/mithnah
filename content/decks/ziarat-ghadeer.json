@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -1452,7 +1452,7 @@
     },
     {
       "kind": "text",
-      "ar": "غَصْبُ الصِّدِيْقَةِ الطَّاهِرَةِ الزَّهْرَاءِ سَيِّدَةِ النِّسَاءِ فَدَكًا"
+      "ar": "غَصْبُ الصِّدِّيْقَةِ الطَّاهِرَةِ الزَّهْرَاءِ سَيِّدَةِ النِّسَاءِ فَدَكًا"
     },
     {
       "kind": "text",
@@ -1520,7 +1520,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَأَشْبَهَتْ مِحْنَتُكَ بِهِمَا مِحَنَ الْاَ نْبِيَاءِ عَلَيْهِمُ السَّلَامُ"
+      "ar": "فَأَشْبَهَتْ مِحْنَتُكَ بِهِمَا مِحَنَ الْاَنْبِيَاءِ عَلَيْهِمُ السَّلَامُ"
     },
     {
       "kind": "text",
@@ -1648,7 +1648,7 @@
     },
     {
       "kind": "text",
-      "ar": "اخْتَلَفُوْا مِنْ بَعْدِهِ وَأَلْزَمُوْكَ عَلٰى سَفَهِ التَّحْكِيْمِ"
+      "ar": "اخْتَلَفُوْا مِنْ بَعْدِهِ وَأَلْزَمُوْكَ عَلٰى سَفَهٍ التَّحْكِيْمَ"
     },
     {
       "kind": "text",

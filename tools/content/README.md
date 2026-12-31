@@ -63,6 +63,8 @@ of the text) and EXTRA (words no book has there, taken away).
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.
   Page numbers of Mafatih al-Jinan are those of the al-Alami edition as published online, which the citation names; they differ in other printings.
+  Rows added on 2026-12-31 name other digital editions in brackets, with their own page numbers: «تحقيق علي آل كوثر» (no page numbers, the section title stands in «»),
+  «مركز القائمية» and «نسخة المكتبة الشاملة»; the older books are cited by the pages of the OpenITI texts. None was compared with scans of the pages.
 * `text-open.tsv` (derived by hand-run comparison, not read by the build): places where a book differs and the deck was left as it is, for a scholar to decide.
   None of these tables replaces the review of a scholar: `review.reviewed` stays false in every deck.
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`

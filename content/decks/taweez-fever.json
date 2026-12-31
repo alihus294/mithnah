@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-fever.json",
     "notes": [
-      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 10 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -120,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَنْ لَا تَأْكُلِيْ لِفُلَان بْن فُلَان لَحْمًا"
+      "ar": "أَنْ لَا تَأْكُلِيْ لِفُلَان بْن فُلَانَةَ لَحْمًا"
     },
     {
       "kind": "text",

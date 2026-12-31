@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-entry.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -152,7 +152,7 @@
     },
     {
       "kind": "text",
-      "ar": "رَضِيْتُ بِهِمْ أَئِمَّةً وَهُدَاةً وَمَوَالِيَّ"
+      "ar": "رَضِيْتُ بِهِمْ أَئِمَّةً وَهُدَاةً وَمَوَالِيَ"
     },
     {
       "kind": "text",

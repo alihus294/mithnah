@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-snake-scorpion.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "اللّٰهُمَّ رَبَّ هُوْدِ بْنِ أٰسَيَّةَ"
+      "ar": "اللّٰهُمَّ رَبَّ هُوْدِ بْنِ اٰسِيَةَ"
     },
     {
       "kind": "text",
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ صَلَّى اللهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ"
+      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ وَصَلَّى اللهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ"
     },
     {
       "kind": "text",

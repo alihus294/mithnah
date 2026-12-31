@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-journey-adaab.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -140,11 +140,11 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْ مَسِيْرِيْ عَبْرًا"
+      "ar": "اَللّٰهُمَّ اجْعَلْ مَسِيْرِيْ عِبَرًا"
     },
     {
       "kind": "text",
-      "ar": "وَصُمْتِيْ تَفَكُّرًا، وَكَلَامِيْ ذِكْرًا."
+      "ar": "وَصَمْتِيْ تَفَكُّرًا، وَكَلَامِيْ ذِكْرًا."
     },
     {
       "kind": "text",

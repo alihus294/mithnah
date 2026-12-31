@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/morning-evening-duas.json",
     "notes": [
-      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -468,7 +468,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَمْ أَرَهُ فَأَرِنِيْ فِي الْجِنَانِ وَجْهَهُ"
+      "ar": "وَلَمْ أَرَهُ فَعَرِّفْنِيْ فِي الْجِنَانِ وَجْهَهُ"
     },
     {
       "kind": "text",

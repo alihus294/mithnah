@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/arafah.json",
     "notes": [
       "migrate.py: 408 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -2093,7 +2093,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَمْ يَتْرُكًا لِذِيْ مَقَالٍ مَقَالًا"
+      "ar": "لَمْ يَتْرُكَا لِذِيْ مَقَالٍ مَقَالًا"
     },
     {
       "kind": "text",

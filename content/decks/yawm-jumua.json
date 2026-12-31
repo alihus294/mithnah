@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-jumua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -94,7 +96,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّهُ بَشَّرَ بِما هُوَ حَقٌ مِنَ الثَّوابِ"
+      "ar": "وَأَنَّهُ بَشَّرَ بِما هُوَ حَقٌّ مِنَ الثَّوابِ"
     },
     {
       "kind": "text",
@@ -134,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَما أَوْجَبْتَ عَلَيَّ فِيها مِنْ الطَّاعاتِ"
+      "ar": "وَما أَوْجَبْتَ عَلَيَّ فِيها مِنَ الطَّاعاتِ"
     },
     {
       "kind": "text",

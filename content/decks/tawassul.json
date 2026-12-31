@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/tawassul.json",
     "notes": [
       "migrate.py: 142 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -225,7 +225,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدَمْنَاكَ بَيْنَ يَدَيْ حَاجَاتِنَا"
+      "ar": "وَقَدَّمْنَاكَ بَيْنَ يَدَيْ حَاجَاتِنَا"
     },
     {
       "kind": "text",
@@ -437,7 +437,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا سَادَتِيْ يَا أَوْ لِيَاءَ اللهِ"
+      "ar": "يَا سَادَتِيْ يَا أَوْلِيَاءَ اللهِ"
     },
     {
       "kind": "text",

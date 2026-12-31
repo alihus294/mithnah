@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-qadr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "مَلْعُوْنُوْنَ عَلٰى لِسَانِ النَّبِيِّ الْأُمِيِّ"
+      "ar": "مَلْعُوْنُوْنَ عَلٰى لِسَانِ النَّبِيِّ الْأُمِّيِّ"
     },
     {
       "kind": "text",
@@ -142,7 +144,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكُمْ أَيُّهَا الصِّدِيْقُوْنَ"
+      "ar": "اَلسَّلَامُ عَلَيْكُمْ أَيُّهَا الصِّدِّيْقُوْنَ"
     },
     {
       "kind": "text",

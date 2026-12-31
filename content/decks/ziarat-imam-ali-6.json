@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-6.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -316,7 +316,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْمُسَلَّمِيْنَ لَكَ بِقُلُوْبِهِمْ يَا أَمِيْرَ الْمُؤْمِنِيْنَ"
+      "ar": "وَالْمُسَلِّمِيْنَ لَكَ بِقُلُوْبِهِمْ يَا أَمِيْرَ الْمُؤْمِنِيْنَ"
     },
     {
       "kind": "text",

@@ -9,7 +9,8 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/iftitah.json",
     "notes": [
-      "migrate.py: 197 x U+06BE/U+06C1 mapped to U+0647"
+      "migrate.py: 197 x U+06BE/U+06C1 mapped to U+0647",
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -540,7 +541,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَلِّ عَلٰى أَئِمَّةِ الْمُسْلِمِيْنِ"
+      "ar": "وَصَلِّ عَلٰى أَئِمَّةِ الْمُسْلِمِينَ"
     },
     {
       "kind": "text",

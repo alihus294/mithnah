@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-common-2.json",
     "notes": [
-      "migrate.py: 13 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 17 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -168,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلَّا مِنْ بَعْدِ مَا جَائَهُمُ الْعِلْمُ بَغْيًا بَيْنَهُمْ"
+      "ar": "اِلَّا مِنْ بَعْدِ مَا جَاءَهُمُ الْعِلْمُ بَغْيًا بَيْنَهُمْ"
     },
     {
       "kind": "text",
@@ -208,7 +208,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِا اللهِ الْعَلِيِّ الْعَظِيْمِ"
+      "ar": "وَلَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللهِ الْعَلِيِّ الْعَظِيْمِ"
     },
     {
       "kind": "text",
@@ -236,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ فَرَجًا وَمَخْرَجًا"
+      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ مِنْ أَمْرِيْ فَرَجًا وَمَخْرَجًا"
     },
     {
       "kind": "text",
@@ -348,7 +348,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْ تَجْعَلَ دُعَائِيْ أَوَّلَهُ فلَاحًا وَاَوْسَطَهُ نَجَاحَا وَاٰخِرَهُ صَلَاحًا"
+      "ar": "وَأَنْ تَجْعَلَ دُعَائِيْ أَوَّلَهُ فلَاحًا وَاَوْسَطَهُ نَجَاحًا وَاٰخِرَهُ صَلَاحًا"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-2.json",
     "notes": [
-      "migrate.py: 14 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -768,7 +768,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا أَرْضٌ ذَاتُ مِهَادٍ وَلَا بَحْرٌ لُجِيٌّ"
+      "ar": "وَلَا أَرْضٌ ذَاتُ مِهَادٍ وَلَا بَحْرٌ لُجِّيٌّ"
     },
     {
       "kind": "text",

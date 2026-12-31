@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-wusat-rizq.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ يَدِكَ الْمَلَأَ أَسْأَلُ"
+      "ar": "وَمِنْ يَدِكَ الْمَلْأٰى أَسْأَلُ"
     },
     {
       "kind": "text",
@@ -168,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَخْرِجْنِيْ مِنْ فِتْنَتِهَا مَرْضِيًا عَنِّيْ"
+      "ar": "اَخْرِجْنِيْ مِنْ فِتْنَتِهَا مَرْضِيًّا عَنِّيْ"
     },
     {
       "kind": "text",
@@ -184,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ سَطَوَاتِ شَيَاطِيْنِهَا وَسَلَاطِيْنِهَا وَنَكَالِهَا"
+      "ar": "وَسَطَوَاتِ شَيَاطِيْنِهَا وَسَلَاطِيْنِهَا وَنَكَالِهَا"
     },
     {
       "kind": "text",
@@ -200,7 +200,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَطْفِأَ عَنِّيْ نَارَ مَنْ شَبَّ لِيْ وَقُوْدَهُ"
+      "ar": "وَأَطْفِئْ عَنِّيْ نَارَ مَنْ شَبَّ لِيْ وَقُوْدَهُ"
     },
     {
       "kind": "text",

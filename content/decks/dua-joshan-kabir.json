@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-joshan-kabir.json",
     "notes": [
-      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -76,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا عَالِمَ الْخَفِيِّاتِ، يَا دَافِعَ الْبَلِيِّاتِ"
+      "ar": "يَا عَالِمَ الْخَفِيَّاتِ، يَا دَافِعَ الْبَلِيَّاتِ"
     },
     {
       "kind": "text",
@@ -1536,7 +1536,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ تَصَرَّفُ فِي الْخَلَائِقِ قُدْرَتُهُ"
+      "ar": "يَا مَنْ تَصَرَّفَ فِي الْخَلَائِقِ قُدْرَتُهُ"
     },
     {
       "kind": "text",
@@ -2232,7 +2232,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ دَنَا فِيْ عُلُّوِهِ، يَا مَنْ عَلَا فِيْ دُنُوِّهِ"
+      "ar": "يَا مَنْ دَنَا فِيْ عُلُوِّهِ، يَا مَنْ عَلَا فِيْ دُنُوِّهِ"
     },
     {
       "kind": "text",

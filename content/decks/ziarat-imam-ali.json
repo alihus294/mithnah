@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -924,7 +924,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَابْنَ الْمَيَامِيْنَ الْاَطْيَابِ، التَّالِيْنَ الْكِتَابَ"
+      "ar": "يَابْنَ الْمَيَامِيْنِ الْاَطْيَابِ، التَّالِيْنَ الْكِتَابَ"
     },
     {
       "kind": "text",
@@ -1000,7 +1000,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَخِيْ نَبِيِّكَ، وَوَلِيِّهِ وَنَاصِرِهِ وَوَصِّيِهِ وَوَزِيْرِهِ"
+      "ar": "أَخِيْ نَبِيِّكَ، وَوَلِيِّهِ وَنَاصِرِهِ وَوَصِيِّهِ وَوَزِيْرِهِ"
     },
     {
       "kind": "text",

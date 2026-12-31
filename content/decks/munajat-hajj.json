@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-hajj.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -112,7 +112,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَسَاكِيْنِكَ وَسُؤّالِكَ وَمَحَاوِيْجِكَ"
+      "ar": "وَمَسَاكِيْنِكَ وَسُؤَالِكَ وَمَحَاوِيْجِكَ"
     },
     {
       "kind": "text",

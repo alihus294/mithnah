@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/abu-hamza.json",
     "notes": [
       "migrate.py: 280 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 15 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -1249,7 +1249,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَلَا تُوْحِشْ اسْتِيْنَاسَ اِيْمَانِيْ"
+      "ar": "فَلَا تُوْحِشِ اسْتِيْنَاسَ اِيْمَانِيْ"
     },
     {
       "kind": "text",
@@ -1517,7 +1517,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبِكَ أٰنَسَتْ مَحَبَّتِيْ"
+      "ar": "وَبِكَ أَنِسَتْ مَحَبَّتِيْ"
     },
     {
       "kind": "text",
@@ -2109,11 +2109,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَأِنْ طَالَبْتَنِيْ بِلُؤْمِيْ لَاُطَالِبَنَّكَ بِكَرَمِك"
+      "ar": "وَلَئِنْ طَالَبْتَنِيْ بِلُؤْمِيْ لَاُطَالِبَنَّكَ بِكَرَمِك"
     },
     {
       "kind": "text",
-      "ar": "وَلَأِنْ أَدْخَلْتَنِي النَّارَ"
+      "ar": "وَلَئِنْ أَدْخَلْتَنِي النَّارَ"
     },
     {
       "kind": "text",

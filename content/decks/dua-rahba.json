@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-rahba.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدْ تَقَدَّمَ مِنِّيْ مَا عَلِمْتَ"
+      "ar": "وَقَدْ تَقَدَّمَ مِنِّيْ مَا قَدْ عَلِمْتَ"
     },
     {
       "kind": "text",

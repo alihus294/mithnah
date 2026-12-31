@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/hadeese-kisa.json",
     "notes": [
-      "migrate.py: 12 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 13 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -412,7 +412,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَفِيْهِ جَمْعٌ مِنْ شِيْعَتِنَا وَمُحِّبِيْنَا"
+      "ar": "وَفِيْهِ جَمْعٌ مِنْ شِيْعَتِنَا وَمُحِبِّيْنَا"
     },
     {
       "kind": "text",

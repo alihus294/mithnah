@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-askari.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -264,7 +264,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَصَلِّ يَا رَبَّ عَلَيْهِ صَلَاةً يَلْحَقُ بِهَا مَحَلَّ الْخَاشِعِيْنَ"
+      "ar": "فَصَلِّ يَا رَبِّ عَلَيْهِ صَلَاةً يَلْحَقُ بِهَا مَحَلَّ الْخَاشِعِيْنَ"
     },
     {
       "kind": "text",
@@ -432,7 +432,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبِمُحَّمَدِ بْنِ عَلِيٍّ الْمُرْتَضَى"
+      "ar": "وَبِمُحَمَّدِ بْنِ عَلِيٍّ الْمُرْتَضَى"
     },
     {
       "kind": "text",
@@ -476,7 +476,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَتَوَسَّلُ اِلَيْكَ يَا رَبَّ بِاِمَامِنَا وَمُحَقِّقِ زَمَانِنَا"
+      "ar": "وَأَتَوَسَّلُ اِلَيْكَ يَا رَبِّ بِاِمَامِنَا وَمُحَقِّقِ زَمَانِنَا"
     },
     {
       "kind": "text",
@@ -524,7 +524,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْنَا يَا رَبِّ مِنَ التَّوَابِيْنَ، يَا أَرْحَمَ الرَّاحِمِيْنَ."
+      "ar": "وَاجْعَلْنَا يَا رَبِّ مِنَ التَّوَّابِيْنَ، يَا أَرْحَمَ الرَّاحِمِيْنَ."
     },
     {
       "kind": "text",

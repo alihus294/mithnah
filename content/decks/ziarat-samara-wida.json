@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-samara-wida.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -50,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْقَائِمِ الْحُجَّةِ مِنْ ذُرِّيَتِهِمَا"
+      "ar": "وَالْقَائِمِ الْحُجَّةِ مِنْ ذُرِّيَّتِهِمَا"
     },
     {
       "kind": "text",

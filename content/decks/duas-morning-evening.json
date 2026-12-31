@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-morning-evening.json",
     "notes": [
-      "migrate.py: 18 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 20 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -92,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَا اِلٰهَ اِلَّا أَنْتَ، لَا حَوْلَ و لَا قُوَّةَ اِلَّا بِا اللهِ"
+      "ar": "لَا اِلٰهَ اِلَّا أَنْتَ، لَا حَوْلَ و لَا قُوَّةَ اِلَّا بِاللهِ"
     },
     {
       "kind": "text",
@@ -104,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "اللّٰهُمَّ اِنِّيْ أَعُوْذُ بِكَ مِنَ عَذَابِ الْقَبْرِ"
+      "ar": "اللّٰهُمَّ اِنِّيْ أَعُوْذُ بِكَ مِنْ عَذَابِ الْقَبْرِ"
     },
     {
       "kind": "text",
