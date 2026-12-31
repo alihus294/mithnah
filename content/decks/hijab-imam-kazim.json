@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/hijab-imam-kazim.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاسْتَعَنْت بِذِي الْكِبْرِيَاءِ وَالْمَلَكُوْتِ"
+      "ar": "وَاسْتَعَنْتُ بِذِي الْكِبْرِيَاءِ وَالْمَلَكُوْتِ"
     },
     {
       "kind": "text",
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَوَكَّلْتُ عَلَيْك فَلَا تَخْذُلْنِيْ"
+      "ar": "وَتَوَكَّلْتُ عَلَيْكَ فَلَا تَخْذُلْنِيْ"
     },
     {
       "kind": "text",

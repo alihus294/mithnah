@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-illness.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -44,11 +44,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللّٰه"
+      "ar": "وَلَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللّٰهِ"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ امْسَحْ عنِّيْ مَا أَجِدُ"
+      "ar": "اَللّٰهُمَّ امْسَحْ عَنِّيْ مَا أَجِدُ"
     },
     {
       "kind": "text",
@@ -60,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُك بِحَقِّ الْقُرْاٰنِ الْعَظِيْمِ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ بِحَقِّ الْقُرْاٰنِ الْعَظِيْمِ"
     },
     {
       "kind": "text",

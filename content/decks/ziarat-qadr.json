@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-qadr.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -36,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَوْلَايَ يَا أَبَا عَبْدِ الله وَرَحْمَةُ الله وَبَرَكَاتُهُ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَوْلَايَ يَا أَبَا عَبْدِ اللهِ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ"
     },
     {
       "kind": "text",
@@ -168,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَجَزَاكُمُ اللهُ عَنِ الْاَسْلَامِ وَأَهْلِهِ"
+      "ar": "فَجَزَاكُمُ اللهُ عَنِ الْاِسْلَامِ وَأَهْلِهِ"
     },
     {
       "kind": "text",

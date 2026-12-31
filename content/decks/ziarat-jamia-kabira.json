@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-kabira.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -452,7 +452,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَمِنَ مَنْ لَجَأَ اِلَيْكُمْ"
+      "ar": "وَأَمِنَ مَنْ لَجَأَ اِلَيْكُمْ"
     },
     {
       "kind": "text",
@@ -604,7 +604,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَنْزِلَتِكُمْ عِنْدَهُ، وَكرَامَتَكُمْ عَلَيْهِ"
+      "ar": "وَمَنْزِلَتِكُمْ عِنْدَهُ، وَكَرَامَتَكُمْ عَلَيْهِ"
     },
     {
       "kind": "text",
@@ -1020,7 +1020,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَظُمَتِ النِّعْمَةُ، وَايْتَلَفَتِ الْفُرْقَةُ"
+      "ar": "وَعَظُمَتِ النِّعْمَةُ، وَائْتَلَفَتِ الْفُرْقَةُ"
     },
     {
       "kind": "text",
@@ -1096,7 +1096,7 @@
     },
     {
       "kind": "text",
-      "ar": "مَنْ أَطَاعَكُمْ فَقدْ أَطَاعَ اللهَ"
+      "ar": "مَنْ أَطَاعَكُمْ فَقَدْ أَطَاعَ اللهَ"
     },
     {
       "kind": "text",
@@ -1124,7 +1124,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَبِحَقِّهِمُ الَّذِيْ أَوْجَبْتَ لَهُم عَلَيْكَ"
+      "ar": "فَبِحَقِّهِمُ الَّذِيْ أَوْجَبْتَ لَهُمُ عَلَيْكَ"
     },
     {
       "kind": "text",

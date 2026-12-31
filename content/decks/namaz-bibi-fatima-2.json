@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-bibi-fatima-2.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَاِلَيْكَ يَا اِلٰهِيْ كَانَتْ تَهْيِيَتِيْ وَتَعْبِيَتِيْ وَاِعْدَادِيْ وَاسْتِعْدَادِيْ"
+      "ar": "فَاِلَيْكَ يَا اِلٰهِيْ كَانَتْ تَهْيِئَتِيْ وَتَعْبِئَتِيْ وَاِعْدَادِيْ وَاسْتِعْدَادِيْ"
     },
     {
       "kind": "text",
@@ -68,11 +68,11 @@
     },
     {
       "kind": "text",
-      "ar": "الَّذِيْ عُدْتَ بِهِ عَلَى الْخَطَّائِيْنَ عِنْدَ عُكُوْفِهِمْ عَلَى الْمحَارِمِ"
+      "ar": "الَّذِيْ عُدْتَ بِهِ عَلَى الْخَطَّائِيْنَ عِنْدَ عُكُوْفِهِمْ عَلَى الْمَحَارِمِ"
     },
     {
       "kind": "text",
-      "ar": "فَلَمْ يَمْنَعْكَ طُوْلُ عُكُوْفِهِمْ عَلَى الْمحَارِمِ"
+      "ar": "فَلَمْ يَمْنَعْكَ طُوْلُ عُكُوْفِهِمْ عَلَى الْمَحَارِمِ"
     },
     {
       "kind": "text",

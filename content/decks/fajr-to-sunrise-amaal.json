@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/fajr-to-sunrise-amaal.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "عَائِذًا بِاللّٰهِ مِن النَّارِ، عَائِذًا بِاللّٰهِ مِنَ النَّارِ"
+      "ar": "عَائِذًا بِاللّٰهِ مِنَ النَّارِ، عَائِذًا بِاللّٰهِ مِنَ النَّارِ"
     },
     {
       "kind": "text",
@@ -60,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أُشْهِدُكَ أَنّهُ مَا أَصْبَحَ بِيْ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أُشْهِدُكَ أَنَّهُ مَا أَصْبَحَ بِيْ"
     },
     {
       "kind": "text",
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ الله وَالْحَمْدُ لِلّٰهِ وَلَا اِلٰهَ اِلَّا اللهُ وَاللهُ أَكْبَرُ"
+      "ar": "سُبْحَانَ اللهِ وَالْحَمْدُ لِلّٰهِ وَلَا اِلٰهَ اِلَّا اللهُ وَاللهُ أَكْبَرُ"
     },
     {
       "kind": "text",

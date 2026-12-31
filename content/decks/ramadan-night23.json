@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night23.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا بَاطِنًا فِيْ ظُهُوْرِهِ، ويَا ظَاهِرًا فِيْ بُطُوْنِهِ"
+      "ar": "يَا بَاطِنًا فِيْ ظُهُوْرِهِ، وَيَا ظَاهِرًا فِيْ بُطُوْنِهِ"
     },
     {
       "kind": "text",

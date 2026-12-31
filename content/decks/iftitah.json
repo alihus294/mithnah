@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/iftitah.json",
     "notes": [
       "migrate.py: 197 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -233,7 +233,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَتَحَبَّبُ اِلَيَّ فأَتَبَغَّضُ اِلَيْكَ"
+      "ar": "وَتَتَحَبَّبُ اِلَيَّ فَأَتَبَغَّضُ اِلَيْكَ"
     },
     {
       "kind": "text",
@@ -577,7 +577,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ وَصَلِّ عَلٰى وَليِّ أَمْرِكَ الْقَائِمِ"
+      "ar": "اَللّٰهُمَّ وَصَلِّ عَلٰى وَلِيِّ أَمْرِكَ الْقَائِمِ"
     },
     {
       "kind": "text",

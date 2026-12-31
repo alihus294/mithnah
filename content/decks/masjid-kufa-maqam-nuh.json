@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-maqam-nuh.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَسْأَلُكَ بِالْاِسْمِ الَّذِيْ وَضَعْتَهُ عَلَى السَّمٰوَاتِ فَانْشَقَّتْ"
+      "ar": "وَأَسْأَلُكَ بِالْاِسْمِ الَّذِيْ وَضَعْتَهُ عَلَى السَّمٰوَاتِ فَانْشَقَّتْ"
     },
     {
       "kind": "text",

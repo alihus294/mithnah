@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-sleeping-waking-up.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْحَمْدُ لِلّٰهِ الَّذِيْ بَطَنَ فَخَبَر"
+      "ar": "وَالْحَمْدُ لِلّٰهِ الَّذِيْ بَطَنَ فَخَبَرَ"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعُوْذُ بِجَمَالِ اللهِ، وَأَعُوْذُ بِدَفْع اللهِ"
+      "ar": "وَأَعُوْذُ بِجَمَالِ اللهِ، وَأَعُوْذُ بِدَفْعِ اللهِ"
     },
     {
       "kind": "text",
@@ -84,11 +84,11 @@
     },
     {
       "kind": "text",
-      "ar": "أَقُوْمُ سَاعَةً كَذَا وَكَذَا"
+      "ar": "أَقُوْمُ سَاعَةَ كَذَا وَكَذَا"
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ الله رَبِّ النَّبِيِّيْن وَاِلٰهِ الْمُرْسَلِيْن وَرَبِّ الْمُسْتَضْعَفِيْنَ"
+      "ar": "سُبْحَانَ اللهِ رَبِّ النَّبِيِّيْنَ وَاِلٰهِ الْمُرْسَلِيْنَ وَرَبِّ الْمُسْتَضْعَفِيْنَ"
     },
     {
       "kind": "text",

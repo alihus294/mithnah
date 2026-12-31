@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-qolanj.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: يكتب على لوح ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -21,7 +22,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَعُوْذُ بِوَجْهِ اللهِ الْعَظِيْم وَبِعِزَّتِهِ الَّتِيْ لَا تُرَامُ"
+      "ar": "أَعُوْذُ بِوَجْهِ اللهِ الْعَظِيْمِ وَبِعِزَّتِهِ الَّتِيْ لَا تُرَامُ"
     },
     {
       "kind": "text",

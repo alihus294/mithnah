@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ayat-return.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: جزء آية من باب العلاج لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
@@ -21,7 +22,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَلَا اِلَي اللهِ تَصِيْرُ الْاُمُوْر"
+      "ar": "أَلَا اِلَي اللهِ تَصِيْرُ الْاُمُوْرُ"
     }
   ]
 }

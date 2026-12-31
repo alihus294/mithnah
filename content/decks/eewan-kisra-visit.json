@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/eewan-kisra-visit.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: بيت شعر وآيات وكلام في العبرة لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
@@ -37,7 +38,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَمَا بَكَتْ عَلَيْهِمُ السَّمَآءُ وَالْاَرْضُ وَمَا كَانُوْا مُنْظَرِيْن۔"
+      "ar": "فَمَا بَكَتْ عَلَيْهِمُ السَّمَآءُ وَالْاَرْضُ وَمَا كَانُوْا مُنْظَرِيْنَ۔"
     },
     {
       "kind": "text",

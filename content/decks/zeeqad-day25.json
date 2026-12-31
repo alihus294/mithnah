@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/zeeqad-day25.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -120,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاحْفَظْنِيْ مِنْ شَوَايِبِ الدَّهْرِ اِلٰى يَوْمِ الْحَشْرِ وَالنَّشْرِ"
+      "ar": "وَاحْفَظْنِيْ مِنْ شَوَائِبِ الدَّهْرِ اِلٰى يَوْمِ الْحَشْرِ وَالنَّشْرِ"
     },
     {
       "kind": "text",

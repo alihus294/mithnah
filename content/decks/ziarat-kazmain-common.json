@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-kazmain-common.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -76,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَبَرْتُمَا عَلَى الْاَذٰى فِيْ جَنْبِ اللهِ مُحْتَسِبَيْنَ"
+      "ar": "وَصَبَرْتُمَا عَلَى الْاَذٰى فِيْ جَنْبِ اللهِ مُحْتَسِبَيْنِ"
     },
     {
       "kind": "text",

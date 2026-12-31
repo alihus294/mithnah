@@ -17,7 +17,7 @@ samat	dua	missing-glyph	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0	
 samat	dua	missing-glyph	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 taweez-chest-pain	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:36	 الصُّدُوْرِ۔	
 taweez-childbirth	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:47	ْعَالَمِيْنَ۔	
-taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:51	َفَكَّرُوْنَ۔	
+taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:52	َفَكَّرُوْنَ۔	
 taweez-magic-removal	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:56	َا بِاللّٰهِ۔	
 taweez-qolanj	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:37	ْنُ اَخِيْكَ۔	
 ziarat-aaleyasin	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		54:ar:39	ِهِمَا حَقٌّ۔	
@@ -25,4 +25,4 @@ ziarat-ameenullah	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	5	.	0		9:ar:51	ْع
 ziarat-and-masoomeen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:70	هُ الْجَنَّة۔	
 ziarat-ashoora	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	8	.	0		3:ar:58	لِ مُحَمَّدٍ۔	
 ziarat-jamia-saghira	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		23:ar:39	َدٍ وَاٰلِهٖ۔	
-ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
+ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:220	ْعَثُ حَيًّا۔ (صافات آية 	

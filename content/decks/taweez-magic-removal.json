@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-magic-removal.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: يكتب في رق ويعلق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -42,7 +42,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَغُلِبُوْا هُنَالِك وَانْقَلَبُوْا صَاغِرِيْنَ۔"
+      "ar": "فَغُلِبُوْا هُنَالِكَ وَانْقَلَبُوْا صَاغِرِيْنَ۔"
     },
     {
       "kind": "text",

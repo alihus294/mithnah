@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night22-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا اللهُ يَا رَحْمٰنُ، يَا اللهُ يَا قُدُّوْس"
+      "ar": "يَا اللهُ يَا رَحْمٰنُ، يَا اللهُ يَا قُدُّوْسُ"
     },
     {
       "kind": "text",

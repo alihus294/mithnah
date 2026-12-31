@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-leaving-home.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -80,11 +80,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَاسْتَعْمِلْنِيْ فِيْ طَاعَتِك"
+      "ar": "وَاسْتَعْمِلْنِيْ فِيْ طَاعَتِكَ"
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ رَغْبَتِيْ فِيْمَا عِنْدَك"
+      "ar": "وَاجْعَلْ رَغْبَتِيْ فِيْمَا عِنْدَكَ"
     },
     {
       "kind": "text",
@@ -92,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْم"
+      "ar": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ"
     },
     {
       "kind": "text",
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَا بِحَوْل مِنِّيْ وَقُوَّتِيْ بَلْ بِحَوْلِكَ وَقُوَّتِكَ"
+      "ar": "لَا بِحَوْلٍ مِنِّيْ وَقُوَّتِيْ بَلْ بِحَوْلِكَ وَقُوَّتِكَ"
     },
     {
       "kind": "text",

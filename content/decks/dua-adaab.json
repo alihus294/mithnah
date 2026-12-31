@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-adaab.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: أحاديث لا دعاء، ومعظم كلماتها ليست في كتبنا; see content/review/hidden-decks.tsv"
     ]
   },
@@ -46,7 +46,7 @@
     },
     {
       "kind": "text",
-      "ar": "فقال جبرَائيل: قُلْ اَللّٰهُمَّ اِنِّيْ اَسْئَلُكَ بِحَقِّ مُحَمَّدٍ وَعَلِيٍّ وَفَاطِمَةَ وَالْحَسنِ وَالْحُسَينِ اَنْ تَأتِيْنيْ بِيُوْسُفَ وَبُنْيَامِيْنَ جَمِيَا وَتُرَدُّ عَليَّ عَيْنيِ"
+      "ar": "فقال جبرَائيل: قُلْ اَللّٰهُمَّ اِنِّيْ اَسْئَلُكَ بِحَقِّ مُحَمَّدٍ وَعَلِيٍّ وَفَاطِمَةَ وَالْحَسَنِ وَالْحُسَينِ اَنْ تَأتِيْنيْ بِيُوْسُفَ وَبُنْيَامِيْنَ جَمِيَا وَتُرَدُّ عَليَّ عَيْنيِ"
     },
     {
       "kind": "text",
@@ -58,7 +58,7 @@
     },
     {
       "kind": "text",
-      "ar": "قال الله: يَا عِيْسٰي اَدْعُوْنِيْ دُعَاءَ الْحَزِيْنِ الْغَريِقْ اَلَّذِيْ لَيْسَ لَهٗ مُغِيْث"
+      "ar": "قال اللهُ: يَا عِيْسٰي اَدْعُوْنِيْ دُعَاءَ الْحَزِيْنِ الْغَريِقْ اَلَّذِيْ لَيْسَ لَهٗ مُغِيْث"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/amaal-roz-arafa.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَهُوَ حَيُّ لَا يَمُوْتُ، بِيَدِهِ الْخَيْرُ"
+      "ar": "وَهُوَ حَيٌّ لَا يَمُوْتُ، بِيَدِهِ الْخَيْرُ"
     },
     {
       "kind": "text",
@@ -92,7 +92,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْحَيُّ الْقَيُّوْمُ وَاَتُوُبُ اِلَيْهِ"
+      "ar": "الْحَيُّ الْقَيُّوْمُ وَاَتُوْبُ اِلَيْهِ"
     },
     {
       "kind": "text",
@@ -124,7 +124,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنّيِ اَسْئَلُكَ يَا مَنْ هُوَ اَقْرَبُ اِلَيَّ مِنْ حَبْلِ الْوَرِيْد"
+      "ar": "اَللّٰهُمَّ اِنِّيْ اَسْئَلُكَ يَا مَنْ هُوَ اَقْرَبُ اِلَيَّ مِنْ حَبْلِ الْوَرِيْدِ"
     },
     {
       "kind": "text",

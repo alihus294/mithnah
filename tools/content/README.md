@@ -37,7 +37,9 @@ vowel (VOWEL) may rest on Mafatih alone. Three kinds of VOWEL row are weaker tha
 does not fit its sentence (Mafatih's ending is taken); a word sound in itself that does not fit the sentence (one book); and «الصيغة نفسها في موضع آخر»,
 where the witness supplies only the characters and the reviewers decided the place by grammar. «الحمد الله» for «الحمد لله» is a TYPO row though «الله»
 is a word: the phrase is quoted, sometimes from another page. When a printing or a footnote of Mafatih has the deck's own word, nothing changes: the
-place goes to `text-open.tsv`. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
+place goes to `text-open.tsv`. The word-by-word check of 2026-12-31 adds two notes in `reason`: «والمصدر لا يضع كل حركات الكلمة» and «والحروف من المصدر» mean the
+book gives the letters and part of the marks, and the rest is grammar; there, a vowel that grammar rules out is corrected even when one of the two vowelled
+printings of Mafatih repeats it, if the other has the sound form. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
 To undo a correction, delete its row (and lower `corrected` in `text-sources.tsv`, which counts the rows of both tables).
 
 A whole slide is left out, added, replaced or given another heading by a row of `text-slides.tsv` (columns and ops: docstring of `corrections.py`).

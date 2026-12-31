@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-sahar-uddat.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "قَبْلَ خُشُوْعِ الذُلِّ فِي النَّارِ"
+      "ar": "قَبْلَ خُشُوْعِ الذُّلِّ فِي النَّارِ"
     },
     {
       "kind": "text",
@@ -176,11 +176,11 @@
     },
     {
       "kind": "text",
-      "ar": "هٰذَا مَقَام الْمَحْزُوْنِ الْمَكْرُوْبِ"
+      "ar": "هٰذَا مَقَامُ الْمَحْزُوْنِ الْمَكْرُوْبِ"
     },
     {
       "kind": "text",
-      "ar": "هٰذَا مَقَامُ الْمَغْمُوْمِ الْمَهْمُوْم"
+      "ar": "هٰذَا مَقَامُ الْمَغْمُوْمِ الْمَهْمُوْمِ"
     },
     {
       "kind": "text",
@@ -368,7 +368,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَيْ رَبِّ مِنْكَ أَطْلُبُ، وَاِلَيْكَ أَرْغَب"
+      "ar": "أَيْ رَبِّ مِنْكَ أَطْلُبُ، وَاِلَيْكَ أَرْغَبُ"
     },
     {
       "kind": "text",
@@ -424,7 +424,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَهَبْ لِيَ الْعَافِيَةَ حَتّٰى تُهَنِّيَنِي الْمَعِيْشَةَ"
+      "ar": "وَهَبْ لِيَ الْعَافِيَةَ حَتّٰى تُهَنِّئَنِي الْمَعِيْشَةَ"
     },
     {
       "kind": "text",

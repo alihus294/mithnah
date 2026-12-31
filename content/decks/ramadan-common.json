@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-common.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -228,7 +228,7 @@
     },
     {
       "kind": "text",
-      "ar": "حِجَّةً مَبْرُوْرَةً مُتَقَبَّلَةً زَاكِيةً خَالِصَةً لَكَ"
+      "ar": "حِجَّةً مَبْرُوْرَةً مُتَقَبَّلَةً زَاكِيَةً خَالِصَةً لَكَ"
     },
     {
       "kind": "text",

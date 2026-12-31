@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/sabah.json",
     "notes": [
       "migrate.py: 86 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -341,7 +341,7 @@
     },
     {
       "kind": "text",
-      "ar": "مِنْ غَيْرِ أَنْ تُمَارِسَ فِيَمَا ابْتَدَأْتَ بِهِ لُغُوْبًا وَّلَا عِلَاجًا"
+      "ar": "مِنْ غَيْرِ أَنْ تُمَارِسَ فِيْمَا ابْتَدَأْتَ بِهِ لُغُوْبًا وَّلَا عِلَاجًا"
     },
     {
       "kind": "text",

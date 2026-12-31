@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-night9.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -416,7 +416,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَخَضَعتِ النِّيْرَانُ لِتِلْكَ الْوَرَقَةِ"
+      "ar": "فَخَضَعَتِ النِّيْرَانُ لِتِلْكَ الْوَرَقَةِ"
     },
     {
       "kind": "text",
@@ -524,7 +524,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا رَازِقَ كُلِّ مَحْرُوْمٍ، يَا مُؤْنِسَ كُلِّ مُسْتَوْحِشِ"
+      "ar": "يَا رَازِقَ كُلِّ مَحْرُوْمٍ، يَا مُؤْنِسَ كُلِّ مُسْتَوْحِشٍ"
     },
     {
       "kind": "text",
@@ -660,7 +660,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاهْدِنِيْ يَا خَيْرَ دلِيْلٍ"
+      "ar": "وَاهْدِنِيْ يَا خَيْرَ دَلِيْلٍ"
     },
     {
       "kind": "text",

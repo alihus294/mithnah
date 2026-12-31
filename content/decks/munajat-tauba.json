@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-tauba.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ قَصَدْتُ اِلَيْكَ بِاِخْلَاصِ تَوْبَة نَصُوْحٍ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ قَصَدْتُ اِلَيْكَ بِاِخْلَاصِ تَوْبَةٍ نَصُوْحٍ"
     },
     {
       "kind": "text",
@@ -108,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَثْبِيْتًا لِاِنَابَتِيْ وَمُسَارِعَةً اِلٰى أَمْرِكَ بِطَاعَتِيْ"
+      "ar": "وَتَثْبِيْتًا لِاِنَابَتِيْ وَمُسَارَعَةً اِلٰى أَمْرِكَ بِطَاعَتِيْ"
     },
     {
       "kind": "text",

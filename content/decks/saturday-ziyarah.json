@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/saturday-ziyarah.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّكَ قَدْ رَؤُفْتَ بِالْمُؤْمِنِينَ وَغَلَّظْتَ عَلَى الْكَافِرِينَ"
+      "ar": "وَأَنَّكَ قَدْ رَؤُفْتَ بِالْمُؤْمِنِينَ وَغَلَظْتَ عَلَى الْكَافِرِينَ"
     },
     {
       "kind": "text",

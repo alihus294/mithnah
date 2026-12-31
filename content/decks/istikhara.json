@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/istikhara.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -52,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَسْتَشِيْرُكَ لِحُسْنِ ظَنِّيْ بِكَ فِي الْمَأْمُوْلِ وَالْمحْذُوْرِ"
+      "ar": "وَأَسْتَشِيْرُكَ لِحُسْنِ ظَنِّيْ بِكَ فِي الْمَأْمُوْلِ وَالْمَحْذُوْرِ"
     },
     {
       "kind": "text",
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِمَّا أَمْرٌ فَأْتَمِرُ وَاِمَّا نَهْيٌ فَأَنْتَهِيْ"
+      "ar": "اَللّٰهُمَّ اِمَّا أَمْرٌ فَأَئْتَمِرُ وَاِمَّا نَهْيٌ فَأَنْتَهِيْ"
     },
     {
       "kind": "text",

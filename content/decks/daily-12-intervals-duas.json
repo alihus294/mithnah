@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/daily-12-intervals-duas.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ فَبِحَقّ عَلِيٍّ الْمُرْتَضَى لِلدِّيْنِ"
+      "ar": "اَللّٰهُمَّ فَبِحَقِّ عَلِيٍّ الْمُرْتَضَى لِلدِّيْنِ"
     },
     {
       "kind": "text",

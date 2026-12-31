@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/qasida-azariya-2.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: قصيدة لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
@@ -70,7 +70,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا أَخَا الْمُصْطَفٰي لَدَيَّ ذُنُوْب، هِيَ عَيْنُ الْقَذَا وَأَنْتَ جَلَاهَا"
+      "ar": "يَا أَخَا الْمُصْطَفٰي لَدَيَّ ذُنُوْبٌ، هِيَ عَيْنُ الْقَذَا وَأَنْتَ جَلَاهَا"
     },
     {
       "kind": "text",

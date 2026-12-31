@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-9-muhibbin.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -114,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "يا مَنْ أَنْوارُ قُدْسِهِ لأَبْصارِ مُحِبِّيهِ رائِقَةٌ"
+      "ar": "يا مَنْ أَنْوارُ قُدْسِهِ لِأَبْصارِ مُحِبِّيهِ رائِقَةٌ"
     },
     {
       "kind": "text",

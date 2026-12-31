@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night21.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّد"
+      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -80,11 +80,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَعِصْمَةً تَحُوْلُ بِهَا بَيْنِيْ وَبيْنَ الذُّنُوْبِ"
+      "ar": "وَعِصْمَةً تَحُوْلُ بِهَا بَيْنِيْ وَبَيْنَ الذُّنُوْبِ"
     },
     {
       "kind": "text",
-      "ar": "حَتّٰى أُفْلِحَ بِهَا عِنْدَ الْمَعْصومِيْنَ عِنْدَكَ"
+      "ar": "حَتّٰى أُفْلِحَ بِهَا عِنْدَ الْمَعْصُوْمِيْنَ عِنْدَكَ"
     },
     {
       "kind": "text",

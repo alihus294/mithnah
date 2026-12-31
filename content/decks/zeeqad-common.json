@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/zeeqad-common.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَاْ حَوْلَ وَلَاْ قُوَّةَ اِلَّا بِاللّٰهِ اْلعَلِيِّ الْعَظِيْمِ"
+      "ar": "لَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللّٰهِ الْعَلِيِّ الْعَظِيْمِ"
     },
     {
       "kind": "text",
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَذُنُوِبَ جَمِيْعِ الْمُؤْمِنِيْنَ وَالْمُؤمِنَاتِ"
+      "ar": "وَذُنُوْبَ جَمِيْعِ الْمُؤْمِنِيْنَ وَالْمُؤمِنَاتِ"
     },
     {
       "kind": "text",

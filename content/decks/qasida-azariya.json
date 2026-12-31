@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/qasida-azariya.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: قصيدة لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
@@ -50,7 +50,7 @@
     },
     {
       "kind": "text",
-      "ar": "نَوَّهَتْ بِاسْمِهِ السَّمٰوَاتُ وَالْاَرْضُ، كَمَا نَوَّهَتْ بِصُبْحٍ ذَكَاهَا"
+      "ar": "نَوَّهَتْ بِاسْمِهِ السَّمٰوَاتُ وَالْاَرْضُ، كَمَا نَوَّهَتْ بِصُبْحٍ ذُكَاهَا"
     },
     {
       "kind": "text",

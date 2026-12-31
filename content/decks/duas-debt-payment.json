@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-debt-payment.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -76,19 +76,19 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّ الْكِتَابَ كَمَا أَنْزَلَ وَأَنَّ الْقَوْلَ كَمَا حَدَّث"
+      "ar": "وَأَنَّ الْكِتَابَ كَمَا أَنْزَلَ وَأَنَّ الْقَوْلَ كَمَا حَدَّثَ"
     },
     {
       "kind": "text",
-      "ar": "وَأَنَّ الله هُوَ الْحَقُّ الْمُبِيْنُ"
+      "ar": "وَأَنَّ اللهَ هُوَ الْحَقُّ الْمُبِيْنُ"
     },
     {
       "kind": "text",
-      "ar": "ذَكَرَ الله مُحَمَّدًا وَأَهْلَ بَيْتِهِ بِخَيْرٍ"
+      "ar": "ذَكَرَ اللهُ مُحَمَّدًا وَأَهْلَ بَيْتِهِ بِخَيْرٍ"
     },
     {
       "kind": "text",
-      "ar": "وَحَيًّا مُحَمَّدًا وَأَهْلَ بَيْتِهِ بِالسَّلَامِ"
+      "ar": "وَحَيَّا مُحَمَّدًا وَأَهْلَ بَيْتِهِ بِالسَّلَامِ"
     }
   ]
 }

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-hazeen.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,11 +28,11 @@
     },
     {
       "kind": "text",
-      "ar": "فَقد عَظُمَ جُرْمِيْ وَقَلَّ حَيَائِيْ"
+      "ar": "فَقَدْ عَظُمَ جُرْمِيْ وَقَلَّ حَيَائِيْ"
     },
     {
       "kind": "text",
-      "ar": "مَوْلَايَ يَا مَوْلَايَ، أَيَّ الْاَهْوَالِ أَتَذَكَّرُ وَاَيُّهَا اَنْسٰى"
+      "ar": "مَوْلَايَ يَا مَوْلَايَ، أَيَّ الْاَهْوَالِ أَتَذَكَّرُ وَاَيَّهَا اَنْسٰى"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَيَا غَوْثَاهُ ثُمَّ وَا غَوْثَاهُ بِكَ يَا الله"
+      "ar": "فَيَا غَوْثَاهُ ثُمَّ وَا غَوْثَاهُ بِكَ يَا اللهُ"
     },
     {
       "kind": "text",
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "شَاخِصًا اِلَيْك بَصَرِيْ، مُقَلَّدًا عَمَلِيْ"
+      "ar": "شَاخِصًا اِلَيْكَ بَصَرِيْ، مُقَلَّدًا عَمَلِيْ"
     },
     {
       "kind": "text",

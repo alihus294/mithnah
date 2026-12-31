@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/al-kafi-hirz.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -44,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "أُعِيْذُكُمَا بِكَلِمَاتِ الله التَّامَّةِ وَأَسْمَائِهِ الْحُسْنٰى كُلِّهَا"
+      "ar": "أُعِيْذُكُمَا بِكَلِمَاتِ اللهِ التَّامَّةِ وَأَسْمَائِهِ الْحُسْنٰى كُلِّهَا"
     },
     {
       "kind": "text",
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَعُوْذُ بِرَبِّ دَانْيَالَ وَالْجُبِّ مِنْ كُلِّ أَسَدٍ مُسْتَأْسِد"
+      "ar": "أَعُوْذُ بِرَبِّ دَانْيَالَ وَالْجُبِّ مِنْ كُلِّ أَسَدٍ مُسْتَأْسِدٍ"
     },
     {
       "kind": "text",

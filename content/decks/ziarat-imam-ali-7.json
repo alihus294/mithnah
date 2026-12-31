@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-7.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -184,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰى مُحْيِي اللَّيْلِ الْبَهِيْمِ بِالتَّهَجُّدِ وَالْاِكْتِيَابِ"
+      "ar": "اَلسَّلَامُ عَلٰى مُحْيِي اللَّيْلِ الْبَهِيْمِ بِالتَّهَجُّدِ وَالْاِكْتِئَابِ"
     },
     {
       "kind": "text",
@@ -236,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَرَحْمَةُ اللهِ وَبَرَكَاتُه."
+      "ar": "وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ."
     },
     {
       "kind": "text",
@@ -292,7 +292,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَى النَّبَأَ الْعَظِيْمِ"
+      "ar": "اَلسَّلَامُ عَلَى النَّبَأِ الْعَظِيْمِ"
     },
     {
       "kind": "text",
@@ -352,7 +352,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَشْهَدُ أَنَّكَ الطُّوْرُ وَالْكِتَاب الْمَسْطُوْرُ"
+      "ar": "أَشْهَدُ أَنَّكَ الطُّوْرُ وَالْكِتَابُ الْمَسْطُوْرُ"
     },
     {
       "kind": "text",

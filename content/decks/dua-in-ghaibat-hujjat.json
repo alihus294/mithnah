@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-in-ghaibat-hujjat.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "مِنْ وِلَايَةِ وُلَاةِ أَمْرِك بَعْدَ رَسُوْلِكَ صَلَوَاتُكَ عَلَيْهِ وَاٰلِهِ"
+      "ar": "مِنْ وِلَايَةِ وُلَاةِ أَمْرِكَ بَعْدَ رَسُوْلِكَ صَلَوَاتُكَ عَلَيْهِ وَاٰلِهِ"
     },
     {
       "kind": "text",
@@ -172,11 +172,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدِ امْتَلَأْتِ الْاَرْضُ مِنَ الْجَوْرِ"
+      "ar": "وَقَدِ امْتَلَأَتِ الْاَرْضُ مِنَ الْجَوْرِ"
     },
     {
       "kind": "text",
-      "ar": "وَأُفَوِّضُ أُمُوْرِيْ كُلَّهَا اِلَيْكَ."
+      "ar": "وَأُفَوِّضَ أُمُوْرِيْ كُلَّهَا اِلَيْكَ."
     },
     {
       "kind": "text",

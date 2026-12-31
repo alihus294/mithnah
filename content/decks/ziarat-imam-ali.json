@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "فأَسْأَلُكَ بِمُحَمَّدٍ الْمُصْطَفَى"
+      "ar": "فَأَسْأَلُكَ بِمُحَمَّدٍ الْمُصْطَفَى"
     },
     {
       "kind": "text",
@@ -356,7 +356,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰى أَمِيْر الْمُؤْمِنِيْنَ عَبْدِ اللهِ وَأَخِيْ رَسُوْلِ اللهِ"
+      "ar": "اَلسَّلَامُ عَلٰى أَمِيْرِ الْمُؤْمِنِيْنَ عَبْدِ اللهِ وَأَخِيْ رَسُوْلِ اللهِ"
     },
     {
       "kind": "text",
@@ -828,7 +828,7 @@
     },
     {
       "kind": "text",
-      "ar": "نَاكِسُوْ رُؤُوْسِهِمْ عِنْدَ رَبِّهِمْ"
+      "ar": "نَاكِسُوا رُؤُوْسِهِمْ عِنْدَ رَبِّهِمْ"
     },
     {
       "kind": "text",

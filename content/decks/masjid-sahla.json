@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-sahla.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -212,7 +212,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَسْأَلُكَ بِحَقِّكَ عَلٰى مُحَمَّدٍ وَأَهْلِ بَيْتِهِ"
+      "ar": "وَأَسْأَلُكَ بِحَقِّكَ عَلٰى مُحَمَّدٍ وَأَهْلِ بَيْتِهِ"
     },
     {
       "kind": "text",
@@ -336,7 +336,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَسْأَلُكَ أَنْ تُصَلِّيَ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "وَأَسْأَلُكَ أَنْ تُصَلِّيَ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

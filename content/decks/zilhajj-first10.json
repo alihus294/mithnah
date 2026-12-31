@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-first10.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَيَا شَاهِدَ كُلِّ مَلَأَ، وَيَا عَالِمَ كُلِّ خَفِيَّةٍ"
+      "ar": "وَيَا شَاهِدَ كُلِّ مَلَأٍ، وَيَا عَالِمَ كُلِّ خَفِيَّةٍ"
     },
     {
       "kind": "text",
@@ -182,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْفَائِزِئنَ بِجَنَّتِكَ وَالنَّاجِيْنَ"
+      "ar": "وَالْفَائِزِيْنَ بِجَنَّتِكَ وَالنَّاجِيْنَ"
     },
     {
       "kind": "text",

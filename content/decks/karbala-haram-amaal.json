@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/karbala-haram-amaal.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "مِنَ الَّذِيْنَ تُحْيِيْهِمْ فِيْ عَافِيَةٍ، وَتُمِيْتُهمْ فِيْ عَافِيَةٍ"
+      "ar": "مِنَ الَّذِيْنَ تُحْيِيْهِمْ فِيْ عَافِيَةٍ، وَتُمِيْتُهُمْ فِيْ عَافِيَةٍ"
     },
     {
       "kind": "text",
@@ -120,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "قَتِيْل الْعَبَرَاتِ وَأَسِيْرِ الْكُرُبَاتِ"
+      "ar": "قَتِيْلِ الْعَبَرَاتِ وَأَسِيْرِ الْكُرُبَاتِ"
     },
     {
       "kind": "text",
@@ -360,7 +360,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَا خَلَّفَنِيَ اللهُ عَنْكُمْ بِذُنوُبِيْ"
+      "ar": "لَا خَلَّفَنِيَ اللهُ عَنْكُمْ بِذُنُوْبِيْ"
     },
     {
       "kind": "text",

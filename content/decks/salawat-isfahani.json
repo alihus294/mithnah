@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/salawat-isfahani.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْم"
+      "ar": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَضِيْءُ نُوْرَهُ، وَبَيِّضْ وَجْهَهُ"
+      "ar": "وَأَضِئْ نُوْرَهُ، وَبَيِّضْ وَجْهَهُ"
     },
     {
       "kind": "text",
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "ووَارِثِ الْمُرْسَلِيْنَ وَحُجَّةِ رَبِّ الْعَالَمِيْنَ"
+      "ar": "وَوَارِثِ الْمُرْسَلِيْنَ وَحُجَّةِ رَبِّ الْعَالَمِيْنَ"
     },
     {
       "kind": "text",
@@ -260,7 +260,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ أَكْفِهِ بَغْيَ الْحَاسِدِيْنَ"
+      "ar": "اَللّٰهُمَّ اكْفِهِ بَغْيَ الْحَاسِدِيْنَ"
     },
     {
       "kind": "text",

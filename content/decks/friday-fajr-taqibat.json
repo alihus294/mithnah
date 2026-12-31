@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-fajr-taqibat.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -60,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْزَلْتُ اِلَيْكَ الْيَوْمَ فَقْرِيْ وَفَاقَتِيْ وَمَسْكَنَتِيِ"
+      "ar": "وَأَنْزَلْتُ اِلَيْكَ الْيَوْمَ فَقْرِيْ وَفَاقَتِيْ وَمَسْكَنَتِيْ"
     },
     {
       "kind": "text",
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَسْتُ أَرْجُوْ لِاِٰخِرَتِيْ وَدُنْيَايَ وَلَا لِيَوْمِ فَقْرِيْ"
+      "ar": "وَلَسْتُ أَرْجُوْ لِاٰخِرَتِيْ وَدُنْيَايَ وَلَا لِيَوْمِ فَقْرِيْ"
     },
     {
       "kind": "text",

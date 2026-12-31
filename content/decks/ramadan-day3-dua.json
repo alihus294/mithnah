@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-day3-dua.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِجُوْدِكَ يَا أَجْوَدَ الْاَجْوَدِيْن"
+      "ar": "بِجُوْدِكَ يَا أَجْوَدَ الْاَجْوَدِيْنَ"
     }
   ]
 }

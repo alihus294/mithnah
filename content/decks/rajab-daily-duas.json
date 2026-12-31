@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-daily-duas.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -346,7 +348,7 @@
     },
     {
       "kind": "text",
-      "ar": "الْمَأْمُوْنُوْنَ عَلٰى سِرِّكَ، الْمُسْتَبْشِرُوْنَ بأَمْرِكَ"
+      "ar": "الْمَأْمُوْنُوْنَ عَلٰى سِرِّكَ، الْمُسْتَبْشِرُوْنَ بِأَمْرِكَ"
     },
     {
       "kind": "text",
@@ -394,7 +396,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَبِهِمْ مَلَأَتَ سَمَائَكَ وَأَرْضَكَ"
+      "ar": "فَبِهِمْ مَلَأْتَ سَمَائَكَ وَأَرْضَكَ"
     },
     {
       "kind": "text",

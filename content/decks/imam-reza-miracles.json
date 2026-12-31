@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/imam-reza-miracles.json",
     "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: أبيات شعر لا دعاء; see content/review/hidden-decks.tsv"
     ]
   },
@@ -21,11 +22,11 @@
     },
     {
       "kind": "text",
-      "ar": "سَلَامٌ عَلٰي اٰلِ طٰهٰ وٰيسٓ، سَلَامٌ عَلٰي اٰلِ النَّبِيِّيْن"
+      "ar": "سَلَامٌ عَلٰي اٰلِ طٰهٰ وٰيسٓ، سَلَامٌ عَلٰي اٰلِ النَّبِيِّيْنَ"
     },
     {
       "kind": "text",
-      "ar": "سَلَامٌ عَلٰي رَوْضَةٍ حَلَّ فِيْهَا، اِمَامٌ يُبَاهِيْ بِهِ الْمُلْكُ وَالدِّيْن"
+      "ar": "سَلَامٌ عَلٰي رَوْضَةٍ حَلَّ فِيْهَا، اِمَامٌ يُبَاهِيْ بِهِ الْمُلْكُ وَالدِّيْنُ"
     }
   ]
 }

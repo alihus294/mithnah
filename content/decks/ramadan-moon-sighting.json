@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-moon-sighting.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدِ افْتَرضْتَ عَلَيْنَا صِيَامَهُ"
+      "ar": "وَقَدِ افْتَرَضْتَ عَلَيْنَا صِيَامَهُ"
     },
     {
       "kind": "text",
@@ -202,7 +204,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَخيْرٍ لَا يَشُوْبُهُ شَرٌّ"
+      "ar": "وَخَيْرٍ لَا يَشُوْبُهُ شَرٌّ"
     },
     {
       "kind": "text",

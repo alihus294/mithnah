@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/toilet-adaab.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,11 +20,11 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ الله وَبِاللّٰهِ أَعُوْذُ بِاللّٰهِ مِنَ الرِّجْسِ النَّجِسِ"
+      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ أَعُوْذُ بِاللّٰهِ مِنَ الرِّجْسِ النَّجِسِ"
     },
     {
       "kind": "text",
-      "ar": "الْخَبِيْثِ الْمُخْبِث الشَّيْطَانِ الرَّجِيْمِ."
+      "ar": "الْخَبِيْثِ الْمُخْبِثِ الشَّيْطَانِ الرَّجِيْمِ."
     },
     {
       "kind": "text",

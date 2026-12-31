@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-maqam-imam6.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَيَا جَابِرَ كُلِّ كَسِيْرٍ، وَيَا حَاضِرَ كُلِّ مَلَأ"
+      "ar": "وَيَا جَابِرَ كُلِّ كَسِيْرٍ، وَيَا حَاضِرَ كُلِّ مَلَأٍ"
     },
     {
       "kind": "text",
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَيَا قَرِيْبًا غيْرَ بَعِيْدٍ، وَيَا مُؤْنِسَ كُلِّ وَحِيْدٍ"
+      "ar": "وَيَا قَرِيْبًا غَيْرَ بَعِيْدٍ، وَيَا مُؤْنِسَ كُلِّ وَحِيْدٍ"
     },
     {
       "kind": "text",

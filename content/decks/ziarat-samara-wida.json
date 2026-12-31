@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-samara-wida.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "أسْتَوْدِعُكُمَا الله وَأقْرَأُ عَلَيْكُمَا اَلسَّلَامُ"
+      "ar": "أَسْتَوْدِعُكُمَا اللهَ وَأَقْرَأُ عَلَيْكُمَا اَلسَّلَامُ"
     },
     {
       "kind": "text",
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبِمَا جِيْتُمَا بِهِ وَدَلَلْتُمَا عَلَيْهِ"
+      "ar": "وَبِمَا جِئْتُمَا بِهِ وَدَلَلْتُمَا عَلَيْهِ"
     },
     {
       "kind": "text",

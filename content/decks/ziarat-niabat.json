@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-niabat.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا نَبِيَّ الله مِنْ أَبِيْ وَأُمِّيْ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا نَبِيَّ اللهِ مِنْ أَبِيْ وَأُمِّيْ"
     },
     {
       "kind": "text",
@@ -164,7 +164,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ جَايِزَتَهُ فِيْ مَوْقِفِيْ هٰذَا غُفْرَانَكَ"
+      "ar": "وَاجْعَلْ جَائِزَتَهُ فِيْ مَوْقِفِيْ هٰذَا غُفْرَانَكَ"
     },
     {
       "kind": "text",
@@ -212,7 +212,7 @@
     },
     {
       "kind": "text",
-      "ar": "فأَسْأَلُكَ يَا اللهُ بِحَقِّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "فَأَسْأَلُكَ يَا اللهُ بِحَقِّ مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -232,7 +232,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَتَقَرَّبُ اِلَى الله عَزَّ وَجَلَّ بِذٰلِكَ وَاِلٰى رَسُوْلِهِ وَاِلَيْكَ"
+      "ar": "يَتَقَرَّبُ اِلَى اللهِ عَزَّ وَجَلَّ بِذٰلِكَ وَاِلٰى رَسُوْلِهِ وَاِلَيْكَ"
     },
     {
       "kind": "text",
