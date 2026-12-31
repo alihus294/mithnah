@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-zuhr-adaab.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -44,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلِ الْاِيْمَانَ مُنْتَهٰى رِضَائِيْ"
+      "ar": "وَاجْعَلِ الْاِيْمَانَ مُنْتَهٰى رِضَايَ"
     },
     {
       "kind": "text",
