@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/rabi-awal-17.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: ناقصة: شريحة واحدة: أول الدعاء ثم «الخ»; see content/review/hidden-decks.tsv"
     ]
   },
@@ -21,7 +22,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اَنْتَ حَيُّ، لَا تَمُوْتُ .... الخ"
+      "ar": "اَللّٰهُمَّ اَنْتَ حَيٌّ، لَا تَمُوْتُ .... الخ"
     }
   ]
 }

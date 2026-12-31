@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-hajat-2.json",
     "notes": [
-      "migrate.py: 13 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 14 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -176,7 +176,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا اَعْظَمُ مِنْ كُلِّ عَظِيْمٍ، يَا سَمِيْعَ الدُّعَاءِ"
+      "ar": "يَا اَعْظَمَ مِنْ كُلِّ عَظِيْمٍ، يَا سَمِيْعَ الدُّعَاءِ"
     },
     {
       "kind": "text",

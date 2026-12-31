@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-2.json",
     "notes": [
-      "migrate.py: 45 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 47 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -720,7 +720,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَلَا تَخْذُلْنِيْ وَلَا تَرُدَّنِيْ فِيْ هَلَكَةٍ  وَلَا تَرُدَّنِيْ بِعَذَابٍ"
+      "ar": "فَلَا تَخْذُلْنِيْ وَلَا تُرْدِنِيْ فِيْ هَلَكَةٍ  وَلَا تُرِدْنِيْ بِعَذَابٍ"
     },
     {
       "kind": "text",

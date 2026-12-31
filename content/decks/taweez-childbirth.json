@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-childbirth.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: يكتب في رق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -86,7 +86,7 @@
     },
     {
       "kind": "text",
-      "ar": "تَفْرُجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غَمَّهَا"
+      "ar": "تُفَرِّجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غَمَّهَا"
     },
     {
       "kind": "text",

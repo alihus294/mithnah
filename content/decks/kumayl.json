@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/kumayl.json",
     "notes": [
       "migrate.py: 212 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 12 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -805,7 +805,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ رِزْقٍ بَسَطْتَّهُ، أَوْ ذَنْبٍ تَغْفِرُهُ"
+      "ar": "أَوْ رِزْقٍ بَسَطْتَهُ، أَوْ ذَنْبٍ تَغْفِرُهُ"
     },
     {
       "kind": "text",

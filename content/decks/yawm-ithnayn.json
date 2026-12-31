@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-ithnayn.json",
     "notes": [
-      "migrate.py: 10 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -116,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَو أَمَةٍ مِنْ إِمائِكَ كانَتْ لَهُ قِبَلِي مَظْلَمَةٌ"
+      "ar": "أَو أَمَةٍ مِنْ إِمائِكَ كانَتْ لَهُ قِبَلِي مَظْلِمَةٌ"
     },
     {
       "kind": "text",
@@ -128,7 +128,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ غَيْبَةٌ اغْتَبْتُهُ بِها"
+      "ar": "أَوْ غِيْبَةٌ اغْتَبْتُهُ بِها"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-isteaza.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَرْصَةَ الْمِحَنِ فَارْجُفْهَا"
+      "ar": "وَعَرْصَةَ الْمِحَنِ فَأَرْجِفْهَا"
     },
     {
       "kind": "text",
@@ -64,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَجِبَالَ السُّوْءِ فَانْسِفْهَا"
+      "ar": "وَجِبَالَ السَّوْءِ فَانْسِفْهَا"
     },
     {
       "kind": "text",

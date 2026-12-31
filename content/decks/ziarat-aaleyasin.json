@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-aaleyasin.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: مكررة: النص نفسه في aal-yasin; see content/review/hidden-decks.tsv"
     ]
   },
@@ -341,7 +342,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَتُغَشِّيْنِيْ رَحْمَتَكَ يَا وَلِيُّ يَا حَمِيْدُ۔"
+      "ar": "فَتُغَشِّيَنِيْ رَحْمَتَكَ يَا وَلِيُّ يَا حَمِيْدُ۔"
     },
     {
       "kind": "text",

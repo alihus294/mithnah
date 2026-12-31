@@ -10,6 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-locations.json",
     "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: حديث لا دعاء، ولا يوجد في كتبنا; see content/review/hidden-decks.tsv"
     ]
   },
@@ -21,7 +22,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا بْنَ عِمْرَان … وَاَدْعُنِيْ فِيْ الظُلُمِ اللَّيلِ فَاِنَّكَ تَجِدُنِيْ قَرِيْبًا مُجَيْبًا"
+      "ar": "يَا بْنَ عِمْرَان … وَاَدْعُنِيْ فِيْ الظُلُمِ اللَّيلِ فَاِنَّكَ تَجِدُنِيْ قَرِيْبًا مُجِيْبًا"
     }
   ]
 }

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-salawat.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَلْجَأَ الْهَارِبِيْنَ، وَعِصْمَةِ الْمُعْتَصِمِيْنَ."
+      "ar": "وَمَلْجَأِ الْهَارِبِيْنَ، وَعِصْمَةِ الْمُعْتَصِمِيْنَ."
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/hadeese-kisa.json",
     "notes": [
-      "migrate.py: 22 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 23 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -236,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَخَذَ أَبِيْ رَسُوْلُ اللهِ بِطَرَفَي الْكِسَاءِ"
+      "ar": "أَخَذَ أَبِيْ رَسُوْلُ اللهِ بِطَرَفَيِ الْكِسَاءِ"
     },
     {
       "kind": "text",

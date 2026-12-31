@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/sleep-adaab.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -76,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ أَنْ يَتَلَاعَبَ بِي الشَّيْطَانُ فِي الْيَقَظَةِ وَالْمَنَامِ."
+      "ar": "وَمِنْ أَنْ يَتَلَاعَبَ بِيَ الشَّيْطَانُ فِي الْيَقَظَةِ وَالْمَنَامِ."
     },
     {
       "kind": "text",

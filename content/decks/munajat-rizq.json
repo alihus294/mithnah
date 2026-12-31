@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-rizq.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -120,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَمْطِرِ اَللّٰهُمَّ عَلَيَّ سَمَاءَ رِزْقِكَ بِسِجَالِ الدِّيْمِ"
+      "ar": "وَأَمْطِرِ اَللّٰهُمَّ عَلَيَّ سَمَاءَ رِزْقِكَ بِسِجَالِ الدِّيَمِ"
     },
     {
       "kind": "text",

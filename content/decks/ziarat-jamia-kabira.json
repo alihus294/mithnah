@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-jamia-kabira.json",
     "notes": [
-      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -440,7 +440,7 @@
     },
     {
       "kind": "text",
-      "ar": "سَعَدَ مَنْ وَالَاكُمْ، وَهَلَكَ مَنْ عَادَاكُمْ"
+      "ar": "سَعِدَ مَنْ وَالَاكُمْ، وَهَلَكَ مَنْ عَادَاكُمْ"
     },
     {
       "kind": "text",
@@ -812,7 +812,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَقِرُّ عَيْنُهُ غَدًا بِرُؤْيَتِكُمْ"
+      "ar": "وَتَقَرُّ عَيْنُهُ غَدًا بِرُؤْيَتِكُمْ"
     },
     {
       "kind": "text",
@@ -1124,7 +1124,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَبِحَقِّهِمُ الَّذِيْ أَوْجَبْتَ لَهُمُ عَلَيْكَ"
+      "ar": "فَبِحَقِّهِمُ الَّذِيْ أَوْجَبْتَ لَهُمْ عَلَيْكَ"
     },
     {
       "kind": "text",

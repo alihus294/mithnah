@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-tauba.json",
     "notes": [
-      "migrate.py: 20 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 21 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -104,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "قَدْ خَلَا طَمَعُهُ مِنْ كُلِّ مَطْمُوْعٍ فِيْهِ غَيْرُكَ"
+      "ar": "قَدْ خَلَا طَمَعُهُ مِنْ كُلِّ مَطْمُوْعٍ فِيْهِ غَيْرِكَ"
     },
     {
       "kind": "text",

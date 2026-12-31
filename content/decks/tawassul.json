@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/tawassul.json",
     "notes": [
       "migrate.py: 142 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -73,7 +73,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا فَاطِمَةَ الزَّهْرَاءِ يَا بِنْتَ مُحَمَّدٍ، يَا قُرَّةَ عَيْنِ الرَّسُوْلِ"
+      "ar": "يَا فَاطِمَةُ الزَّهْرَاءُ يَا بِنْتَ مُحَمَّدٍ، يَا قُرَّةَ عَيْنِ الرَّسُوْلِ"
     },
     {
       "kind": "text",
@@ -373,7 +373,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا وَصِيَّ الْحَسَنِ وَالْخَلَفُ الْحُجَّةُ"
+      "ar": "يَا وَصِيَّ الْحَسَنِ وَالْخَلَفَ الْحُجَّةَ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/talqeen.json",
     "notes": [
-      "migrate.py: 18 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 19 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -244,7 +244,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَوْلَادَهُ الْاَئِمَّةَ الْاَحَدَ عَشَرَ نِعْمَ الْاَئِمَّة"
+      "ar": "وَأَوْلَادَهُ الْاَئِمَّةَ الْاَحَدَ عَشَرَ نِعْمَ الْاَئِمَّةُ"
     },
     {
       "kind": "text",

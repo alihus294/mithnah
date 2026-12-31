@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-morning-evening.json",
     "notes": [
-      "migrate.py: 40 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 43 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -136,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ شَرَقًا، أَوْ قَوَدًا، أَوْ صَبْرًا، أَوْ مُسَمًّا"
+      "ar": "أَوْ شَرَقًا، أَوْ قَوَدًا، أَوْ صَبْرًا، أَوْ مَسَمًّا"
     },
     {
       "kind": "text",
@@ -168,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "أُعِيْذُ نَفْسِيْ وَوَلَدِيْ وَمَا رَزَقَنِيْ رَبِّيْ"
+      "ar": "أُعِيْذُ نَفْسِيْ وَوُلْدِيْ وَمَا رَزَقَنِيْ رَبِّيْ"
     },
     {
       "kind": "text",
@@ -184,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُعِيْذُ نَفْسِيْ وَوَلَدِيْ وَمَا رَزَقَنِيْ رَبِّيْ"
+      "ar": "وَأُعِيْذُ نَفْسِيْ وَوُلْدِيْ وَمَا رَزَقَنِيْ رَبِّيْ"
     },
     {
       "kind": "text",
@@ -536,7 +536,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا يُذَلُّ مَنْ وَالَيْتَ"
+      "ar": "وَلَا يَذِلُّ مَنْ وَالَيْتَ"
     },
     {
       "kind": "text",

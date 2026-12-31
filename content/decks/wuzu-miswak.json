@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/wuzu-miswak.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ لَقِّنِيْ حُجَّتِيْ يَوْمَ أَلْقَاكَ، وَأَطْلِقْ لِسَانِيْ بِذِكْرِكَ"
+      "ar": "اَللّٰهُمَّ لَقِّنِّيْ حُجَّتِيْ يَوْمَ أَلْقَاكَ، وَأَطْلِقْ لِسَانِيْ بِذِكْرِكَ"
     },
     {
       "kind": "text",

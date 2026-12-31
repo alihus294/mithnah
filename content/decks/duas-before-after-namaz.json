@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-before-after-namaz.json",
     "notes": [
-      "migrate.py: 33 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 38 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -184,7 +184,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَامْدُدْ لَهُ فِيْ عُمْرِهِ"
+      "ar": "وَامْدُدْ لَهُ فِيْ عُمُرِهِ"
     },
     {
       "kind": "text",
@@ -204,7 +204,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَرِهِ فِيْهِمْ مَا يُحِبُّ وَتُقِرُّ بِهِ عَيْنَهُ"
+      "ar": "وَأَرِهِ فِيْهِمْ مَا يُحِبُّ وَتَقَرُّ بِهِ عَيْنُهُ"
     },
     {
       "kind": "text",
@@ -360,7 +360,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُجِيْرُ نَفْسِيْ وَمَالِيْ وَوَلَدِيْ وَكُلَّ مَا هُوَ مِنِّيْ"
+      "ar": "وَأُجِيْرُ نَفْسِيْ وَمَالِيْ وَوُلْدِيْ وَكُلَّ مَا هُوَ مِنِّيْ"
     },
     {
       "kind": "text",
@@ -376,7 +376,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُجِيْرُ نَفْسِيْ وَمَالِيْ وَوَلَدِيْ وَكُلَّ مَا هُوَ مِنِّيْ"
+      "ar": "وَأُجِيْرُ نَفْسِيْ وَمَالِيْ وَوُلْدِيْ وَكُلَّ مَا هُوَ مِنِّيْ"
     },
     {
       "kind": "text",

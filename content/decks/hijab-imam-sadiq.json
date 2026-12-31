@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/hijab-imam-sadiq.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -84,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "ذُو الْعَرْشِ الْمَجِيْدِ فَعَّالٌ لِمَا يُرِيْدُ"
+      "ar": "ذُو الْعَرْشِ الْمَجِيْدُ فَعَّالٌ لِمَا يُرِيْدُ"
     },
     {
       "kind": "text",

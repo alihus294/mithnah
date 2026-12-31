@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
     "notes": [
-      "migrate.py: 17 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 19 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -676,7 +676,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَوَاللهِ مَا كَذِبْتُ وَلَا كُذِّبْتُ"
+      "ar": "فَوَاللهِ مَا كَذِبْتُ وَلَا كُذِبْتُ"
     },
     {
       "kind": "text",
@@ -1096,7 +1096,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَنْتَ تَذُوْدُ بِهِمُ الْمُشْرِكِيْنَ"
+      "ar": "وَأَنْتَ تَذُوْدُ بُهَمَ الْمُشْرِكِيْنَ"
     },
     {
       "kind": "text",
