@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/duas-hajaat-3.json",
     "notes": [
-      "migrate.py: 46 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 47 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -656,7 +656,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا شُكْرَ عِنْدِيْ اِنِ ابْتَلَيْتُ"
+      "ar": "وَلَا شُكْرَ عِنْدِيْ اِنِ ابْتُلِيْتُ"
     },
     {
       "kind": "text",

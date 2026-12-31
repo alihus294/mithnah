@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/makarem.json",
     "notes": [
-      "migrate.py: 41 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 42 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -396,7 +396,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَوْ هَجْرٍ أَوْ شَتْمِ عِرْضٍ أَوْ شَهادَةِ باطِلٍ"
+      "ar": "أَوْ هُجْرٍ أَوْ شَتْمِ عِرْضٍ أَوْ شَهادَةِ باطِلٍ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ghadeer.json",
     "notes": [
-      "migrate.py: 19 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 21 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -196,7 +196,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَنْ أَوْفٰى بِمَا عَاهَدَ عَلَيْهِ اللهَ"
+      "ar": "وَمَنْ أَوْفٰى بِمَا عَاهَدَ عَلَيْهُ اللهَ"
     },
     {
       "kind": "text",
@@ -864,7 +864,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلَا زَادَ أَكْثَرَهُمْ غَيْرَ تَخْيِيْرٍ"
+      "ar": "وَلَا زَادَ أَكْثَرَهُمْ غَيْرَ تَخْسِيْرٍ"
     },
     {
       "kind": "text",

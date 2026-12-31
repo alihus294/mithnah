@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-khamis.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسِعَةً فِي الحالِ، مِنَ الرِّزْقِ الحَلالِ"
+      "ar": "وَسَعَةً فِي الحالِ، مِنَ الرِّزْقِ الحَلالِ"
     },
     {
       "kind": "text",

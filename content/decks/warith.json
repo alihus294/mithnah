@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/ziyarat.js",
     "notes": [
-      "migrate.py: 20 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 21 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -158,7 +158,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَلْبِي لِقَلْبِكُمْ سِلْمٌ، وَأَمْرِي لِأَمْرِكُمْ مُتَّبَعٌ"
+      "ar": "وَقَلْبِي لِقَلْبِكُمْ سِلْمٌ، وَأَمْرِي لِأَمْرِكُمْ مُتَّبِعٌ"
     },
     {
       "kind": "text",

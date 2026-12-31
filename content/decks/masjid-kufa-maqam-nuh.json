@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-maqam-nuh.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -136,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "غَيْرَ جَائِرٍ فِيْ حُكْمِكَ، وَلَا خَائِفٍ فِيْ عَدْلِكَ"
+      "ar": "غَيْرَ جَائِرٍ فِيْ حُكْمِكَ، وَلَا حَائِفٍ فِيْ عَدْلِكَ"
     },
     {
       "kind": "text",

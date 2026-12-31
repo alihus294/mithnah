@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-rasoolullah-distance.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -132,7 +132,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلٰى أُمِّكَ اٰمِنَةَ بِنْتِ وَهَبٍ"
+      "ar": "اَلسَّلَامُ عَلٰى أُمِّكَ اٰمِنَةَ بِنْتِ وَهْبٍ"
     },
     {
       "kind": "text",

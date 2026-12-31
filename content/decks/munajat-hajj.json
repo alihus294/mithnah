@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-hajj.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَصْدِرْنِيْ رَبِّ مِنْ مَوْقِفِ الْحَجِّ الْاَكْبَرِ اِلٰى مُزْدَلَفَةِ الْمَشْعَرِ"
+      "ar": "وَأَصْدِرْنِيْ رَبِّ مِنْ مَوْقِفِ الْحَجِّ الْاَكْبَرِ اِلٰى مُزْدَلِفَةِ الْمَشْعَرِ"
     },
     {
       "kind": "text",
@@ -112,7 +112,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمَسَاكِيْنِكَ وَسُؤَالِكَ وَمَحَاوِيْجِكَ"
+      "ar": "وَمَسَاكِيْنِكَ وَسُؤَّالِكَ وَمَحَاوِيْجِكَ"
     },
     {
       "kind": "text",
