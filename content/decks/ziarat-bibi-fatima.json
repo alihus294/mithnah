@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-bibi-fatima.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَزَعَمْنَا أَنَّا لَكِ أَوْلِيَاءٌ وَمُصَدِّقُوْنَ وَصَابِرُوْنَ"
+      "ar": "وَزَعَمْنَا أَنَّا لَكِ أَوْلِيَاءُ وَمُصَدِّقُوْنَ وَصَابِرُوْنَ"
     },
     {
       "kind": "text",

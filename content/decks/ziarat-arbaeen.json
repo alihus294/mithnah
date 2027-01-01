@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-arbaeen.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -266,7 +268,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَمَعَكُمْ مَعَكُمْ، لَا مَعَ عَدُّوِكُمْ"
+      "ar": "فَمَعَكُمْ مَعَكُمْ، لَا مَعَ عَدُوِّكُمْ"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night19.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ الْعَنْ قَتَلَةَ اَمِيْرِ الْمُوْمِنِيْنَ"
+      "ar": "اَللّٰهُمَّ الْعَنْ قَتَلَةَ اَمِيْرِ الْمُؤْمِنِيْنَ"
     },
     {
       "kind": "text",

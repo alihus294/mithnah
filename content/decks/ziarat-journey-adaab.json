@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-journey-adaab.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -140,11 +140,11 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْ مَسِيْرِيْ عَبْرًا"
+      "ar": "اَللّٰهُمَّ اجْعَلْ مَسِيْرِيْ عِبَرًا"
     },
     {
       "kind": "text",
-      "ar": "وَصُمْتِيْ تَفَكُّرًا، وَكَلَامِيْ ذِكْرًا."
+      "ar": "وَصَمْتِيْ تَفَكُّرًا، وَكَلَامِيْ ذِكْرًا."
     },
     {
       "kind": "text",
@@ -192,7 +192,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَلْيُحْسِنِ الْاِنْسَانُ فِيْ حَالِ السَّفَرِ، أخْلاقَهُ زِيَادَةً عَلَى الْحَضَرِ"
+      "ar": "وَلْيُحْسِنِ الْاِنْسَانُ فِيْ حَالِ السَّفَرِ، أَخْلاقَهُ زِيَادَةً عَلَى الْحَضَرِ"
     },
     {
       "kind": "text",
@@ -208,7 +208,7 @@
     },
     {
       "kind": "text",
-      "ar": "يُبَرُّ لَيْلَتَيْنِ ثُمَّ ليَأْكُلِ، مِنْ أَكْلِ أَهْلِ الْبَيْتِ فِي الْمُسْتَقْبِلِ"
+      "ar": "يُبَرُّ لَيْلَتَيْنِ ثُمَّ لْيَأْكُلِ، مِنْ أَكْلِ أَهْلِ الْبَيْتِ فِي الْمُسْتَقْبِلِ"
     },
     {
       "kind": "text",

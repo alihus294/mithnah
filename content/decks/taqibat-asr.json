@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-asr.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَسْألُهُ أَنْ يَتُوْبَ عَلَيَّ تَوْبَةَ عَبْدٍ ذَلِيْلٍ خَاضِعٍ"
+      "ar": "وَأَسْأَلُهُ أَنْ يَتُوْبَ عَلَيَّ تَوْبَةَ عَبْدٍ ذَلِيْلٍ خَاضِعٍ"
     },
     {
       "kind": "text",
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْفَرَجَ بَعْدَ الْكَرْبِ، وَالرَّخَاء بَعْدَ الشِّدَةِ"
+      "ar": "وَالْفَرَجَ بَعْدَ الْكَرْبِ، وَالرَّخَاءَ بَعْدَ الشِّدَّةِ"
     },
     {
       "kind": "text",

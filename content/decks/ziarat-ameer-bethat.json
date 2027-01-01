@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-ameer-bethat.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا وَارِثَ نُوْحٍ صِفْوَةِ اللهِ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا وَارِثَ نُوْحٍ صَفْوَةِ اللهِ"
     },
     {
       "kind": "text",
@@ -408,7 +408,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأُطْفِيَتْ بِكَ النِّيْرَانُ"
+      "ar": "وَأُطْفِئَتْ بِكَ النِّيْرَانُ"
     },
     {
       "kind": "text",
@@ -840,7 +840,7 @@
     },
     {
       "kind": "text",
-      "ar": "فأَسْأَلُكَ يَا اللهُ يَا رَحْمٰنُ يَا رَحِيْمُ"
+      "ar": "فَأَسْأَلُكَ يَا اللهُ يَا رَحْمٰنُ يَا رَحِيْمُ"
     },
     {
       "kind": "text",
@@ -916,7 +916,7 @@
     },
     {
       "kind": "text",
-      "ar": "مَا أَنْتَ أَهْلُهُ يَا أَرْحمَ الرَّاحِمِيْنَ"
+      "ar": "مَا أَنْتَ أَهْلُهُ يَا أَرْحَمَ الرَّاحِمِيْنَ"
     },
     {
       "kind": "text",

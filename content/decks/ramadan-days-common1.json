@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-days-common1.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -436,7 +436,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَعْطِنَا اِنَّكَ سَمِيْعُ الدُّعَاءِ قرِيْبٌ مُجِيْبٌ."
+      "ar": "وَأَعْطِنَا اِنَّكَ سَمِيْعُ الدُّعَاءِ قَرِيْبٌ مُجِيْبٌ."
     },
     {
       "kind": "text",
@@ -672,7 +672,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَنْتَ خَلِيْفَةُ مُحَمَّدٍ، وَنَاصِرُ مُحمَّدٍ، وَمُفَضِّلُ مُحَمَّدٍ"
+      "ar": "أَنْتَ خَلِيْفَةُ مُحَمَّدٍ، وَنَاصِرُ مُحَمَّدٍ، وَمُفَضِّلُ مُحَمَّدٍ"
     },
     {
       "kind": "text",
@@ -824,7 +824,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ مِنْ أَمْرِيَ فَرَجًا وَمَخْرَجًا"
+      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ مِنْ أَمْرِيْ فَرَجًا وَمَخْرَجًا"
     },
     {
       "kind": "text",

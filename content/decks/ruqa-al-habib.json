@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ruqa-al-habib.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ اِنِّيْ أَعُوْذُ بِالرَّحْمٰن مِنْكَ اِنْ كُنْتَ تَقِيًّا أَوْ غَيْرَ تَقِيٍّ"
+      "ar": "بِسْمِ اللهِ اِنِّيْ أَعُوْذُ بِالرَّحْمٰنِ مِنْكَ اِنْ كُنْتَ تَقِيًّا أَوْ غَيْرَ تَقِيٍّ"
     },
     {
       "kind": "text",
@@ -72,11 +72,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَالله مُطَّلِعٌ عَلَيَّ يَمْنَعُكَ مِنِّيْ وَيَمْنَعُ الشَّيْطَانَ مِنِّيْ"
+      "ar": "وَاللهُ مُطَّلِعٌ عَلَيَّ يَمْنَعُكَ مِنِّيْ وَيَمْنَعُ الشَّيْطَانَ مِنِّيْ"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهُ أَنَاتَكَ أَنْ تَسْتَفِزَّني وَتَسْتَخِفَّني"
+      "ar": "اَللّٰهُمَّ لَا يَغْلِبُ جَهْلُهُ أَنَاتَكَ أَنْ يَسْتَفِزَّنِيْ وَيَسْتَخِفَّنِيْ"
     },
     {
       "kind": "text",

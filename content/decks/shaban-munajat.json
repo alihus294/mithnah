@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-munajat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -558,7 +560,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَسَلَّمَ تَسْلِيْمَاً كَثِيْرَاً"
+      "ar": "وَسَلَّمَ تَسْلِيْمًا كَثِيْرًا"
     }
   ]
 }

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-maqatil.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ اِذَا لَمْ أَدْعُوْكَ فَتَسْتَجِيْبُ لِيْ"
+      "ar": "اِلٰهِيْ اِذَا لَمْ أَدْعُكَ فَتَسْتَجِيْبَ لِيْ"
     },
     {
       "kind": "text",
@@ -42,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلٰهِيْ اِذَا لَمْ أَتَضَرَّعْ اِلَيْكَ فَتَرْحَمُنِيْ"
+      "ar": "اِلٰهِيْ اِذَا لَمْ أَتَضَرَّعْ اِلَيْكَ فَتَرْحَمَنِيْ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-rahba.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -40,15 +40,15 @@
     },
     {
       "kind": "text",
-      "ar": "لَا تَقْنَطُوْا مِنْ رَّحْمَةِ الله"
+      "ar": "لَا تَقْنَطُوْا مِنْ رَّحْمَةِ اللهِ"
     },
     {
       "kind": "text",
-      "ar": "اِنَّ الله يَغْفِرُ الذُّنُوْبَ جَمِيْعًا"
+      "ar": "اِنَّ اللهَ يَغْفِرُ الذُّنُوْبَ جَمِيْعًا"
     },
     {
       "kind": "text",
-      "ar": "وَقَدْ تَقَدَّمَ مِنِّيْ مَا عَلِمْتَ"
+      "ar": "وَقَدْ تَقَدَّمَ مِنِّيْ مَا قَدْ عَلِمْتَ"
     },
     {
       "kind": "text",
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَكُنْتُ أَنَا أَحَقُّ بِالْهَرَبِ مِنْكَ"
+      "ar": "لَكُنْتُ أَنَا أَحَقَّ بِالْهَرَبِ مِنْكَ"
     },
     {
       "kind": "text",
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمُدْركِيْ اِنْ أَنَا فَرَرْتُ"
+      "ar": "وَمُدْرِكِيْ اِنْ أَنَا فَرَرْتُ"
     },
     {
       "kind": "text",
@@ -104,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "فأَسْأَلُكَ اَللّٰهُمَّ بِالْمَخْزُوْنِ مِنْ أَسْمَائِكَ"
+      "ar": "فَأَسْأَلُكَ اَللّٰهُمَّ بِالْمَخْزُوْنِ مِنْ أَسْمَائِكَ"
     },
     {
       "kind": "text",

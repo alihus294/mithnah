@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/yawm-sabt.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -102,7 +104,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَحُطَّ بِتَلاوَتِهِ وِزْرِي"
+      "ar": "وَتَحُطَّ بِتِلاوَتِهِ وِزْرِي"
     },
     {
       "kind": "text",

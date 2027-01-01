@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -62,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "جِيْتُ مُقِرًّا بِالذُّنُوْبِ"
+      "ar": "جِئْتُ مُقِرًّا بِالذُّنُوْبِ"
     },
     {
       "kind": "text",

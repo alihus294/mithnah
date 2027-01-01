@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-asrar-qudsiya.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -96,7 +96,7 @@
     },
     {
       "kind": "text",
-      "ar": "خُرُوجِي وَقَدْ أحْصىٰ عِلْمُهُ مَا فِيْ مَخْرَجِيْ وَمَرْجِعِيْ"
+      "ar": "خُرُوجِي وَقَدْ أَحْصىٰ عِلْمُهُ مَا فِيْ مَخْرَجِيْ وَمَرْجِعِيْ"
     },
     {
       "kind": "text",
@@ -144,7 +144,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَسْأَلُ الله خَيْرَ الْمَخْرَجِ وَالْمَدْخَلِ"
+      "ar": "أَسْأَلُ اللهَ خَيْرَ الْمَخْرَجِ وَالْمَدْخَلِ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-bars.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُعْطِيَ الخَيْراتِ، أعْطِني خَيْرَ الدُّنْيَا وَخَيْرَ الْاٰخِرَةِ"
+      "ar": "يَا مُعْطِيَ الخَيْراتِ، أَعْطِني خَيْرَ الدُّنْيَا وَخَيْرَ الْاٰخِرَةِ"
     },
     {
       "kind": "text",
@@ -44,7 +44,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا سَامِعَ الدَّعَوَات يَا مُعْطِيَ الْخَيْرَاتِ"
+      "ar": "يَا سَامِعَ الدَّعَوَاتِ يَا مُعْطِيَ الْخَيْرَاتِ"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاصْرِفْ عَنِّيْ مِنْ شَر الدُّنْيَا وَالْاٰخِرَةِ مَا أَنْت أَهْلُهُ"
+      "ar": "وَاصْرِفْ عَنِّيْ مِنْ شَرِّ الدُّنْيَا وَالْاٰخِرَةِ مَا أَنْتَ أَهْلُهُ"
     },
     {
       "kind": "text",

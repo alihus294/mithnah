@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-maarifat.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "فَاِنَّكَ اِنْ لَمْ تُعَرِّفْنِيْ رَسُوْلَكَ لَمْ أَعْرِفْ حُجَّتَك"
+      "ar": "فَاِنَّكَ اِنْ لَمْ تُعَرِّفْنِيْ رَسُوْلَكَ لَمْ أَعْرِفْ حُجَّتَكَ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-ziarat-imam-reza.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -340,7 +340,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ يُسَمّٰى بِالْغَفوُرِ الرَّحِيْمِ"
+      "ar": "يَا مَنْ يُسَمّٰى بِالْغَفُوْرِ الرَّحِيْمِ"
     },
     {
       "kind": "text",
@@ -384,7 +384,7 @@
     },
     {
       "kind": "text",
-      "ar": "وزِدْهُمْ مِنْ ذٰلِكَ مَا يَنْبَغِيْ لَكَ"
+      "ar": "وَزِدْهُمْ مِنْ ذٰلِكَ مَا يَنْبَغِيْ لَكَ"
     },
     {
       "kind": "text",

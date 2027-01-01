@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-jafar-tayyar.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا رَبِّ يَا رَبّ"
+      "ar": "يَا رَبِّ يَا رَبِّ"
     },
     {
       "kind": "text",
@@ -124,7 +124,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَيُّ زَمَنٍ لَمْ تَكُنْ مَمْدُوْحًا بِفَضْلِكَ"
+      "ar": "وَأَيَّ زَمَنٍ لَمْ تَكُنْ مَمْدُوْحًا بِفَضْلِكَ"
     },
     {
       "kind": "text",
@@ -216,7 +216,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُعْطِيَ الْخَيْرَات"
+      "ar": "يَا مُعْطِيَ الْخَيْرَاتِ"
     },
     {
       "kind": "text",
@@ -224,7 +224,7 @@
     },
     {
       "kind": "text",
-      "ar": "كَاَفْضَلِ مَا صَلَّيْتَ عَلٰى اَحدٍ مِنْ خَلْقِكَ"
+      "ar": "كَاَفْضَلِ مَا صَلَّيْتَ عَلٰى اَحَدٍ مِنْ خَلْقِكَ"
     }
   ]
 }

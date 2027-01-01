@@ -10,7 +10,7 @@
     "source": "src/main/shia-content/data/nudbah.json",
     "notes": [
       "migrate.py: 274 x U+06BE/U+06C1 mapped to U+0647",
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -777,7 +777,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَابْنَ النَّبَأَ الْعَظِيْمِ"
+      "ar": "يَابْنَ النَّبَأِ الْعَظِيْمِ"
     },
     {
       "kind": "text",
@@ -941,7 +941,7 @@
     },
     {
       "kind": "text",
-      "ar": "أَتَرَانَا نَحُفُّ بِكَ وَأَنْتَ تَؤُمُّ الْمَلَأ"
+      "ar": "أَتَرَانَا نَحُفُّ بِكَ وَأَنْتَ تَؤُمُّ الْمَلَأَ"
     },
     {
       "kind": "text",
@@ -1053,7 +1053,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَجَدَّتِهِ الصِّدِّيْقَةِ الْكُبْرٰى فَاطِمَةَ بِنْتِ مُحَمَّدٍ صلَّى الله عَليْهِ وَاٰلِهِ"
+      "ar": "وَجَدَّتِهِ الصِّدِّيْقَةِ الْكُبْرٰى فَاطِمَةَ بِنْتِ مُحَمَّدٍ صَلَّى اللهُ عَلَيْهِ وَاٰلِهِ"
     },
     {
       "kind": "text",

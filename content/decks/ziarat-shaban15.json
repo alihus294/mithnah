@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-shaban15.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَهٰذَاالْمَصْرَعَ مَصْرَعُ بَدَنِكَ"
+      "ar": "وَهٰذَا الْمَصْرَعَ مَصْرَعُ بَدَنِكَ"
     },
     {
       "kind": "text",

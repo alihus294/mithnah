@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-hussain-1.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -132,11 +132,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَالسَّبِيْلَ الَّذِيْ لَا يَخْتَلِجُ دُوْنَكَ مِنَ الدُّخُوْلِ فِيْ كِفَالَتِك"
+      "ar": "وَالسَّبِيْلَ الَّذِيْ لَا يَخْتَلِجُ دُوْنَكَ مِنَ الدُّخُوْلِ فِيْ كِفَالَتِكَ"
     },
     {
       "kind": "text",
-      "ar": "الَّتِيْ أُمِرْتَ بِهَا مَنْ أَرَادَ اللهَ بَدَأ بِكُمْ"
+      "ar": "الَّتِيْ أُمِرْتَ بِهَا مَنْ أَرَادَ اللهَ بَدَأَ بِكُمْ"
     },
     {
       "kind": "text",
@@ -232,7 +232,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّا اِلَى اللهِ مِمَّنْ خَالَفَكَ بَرِيٌ"
+      "ar": "أَنَا اِلَى اللهِ مِمَّنْ خَالَفَكَ بَرِيْءٌ"
     },
     {
       "kind": "text",

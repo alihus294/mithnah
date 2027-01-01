@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-samara-wida.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -22,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "أسْتَوْدِعُكُمَا الله وَأقْرَأُ عَلَيْكُمَا اَلسَّلَامُ"
+      "ar": "أَسْتَوْدِعُكُمَا اللهَ وَأَقْرَأُ عَلَيْكُمَا اَلسَّلَامُ"
     },
     {
       "kind": "text",
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبِمَا جِيْتُمَا بِهِ وَدَلَلْتُمَا عَلَيْهِ"
+      "ar": "وَبِمَا جِئْتُمَا بِهِ وَدَلَلْتُمَا عَلَيْهِ"
     },
     {
       "kind": "text",
@@ -50,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْقَائِمِ الْحُجَّةِ مِنْ ذُرِّيَتِهِمَا"
+      "ar": "وَالْقَائِمِ الْحُجَّةِ مِنْ ذُرِّيَّتِهِمَا"
     },
     {
       "kind": "text",

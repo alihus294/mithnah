@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-hanana.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -26,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَكَيْف يَخْفٰى عَلَيْكَ مَا أَنْتَ مُكَوِّنُهُ وَبَارِئُهُ"
+      "ar": "وَكَيْفَ يَخْفٰى عَلَيْكَ مَا أَنْتَ مُكَوِّنُهُ وَبَارِئُهُ"
     },
     {
       "kind": "text",
@@ -38,7 +40,7 @@
     },
     {
       "kind": "text",
-      "ar": "فأَسْأَلُكَ بِهِمَا ثَبَاتَ الْقَدَمِ"
+      "ar": "فَأَسْأَلُكَ بِهِمَا ثَبَاتَ الْقَدَمِ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/nowroz.json",
     "notes": [
-      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 9 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -24,7 +24,7 @@
     },
     {
       "kind": "text",
-      "ar": "عَلٰى جَمِيْعِ أَنْبِيَائِكَ وَرُسُلِكَ بِأَفْضَلِ صَلَوَاتِكَ"
+      "ar": "وَعَلٰى جَمِيْعِ أَنْبِيَائِكَ وَرُسُلِكَ بِأَفْضَلِ صَلَوَاتِكَ"
     },
     {
       "kind": "text",

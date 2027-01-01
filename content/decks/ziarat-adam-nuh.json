@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-adam-nuh.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -118,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "لِاَنَّهُ لَا تَكُوْنُ الصَّلَاة وَالرُّكُوْعُ وَالسُّجُوْدُ اِلَّا لَكَ"
+      "ar": "لِاَنَّهُ لَا تَكُوْنُ الصَّلَاةُ وَالرُّكُوْعُ وَالسُّجُوْدُ اِلَّا لَكَ"
     },
     {
       "kind": "text",
@@ -126,7 +128,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدِ وَاٰلِ مُحَمَّدٍ"
+      "ar": "اَللّٰهُمَّ صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

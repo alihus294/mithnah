@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-ali-3.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -122,7 +124,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْكَوْنَ مَعَكَ وَمَعَ الْاَبْرَار مِنْ وُلْدِكَ"
+      "ar": "وَالْكَوْنَ مَعَكَ وَمَعَ الْاَبْرَارِ مِنْ وُلْدِكَ"
     },
     {
       "kind": "text",

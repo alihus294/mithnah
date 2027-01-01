@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-isha-adaab.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -80,11 +80,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ شَرِّ شَّيَاطِيْنِ الْجِنِّ وَالْاِنْسِ فَسَلِّمْنِيْ يَا رَبَّ الْعَالَمِيْنَ"
+      "ar": "وَمِنْ شَرِّ شَيَاطِيْنِ الْجِنِّ وَالْاِنْسِ فَسَلِّمْنِيْ يَا رَبَّ الْعَالَمِيْنَ"
     },
     {
       "kind": "text",
-      "ar": "وَصَلّ عَلٰى مُحَمَّدٍ وَاٰلِهِ"
+      "ar": "وَصَلِّ عَلٰى مُحَمَّدٍ وَاٰلِهِ"
     }
   ]
 }

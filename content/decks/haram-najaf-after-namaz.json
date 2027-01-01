@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/haram-najaf-after-namaz.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -156,7 +156,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمُنَّ عَلَيْنَا بِالْهُدٰى مَا أَبْقيْتَنَا"
+      "ar": "وَمُنَّ عَلَيْنَا بِالْهُدٰى مَا أَبْقَيْتَنَا"
     },
     {
       "kind": "text",

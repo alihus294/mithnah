@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-rasoolullah.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَاَ اِلٰهَ اِلَّا اللهُ رَبُّنَا وَرَبُّ اٰبَائِنَا الْاَوَّلِيْنَ"
+      "ar": "لَا اِلٰهَ اِلَّا اللهُ رَبُّنَا وَرَبُّ اٰبَائِنَا الْاَوَّلِيْنَ"
     },
     {
       "kind": "text",

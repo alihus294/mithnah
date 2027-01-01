@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imam-reza-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "الصِّدِيْقِ الشَّهِيْدِ، صَلَاةً كَثِيْرَةً تَامَّةً"
+      "ar": "الصِّدِّيْقِ الشَّهِيْدِ، صَلَاةً كَثِيْرَةً تَامَّةً"
     },
     {
       "kind": "text",
@@ -66,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَمْ تُؤْثِرْ عَمًى عَلٰى هُدٰى"
+      "ar": "لَمْ تُؤْثِرْ عَمًى عَلٰى هُدًى"
     },
     {
       "kind": "text",

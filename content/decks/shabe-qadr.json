@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shabe-qadr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -178,7 +180,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاِنْ أَبْطَأَتْ عَنِّيْ فِيْ سَرَّاءَ أَوْ ضَرَّاءَ"
+      "ar": "وَاِنْ أَبْطَأْتَ عَنِّيْ فِيْ سَرَّاءَ أَوْ ضَرَّاءَ"
     },
     {
       "kind": "text",

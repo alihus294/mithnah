@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/rajab-day1.json",
     "notes": [
-      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 11 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -20,7 +20,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَا اِلٰهَ اِلَّا الله وَحْدَه، لَا شَرِيْكَ لَهُ"
+      "ar": "لَا اِلٰهَ اِلَّا اللهُ وَحْدَهُ، لَا شَرِيْكَ لَهُ"
     },
     {
       "kind": "text",
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِيَدهِ الْخَيْرُ وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ"
+      "ar": "بِيَدِهِ الْخَيْرُ وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ"
     },
     {
       "kind": "text",
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِلَهًا وَّاحدًا اَحَدًا فَرْدًا صَمَدًا"
+      "ar": "اِلَهًا وَّاحِدًا اَحَدًا فَرْدًا صَمَدًا"
     },
     {
       "kind": "text",
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَلَّىٰ اللهُ عَلٰى مُحمَّدٍ وَاٰلِهِ الطَّاهِرِينَ"
+      "ar": "وَصَلَّىٰ اللهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ الطَّاهِرِينَ"
     },
     {
       "kind": "text",

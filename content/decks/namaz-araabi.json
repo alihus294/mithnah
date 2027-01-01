@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-araabi.json",
     "notes": [
-      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -48,7 +48,7 @@
     },
     {
       "kind": "text",
-      "ar": "صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمّدٍ وَاغْفِرْ لِيْ."
+      "ar": "صَلِّ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ وَاغْفِرْ لِيْ."
     },
     {
       "kind": "text",

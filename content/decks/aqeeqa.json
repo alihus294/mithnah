@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/aqeeqa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْهَا وِقَاءً لِاٰلِ مُحَمَّدٍ عَلَيْهِ وَاٰلِهِ السَّلَام"
+      "ar": "اَللّٰهُمَّ اجْعَلْهَا وِقَاءً لِاٰلِ مُحَمَّدٍ عَلَيْهِ وَاٰلِهِ السَّلَامُ"
     },
     {
       "kind": "text",
@@ -60,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَتَقَبَّلْ مِنْ فُلَانِ ابْنِ فُلَان"
+      "ar": "وَتَقَبَّلْ مِنْ فُلَانِ ابْنِ فُلَانٍ"
     }
   ]
 }

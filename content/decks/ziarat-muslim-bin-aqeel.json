@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-muslim-bin-aqeel.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -118,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِمَا صَبَرْتَ وَأَحْتَسَبْتَ وَأَعَنْتَ، فَنِعْمَ عُقْبَى الدَّارِ"
+      "ar": "بِمَا صَبَرْتَ وَاحْتَسَبْتَ وَأَعَنْتَ، فَنِعْمَ عُقْبَى الدَّارِ"
     },
     {
       "kind": "text",
@@ -186,7 +188,7 @@
     },
     {
       "kind": "text",
-      "ar": "صَلوَاتُ اللهِ عَلَيْكُمْ وَعَلٰى أَرْوَاحِكُمْ"
+      "ar": "صَلَوَاتُ اللهِ عَلَيْكُمْ وَعَلٰى أَرْوَاحِكُمْ"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/hirz-imam-sajjad-2.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -62,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَقَدْ خَابَ مَنْ حَمَل ظُلْمًا"
+      "ar": "وَقَدْ خَابَ مَنْ حَمَلَ ظُلْمًا"
     },
     {
       "kind": "text",
@@ -82,7 +84,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَبَيْنَ الَّذِيْنَ لَا يُؤْمِنُوْنَ بِالْاَخِرَةِ حِجَابًا مَسْتُوْرًا"
+      "ar": "وَبَيْنَ الَّذِيْنَ لَا يُؤْمِنُوْنَ بِالْاٰخِرَةِ حِجَابًا مَسْتُوْرًا"
     },
     {
       "kind": "text",
@@ -106,7 +108,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَصَلَّى اللّٰهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ الطَّاهِرِيْن"
+      "ar": "وَصَلَّى اللّٰهُ عَلٰى مُحَمَّدٍ وَاٰلِهِ الطَّاهِرِيْنَ"
     }
   ]
 }

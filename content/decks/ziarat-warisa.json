@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-warisa.json",
     "notes": [
-      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -64,7 +64,7 @@
     },
     {
       "kind": "text",
-      "ar": "لَقَدْ جَائَتْ رُسُلُ رَبِّنَا بِالْحَقِّ"
+      "ar": "لَقَدْ جَاءَتْ رُسُلُ رَبِّنَا بِالْحَقِّ"
     },
     {
       "kind": "text",
@@ -328,7 +328,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَعَلٰى شَاهِدِكُمْ، وَعَلٰى غَائِبكُمْ"
+      "ar": "وَعَلٰى شَاهِدِكُمْ، وَعَلٰى غَائِبِكُمْ"
     },
     {
       "kind": "text",
@@ -420,7 +420,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأْجِرْنِيْ عَلٰى ذٰلِكَ بِأَفْضَلِ أَمَلِيْ وَرَجَائِيْ"
+      "ar": "وَأْجُرْنِيْ عَلٰى ذٰلِكَ بِأَفْضَلِ أَمَلِيْ وَرَجَائِيْ"
     },
     {
       "kind": "text",

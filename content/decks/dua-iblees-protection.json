@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-iblees-protection.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -52,7 +52,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنْ أَرَادَنِيْ فَأَرِدْهُ وَاِنْ كَادَنِيْ فَكِدْه"
+      "ar": "اَللّٰهُمَّ اِنْ أَرَادَنِيْ فَأَرِدْهُ وَاِنْ كَادَنِيْ فَكِدْهُ"
     },
     {
       "kind": "text",

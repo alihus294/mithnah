@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-day18.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -570,7 +572,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ امْلَأَ الْاَرْضَ بِهِمْ عَدْلًا"
+      "ar": "اَللّٰهُمَّ امْلَأِ الْاَرْضَ بِهِمْ عَدْلًا"
     },
     {
       "kind": "text",
@@ -590,7 +592,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِوِلَايَةِ أَمِيْرِ الْمُؤْمِنِيْنَ وَالْاَئِمَّة عَلَيْهِمُ السَّلَامُ"
+      "ar": "بِوِلَايَةِ أَمِيْرِ الْمُؤْمِنِيْنَ وَالْاَئِمَّةِ عَلَيْهِمُ السَّلَامُ"
     },
     {
       "kind": "text",

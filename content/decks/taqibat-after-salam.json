@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taqibat-after-salam.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -100,7 +100,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ عَافِيَتَكَ فِيْ أُمُوْريِ كُلِّهَا"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ عَافِيَتَكَ فِيْ أُمُوْرِيْ كُلِّهَا"
     },
     {
       "kind": "text",
@@ -136,7 +136,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالْحَمْدُ لِلّٰه الَّذِيْ لَمْ يَتَّخِذْ وَلَدًا"
+      "ar": "وَالْحَمْدُ لِلّٰهِ الَّذِيْ لَمْ يَتَّخِذْ وَلَدًا"
     },
     {
       "kind": "text",

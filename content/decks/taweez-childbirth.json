@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-childbirth.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: يكتب في رق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -62,11 +62,11 @@
     },
     {
       "kind": "text",
-      "ar": "وَجَعَلَ لَكُمُ السَّمْعَ وَالْاَبْصَارَ وَالْاَفْئِدَةَ لَعَلَّكُمْ تَشْكُرُوْن"
+      "ar": "وَجَعَلَ لَكُمُ السَّمْعَ وَالْاَبْصَارَ وَالْاَفْئِدَةَ لَعَلَّكُمْ تَشْكُرُوْنَ"
     },
     {
       "kind": "text",
-      "ar": "كَذٰلِكَ اُخْرُجْ اَيُّهَا الْطَلْقُ اُخْرُجْ بِاِذْنِ اللهِ"
+      "ar": "كَذٰلِكَ اُخْرُجْ اَيُّهَا الطَّلْقُ اُخْرُجْ بِاِذْنِ اللهِ"
     },
     {
       "kind": "text",
@@ -74,7 +74,7 @@
     },
     {
       "kind": "text",
-      "ar": "رَحْمٰنَ الدُّنْيَا َوَالْاٰخِرَةِ وَرَحِيْمَهُمَا"
+      "ar": "رَحْمٰنَ الدُّنْيَا وَالْاٰخِرَةِ وَرَحِيْمَهُمَا"
     },
     {
       "kind": "text",
@@ -82,11 +82,11 @@
     },
     {
       "kind": "text",
-      "ar": "رَحْمَةً تُغْنِيْهَا بِهَا عَنْ رَحْمَتِ جَمِيْعِ خَلْقِهٖ"
+      "ar": "رَحْمَةً تُغْنِيْهَا بِهَا عَنْ رَحْمَةِ جَمِيْعِ خَلْقِهٖ"
     },
     {
       "kind": "text",
-      "ar": "تَفْرُجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غمَّهَا"
+      "ar": "تُفَرِّجُ بِهَا كُرْبَتَهَا وَتَكْشِفُ بِهَا غَمَّهَا"
     },
     {
       "kind": "text",

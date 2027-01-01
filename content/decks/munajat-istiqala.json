@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-istiqala.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -70,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "ثُمَّ تَرَاجَعْتُ رَبِّ اِلٰى حِلْمِكَ عَنِ الْخَاطِيِئنَ"
+      "ar": "ثُمَّ تَرَاجَعْتُ رَبِّ اِلٰى حِلْمِكَ عَنِ الْخَاطِئِيْنَ"
     },
     {
       "kind": "text",
@@ -114,7 +116,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَادْلُلْنِيْ بِرَأْفَتِكَ عَلٰى سَمْتِ الْمَنْهَج"
+      "ar": "وَادْلُلْنِيْ بِرَأْفَتِكَ عَلٰى سَمْتِ الْمَنْهَجِ"
     },
     {
       "kind": "text",
@@ -126,7 +128,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَطْلِقْ أَسْرِيْ بِرَحْمَتِك"
+      "ar": "وَأَطْلِقْ أَسْرِيْ بِرَحْمَتِكَ"
     },
     {
       "kind": "text",

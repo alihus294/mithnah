@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/izn-dukhool-common.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -168,7 +168,7 @@
     },
     {
       "kind": "text",
-      "ar": "كَمَا أَوْجَبْتَ رِيَاسَتَهُمْ فِيْ فِطَرِ الْمُكَلَّفِيْن"
+      "ar": "كَمَا أَوْجَبْتَ رِيَاسَتَهُمْ فِيْ فِطَرِ الْمُكَلَّفِيْنَ"
     },
     {
       "kind": "text",
@@ -236,7 +236,7 @@
     },
     {
       "kind": "text",
-      "ar": "الَّذِيْ آجَرَنا عَلٰى عَوَائِدِهِ الْجَمِيْلَةِ فِي الْأُمَمِ السَّالِفِيْنَ."
+      "ar": "الَّذِيْ أَجْرَانَا عَلٰى عَوَائِدِهِ الْجَمِيْلَةِ فِي الْأُمَمِ السَّالِفِيْنَ."
     },
     {
       "kind": "text",
@@ -264,7 +264,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَاجْعَلْ أَرْوَاحَنَا تَحِنُّ اِلٰى مَوْطِئَ أَقْدَامِهِمْ"
+      "ar": "وَاجْعَلْ أَرْوَاحَنَا تَحِنُّ اِلٰى مَوْطِئِ أَقْدَامِهِمْ"
     },
     {
       "kind": "text",

@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-kazmain-wida.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -34,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَوْلَايَ يَابْنَ رَسُوْلِ الله وَرَحْمَةُ الله وَبَرَكَاتُهُ"
+      "ar": "اَلسَّلَامُ عَلَيْكَ يَا مَوْلَايَ يَابْنَ رَسُوْلِ اللهِ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ"
     },
     {
       "kind": "text",

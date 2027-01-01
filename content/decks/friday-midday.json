@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/friday-midday.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -72,7 +72,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اجْعَلْ صَلاتَكَ وَصَلاةَ ملَائِكَتِكَ وَرُسُلِكَ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+      "ar": "اَللّٰهُمَّ اجْعَلْ صَلاتَكَ وَصَلاةَ مَلَائِكَتِكَ وَرُسُلِكَ عَلٰى مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
     },
     {
       "kind": "text",

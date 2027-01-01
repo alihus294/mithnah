@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-imam-reza-fajr.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -46,11 +48,11 @@
     },
     {
       "kind": "text",
-      "ar": "فَانْقَلَبُوْا بِنِعْمةٍ مِنَ اللهِ وَفَضْلٍ لَمْ يَمْسَسْهُمْ سُوْءٌ"
+      "ar": "فَانْقَلَبُوْا بِنِعْمَةٍ مِنَ اللهِ وَفَضْلٍ لَمْ يَمْسَسْهُمْ سُوْءٌ"
     },
     {
       "kind": "text",
-      "ar": "مَا شَا ءَ اللهُ لَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِالله"
+      "ar": "مَا شَاءَ اللهُ لَا حَوْلَ وَلَا قُوَّةَ اِلَّا بِاللهِ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-toothache.json",
     "notes": [
-      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
+      "migrate.py: 7 correction(s) against the printed books, see content/review/text-corrections.tsv and text-slides.tsv"
     ]
   },
   "slides": [
@@ -32,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ الله وَالشَّافِي الله"
+      "ar": "بِسْمِ اللهِ وَالشَّافِي اللهُ"
     },
     {
       "kind": "text",
@@ -80,7 +80,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ مُحَمَّدٌ رَسُوْلُ الله وَاِبْرَاهِيْمُ خَلِيْلُ الله"
+      "ar": "بِسْمِ اللهِ وَبِاللّٰهِ مُحَمَّدٌ رَسُوْلُ اللهِ وَاِبْرَاهِيْمُ خَلِيْلُ اللهِ"
     },
     {
       "kind": "text",

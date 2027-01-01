@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/shaban-common.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,11 +20,11 @@
     },
     {
       "kind": "text",
-      "ar": "اَسْتغْفِرُ اللهَ وَاَسْئَلُهُ التَّوْبَةَ"
+      "ar": "اَسْتَغْفِرُ اللهَ وَاَسْئَلُهُ التَّوْبَةَ"
     },
     {
       "kind": "text",
-      "ar": "اَسْتغْفِرُ اللهَ الَّذِيْ لَا اِلٰهَ اِلَّا هُوَ"
+      "ar": "اَسْتَغْفِرُ اللهَ الَّذِيْ لَا اِلٰهَ اِلَّا هُوَ"
     },
     {
       "kind": "text",

@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-istighasa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُحَمَّدُ يَا رَسُوْلَ الله"
+      "ar": "يَا مُحَمَّدُ يَا رَسُوْلَ اللهِ"
     },
     {
       "kind": "text",
@@ -76,7 +76,7 @@
     },
     {
       "kind": "text",
-      "ar": "بِكُمْ أَتَوَسَّلُ اِلَى الله تَعَالٰى"
+      "ar": "بِكُمْ أَتَوَسَّلُ اِلَى اللهِ تَعَالٰى"
     }
   ]
 }

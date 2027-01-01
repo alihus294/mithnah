@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-istikhara-riqaa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 5 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: نص يكتب على رقاع الاستخارة لا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -22,11 +22,11 @@
     },
     {
       "kind": "text",
-      "ar": "بِسْمِ الله الرَّحْمٰنِ الرَّحِيْمِ"
+      "ar": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ"
     },
     {
       "kind": "text",
-      "ar": "خِيْرَةٌ مِنَ اللهِ الْعَزِيْزِ الْحَكِيْمِ"
+      "ar": "خِيَرَةٌ مِنَ اللهِ الْعَزِيْزِ الْحَكِيْمِ"
     },
     {
       "kind": "text",
@@ -34,11 +34,11 @@
     },
     {
       "kind": "text",
-      "ar": "أَسْتَخِيْرُ الله بِرَحْمَتِهٖ خِيْرَةً فِيْ عَافِيَةٍ۔"
+      "ar": "أَسْتَخِيْرُ اللهَ بِرَحْمَتِهٖ خِيْرَةً فِيْ عَافِيَةٍ۔"
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ خِرْ لِيْ وَاخْتَرْ لِيْ فِيْ جَمِيْعِ أُموْرِيْ فِيْ يُسْرٍ مِنْكَ وَعَافِيَةٍ"
+      "ar": "اَللّٰهُمَّ خِرْ لِيْ وَاخْتَرْ لِيْ فِيْ جَمِيْعِ أُمُوْرِيْ فِيْ يُسْرٍ مِنْكَ وَعَافِيَةٍ"
     }
   ]
 }

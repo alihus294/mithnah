@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-imam-sajjad.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -18,11 +20,11 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ أَظْهَر الْجَمِيْلَ وَسَتَرَ الْقَبِيْحَ"
+      "ar": "يَا مَنْ أَظْهَرَ الْجَمِيْلَ وَسَتَرَ الْقَبِيْحَ"
     },
     {
       "kind": "text",
-      "ar": "يَا مَنْ لَمْ يُؤْاخِذْ بِالْجَرِيْرَةِ، وَلَمْ يَهْتِكِ السِّتْرَ"
+      "ar": "يَا مَنْ لَمْ يُؤَاخِذْ بِالْجَرِيْرَةِ، وَلَمْ يَهْتِكِ السِّتْرَ"
     },
     {
       "kind": "text",

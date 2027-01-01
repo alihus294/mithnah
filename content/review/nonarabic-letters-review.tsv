@@ -1,12 +1,12 @@
 deck	category	deck_state	codepoint	name	count	folds_to	in_title_fields	word_final	first_site	first_context	note
 ashoor-false-ahadees	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:62	ةَ الْعَرْشِ۔	
-dua-adaab	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:80	ُوَ اَبْتَرْ۔	
-dua-conditions	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:113	ْتَجِبْ لَهْ۔	
-dua-timings	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:174	ْ شَاءَ الله۔	
+dua-adaab	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		2:ar:83	ُوَ اَبْتَرُ۔	
+dua-conditions	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		1:ar:114	ْتَجِبْ لَهْ۔	
+dua-timings	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:175	 شَاءَ اللهُ۔	
 eewan-kisra-visit	dua	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		2:ar:39	ٍ وَعُيُوْنٍ۔ وَزُرُوْعٍ 	
 ibrat-from-dead	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		6:ar:48	لَّاحِقِيْنَ۔	
 imam-ali-nafs-rasool	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		1:ar:81	ْوَةَ اللهِ ۔۔۔ الخ	
-importance-dua	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:82	ُعَاءِ اُحَد۔	
+importance-dua	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		8:ar:85	عَاءِ اَحَدٌ۔	
 marsiya-ummul-baneen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:58	مِنْهُ أَحَد۔	
 mulhiqat1-intro	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		1:ar:36	 الرَّحِيْمِ۔	
 namaz-istikhara-riqaa	dua	incomplete	U+06D4	ARABIC FULL STOP	2	.	0		3:ar:34	َةَ اِفْعَلْ۔	
@@ -17,12 +17,12 @@ samat	dua	missing-glyph	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0	
 samat	dua	missing-glyph	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 taweez-chest-pain	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		3:ar:36	 الصُّدُوْرِ۔	
 taweez-childbirth	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		20:ar:47	ْعَالَمِيْنَ۔	
-taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:51	َفَكَّرُوْنَ۔	
+taweez-jamaa	dua	incomplete	U+06D4	ARABIC FULL STOP	7	.	0		3:ar:52	َفَكَّرُوْنَ۔	
 taweez-magic-removal	dua	incomplete	U+06D4	ARABIC FULL STOP	3	.	0		2:ar:56	َا بِاللّٰهِ۔	
 taweez-qolanj	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:37	ْنُ اَخِيْكَ۔	
 ziarat-aaleyasin	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	6	.	0		54:ar:39	ِهِمَا حَقٌّ۔	
 ziarat-ameenullah	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	5	.	0		9:ar:51	ْعِ خَلْقِهٖ۔	
-ziarat-and-masoomeen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:70	هُ الْجَنَّة۔	
+ziarat-and-masoomeen	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		7:ar:72	ُ الْجَنَّةُ۔	
 ziarat-ashoora	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	8	.	0		3:ar:58	لِ مُحَمَّدٍ۔	
 ziarat-jamia-saghira	ziyarah	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		23:ar:39	َدٍ وَاٰلِهٖ۔	
-ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:219	ْعَثُ حَيًّا۔ (صافات آية 	
+ziarat-merits	dua	incomplete	U+06D4	ARABIC FULL STOP	1	.	0		9:ar:220	ْعَثُ حَيًّا۔ (صافات آية 	

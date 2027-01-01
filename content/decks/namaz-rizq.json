@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/namaz-rizq.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -28,7 +28,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا مُحَمَّدُ يَا رَسُوْلَ الله اِنِّيْ أَتَوَجَّهُ بِكَ اِلَى اللهِ"
+      "ar": "يَا مُحَمَّدُ يَا رَسُوْلَ اللهِ اِنِّيْ أَتَوَجَّهُ بِكَ اِلَى اللهِ"
     },
     {
       "kind": "text",

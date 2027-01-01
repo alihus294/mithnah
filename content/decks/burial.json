@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/burial.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -30,7 +32,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِيْمَانًا بِكَ وَتصْدِيْقًا بِكِتَابِكَ"
+      "ar": "اَللّٰهُمَّ اِيْمَانًا بِكَ وَتَصْدِيْقًا بِكِتَابِكَ"
     },
     {
       "kind": "text",

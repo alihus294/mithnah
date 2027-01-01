@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ziarat-imams-wida.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -120,7 +120,7 @@
     },
     {
       "kind": "text",
-      "ar": "كَمَا أَوْجَبْتَ لِاَوْلِيَائِكَ الْعَارِفِيْنَ بِحَقِّهِم الْمُوْجِبِيْنَ طَاعَتَهُمْ"
+      "ar": "كَمَا أَوْجَبْتَ لِاَوْلِيَائِكَ الْعَارِفِيْنَ بِحَقِّهِمُ الْمُوْجِبِيْنَ طَاعَتَهُمْ"
     },
     {
       "kind": "text",

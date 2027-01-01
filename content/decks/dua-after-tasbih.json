@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/dua-after-tasbih.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -38,11 +40,11 @@
     },
     {
       "kind": "text",
-      "ar": "اَلسَّلَامُ عَلَى الْاَئِمَّةِ الْهَادِيْن الْمَهْدِيِّيْنَ"
+      "ar": "اَلسَّلَامُ عَلَى الْاَئِمَّةِ الْهَادِيْنَ الْمَهْدِيِّيْنَ"
     },
     {
       "kind": "text",
-      "ar": "السَّلَامُ عَلٰى جَمِيْعِ أَنْبِيَاء اللهِ وَرُسُلِهِ وَمَلَائِكَتِهِ"
+      "ar": "السَّلَامُ عَلٰى جَمِيْعِ أَنْبِيَاءِ اللهِ وَرُسُلِهِ وَمَلَائِكَتِهِ"
     },
     {
       "kind": "text",

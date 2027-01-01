@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/masjid-kufa-dakka-qada.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -36,7 +36,7 @@
     },
     {
       "kind": "text",
-      "ar": "مُتَّصِلَةً بِاسْتِيْصَالِ الشَّأْفَةِ"
+      "ar": "مُتَّصِلَةً بِاسْتِئْصَالِ الشَّأْفَةِ"
     },
     {
       "kind": "text",

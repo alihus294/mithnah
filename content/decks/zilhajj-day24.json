@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/zilhajj-day24.json",
     "notes": [
-      "migrate.py: 4 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 8 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -384,7 +384,7 @@
     },
     {
       "kind": "text",
-      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ مِنْ عَطَائِكَ بِأَهْنَاهُ"
+      "ar": "اَللّٰهُمَّ اِنِّيْ أَسْأَلُكَ مِنْ عَطَائِكَ بِأَهْنَاهِ"
     },
     {
       "kind": "text",
@@ -436,7 +436,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَالتَّصْدِيْقِ برَسُوْلِكَ عَلَيْهِ وَاٰلِهِ السَّلَامُ"
+      "ar": "وَالتَّصْدِيْقِ بِرَسُوْلِكَ عَلَيْهِ وَاٰلِهِ السَّلَامُ"
     },
     {
       "kind": "text",
@@ -500,7 +500,7 @@
     },
     {
       "kind": "text",
-      "ar": "وأَسْأَلُكَ خَيْرَ الْخَيْرِ رِضْوَانَكَ وَالْجَنَّةَ"
+      "ar": "وَأَسْأَلُكَ خَيْرَ الْخَيْرِ رِضْوَانَكَ وَالْجَنَّةَ"
     },
     {
       "kind": "text",
@@ -556,7 +556,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَمِنْ كُلِّ سعَةٍ نَزَلَتْ أَو تَنْزِلُ مِنَ السَّمَاءِ إِلَى الْأَرْضِ"
+      "ar": "وَمِنْ كُلِّ سَعَةٍ نَزَلَتْ أَو تَنْزِلُ مِنَ السَّمَاءِ إِلَى الْأَرْضِ"
     },
     {
       "kind": "text",

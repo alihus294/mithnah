@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/ramadan-night-last.json",
     "notes": [
-      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 6 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -56,7 +56,7 @@
     },
     {
       "kind": "text",
-      "ar": "من صِيَامِيْ لِشَهْرِ رَمَضَانَ"
+      "ar": "مِنْ صِيَامِيْ لِشَهْرِ رَمَضَانَ"
     },
     {
       "kind": "text",
@@ -68,7 +68,7 @@
     },
     {
       "kind": "text",
-      "ar": "سُبْحَانَ اللهِ وَالْحَمْدُ لِلَّهِ وَلَا اِلٰهَ اِلَّا الله وَالله اَكْبَرُ"
+      "ar": "سُبْحَانَ اللهِ وَالْحَمْدُ لِلَّهِ وَلَا اِلٰهَ اِلَّا اللهُ وَاللهُ اَكْبَرُ"
     },
     {
       "kind": "text",
@@ -88,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "اغْفِرْ لِيْ ذُنُوْبِيْ، وتَقَبَّلْ صَوْمِيْ وَصَلَاتِيْ وَقِيَامِيْ"
+      "ar": "اغْفِرْ لِيْ ذُنُوْبِيْ، وَتَقَبَّلْ صَوْمِيْ وَصَلَاتِيْ وَقِيَامِيْ"
     }
   ]
 }

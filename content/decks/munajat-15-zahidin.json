@@ -8,7 +8,9 @@
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/munajat-15-zahidin.json",
-    "notes": []
+    "notes": [
+      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+    ]
   },
   "slides": [
     {
@@ -86,7 +88,7 @@
     },
     {
       "kind": "text",
-      "ar": "وَأَقِرَّ أَعْيُنَنا يَوْمَ لِقائِكَ بِرُؤْيَتِكَ"
+      "ar": "وَأَقْرِرْ أَعْيُنَنا يَوْمَ لِقائِكَ بِرُؤْيَتِكَ"
     },
     {
       "kind": "text",

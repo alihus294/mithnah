@@ -9,7 +9,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/shabe-juma-sahar.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv"
+      "migrate.py: 2 correction(s) against the printed books, see content/review/text-corrections.tsv"
     ]
   },
   "slides": [
@@ -60,7 +60,7 @@
     },
     {
       "kind": "text",
-      "ar": "يَا قَاضِيَ حَوَائِجِ السَّائِلِيْن"
+      "ar": "يَا قَاضِيَ حَوَائِجِ السَّائِلِيْنَ"
     },
     {
       "kind": "text",

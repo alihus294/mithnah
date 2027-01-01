@@ -37,7 +37,9 @@ vowel (VOWEL) may rest on Mafatih alone. Three kinds of VOWEL row are weaker tha
 does not fit its sentence (Mafatih's ending is taken); a word sound in itself that does not fit the sentence (one book); and «الصيغة نفسها في موضع آخر»,
 where the witness supplies only the characters and the reviewers decided the place by grammar. «الحمد الله» for «الحمد لله» is a TYPO row though «الله»
 is a word: the phrase is quoted, sometimes from another page. When a printing or a footnote of Mafatih has the deck's own word, nothing changes: the
-place goes to `text-open.tsv`. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
+place goes to `text-open.tsv`. The word-by-word check of 2026-12-31 adds two notes in `reason`: «والمصدر لا يضع كل حركات الكلمة» and «والحروف من المصدر» mean the
+book gives the letters and part of the marks, and the rest is grammar; there, a vowel that grammar rules out is corrected even when one of the two vowelled
+printings of Mafatih repeats it, if the other has the sound form. Then run `migrate.py`, `validate.py --write-reviews` and the tests.
 To undo a correction, delete its row (and lower `corrected` in `text-sources.tsv`, which counts the rows of both tables).
 
 A whole slide is left out, added, replaced or given another heading by a row of `text-slides.tsv` (columns and ops: docstring of `corrections.py`).
@@ -63,6 +65,8 @@ of the text) and EXTRA (words no book has there, taken away).
   apply, the gravest first; `corrected` and `open` say how many places were corrected and how many are left), the nearest heading before the text in the book (a hint, not always the text's own title), book, pages,
   the share of its words found in a book (`checked_percent`; the rest was compared with nothing), and the citation shown.
   Page numbers of Mafatih al-Jinan are those of the al-Alami edition as published online, which the citation names; they differ in other printings.
+  Rows added on 2026-12-31 name other digital editions in brackets, with their own page numbers: «تحقيق علي آل كوثر» (no page numbers, the section title stands in «»),
+  «مركز القائمية» and «نسخة المكتبة الشاملة»; the older books are cited by the pages of the OpenITI texts. None was compared with scans of the pages.
 * `text-open.tsv` (derived by hand-run comparison, not read by the build): places where a book differs and the deck was left as it is, for a scholar to decide.
   None of these tables replaces the review of a scholar: `review.reviewed` stays false in every deck.
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`

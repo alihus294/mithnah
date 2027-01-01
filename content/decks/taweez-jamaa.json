@@ -10,7 +10,7 @@
     "reviewed": false,
     "source": "src/main/shia-content/data/taweez-jamaa.json",
     "notes": [
-      "migrate.py: 1 correction(s) against the printed books, see content/review/text-corrections.tsv",
+      "migrate.py: 3 correction(s) against the printed books, see content/review/text-corrections.tsv",
       "hidden after the audit of the library: يكتب ويعلق ولا يقرأ; see content/review/hidden-decks.tsv"
     ]
   },
@@ -30,7 +30,7 @@
     },
     {
       "kind": "text",
-      "ar": "اِنَّ فِيْ ذٰلِك لَاٰيَاتٍ لِقَوْمٍ يَتَفَكَّرُوْنَ۔"
+      "ar": "اِنَّ فِيْ ذٰلِكَ لَاٰيَاتٍ لِقَوْمٍ يَتَفَكَّرُوْنَ۔"
     },
     {
       "kind": "text",
@@ -66,7 +66,7 @@
     },
     {
       "kind": "text",
-      "ar": "كَذٰلِك حَلَلْتُ فلان بن فلان عَنْ بنت فلانة"
+      "ar": "كَذٰلِكَ حَلَلْتُ فلان بن فلان عَنْ بنت فلانة"
     },
     {
       "kind": "text",
